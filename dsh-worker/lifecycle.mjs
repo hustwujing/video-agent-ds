@@ -10,7 +10,7 @@ export const inject = ['agents', 'tools'];
 const patched = Symbol.for('xiaobai.lifecycle.v1');
 const requestSession = new AsyncLocalStorage();
 
-function rpc(socketPath, request, signal) {
+function rpc(socketPath, request, signal, timeoutMs) {
   return new Promise((resolve, reject) => {
     let body = '', done = false;
     const socket = net.createConnection(socketPath);
@@ -22,7 +22,7 @@ function rpc(socketPath, request, signal) {
       error ? reject(error) : resolve(value);
     };
     const abort = () => finish(new Error('Session tool cancelled'));
-    socket.setTimeout(90000, () => finish(new Error('Tool bridge timeout')));
+    socket.setTimeout(timeoutMs, () => finish(new Error('Tool bridge timeout')));
     socket.on('connect', () => socket.write(JSON.stringify(request) + '\n'));
     socket.on('error', error => finish(error));
     socket.on('data', chunk => {
@@ -68,7 +68,7 @@ export async function apply(ctx, config) {
     prototype.handleRequest = async function(method, params) {
       if (method === 'xiaobai/capabilities') {
         if (!(this.sessions instanceof Map) || !(this.sessionCreations instanceof Map)) throw new Error('Unsupported SDK lifecycle layout');
-        return {version:1, close:true, cancel:true, sessions:[...this.sessions.keys()]};
+        return {version:1, close:true, cancel:true, toolTimeoutSeconds:config?.toolTimeoutSeconds ?? null, sessions:[...this.sessions.keys()]};
       }
       if (method === 'xiaobai/session/bind') {
         const record = await this.getOrCreateSession(params.sessionId);
@@ -113,15 +113,18 @@ export async function apply(ctx, config) {
   }
   if (!config?.schemas || !config?.socket) return;
   const schemas = JSON.parse(await readFile(config.schemas, 'utf8'));
+  const timeoutMs=config.toolTimeoutSeconds*1000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs<=0) throw new Error('Tool timeout must be configured');
   for (const schema of schemas) {
     ctx.tools.register({
       name:'mcp__xiaobai__' + schema.name,
       description:schema.description,
       parameters:schema.inputSchema,
+      timeoutMs,
       output:{schema:{}, render:(_args, value) => [{type:'text',text:JSON.stringify(value)}]},
       async execute(args, exec) {
         const reply = await rpc(config.socket, {jsonrpc:'2.0',id:exec.id || 'tool',session_id:String(exec.agent.session.id),lease:exec.agent.xiaobaiLease,
-          method:'tools/call',params:{name:schema.name,arguments:args}}, exec.signal);
+          method:'tools/call',params:{name:schema.name,arguments:args}}, exec.signal, timeoutMs);
         if (reply.isError) throw new Error(reply.content?.[0]?.text || 'Tool failed');
         return JSON.parse(reply.content[0].text);
       },

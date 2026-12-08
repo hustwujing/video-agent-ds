@@ -4,6 +4,8 @@
 
 全部数值控制项的含义、默认值、单位、合法范围和作用域见 [完整配置参考](deploy/CONFIGURATION.md)；服务地址、模型、凭证及配置加载顺序见 [服务配置](deploy/SERVICE_CONFIGURATION.md)。表中是代码默认值，线上环境文件可覆盖，修改后须重启相应服务；入口配置需重新生成并重载 Nginx。
 
+图片识别超时为 `XIAOBAI_VISION_TIMEOUT_SECONDS=600` 秒；外层导演工具／桥接使用 `XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS=720` 秒，须覆盖图片预处理与识别的总时间。
+
 首页、登录页、CSS 和 JavaScript 由 Nginx 直接读取不可变静态目录，不依赖 API 可用性，也不占 API 业务额度。前端修改后先用 `PYTHONPATH=. .venv/bin/python scripts/publish_frontend.py --output /绝对路径/新版本目录` 发布，再更新 `XIAOBAI_INGRESS_FRONTEND_ROOT`，重新生成并检查、重载 Nginx。发布步骤见 [服务配置](deploy/SERVICE_CONFIGURATION.md)，避免 API 部署期间页面只剩内嵌背景图。
 
 ## 导演 Worker、Harness 与对话并发
@@ -105,7 +107,7 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 | 剪辑沙箱 | 配置 `VIDEO_AGENT_EDIT_SANDBOX_*`、`XIAOBAI_MEDIA_TEMPLATE_*` 和 `XIAOBAI_SANDBOX_HARNESSES`，启动 `edit-worker/start` |
 | 沙箱模型网关 | 配置 `XIAOBAI_GATEWAY_BIND`、`XIAOBAI_GATEWAY_*_UPSTREAM`、对应的 `*_KEY` 和沙箱可访问的 `XIAOBAI_GATEWAY_LOCAL`，启动 `model-gateway/start` |
 | 外部生成 | 安装 UpDream CLI，设置服务凭证，以 `XIAOBAI_MEDIA_WORKER_ROLE=generation` 启动媒体 Worker |
-| 图片识别 | 配置 `BILIBILI_LLM_GATEWAY_API_KEY`；当前主机和模型在 shared/vision.py 中固定，XIAOBAI_VISION_HOST/MODEL 不是有效配置 |
+| 图片识别 | 配置 `BILIBILI_LLM_GATEWAY_API_KEY`；可用 `XIAOBAI_VISION_HOST`、`XIAOBAI_VISION_MODEL` 指定网关和模型，超时由 `XIAOBAI_VISION_TIMEOUT_SECONDS` 控制 |
 
 并发、轮询、租约、超时、预算和上传限制见 [deploy/runtime.env.example](deploy/runtime.env.example)。生产部署示例位于 [deploy/](deploy/)。沙箱和生成链路需要各自的服务凭证与资源模板。
 

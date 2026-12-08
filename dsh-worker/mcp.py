@@ -10,6 +10,7 @@ from time import perf_counter
 
 from shared import db, telemetry as obs, turns
 from shared.errors import Failure, from_exception
+from shared.runtime_config import value as configured
 
 log = logging.getLogger("xiaobai.mcp")
 LIMIT = 2 * 1024 * 1024
@@ -19,7 +20,7 @@ class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         from tools import SCHEMAS
 
-        self.request.settimeout(90)
+        self.request.settimeout(configured('DSH_TOOL_TIMEOUT_SECONDS'))
         request = json.loads(self.rfile.readline(LIMIT))
         if "id" not in request:
             return
@@ -153,7 +154,7 @@ def stdio(address):
         if "id" not in request:
             continue
         with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(100)
+            client.settimeout(configured('DSH_TOOL_TIMEOUT_SECONDS')+10)
             client.connect(address)
             client.sendall(line)
             reply = client.makefile("rb").readline(LIMIT * 2)

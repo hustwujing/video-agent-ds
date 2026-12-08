@@ -32,7 +32,8 @@ class Pool(Runtime):
             *({'id':name,'disabled':True} for name in
               ('persistent-bash','persistent-pwsh','tool-fs','tool-working-directory','mcp-resources')),
             {'insert':[{'id':'xiaobai-lifecycle','name':str(ROOT/'dsh-worker/lifecycle.mjs'),
-                        'config':{'schemas':str(schemas),'socket':str(socket_path)}}]},
+                        'config':{'schemas':str(schemas),'socket':str(socket_path),
+                                  'toolTimeoutSeconds':value('DSH_TOOL_TIMEOUT_SECONDS')}}]},
         ]))
         self.lock = threading.RLock()
         self.generation = 0
@@ -63,10 +64,13 @@ class Pool(Runtime):
                 caps = self.harness.client._request_raw('xiaobai/capabilities', timeout_seconds=10)
                 if caps.get('version') != 1 or not caps.get('close') or not caps.get('cancel'):
                     raise RuntimeError('Native session lifecycle extension unavailable')
+                if caps.get('toolTimeoutSeconds') != value('DSH_TOOL_TIMEOUT_SECONDS'):
+                    raise RuntimeError('Native tool timeout does not match worker configuration')
             except BaseException:
                 super().stop()
                 raise
-            obs.event('dsh.shared.ready', pid=self.harness.client._proc.pid, generation=self.generation)
+            obs.event('dsh.shared.ready', pid=self.harness.client._proc.pid, generation=self.generation,
+                      tool_timeout_seconds=caps['toolTimeoutSeconds'])
             self.ready.set()
             return self.harness, self.generation
 

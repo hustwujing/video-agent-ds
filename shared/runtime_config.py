@@ -46,6 +46,7 @@ GROUPS = {
         ("BROWSER_ACTIVITY_POLL_MS", 60000, 250, 120000, "Conversation list refresh interval"),
     ),
     "Scheduling": (
+        ("DSH_TOOL_TIMEOUT_SECONDS", 720, 60, 7200, "Director tool bridge and native tool execution timeout"),
         ("CLUSTER_DSH_HARNESS_COUNT", 3, 1, 1024, "Native director Harness processes across the cluster"),
         ("DSH_SUPERVISOR_SECONDS", 2, 1, 30, "Shared native process health check interval"),
         ("DSH_RESTART_MAX_SECONDS", 30, 1, 120, "Maximum native restart backoff"),
@@ -94,6 +95,7 @@ GROUPS = {
         ("ADMISSION_CACHE_SECONDS", 5, 1, 60, "Public capacity cache lifetime"),
     ),
     "Sandbox and model gateway": (
+        ("VISION_TIMEOUT_SECONDS", 600, 1, 3600, "Host image recognition connection/read timeout"),
         ("SANDBOX_CAPACITY", 12, 1, 1000, "Global number of admitted sandboxes"),
         ("SANDBOX_TASK_SECONDS", 420, 15, 7200, "Sandbox task execution limit"),
         ("SANDBOX_TTL_BUFFER_SECONDS", 240, 30, 3600, "Sandbox TTL beyond execution limit"),
@@ -200,6 +202,8 @@ def validate():
         raise ValueError('Browser SSE backoff must cover server Retry-After')
     if value('CLUSTER_SSE_CONNECTION_LIMIT')<max(value('API_INSTANCE_COUNT'),value('INGRESS_INSTANCE_COUNT')):
         raise ValueError('SSE connection budget must cover API and ingress deployment counts')
+    if value('DSH_TOOL_TIMEOUT_SECONDS')<=value('VISION_TIMEOUT_SECONDS')+value('DOCUMENT_TIMEOUT_SECONDS'):
+        raise ValueError('Director tool timeout must cover document preprocessing and vision timeout')
 
 
 def main():

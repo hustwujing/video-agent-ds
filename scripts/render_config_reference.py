@@ -41,6 +41,7 @@ CLUSTER_DSH_HARNESS_COUNT|集群原生 DS Harness 总数；每导演 Worker 按�
 DSH_SUPERVISOR_SECONDS|每个原生 Harness 进程的退出检测间隔秒数；也清理 SDK 未被会话订阅消费的生命周期通知。
 DSH_RESTART_MAX_SECONDS|原生进程连续启动失败时的最大退避秒数；不是对话执行超时。
 DSH_SESSION_CLOSE_SECONDS|单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。
+DSH_TOOL_TIMEOUT_SECONDS|导演工具执行及桥接等待秒数；须覆盖文档预处理和 VISION_TIMEOUT_SECONDS，并留出回传余量，避免识别请求被外层提前截断。
 CLUSTER_MEDIA_ADMISSION_SLOTS|每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。
 CLUSTER_MEDIA_POLL_SLOTS|每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。
 CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。
@@ -82,6 +83,7 @@ CLUSTER_INGRESS_BURST|每类入口的集群突发额度，按入口数向下均�
 INGRESS_IP_RPS|每个入口上同一来源 IP 的写入请求每秒速率；作用于登录、注册和新任务提交，不用于取消请求。
 ADMISSION_CACHE_SECONDS|Nginx 缓存公开准入状态的秒数；提示可用不保证提交成功，实际提交仍检查数据库容量。
 SANDBOX_CAPACITY|集群 Agent/脚本剪辑沙箱占用上限；运行和尚未完成清理的占用均计入。
+VISION_TIMEOUT_SECONDS|宿主机图片识别接口的连接／读取等待秒数，默认 600 秒；用于 read_file 图片验收，不改变生图或视频生成任务时限。
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
 SANDBOX_ALLOCATION_GRACE_SECONDS|沙箱分配状态不确定时，额外等待核对的秒数。
@@ -143,6 +145,8 @@ def scope(name, group):
         'DSH_SUPERVISOR_SECONDS':'每个原生 Harness',
         'DSH_RESTART_MAX_SECONDS':'每个原生 Harness',
         'DSH_SESSION_CLOSE_SECONDS':'单会话控制 RPC',
+        'DSH_TOOL_TIMEOUT_SECONDS':'每次导演工具执行／桥接',
+        'VISION_TIMEOUT_SECONDS':'每次宿主机图片识别',
         'DSH_CANCEL_POLL_SECONDS':'每轮运行中导演对话',
         'DSH_LEASE_SECONDS':'每个导演对话租约',
         'DSH_CLAIM_SECONDS':'每个导演 Worker',

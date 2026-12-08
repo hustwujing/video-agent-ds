@@ -94,7 +94,11 @@ MySQL 是任务、事件和检查点引用的权威数据源；Redis 不保存�
 | `XIAOBAI_GATEWAY_LOCAL` | Agent 沙箱任务必填 | 沙箱实际可访问的内部网关根地址，不等同于监听地址。 |
 | `XIAOBAI_GATEWAY_DEEPSEEK_UPSTREAM`、`..._CLAUDE_UPSTREAM`、`..._CODEX_UPSTREAM` | 对应角色启用时配置 | 各模型上游兼容接口根地址；未配置的路由返回 503。 |
 | `XIAOBAI_GATEWAY_DEEPSEEK_KEY`、`..._CLAUDE_KEY`、`..._CODEX_KEY` | 对应角色启用时配置，保密 | 各模型上游凭证；不下发给远端任务，任务使用受预算限制的短期能力令牌。 |
-| `BILIBILI_LLM_GATEWAY_API_KEY` | 图片识别需配置，保密 | 宿主机图片识别使用的网关密钥。当前 shared/vision.py 的主机和模型是代码常量；XIAOBAI_VISION_HOST/MODEL 并非有效配置项。 |
+| `BILIBILI_LLM_GATEWAY_API_KEY` | 图片识别需配置，保密 | 宿主机图片识别使用的网关密钥。 |
+| `XIAOBAI_VISION_HOST` | `llmapi.bilibili.co` | 图片识别网关主机名，不含协议或路径。 |
+| `XIAOBAI_VISION_MODEL` | `Doubao-Seed-2.1-pro-260628` | 图片识别模型名称。 |
+
+宿主机看图的连接／读取超时由 `XIAOBAI_VISION_TIMEOUT_SECONDS` 控制，默认 600 秒。外层导演工具和桥接由 `XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS` 控制，默认 720 秒，必须大于图片识别加文档预处理时限，避免外层提前结束请求。修改后重启导演 Worker；各同类型实例配置相同。
 
 ## 程序生成的上下文
 
