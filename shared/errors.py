@@ -47,6 +47,7 @@ PROVIDER = {
     "COLLECTION_FAILED": Failure("artifact_collection_failed", "上游已生成，成片回收失败", "collection", "继续回收同一上游任务", True, "completed"),
     "SUBMISSION_UNKNOWN": Failure("provider_submission_unknown", "正在核实上游是否受理生成及扣费", "reconciliation", "保留排查编号，核对原任务后再决定是否补拍", False, "unknown"),
     "PROVIDER_PENDING": Failure("provider_task_pending", "上游已受理，仍在等待结果", "status", "继续查询原生成任务", True, "accepted"),
+    "PROVIDER_CAPACITY": Failure("provider_capacity", "生成服务繁忙，此项尚未提交", "submission", "已有任务完成后重新提交", True),
     "TASK_TIMEOUT": Failure("provider_task_pending", "上游已受理，等待结果超时", "status", "继续查询原生成任务", True, "accepted"),
     "TASK_FAILED": Failure("provider_task_failed", "上游生成任务执行失败", "execution", "查看上游任务记录和排查编号", False, "accepted"),
     "TASK_CANCELLED": Failure("provider_task_cancelled", "上游生成任务已取消", "cancellation", "核对原任务和积分记录后重新提交", False, "accepted"),

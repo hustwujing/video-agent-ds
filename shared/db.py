@@ -10,7 +10,7 @@ import pymysql
 from .runtime_config import value
 
 from .settings import setting
-from . import telemetry as obs, turn_ready
+from . import telemetry as obs, turn_ready, admission, event_wakeup
 
 
 def ident():
@@ -45,16 +45,19 @@ def connect(*, autocommit=False):
 @contextmanager
 def tx():
     ready_turns = set()
+    changed_conversations = set()
     with connect() as connection:
         try:
             with connection.cursor() as cursor:
                 cursor.ready_turns = ready_turns
+                cursor.changed_conversations = changed_conversations
                 yield cursor
             connection.commit()
         except BaseException:
             connection.rollback()
             raise
     turn_ready.publish(ready_turns)
+    event_wakeup.publish(changed_conversations)
 
 
 def wake_after_commit(cur, turn_id):
@@ -62,6 +65,7 @@ def wake_after_commit(cur, turn_id):
 
 
 def event(cur, conversation, kind, payload, turn_id=None):
+    cur.changed_conversations.add(conversation)
     if kind in {"turn.started", "turn.progress", "job.progress"}:
         payload = {"at": int(time.time() * 1000), **payload}
     cur.execute("SELECT next_seq FROM conversations WHERE id=%s FOR UPDATE", (conversation,))
@@ -75,6 +79,16 @@ def event(cur, conversation, kind, payload, turn_id=None):
 
 
 def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
+    if source in {"user", "studio", "copy"}:
+        cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",
+                    (conversation_id, dedupe_key))
+        existing = cur.fetchone()
+        if existing:
+            if (existing["source"], decode(existing["payload"])) != (source, payload):
+                raise ValueError("Input idempotency key already used")
+            return existing["id"]
+        cur.execute("SELECT owner_id FROM conversations WHERE id=%s", (conversation_id,))
+        admission.check(cur, "dialogue", cur.fetchone()["owner_id"])
     turn_id = ident()
     changed = cur.execute(
         "INSERT INTO turns (id,conversation_id,dedupe_key,source,payload,trace_id) VALUES (%s,%s,%s,%s,%s,%s) "

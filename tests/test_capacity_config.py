@@ -1,0 +1,39 @@
+import unittest
+from unittest.mock import patch
+
+from shared.runtime_config import share, media_slots
+from scripts.render_ingress import render
+
+
+class CapacityConfigTests(unittest.TestCase):
+    def test_integer_shares_preserve_cluster_total(self):
+        for total in (0, 1, 3, 8, 90):
+            for count in (1, 2, 3, 10):
+                parts = [share(total, count) for _ in range(count)]
+                self.assertLessEqual(sum(parts), total)
+                self.assertEqual(len(set(parts)), 1)
+
+    def test_invalid_topology_fails(self):
+        for count in (0, -1):
+            with self.assertRaises(ValueError):
+                share(8, count)
+
+    def test_worker_uses_derived_capacity_including_zero(self):
+        with patch.dict("os.environ", {"XIAOBAI_GENERATION_WORKER_COUNT": "3",
+                                      "XIAOBAI_CLUSTER_MEDIA_ADMISSION_SLOTS": "2",
+                                      "XIAOBAI_CLUSTER_MEDIA_POLL_SLOTS": "8"}):
+            self.assertEqual(media_slots("generation"), (0, 2))
+
+    def test_ingress_render_uses_cluster_share(self):
+        with patch.dict("os.environ", {"XIAOBAI_INGRESS_INSTANCE_COUNT": "2",
+                                      "XIAOBAI_CLUSTER_LOGIN_RPS": "11",
+                                      "XIAOBAI_QUEUE_RETRY_SECONDS": "45"}):
+            first, server = render()
+            second, _ = render()
+            self.assertIn("zone=xiaobai_login:1m rate=330r/m", first)
+            self.assertEqual(first, second)
+            self.assertIn("Retry-After 45", server)
+
+
+if __name__ == "__main__":
+    unittest.main()

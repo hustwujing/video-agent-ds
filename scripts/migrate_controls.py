@@ -2,13 +2,14 @@
 from shared.db import connect
 
 COLUMNS = {
-    "turns": {"trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL"},
+    "turns": {"trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
+              "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
     "media_jobs": {"trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
                    "collection_retries": "SMALLINT NOT NULL DEFAULT 0",
                    "created_at": "DATETIME(6) NULL DEFAULT NULL",
                    "started_at": "DATETIME(6) NULL",
                    "finished_at": "DATETIME(6) NULL"},
-    "provider_attempts": {"receipt": "JSON NULL"},
+    "provider_attempts": {"receipt": "JSON NULL", "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
     "sandbox_agent_jobs": {"execution_id": "CHAR(32) NULL", "execution_revision": "INT NOT NULL DEFAULT 0"},
 }
 
@@ -33,6 +34,8 @@ with connect(autocommit=True) as db, db.cursor() as cur:
     ) ENGINE=InnoDB""")
     cur.execute("CREATE TABLE IF NOT EXISTS media_admission (resource VARCHAR(24) PRIMARY KEY) ENGINE=InnoDB")
     cur.execute("INSERT IGNORE INTO media_admission(resource) VALUES ('sandbox')")
+    cur.execute("CREATE TABLE IF NOT EXISTS owner_dispatch (owner_id CHAR(32) PRIMARY KEY, "
+                "last_started DATETIME(6) NOT NULL) ENGINE=InnoDB")
     for table, additions in COLUMNS.items():
         cur.execute(f"SHOW COLUMNS FROM {table}")
         names = {column["Field"] for column in cur.fetchall()}

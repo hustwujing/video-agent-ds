@@ -69,20 +69,39 @@ def wake_next(cur, cid):
 
 
 def claim():
+    from .runtime_config import allocation
+    if allocation("CLUSTER_DIRECTOR_CONCURRENCY", "DSH_WORKER_COUNT") == 0:
+        return None
     with tx() as cur:
         cur.execute(
-            "SELECT c.* FROM conversations c JOIN turns t ON t.sequence_id=("
+            "SELECT c.* FROM conversations c LEFT JOIN owner_dispatch fair ON fair.owner_id=c.owner_id "
+            "JOIN turns t ON t.sequence_id=("
             "SELECT MIN(sequence_id) FROM turns WHERE conversation_id=c.id AND status IN ('queued','running')) "
             "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) "
-            "ORDER BY t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
+            "AND NOT EXISTS (SELECT 1 FROM conversations busy WHERE busy.owner_id=c.owner_id "
+            "AND busy.id<>c.id AND busy.lease_until>NOW(6)) "
+            "ORDER BY COALESCE(fair.last_started,'1970-01-01'),t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
         )
         row = cur.fetchone()
         if not row:
             return None
         cid = row["id"]
+        cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
+        cur.execute("SELECT id FROM conversations WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6) LIMIT 1",
+                    (row["owner_id"], cid))
+        if cur.fetchone():
+            return None
         cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND status IN ('queued','running') "
                     "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
         turn = cur.fetchone()
+        cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s",
+                    (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
+        expired = cur.fetchone()["expired"]
+        if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy"} and expired:
+            cur.execute("UPDATE turns SET status='failed' WHERE id=%s", (turn["id"],))
+            event(cur, cid, "turn.failed", {"text": "任务排队超时，请重新提交"}, turn["id"])
+            wake_next(cur, cid)
+            return None
         if turn["status"] == "running":
             state = "cancelled" if turn["cancel_requested"] else "interrupted"
             cur.execute("UPDATE turns SET status=%s WHERE id=%s", (state, turn["id"]))
@@ -95,6 +114,13 @@ def claim():
             wake_next(cur, cid)
             return None
         row["lease"] = ident()
+        cur.execute("INSERT INTO media_admission(resource) VALUES ('director-running') ON DUPLICATE KEY UPDATE resource=resource")
+        cur.execute("SELECT resource FROM media_admission WHERE resource='director-running' FOR UPDATE")
+        cur.execute("SELECT COUNT(*) AS n FROM conversations WHERE lease_until>NOW(6)")
+        if cur.fetchone()["n"] >= value("CLUSTER_DIRECTOR_CONCURRENCY"):
+            return None
+        cur.execute("INSERT INTO owner_dispatch(owner_id,last_started) VALUES (%s,NOW(6)) "
+                    "ON DUPLICATE KEY UPDATE last_started=NOW(6)", (row["owner_id"],))
         cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
                     (row["lease"], value("DSH_LEASE_SECONDS"), cid))
         cur.execute("UPDATE turns SET status='running' WHERE id=%s", (turn["id"],))

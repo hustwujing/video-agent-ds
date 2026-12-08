@@ -5,6 +5,7 @@ import re
 
 from . import db, media, telemetry as obs
 from .errors import record
+from .runtime_config import value
 
 UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
 SUCCESS = {"completed", "succeeded", "success", "done"}
@@ -86,6 +87,14 @@ def submit_and_wait(cmd, item_id, tier, runner):
             if recorded is None:
                 if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
                     return response("GENERATION_NOT_SUBMITTED")
+                cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource")
+                cur.execute("SELECT resource FROM media_admission WHERE resource='provider' FOR UPDATE")
+                cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown')")
+                if cur.fetchone()["n"] >= value("PROVIDER_INFLIGHT_LIMIT"):
+                    return response("PROVIDER_CAPACITY")
+                cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE")
+                if cur.fetchone()["n"] >= value("PROVIDER_REQUESTS_PER_MINUTE"):
+                    return response("PROVIDER_CAPACITY")
                 cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id) "
                             "VALUES (%s,%s,%s,%s,%s)", (job["id"], key, kind, item_id, project))
         if recorded:

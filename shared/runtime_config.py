@@ -7,27 +7,44 @@ import os
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
     "Deployment": (
+        ("API_INSTANCE_COUNT", 1, 1, 1024, "API processes in the cluster"),
+        ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Nginx ingress instances in the cluster"),
         ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
         ("EDIT_WORKER_COUNT", 2, 0, 64, "Editing worker processes"),
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
     ),
     "API and browser": (
+        ("CLUSTER_API_REQUEST_LIMIT", 64, 1, 10000, "API requests in progress across the cluster"),
+        ("CLUSTER_API_RESERVED_REQUESTS", 16, 0, 10000, "API slots reserved for accepted task operations"),
         ("MAX_INPUT_FILES", 8, 1, 100, "Attachments per message or edit request"),
         ("MAX_UPLOAD_BYTES", 1024**3, 1, 5 * 1024**3, "Bytes per uploaded file"),
         ("MAX_MESSAGE_CHARS", 24000, 1, 100000, "Characters per user message"),
         ("LOGIN_SESSION_SECONDS", 43200, 60, 604800, "Lifetime of a login session"),
         ("EVENT_BATCH_SIZE", 200, 1, 1000, "Events fetched per database response"),
-        ("EVENT_POLL_SECONDS", .5, .05, 30., "Idle SSE poll interval"),
+        ("EVENT_POLL_SECONDS", 30., .05, 60., "SSE recovery query interval"),
         ("EVENT_HEARTBEAT_SECONDS", 10, 1, 60, "SSE keepalive interval"),
         ("EVENT_RECONNECT_SECONDS", 60, 5, 120, "Maximum SSE connection age"),
         ("BROWSER_REQUEST_TIMEOUT_MS", 15000, 100, 120000, "Message and download checks"),
         ("BROWSER_ACTION_TIMEOUT_MS", 90000, 100, 600000, "Studio action timeout"),
         ("BROWSER_ACTION_POLL_MS", 450, 50, 30000, "Studio action poll interval"),
-        ("BROWSER_ACTIVITY_POLL_MS", 5000, 250, 120000, "Conversation list refresh interval"),
+        ("BROWSER_ACTIVITY_POLL_MS", 60000, 250, 120000, "Conversation list refresh interval"),
     ),
     "Scheduling": (
-        ("MEDIA_ADMISSION_SLOTS", 2, 1, 128, "New tasks per media process"),
-        ("MEDIA_POLL_SLOTS", 4, 1, 128, "In-flight observations per media process"),
+        ("CLUSTER_MEDIA_ADMISSION_SLOTS", 4, 0, 8192, "Admission threads per media role across the cluster"),
+        ("CLUSTER_MEDIA_POLL_SLOTS", 8, 0, 8192, "Observation threads per media role across the cluster"),
+        ("CLUSTER_DIRECTOR_CONCURRENCY", 3, 1, 1024, "Global running director conversations"),
+        ("QUEUE_DIALOGUE_LIMIT", 90, 1, 100000, "Admitted director turns including running work"),
+        ("QUEUE_GENERATION_LIMIT", 20, 1, 100000, "Admitted generation jobs"),
+        ("QUEUE_EDITING_LIMIT", 20, 1, 100000, "Admitted editing jobs"),
+        ("QUEUE_OWNER_LIMIT", 2, 1, 100, "Admitted tasks per account per category"),
+        ("QUEUE_RETRY_SECONDS", 30, 5, 300, "Waiting room retry interval"),
+        ("QUEUE_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum admitted queue wait"),
+        ("QUEUE_GENERATION_MAX_WAIT_SECONDS", 1800, 30, 86400, "Maximum generation queue wait"),
+        ("QUEUE_EDITING_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum editing queue wait"),
+        ("PROVIDER_INFLIGHT_LIMIT", 8, 1, 10000, "Global pending upstream attempts including unknown submissions"),
+        ("PROVIDER_REQUESTS_PER_MINUTE", 20, 1, 10000, "Global upstream submission rate"),
+        ("MEDIA_ADMISSION_SLOTS", 2, 0, 128, "Legacy local admission cap; cluster allocation also applies"),
+        ("MEDIA_POLL_SLOTS", 4, 0, 128, "Legacy local observation cap; cluster allocation also applies"),
         ("MEDIA_OWNER_CONCURRENCY", 1, 1, 128, "Active media jobs per account"),
         ("GENERATION_CONCURRENCY", 2, 1, 64, "Concurrent shots per generation task"),
         ("MEDIA_CLAIM_SECONDS", .25, .05, 30., "Idle media queue poll interval"),
@@ -46,6 +63,15 @@ GROUPS = {
         ("MEDIA_COLLECTION_RETRIES", 3, 0, 30, "Result retrieval retries"),
         ("SANDBOX_CLEANUP_POLL_SECONDS", 1, 1, 120, "Cleanup queue poll interval"),
         ("SANDBOX_CLEANUP_RETRY_SECONDS", 30, 1, 600, "Sandbox deletion retry interval"),
+    ),
+    "Ingress": (
+        ("CLUSTER_ENTRY_RPS", 20, 1, 100000, "Cluster homepage requests per second"),
+        ("CLUSTER_LOGIN_RPS", 10, 1, 100000, "Cluster login requests per second"),
+        ("CLUSTER_REGISTER_RPS", 2, 1, 100000, "Cluster registration requests per second"),
+        ("CLUSTER_SUBMIT_RPS", 10, 1, 100000, "Cluster task submission requests per second"),
+        ("CLUSTER_INGRESS_BURST", 20, 1, 100000, "Cluster burst allowance per route class"),
+        ("INGRESS_IP_RPS", 2, 1, 1000, "Write requests per source IP on an ingress"),
+        ("ADMISSION_CACHE_SECONDS", 5, 1, 60, "Public capacity cache lifetime"),
     ),
     "Sandbox and model gateway": (
         ("SANDBOX_CAPACITY", 12, 1, 1000, "Global number of admitted sandboxes"),
@@ -121,11 +147,29 @@ def lease_settings(table):
     return duration, heartbeat
 
 
+def share(total, count):
+    if count < 1:
+        raise ValueError("Service deployment count must be positive")
+    return total // count
+
+
+def allocation(total_name, count_name):
+    return share(value(total_name), value(count_name))
+
+
+def media_slots(role):
+    count = "GENERATION_WORKER_COUNT" if role == "generation" else "EDIT_WORKER_COUNT"
+    return tuple(allocation(cluster, count) for cluster in (
+        "CLUSTER_MEDIA_ADMISSION_SLOTS", "CLUSTER_MEDIA_POLL_SLOTS"))
+
+
 def validate():
     for name in OPTIONS:
         value(name)
     lease_settings("media_jobs")
     lease_settings("conversations")
+    if value("CLUSTER_API_RESERVED_REQUESTS") > value("CLUSTER_API_REQUEST_LIMIT"):
+        raise ValueError("Reserved API capacity must not exceed cluster request capacity")
 
 
 def main():

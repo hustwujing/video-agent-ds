@@ -73,12 +73,25 @@ const BackendAdapter = {
     hydrateHomepageProjects();
   },
 
-  sendPrompt(cid, message, uploadIds, requestId = uid(), sandboxHarness = null) {
-    return this.json(this.conversation(cid) + "/messages", {
+  async sendPrompt(cid, message, uploadIds, requestId = uid(), sandboxHarness = null, waiting = () => {}, shouldContinue = () => true) {
+    for (;;) {
+      if (!shouldContinue()) return {waiting_cancelled: true};
+      try { return await this.json(this.conversation(cid) + "/messages", {
       method: "POST",
       body: JSON.stringify({text: message, asset_ids: uploadIds, request_id: requestId, sandbox_harness: sandboxHarness}),
       signal: AbortSignal.timeout(S.browser.request_timeout_ms),
-    });
+      }); } catch (error) {
+        if (![429, 503].includes(error.status)) throw error;
+        waiting();
+        let ready = false;
+        do {
+          await new Promise(resolve => setTimeout(resolve, (error.retryAfter || 30) * 1000 * (1 + Math.random())));
+          if (!shouldContinue()) return {waiting_cancelled: true};
+          if (document.hidden) continue;
+          try { ready = (await this.json("admission")).available; } catch { /* keep draft while offline */ }
+        } while (!ready);
+      }
+    }
   },
 
   stopReply(cid, turnId) {
@@ -209,7 +222,8 @@ async function responseError(res, {redirectUnauthorized = true} = {}) {
   try { data = await res.json(); } catch { /* HEAD and proxy failures may have no JSON body. */ }
   const fallback = typeof data?.detail === "string" ? data.detail :
     (statusMessages[res.status] || "请求失败") + "（HTTP " + res.status + "）";
-  return new Error(describeFailure(data?.error || {reference: res.headers.get("X-Trace-Id")}, fallback));
+  return Object.assign(new Error(describeFailure(data?.error || {reference: res.headers.get("X-Trace-Id")}, fallback)),
+    {status: res.status, retryAfter: Math.max(5, Math.min(300, Number(res.headers.get("Retry-After")) || 30))});
 }
 
 async function startFileDownload(link) {

@@ -1,0 +1,37 @@
+"""Transactional queue bounds. Internal completion turns retain reserved capacity."""
+from .runtime_config import value
+
+
+class Overloaded(Exception):
+    def __init__(self, personal=False):
+        self.status = 429 if personal else 503
+        self.message = "当前账号任务较多，请等待已有任务完成" if personal else "当前任务较多，正在等待空位，内容已保留"
+        super().__init__(self.message)
+
+
+def check(cur, category, owner):
+    # All admissions for a category serialize through one InnoDB row. Counts and
+    # insertion share the caller's transaction, including rollback on validation.
+    cur.execute("INSERT INTO media_admission(resource) VALUES (%s) ON DUPLICATE KEY UPDATE resource=resource",
+                ("queue:" + category,))
+    cur.execute("SELECT resource FROM media_admission WHERE resource=%s FOR UPDATE", ("queue:" + category,))
+    table = "turns" if category == "dialogue" else "media_jobs"
+    condition = ("j.source IN ('user','studio','copy')" if category == "dialogue" else
+                 "j.kind='run_generation'" if category == "generation" else "j.kind<>'run_generation'")
+    cur.execute(f"SELECT COUNT(*) AS total,COALESCE(SUM(c.owner_id=%s),0) AS personal,"
+                "MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) AS oldest "
+                f"FROM {table} j "
+                "JOIN conversations c ON c.id=j.conversation_id WHERE j.status IN ('queued','running') AND " + condition,
+                (owner,))
+    counts = cur.fetchone()
+    if counts["personal"] >= value("QUEUE_OWNER_LIMIT"):
+        raise Overloaded(True)
+    max_wait = value("QUEUE_MAX_WAIT_SECONDS" if category == "dialogue" else
+                     "QUEUE_" + category.upper() + "_MAX_WAIT_SECONDS")
+    if (counts["total"] >= value("QUEUE_" + category.upper() + "_LIMIT") or
+            (counts["oldest"] or 0) >= max_wait):
+        raise Overloaded()
+    if category == "generation":
+        cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown')")
+        if cur.fetchone()["n"] >= value("PROVIDER_INFLIGHT_LIMIT"):
+            raise Overloaded()

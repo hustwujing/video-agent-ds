@@ -1417,6 +1417,7 @@ function renderMessageStatus(item) {
   const settled = failed || delivery === "finished";
   const text = {
     sending: "正在发送…",
+    waiting: "等待空位中，内容已保存在此浏览器",
     queued: "已收到，正在排队",
     running: item.stage || "导演已接手",
     finished: "处理完成",
@@ -1426,7 +1427,8 @@ function renderMessageStatus(item) {
   const clock = !settled && item.sentAt
     ? `<span class="message-status-clock">已等待 <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>
        ${delivery === "running" && item.stageAt ? `<span> · 本步骤 <span data-progress-since="${esc(item.stageAt)}">${fmtClock((Date.now() - item.stageAt) / 1000)}</span></span>` : ""}</span>` : "";
-  const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) : "";
+  const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) :
+    delivery === "waiting" ? B("cancelWaiting", "取消等待", "message-retry", item.requestId) : "";
   return `<div class="message-status${failed ? " failed" : ""}" role="status">
     ${settled ? "" : '<i class="spin" aria-hidden="true"></i>'}
     <span>${esc(text)}</span>${clock}${retry}</div>`;
@@ -2527,6 +2529,7 @@ async function createLiveTab(payload = {}) {
 }
 
 async function refreshConversationActivity() {
+  if (document.hidden) return;
   try {
     const rows = await BackendAdapter.listConversations();
     for (const row of rows) {
@@ -2817,6 +2820,12 @@ async function sendMessage(rawText, tab = activeTab()) {
   const requestId = uid();
   const item = {kind: "user", id: requestId, requestId, text: message, attachments,
                 uploads, sandboxHarness: S.sandboxHarness || null, sentAt: Date.now(), delivery: "sending"};
+  try {
+    const key = "xiaobai:pending:" + tab.id;
+    if (localStorage.getItem(key)) { showToast("请等待上一条消息提交完成"); return; }
+    localStorage.setItem(key, JSON.stringify(item));
+    localStorage.removeItem("xiaobai:draft:" + tab.id);
+  } catch { showToast("浏览器无法保存草稿，请释放存储空间后重试"); return; }
   tab.history.push(item);
   tab.inputText = "";
   tab.stagedUploads.splice(0);
@@ -2830,10 +2839,19 @@ async function sendMessage(rawText, tab = activeTab()) {
 }
 
 async function deliverMessage(tab, item) {
+  const generation = item.sendGeneration = (item.sendGeneration || 0) + 1;
+  item.waitCancelled = false;
+  try { localStorage.setItem("xiaobai:pending:" + tab.id, JSON.stringify(item)); } catch { /* existing draft remains */ }
   item.delivery = "sending";
   if (activeTab() === tab) renderChatStream();
   try {
-    const result = await BackendAdapter.sendPrompt(tab.id, item.text, item.uploads, item.requestId, item.sandboxHarness);
+    const result = await BackendAdapter.sendPrompt(tab.id, item.text, item.uploads, item.requestId, item.sandboxHarness, () => {
+      item.delivery = "waiting";
+      if (activeTab() === tab) renderChatStream();
+    }, () => !item.waitCancelled && item.sendGeneration === generation);
+    if (result.waiting_cancelled) return;
+    const key = "xiaobai:pending:" + tab.id;
+    if (JSON.parse(localStorage.getItem(key) || "null")?.requestId === item.requestId) localStorage.removeItem(key);
     if (!item.acknowledged) {
       Object.assign(item, {id: result.turn_id, delivery: "queued", queued: true, acknowledged: true});
     }
@@ -3013,8 +3031,21 @@ async function performAction(a, v = "") {
       if (S.modal === preview) renderLayer();
       return;
     }
+    case "cancelWaiting": {
+      const item = tab?.history.find(entry => entry.requestId === v && entry.delivery === "waiting");
+      if (item) {
+        item.waitCancelled = true;
+        item.delivery = "failed";
+        item.sendError = "已取消等待，内容保留，可重试";
+        localStorage.removeItem("xiaobai:pending:" + tab.id);
+        renderChatStream();
+      }
+      return;
+    }
     case "retryMessage": {
       const item = tab?.history.find((entry) => entry.requestId === v && entry.delivery === "failed");
+      const pending = JSON.parse(localStorage.getItem("xiaobai:pending:" + tab.id) || "null");
+      if (pending && pending.requestId !== item?.requestId) { showToast("请等待上一条消息提交完成"); return; }
       if (item) await deliverMessage(tab, item);
       return;
     }
@@ -3820,6 +3851,10 @@ function bindEvents() {
   studioDialog?.addEventListener("input", (e) => {
     if (e.target.id === "text") {
       S.inputText = e.target.value;
+      if (activeTab()) {
+        activeTab().inputText = S.inputText;
+        try { localStorage.setItem("xiaobai:draft:" + activeTab().id, S.inputText); } catch { /* input stays visible */ }
+      }
     } else if (e.target.id === "cat-search-input") {
       S.catalogQuery = e.target.value || "";
       const pos = e.target.selectionStart;
@@ -3933,6 +3968,13 @@ async function init() {
     const requested = new URLSearchParams(location.search).get("conversation");
     S.tabs = rows.map(row => createTab({id: row.id, title: row.title, runId: row.active_run_id,
                                        historyPending: true, readyDot: Number(row.media_seq) > 0}));
+    for (const tab of S.tabs) {
+      try {
+        tab.inputText = localStorage.getItem("xiaobai:draft:" + tab.id) || "";
+        const item = JSON.parse(localStorage.getItem("xiaobai:pending:" + tab.id) || "null");
+        if (item) { tab.history.push(item); void deliverMessage(tab, item); }
+      } catch { /* malformed local draft cannot prevent loading accepted tasks */ }
+    }
     hydrateHomepageProjects();
     if (S.tabs.length) await BackendAdapter.switchConversation(
       S.tabs.find(tab => tab.id === requested)?.id || S.tabs[0].id);
@@ -3941,7 +3983,11 @@ async function init() {
     BackendAdapter.listPresets().then(list => {
       if (Array.isArray(list) && list.length) S.presets = list;
     }).catch(() => {});
-    window.setInterval(refreshConversationActivity, S.browser.activity_poll_ms);
+    const refresh = async () => {
+      await refreshConversationActivity();
+      window.setTimeout(refresh, S.browser.activity_poll_ms * (1 + Math.random()));
+    };
+    window.setTimeout(refresh, S.browser.activity_poll_ms * (1 + Math.random()));
   } catch (error) {
     showToast(error.message);
   }

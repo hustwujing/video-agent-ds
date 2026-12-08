@@ -165,6 +165,8 @@ def submit(cid, lease, turn, kind, selected, args):
             if not approval or approval["status"] != "approved" or db.decode(approval["scope"]) != scope:
                 raise ValueError("生成需要用户确认当前版本和镜头范围")
             cur.execute("UPDATE approvals SET status='consumed' WHERE id=%s", (approval["id"],))
+        from .admission import check
+        check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
         jid = db.ident()
         cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,created_at) "
                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6))",
@@ -199,6 +201,15 @@ def claim(role=None, *, admission=None):
                     "ORDER BY j.next_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED", (owner_limit, sandbox_limit))
         job = cur.fetchone()
         if not job:
+            return None
+        cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM media_jobs WHERE id=%s",
+                    (configured("QUEUE_GENERATION_MAX_WAIT_SECONDS" if job["kind"] == "run_generation" else
+                                "QUEUE_EDITING_MAX_WAIT_SECONDS"), job["id"]))
+        if job["status"] == "queued" and cur.fetchone()["expired"]:
+            result = {"message": "任务排队超时，请重新提交"}
+            cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s",
+                        (db.encode(result), job["id"]))
+            publish(cur, job, "failed", result, [])
             return None
         if job["status"] == "queued":
             cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (job["owner_id"],))

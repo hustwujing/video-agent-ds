@@ -1,5 +1,7 @@
 # Video Agent DS
 
+等待室、有界队列及集群容量配置见 [deploy/CAPACITY.md](deploy/CAPACITY.md)。同类型服务使用完全相同的配置，根据集群总量和部署数自动计算相同本地阈值。
+
 Video Agent DS 是一个可自托管的视频创作工作台。用户在对话里提交创意、上传素材并确认生成方案。宿主机上的 DeepSeek Harness 负责沟通和调度，沙箱中的 DeepSeek、Claude Code 或 Codex 可以编写脚本、执行剪辑并交付文件。
 
 ## 架构

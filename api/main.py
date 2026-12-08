@@ -21,16 +21,40 @@ from api.auth import COOKIE, conversation, owner
 from api.observability import TraceMiddleware
 from api.studio import asset_filename, media_response, router as studio_router, valid_key
 from shared import accounts, db, sandbox_agents, transfers
+from shared.admission import Overloaded
+from shared.event_wakeup import broker
 from shared.documents import parse
 from shared.errors import Failure
 from shared.objects import ObjectStore, UPLOAD_URL_TTL, boss_public_origin
-from shared.runtime_config import validate, value as configured
+from shared.runtime_config import validate, value as configured, allocation
 from shared.settings import DATA, MAX_INPUT_FILES, ROOT
 
 validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 WEB = ROOT / "frontend"
 MAX_UPLOAD = configured("MAX_UPLOAD_BYTES")
+API_CAPACITY = allocation("CLUSTER_API_REQUEST_LIMIT", "API_INSTANCE_COUNT")
+API_RESERVED = allocation("CLUSTER_API_RESERVED_REQUESTS", "API_INSTANCE_COUNT")
+api_inflight = 0
+api_ordinary = 0
+
+
+@app.middleware("http")
+async def request_capacity(request, call_next):
+    global api_inflight, api_ordinary
+    path = request.url.path
+    priority = ("/cancel" in path or "/turns/" in path or "/events" in path
+                or (request.method in {"GET", "HEAD"} and any(part in path for part in ("/assets/", "/files", "/runs/"))))
+    if api_inflight >= API_CAPACITY or (not priority and api_ordinary >= API_CAPACITY - API_RESERVED):
+        return JSONResponse({"detail": "访问较多，请稍后重试", "waiting": True}, status_code=503,
+                            headers={"Retry-After": str(configured("QUEUE_RETRY_SECONDS"))})
+    api_inflight += 1
+    api_ordinary += int(not priority)
+    try:
+        return await call_next(request)
+    finally:
+        api_inflight -= 1
+        api_ordinary -= int(not priority)
 
 
 class Credentials(BaseModel):
@@ -87,6 +111,12 @@ async def headers(request, call_next):
 app.add_middleware(TraceMiddleware)
 
 
+@app.exception_handler(Overloaded)
+async def overloaded(request, error):
+    return JSONResponse({"detail": error.message, "waiting": True}, status_code=error.status,
+                        headers={"Retry-After": str(configured("QUEUE_RETRY_SECONDS")), "Cache-Control": "no-store"})
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_failure(request, error):
     status_names = {400: "invalid_input", 401: "not_authenticated", 403: "permission_denied",
@@ -125,8 +155,22 @@ def health():
 @app.get("/api/limits")
 def limits():
     return {"max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
+            "capacity": {"api_instances": configured("API_INSTANCE_COUNT"),
+                         "cluster_dialogue_limit": configured("QUEUE_DIALOGUE_LIMIT"),
+                         "local_dialogue_target": allocation("QUEUE_DIALOGUE_LIMIT", "API_INSTANCE_COUNT")},
             "browser": {key: configured("BROWSER_" + key.upper())
                         for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms")}}
+
+
+@app.get("/api/admission")
+def admission_status(response: Response):
+    # Public aggregate only; Nginx caches this for all waiting browsers.
+    response.headers["Cache-Control"] = "public, max-age=5"
+    with db.tx() as cur:
+        cur.execute("SELECT COUNT(*) AS n FROM turns WHERE status IN ('queued','running') "
+                    "AND source IN ('user','studio','copy')")
+        available = cur.fetchone()["n"] < configured("QUEUE_DIALOGUE_LIMIT")
+    return {"available": available, "retry_after": configured("QUEUE_RETRY_SECONDS")}
 
 
 def set_session_cookie(response, token):
@@ -251,20 +295,33 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         cursor = last
         expires = time.monotonic() + configured("EVENT_RECONNECT_SECONDS")
         next_heartbeat = 0
+        wake = broker.subscribe(cid)
+        recovery = 0
         # Reconnect periodically so an expired or revoked login cannot keep a stream open indefinitely.
-        while time.monotonic() < expires:
-            if await request.is_disconnected():
-                break
-            rows = await asyncio.to_thread(event_page, cid, uid, cursor)
-            for row in rows:
-                cursor = row["seq"]
-                yield f"id: {cursor}\ndata: {json.dumps(row, ensure_ascii=False)}\n\n"
-            if not rows:
+        try:
+            while time.monotonic() < expires:
+                if await request.is_disconnected():
+                    break
                 now = time.monotonic()
+                if wake.is_set() or now >= recovery:
+                    wake.clear()
+                    rows = await asyncio.to_thread(event_page, cid, uid, cursor)
+                    recovery = time.monotonic() + configured("EVENT_POLL_SECONDS")
+                    for row in rows:
+                        cursor = row["seq"]
+                        yield f"id: {cursor}\ndata: {json.dumps(row, ensure_ascii=False)}\n\n"
+                    if len(rows) == configured("EVENT_BATCH_SIZE"):
+                        recovery = 0
+                        continue
                 if now >= next_heartbeat:
                     next_heartbeat = now + configured("EVENT_HEARTBEAT_SECONDS")
                     yield "event: heartbeat\ndata: {}\n\n"
-                await asyncio.sleep(configured("EVENT_POLL_SECONDS"))
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout=max(.05, min(recovery, next_heartbeat, expires) - time.monotonic()))
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            broker.unsubscribe(cid, wake)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

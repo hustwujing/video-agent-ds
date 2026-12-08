@@ -224,6 +224,8 @@ def execute_job(job):
             manifest = prior | store.snapshot(workspace, portable=True, previous=prior)
             if job["kind"] == "run_generation":
                 pending = provider.pending_attempts(job)
+                if failure and failure.code == "provider_capacity" and not job.get("cancel_requested"):
+                    raise media.AwaitRemote("await_provider", configured("QUEUE_RETRY_SECONDS"), workspace=manifest)
                 collect_retry = bool(failure and failure.code == "artifact_collection_failed")
                 if pending.get("accepted") or (collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")):
                     raise media.AwaitRemote("recover_provider" if job.get("recovery_only") else "await_provider",
@@ -277,6 +279,9 @@ def execute_job(job):
             return
         except Exception as error:
             failure = from_exception(error)
+            if job["kind"] == "run_generation" and failure.code == "provider_capacity" and not job.get("cancel_requested"):
+                media.pause(job, configured("QUEUE_RETRY_SECONDS"), "await_provider")
+                return
             obs.capture("job.failure", "output", {"detail": str(error), "error": failure.public()})
             if job["kind"] == "agent_edit" and failure.phase in {"sandbox_collection", "storage_write"} and failure.retryable:
                 with db.tx() as cur:
@@ -331,14 +336,14 @@ def main():
     role = os.getenv("XIAOBAI_MEDIA_WORKER_ROLE", "editing")
     if role not in {"generation", "editing"}:
         raise ValueError("Invalid media worker role")
-    admission_slots = configured("MEDIA_ADMISSION_SLOTS")
-    poll_slots = configured("MEDIA_POLL_SLOTS")
+    from shared.runtime_config import media_slots
+    admission_slots, poll_slots = media_slots(role)
     stopping = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopping.set())
     obs.event("media.worker.ready", role=role, admission_slots=admission_slots, poll_slots=poll_slots)
-    with (ThreadPoolExecutor(max_workers=admission_slots) as admission,
-          ThreadPoolExecutor(max_workers=poll_slots) as poll,
+    with (ThreadPoolExecutor(max_workers=max(1, admission_slots)) as admission,
+          ThreadPoolExecutor(max_workers=max(1, poll_slots)) as poll,
           ThreadPoolExecutor(max_workers=1) as cleaner):
         starting, observing, cleaning = set(), set(), set()
         next_cleanup = 0.0

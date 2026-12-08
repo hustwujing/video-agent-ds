@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS turns (
   sequence_id BIGINT NOT NULL AUTO_INCREMENT UNIQUE,
   status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),
   trace_id CHAR(32), cancel_requested DATETIME(6),
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
   KEY ix_turn_queue (status, sequence_id), KEY ix_turn_conversation (conversation_id, sequence_id)
 ) ENGINE=InnoDB;
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
         error_code VARCHAR(80), updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
             ON UPDATE CURRENT_TIMESTAMP(6),
         receipt JSON,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
         PRIMARY KEY (job_id, request_key)
     ) ENGINE=InnoDB;
 
@@ -108,3 +110,7 @@ CREATE TABLE IF NOT EXISTS media_admission (
   resource VARCHAR(24) PRIMARY KEY
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO media_admission(resource) VALUES ('sandbox');
+
+CREATE TABLE IF NOT EXISTS owner_dispatch (
+  owner_id CHAR(32) PRIMARY KEY, last_started DATETIME(6) NOT NULL
+) ENGINE=InnoDB;
