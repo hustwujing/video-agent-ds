@@ -15,6 +15,7 @@ def publish(output):
     for asset in ASSETS:
         target=output/asset
         target.parent.mkdir(parents=True,exist_ok=True,mode=0o755)
+        target.parent.chmod(0o755)
         shutil.copyfile(source/asset,target)
         target.chmod(0o644)
     print(f'Published {len(ASSETS)} frontend assets to {output}; set XIAOBAI_INGRESS_FRONTEND_ROOT and render/reload Nginx')

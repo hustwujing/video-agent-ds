@@ -21,7 +21,11 @@ def main():
         assert client.get('/api/conversations').status_code==503
         assert client.get('/healthz').status_code==503
     with tempfile.TemporaryDirectory(prefix='frontend-ingress-') as temp:
-        root=Path(temp); publish(root/'frontend')
+        root=Path(temp)
+        old_mask=os.umask(0o077)
+        try: publish(root/'frontend')
+        finally: os.umask(old_mask)
+        assert (root/'frontend/vendor').stat().st_mode & 0o777 == 0o755
         with socket.socket() as reserved:
             reserved.bind(('127.0.0.1',0)); port=reserved.getsockname()[1]
         with socket.socket() as reserved:
