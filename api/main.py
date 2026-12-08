@@ -76,6 +76,10 @@ class SSEStream(StreamingResponse):
 async def request_capacity(request, call_next):
     global api_inflight, api_ordinary
     path = request.url.path
+    # Frontend files must remain available while API requests are overloaded.
+    # /healthz performs SQL and therefore retains the ordinary request budget.
+    if not path.startswith('/api/') and path != '/healthz':
+        return await call_next(request)
     priority = ("/cancel" in path or "/turns/" in path or "/events" in path
                 or (request.method in {"GET", "HEAD"} and any(part in path for part in ("/assets/", "/files", "/runs/"))))
     if api_inflight >= API_CAPACITY or (not priority and api_ordinary >= API_CAPACITY - API_RESERVED):

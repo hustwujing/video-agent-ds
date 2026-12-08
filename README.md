@@ -4,6 +4,8 @@
 
 全部数值控制项的含义、默认值、单位、合法范围和作用域见 [完整配置参考](deploy/CONFIGURATION.md)；服务地址、模型、凭证及配置加载顺序见 [服务配置](deploy/SERVICE_CONFIGURATION.md)。表中是代码默认值，线上环境文件可覆盖，修改后须重启相应服务；入口配置需重新生成并重载 Nginx。
 
+首页、登录页、CSS 和 JavaScript 由 Nginx 直接读取不可变静态目录，不依赖 API 可用性，也不占 API 业务额度。前端修改后先用 `PYTHONPATH=. .venv/bin/python scripts/publish_frontend.py --output /绝对路径/新版本目录` 发布，再更新 `XIAOBAI_INGRESS_FRONTEND_ROOT`，重新生成并检查、重载 Nginx。发布步骤见 [服务配置](deploy/SERVICE_CONFIGURATION.md)，避免 API 部署期间页面只剩内嵌背景图。
+
 ## 导演 Worker、Harness 与对话并发
 
 所有同类型服务配置必须相同，不配置实例编号。三项独立预算为：

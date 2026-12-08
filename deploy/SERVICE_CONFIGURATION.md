@@ -18,8 +18,11 @@
 | `XIAOBAI_DIAGNOSTIC_STDERR` | 未设 | `1` 将诊断记录输出到 stderr，主要用于受控排障和子进程采集。 |
 | `XIAOBAI_INGRESS_CACHE_ROOT` | `/var/lib/nginx/xiaobai` | Nginx 准入状态缓存目录；必须可由 Nginx 用户写入，空间充足；同盘创建临时缓存文件。 |
 | `XIAOBAI_INGRESS_WAITING_ROOT` | `/var/lib/nginx/xiaobai-static` | Nginx 等待页和 waiting.js 的目录；须允许 Nginx 读取。 |
+| `XIAOBAI_INGRESS_FRONTEND_ROOT` | `/var/lib/nginx/xiaobai-frontend` | 已完整发布的前端静态目录；由 Nginx 直接提供首页、登录页、CSS 和 JavaScript，不依赖 API 是否可用。必须可由 Nginx 用户读取。 |
 
 入口路径设置由 `scripts/render_ingress.py` 读取。变更后重新生成 Nginx 配置并复制 waiting.html、waiting.js 到等待页目录，执行 `nginx -t` 后重载；单独改环境文件不会自动重载 Nginx。
+
+前端发布先运行 `PYTHONPATH=. .venv/bin/python scripts/publish_frontend.py --output /绝对路径/新版本目录`，再把 XIAOBAI_INGRESS_FRONTEND_ROOT 指向该完整目录，重新生成并重载 Nginx。发布器拒绝覆盖已有目录，避免正在访问的页面读到半份 HTML、CSS 或脚本。静态文件保留 CSP、安全头和 no-cache 响应头；BOSS 公共 origin 由渲染器从同一环境配置生成。API 内置的静态文件路由也不占业务请求容量，便于本地运行。
 
 ## MySQL 与 Redis
 
