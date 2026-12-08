@@ -20,6 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from api.auth import COOKIE, conversation, owner, live_owner
 from shared import live_state
 from redis.exceptions import RedisError
+from shared.sse_limit import Limiter as SSELimiter, Rejected as SSERejected
 from api.observability import TraceMiddleware
 from api.studio import asset_filename, media_response, router as studio_router, valid_key
 from shared import accounts, db, sandbox_agents, transfers
@@ -39,6 +40,36 @@ API_CAPACITY = allocation("CLUSTER_API_REQUEST_LIMIT", "API_INSTANCE_COUNT")
 API_RESERVED = allocation("CLUSTER_API_RESERVED_REQUESTS", "API_INSTANCE_COUNT")
 api_inflight = 0
 api_ordinary = 0
+sse_limiter = SSELimiter()
+
+
+class SSEStream(StreamingResponse):
+    def __init__(self, content, lease, cid, wake, lost):
+        super().__init__(content, media_type='text/event-stream',
+                         headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
+        self.lease,self.cid,self.wake,self.lost=lease,cid,wake,lost
+
+    async def __call__(self, scope, receive, send):
+        async def renew():
+            while True:
+                await asyncio.sleep(configured('SSE_RENEW_SECONDS'))
+                if not await asyncio.to_thread(self.lease.renew):
+                    self.lost.set(); self.wake.set()
+                    return
+        task=asyncio.create_task(renew())
+        try:
+            # Bound the complete response lifetime, including a stalled sender.
+            async with asyncio.timeout(configured('EVENT_RECONNECT_SECONDS')+configured('EVENT_HEARTBEAT_SECONDS')):
+                await super().__call__(scope,receive,send)
+        except TimeoutError:
+            pass
+        finally:
+            task.cancel()
+            try: await task
+            except asyncio.CancelledError: pass
+            finally:
+                broker.unsubscribe(self.cid,self.wake)
+                await asyncio.shield(asyncio.to_thread(self.lease.close))
 
 
 @app.middleware("http")
@@ -123,10 +154,12 @@ async def overloaded(request, error):
 async def http_failure(request, error):
     status_names = {400: "invalid_input", 401: "not_authenticated", 403: "permission_denied",
                     404: "not_found", 409: "state_conflict", 413: "payload_too_large",
-                    405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input"}
+                    405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input",
+                    429: "too_many_requests", 503: "overloaded"}
     detail = error.detail if isinstance(error.detail, str) else "请求失败"
     guidance = {401: "登录后重试", 403: "从当前 Studio 页面重新操作", 404: "检查文件或对话是否仍存在",
-                409: "刷新页面后确认当前状态", 413: "缩小文件或请求大小后重试", 416: "重新打开文件或从头下载"}
+                409: "刷新页面后确认当前状态", 413: "缩小文件或请求大小后重试", 416: "重新打开文件或从头下载",
+                429: "按 Retry-After 稍后重试", 503: "按 Retry-After 稍后重试"}
     failure = Failure(status_names.get(error.status_code, "request_failed"), detail,
                       "authorization" if error.status_code in {401, 403} else "input_validation",
                       guidance.get(error.status_code, "检查当前操作和请求参数"))
@@ -161,7 +194,7 @@ def limits():
                          "cluster_dialogue_limit": configured("QUEUE_DIALOGUE_LIMIT"),
                          "local_dialogue_target": allocation("QUEUE_DIALOGUE_LIMIT", "API_INSTANCE_COUNT")},
             "browser": {key: configured("BROWSER_" + key.upper())
-                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms", "queue_poll_ms", "idle_poll_ms")}}
+                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms", "queue_poll_ms", "idle_poll_ms", "sse_retry_ms", "sse_retry_max_ms", "sse_reconnect_ms")}}
 
 
 @app.get("/api/admission")
@@ -332,11 +365,20 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         last = max(after, 0, int(request.headers.get("last-event-id", "0")))
     except ValueError:
         raise HTTPException(400, "事件游标无效") from None
+    # Verify ownership before applying a conversation quota, so a foreign account
+    # cannot occupy its slots or infer whether another user's stream is open.
+    await asyncio.to_thread(activity_snapshot,cid,uid)
+    try:
+        lease=await asyncio.to_thread(sse_limiter.acquire,uid,cid)
+    except SSERejected as error:
+        raise HTTPException(error.status,error.message,headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))}) from None
     wake = broker.subscribe(cid)
+    lost = asyncio.Event()
     try:
         initial = await asyncio.to_thread(event_page, cid, uid, last)
     except BaseException:
         broker.unsubscribe(cid, wake)
+        await asyncio.shield(asyncio.to_thread(lease.close))
         raise
 
     async def stream():
@@ -348,8 +390,11 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         # Reconnect periodically so an expired or revoked login cannot keep a stream open indefinitely.
         try:
             while time.monotonic() < expires:
+                if lost.is_set():
+                    yield 'event: retry_later\ndata: '+json.dumps({'retry_after':configured('SSE_RETRY_SECONDS')})+'\n\n'
+                    return
                 if await request.is_disconnected():
-                    break
+                    return
                 now = time.monotonic()
                 if wake.is_set() or now >= recovery:
                     wake.clear()
@@ -382,11 +427,11 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
                     await asyncio.wait_for(wake.wait(), timeout=max(.05, min(recovery, next_heartbeat, expires) - time.monotonic()))
                 except asyncio.TimeoutError:
                     pass
+            yield 'event: reconnect\ndata: '+json.dumps({'retry_after_ms':configured('BROWSER_SSE_RECONNECT_MS')})+'\n\n'
         finally:
             broker.unsubscribe(cid, wake)
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return SSEStream(stream(),lease,cid,wake,lost)
 
 
 @app.post("/api/conversations/{cid}/approvals/{approval_id}/{decision}")

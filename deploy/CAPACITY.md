@@ -39,7 +39,21 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 `/api/limits` 返回当前 API 的部署数、集群队列上限与本地参考份额。
 共享队列采用全局上限；本地参考份额不额外限制共享队列，避免空闲实例浪费容量。
 
-## 升级与验证
+## SSE 独立限额
+
+`CLUSTER_SSE_CONNECTION_LIMIT` 默认 32，是所有 API 实例共用的 Redis 原子连接预算；每个 API 进程还按 API_INSTANCE_COUNT 均分本地额度，每个 Nginx 按 INGRESS_INSTANCE_COUNT 均分整个 SSE 请求生命周期的额度。这组名额独立于短 API 请求的 64 个处理额度，普通查询、取消和下载不占 SSE 名额。
+
+`SSE_OWNER_CONNECTION_LIMIT=2`、`SSE_CONVERSATION_CONNECTION_LIMIT=1` 分别限制账号和对话的跨实例连接数。先验证身份及对话归属，再领取名额。个人／对话满返回 429，集群／本地满或状态服务不可用返回 503，均带 SSE_RETRY_SECONDS（默认 30 秒）控制的 Retry-After。
+
+连接使用 Redis 服务端时间计时，SSE_LEASE_SECONDS（默认 45 秒）后过期，SSE_RENEW_SECONDS（默认 10 秒）独立续租。正常关闭、客户端断开或初始化失败都释放名额；实例退出或 Redis 通信失败时，遗留名额在最后续租后最多一个租约周期回收。续租失败的流停止继续查询与推送，旧租约不能续活，也不能释放替代连接。Redis 不可用时拒绝建立新 SSE。
+
+入口另设 CLUSTER_SSE_CONNECT_RPS（默认 10 次/秒）和 SSE_CONNECT_IP_RPS（默认每入口每 IP 2 次/秒），使用入口公共突发额度。速率保护的是鉴权和初始查询，连接数保护的是长连接生命周期。Nginx 独立限额测试已验证 SSE 满额不占普通／取消接口的额度，但这不代表所有接口已有足够的流量保护。
+
+异常重连从 BROWSER_SSE_RETRY_MS（默认 30 秒）指数退避，基准最大 BROWSER_SSE_RETRY_MAX_MS（默认 120 秒），最后加 0–100% 抖动；原生 EventSource 自动重连会被关闭。正常到期轮换使用 BROWSER_SSE_RECONNECT_MS（默认 1 秒）短延迟重新验证登录。完整响应在 EVENT_RECONNECT_SECONDS 加 EVENT_HEARTBEAT_SECONDS 内结束，覆盖慢接收方阻塞发送的情况。
+
+连接名额与短请求额度、数据库连接数不是同一指标。默认值为保守起步值，整体吞吐仍需混合负载压测。变更入口参数后重新生成 Nginx 配置并重载，变更 API 参数后重启 API，浏览器参数刷新页面后生效。
+
+## 升级与验证步骤
 
 导演共享进程及会话生命周期见 `deploy/DSH_CONCURRENCY.md`。`DSH_SUPERVISOR_SECONDS`、`DSH_RESTART_MAX_SECONDS`、`DSH_SESSION_CLOSE_SECONDS` 分别控制存活检查、最大重启退避和单会话释放超时。
 

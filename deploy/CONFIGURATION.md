@@ -22,6 +22,17 @@
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
+| `CLUSTER_SSE_CONNECTION_LIMIT` | 32 | 1～100000 | 集群共享硬限制 | 集群 SSE 长连接总上限，由 Redis 原子租约统一计数；API 和 Nginx 还按各自部署数均分本地连接上限。 |
+| `SSE_OWNER_CONNECTION_LIMIT` | 2 | 1～100 | 跨实例账号额度 | 同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。 |
+| `SSE_CONVERSATION_CONNECTION_LIMIT` | 1 | 1～100 | 跨实例对话额度 | 同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。 |
+| `SSE_LEASE_SECONDS` | 45 | 3～300 | 每条 SSE 租约 | SSE 连接租约秒数；实例崩溃后最迟等到最后一次续租的此期限回收名额。 |
+| `SSE_RENEW_SECONDS` | 10 | 1～60 | 每条 SSE 租约 | 每条 SSE 独立续租间隔秒数；必须小于租约的一半；续租失败结束流，不无配额继续推送。 |
+| `SSE_RETRY_SECONDS` | 30 | 5～300 | SSE 拒绝响应 | SSE 配额不足或不可用时的 Retry-After 秒数；与普通提交的 QUEUE_RETRY_SECONDS 分开。 |
+| `CLUSTER_SSE_CONNECT_RPS` | 10 | 1～10000 | 集群配置／按部署数计算 | 集群 SSE 新建连接的每秒速率预算，按 Nginx 入口数均分，保护握手鉴权和初始查询。 |
+| `SSE_CONNECT_IP_RPS` | 2 | 1～100 | 每入口每来源 IP | 每个 Nginx 入口上单来源 IP 建立 SSE 的每秒速率，允许入口公共突发额度。 |
+| `BROWSER_SSE_RETRY_MS` | 30000 | 1000～300000 | 浏览器页面 | SSE 异常或拒绝后的首次退避基准毫秒数；连续失败翻倍，最后再加 0–100% 抖动。 |
+| `BROWSER_SSE_RETRY_MAX_MS` | 120000 | 1000～600000 | 浏览器页面 | SSE 异常退避基准的最大毫秒数；抖动后实际间隔最多为此值的两倍；连接成功后重置失败计数。 |
+| `BROWSER_SSE_RECONNECT_MS` | 1000 | 500～10000 | 浏览器页面 | 正常连接到期轮换时的短重连基准毫秒数；与异常退避区分，避免正常轮换丢失长时间进度。 |
 | `LIVE_CACHE_SECONDS` | 300 | 5～3600 | 共享 Redis 缓存 | 会话活动状态的 Redis 缓存最长有效秒数；事件提交后立即失效，不等待 TTL。 |
 | `LIVE_AUTH_CACHE_SECONDS` | 300 | 5～3600 | 共享 Redis 缓存 | 轻量状态接口的登录缓存秒数；不超过真实会话有效期；退出登录撤销，数据库外部直接删除存在该时长的延迟。 |
 | `LIVE_CACHE_LOCK_SECONDS` | 15 | 1～120 | 共享 Redis 缓存 | 冷状态快照的 Redis 分布式锁秒数；并发请求遇锁退避，不同时回查 MySQL。 |
@@ -159,5 +170,7 @@ service=dsh-worker source shared/configure.sh
 ```
 
 租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数不能小于启用的导演 Worker 数。所有配置的合法范围都在启动时校验。
+
+SSE 租约须大于两倍续租间隔；浏览器异常退避基准须覆盖 SSE Retry-After，最大退避须覆盖基准；SSE 连接预算不能小于 API 或入口部署数。SSE 名额与 API 请求处理额度独立。
 
 本文由 `PYTHONPATH=. .venv/bin/python scripts/render_config_reference.py` 输出。服务地址、模型选择及凭证等非数值配置见 [SERVICE_CONFIGURATION.md](SERVICE_CONFIGURATION.md)。

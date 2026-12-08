@@ -24,6 +24,9 @@ const {chromium} = require('playwright');
         json={running:phase==='running',queued:phase==='queued',cursor:{idle:0,queued:1,running:2,done:4}[phase]};
       } else if (url.pathname.endsWith('/events')) {
         streams++;
+        if (streams===1) return route.fulfill({status:503,json:{detail:'SSE busy'}});
+        if (streams===2) return route.fulfill({contentType:'text/event-stream',body:
+          'event: reconnect\ndata: {"retry_after_ms":1000}\n\n'});
         phase='done';
         return route.fulfill({contentType:'text/event-stream',body:
           `id: 3\ndata: ${JSON.stringify(answer)}\n\nid: 4\ndata: ${JSON.stringify(finished)}\n\nevent: activity\ndata: {"running":false,"queued":false,"cursor":4}\n\n`});
@@ -41,12 +44,21 @@ const {chromium} = require('playwright');
     assert.equal(streams,0,'queued task opened SSE');
     phase='running';
     await page.evaluate(()=>connectLiveSse());
+    await page.waitForFunction(()=>activeTab()?.sseRetryAt>Date.now() && !S.eventSource);
+    assert.equal(streams,1,'rejected stream immediately retried');
+    await page.evaluate(()=>{connectLiveSse();connectLiveSse();});
+    await page.waitForTimeout(100);
+    assert.equal(streams,1,'manual watcher restart bypassed backoff');
+    await page.evaluate(()=>{activeTab().sseRetryAt=0;connectLiveSse();});
+    await page.waitForFunction(()=>activeTab()?.sseRetryAt>Date.now() && !S.eventSource && activeTab().sseFailures===0);
+    assert.equal(streams,2,'normal rotation did not close the stream');
+    await page.evaluate(()=>{activeTab().sseRetryAt=0;connectLiveSse();});
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !S.eventSource);
-    assert.equal(streams,1,'running task should open exactly one stream');
+    assert.equal(streams,3,'running task did not reconnect after backoff');
     assert(await page.evaluate(()=>activeTab().history.some(item=>item.text==='final delivery')));
     await page.reload();
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !activeTab().historyPending);
-    assert.equal(streams,1,'refresh of completed task opened SSE');
+    assert.equal(streams,3,'refresh of completed task opened SSE');
     await page.evaluate(()=>document.querySelector('#studio').close());
     assert(await page.evaluate(()=>!S.eventSource));
     assert.deepEqual(errors,[]);

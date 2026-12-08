@@ -3,6 +3,17 @@ from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
 API_INSTANCE_COUNT|集群 API 进程总数；用于均分 API 请求额度，按进程计，不按主机计。
+CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 Redis 原子租约统一计数；API 和 Nginx 还按各自部署数均分本地连接上限。
+SSE_OWNER_CONNECTION_LIMIT|同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。
+SSE_CONVERSATION_CONNECTION_LIMIT|同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。
+SSE_LEASE_SECONDS|SSE 连接租约秒数；实例崩溃后最迟等到最后一次续租的此期限回收名额。
+SSE_RENEW_SECONDS|每条 SSE 独立续租间隔秒数；必须小于租约的一半；续租失败结束流，不无配额继续推送。
+SSE_RETRY_SECONDS|SSE 配额不足或不可用时的 Retry-After 秒数；与普通提交的 QUEUE_RETRY_SECONDS 分开。
+CLUSTER_SSE_CONNECT_RPS|集群 SSE 新建连接的每秒速率预算，按 Nginx 入口数均分，保护握手鉴权和初始查询。
+SSE_CONNECT_IP_RPS|每个 Nginx 入口上单来源 IP 建立 SSE 的每秒速率，允许入口公共突发额度。
+BROWSER_SSE_RETRY_MS|SSE 异常或拒绝后的首次退避基准毫秒数；连续失败翻倍，最后再加 0–100% 抖动。
+BROWSER_SSE_RETRY_MAX_MS|SSE 异常退避基准的最大毫秒数；抖动后实际间隔最多为此值的两倍；连接成功后重置失败计数。
+BROWSER_SSE_RECONNECT_MS|正常连接到期轮换时的短重连基准毫秒数；与异常退避区分，避免正常轮换丢失长时间进度。
 INGRESS_INSTANCE_COUNT|集群 Nginx 入口实例总数；用于均分入口速率和突发额度。
 DSH_WORKER_COUNT|集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。
 EDIT_WORKER_COUNT|集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。
@@ -118,6 +129,12 @@ DESCRIPTIONS=dict(line.split('|',1) for line in TEXT.strip().splitlines())
 
 def scope(name, group):
     specific={
+        'SSE_OWNER_CONNECTION_LIMIT':'跨实例账号额度',
+        'SSE_CONVERSATION_CONNECTION_LIMIT':'跨实例对话额度',
+        'SSE_LEASE_SECONDS':'每条 SSE 租约',
+        'SSE_RENEW_SECONDS':'每条 SSE 租约',
+        'SSE_RETRY_SECONDS':'SSE 拒绝响应',
+        'SSE_CONNECT_IP_RPS':'每入口每来源 IP',
         'LOGIN_SESSION_SECONDS':'每个登录会话',
         'MAX_INPUT_FILES':'每条消息／每次剪辑请求',
         'MAX_MESSAGE_CHARS':'每条消息',
@@ -136,7 +153,7 @@ def scope(name, group):
     if name in specific: return specific[name]
     if name.startswith('DSH_PROXY_'): return '单个导演模型 HTTP 请求'
     if name.startswith('REDIS_WAKE_'): return 'Redis 唤醒通道／Worker 通知连接'
-    if name in {'QUEUE_DIALOGUE_LIMIT','QUEUE_GENERATION_LIMIT','QUEUE_EDITING_LIMIT','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','SANDBOX_CAPACITY'}:
+    if name in {'CLUSTER_SSE_CONNECTION_LIMIT','QUEUE_DIALOGUE_LIMIT','QUEUE_GENERATION_LIMIT','QUEUE_EDITING_LIMIT','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','SANDBOX_CAPACITY'}:
         return '集群共享硬限制'
     if name in {'QUEUE_OWNER_LIMIT','MEDIA_OWNER_CONCURRENCY'}: return '跨实例账号额度'
     if name.startswith('CLUSTER_') or group=='Deployment': return '集群配置／按部署数计算'
@@ -174,6 +191,7 @@ def render():
             '.venv/bin/python -m shared.runtime_config --get DSH_WORKER_COUNT CLUSTER_DSH_HARNESS_COUNT CLUSTER_DIRECTOR_CONCURRENCY',
             '```','',
             '租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数不能小于启用的导演 Worker 数。所有配置的合法范围都在启动时校验。',
+            '', 'SSE 租约须大于两倍续租间隔；浏览器异常退避基准须覆盖 SSE Retry-After，最大退避须覆盖基准；SSE 连接预算不能小于 API 或入口部署数。SSE 名额与 API 请求处理额度独立。',
             '', '本文由 `PYTHONPATH=. .venv/bin/python scripts/render_config_reference.py` 输出。服务地址、模型选择及凭证等非数值配置见 [SERVICE_CONFIGURATION.md](SERVICE_CONFIGURATION.md)。', '']
     return '\n'.join(out)
 

@@ -6,6 +6,11 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_sse_lease_and_backoff_validation(self):
+        with patch.dict('os.environ',{'XIAOBAI_SSE_LEASE_SECONDS':'20','XIAOBAI_SSE_RENEW_SECONDS':'10'}):
+            with self.assertRaises(ValueError): validate()
+        with patch.dict('os.environ',{'XIAOBAI_SSE_RETRY_SECONDS':'60','XIAOBAI_BROWSER_SSE_RETRY_MS':'30000'}):
+            with self.assertRaises(ValueError): validate()
     def test_harness_count_must_cover_workers(self):
         with patch.dict('os.environ', {'XIAOBAI_DSH_WORKER_COUNT':'4','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'3'}):
             with self.assertRaises(ValueError): validate()

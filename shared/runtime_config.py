@@ -14,6 +14,17 @@ GROUPS = {
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
     ),
     "API and browser": (
+        ("CLUSTER_SSE_CONNECTION_LIMIT", 32, 1, 100000, "Cluster-wide SSE connection leases"),
+        ("SSE_OWNER_CONNECTION_LIMIT", 2, 1, 100, "SSE connections per account across API instances"),
+        ("SSE_CONVERSATION_CONNECTION_LIMIT", 1, 1, 100, "SSE connections per conversation across API instances"),
+        ("SSE_LEASE_SECONDS", 45, 3, 300, "SSE connection lease lifetime"),
+        ("SSE_RENEW_SECONDS", 10, 1, 60, "SSE connection lease renewal interval"),
+        ("SSE_RETRY_SECONDS", 30, 5, 300, "Retry-After for SSE admission rejection"),
+        ("CLUSTER_SSE_CONNECT_RPS", 10, 1, 10000, "SSE handshake requests per second across ingress instances"),
+        ("SSE_CONNECT_IP_RPS", 2, 1, 100, "SSE handshake requests per IP per ingress"),
+        ("BROWSER_SSE_RETRY_MS", 30000, 1000, 300000, "SSE reconnect backoff base milliseconds"),
+        ("BROWSER_SSE_RETRY_MAX_MS", 120000, 1000, 600000, "Maximum SSE reconnect backoff before jitter"),
+        ("BROWSER_SSE_RECONNECT_MS", 1000, 500, 10000, "Normal SSE rotation reconnect delay before jitter"),
         ("LIVE_CACHE_SECONDS", 300, 5, 3600, "Activity cache expiry; commits invalidate immediately"),
         ("LIVE_AUTH_CACHE_SECONDS", 300, 5, 3600, "Lightweight activity authentication cache lifetime"),
         ("LIVE_CACHE_LOCK_SECONDS", 15, 1, 120, "Distributed activity snapshot lock lifetime"),
@@ -181,6 +192,14 @@ def validate():
         raise ValueError("Reserved API capacity must not exceed cluster request capacity")
     if value('DSH_WORKER_COUNT') > value('CLUSTER_DSH_HARNESS_COUNT'):
         raise ValueError('Cluster Harness count must be at least the director worker deployment count')
+    if value('SSE_RENEW_SECONDS')*2>=value('SSE_LEASE_SECONDS'):
+        raise ValueError('SSE lease must exceed twice the renewal interval')
+    if value('BROWSER_SSE_RETRY_MS')>value('BROWSER_SSE_RETRY_MAX_MS'):
+        raise ValueError('SSE retry maximum must cover its base interval')
+    if value('BROWSER_SSE_RETRY_MS')<value('SSE_RETRY_SECONDS')*1000:
+        raise ValueError('Browser SSE backoff must cover server Retry-After')
+    if value('CLUSTER_SSE_CONNECTION_LIMIT')<max(value('API_INSTANCE_COUNT'),value('INGRESS_INSTANCE_COUNT')):
+        raise ValueError('SSE connection budget must cover API and ingress deployment counts')
 
 
 def main():

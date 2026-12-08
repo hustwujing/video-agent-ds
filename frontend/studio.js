@@ -2193,7 +2193,8 @@ function connectLiveSse() {
       renderHeaderBar();
       if (state.cursor > tab.cursor) await syncLiveHistory(tab);
       if (!current() || document.hidden) return;
-      if (state.running) openLiveSse();
+      if (state.running && Date.now() >= (tab.sseRetryAt || 0)) openLiveSse();
+      if (state.running && !S.eventSource) delay = Math.max(1000,(tab.sseRetryAt || Date.now())-Date.now());
       if (state.queued) delay = S.browser.queue_poll_ms || 15000;
     } catch (error) {
       if (current()) { tab.liveStatusOk = false; renderHeaderBar(); }
@@ -2240,6 +2241,7 @@ function openLiveSse() {
     if (source !== S.eventSource) return;
     tab.lastSyncedAt = Date.now();
     S.sseConnected = true;
+    tab.sseFailures = 0;
     renderHeaderBar();
   };
   source.addEventListener("heartbeat", () => {
@@ -2260,8 +2262,25 @@ function openLiveSse() {
   source.onerror = () => {
     if (source !== S.eventSource) return;
     tab.liveStatusOk = false;
+    tab.sseFailures = Math.min(10,(tab.sseFailures || 0)+1);
+    const base = S.browser.sse_retry_ms || 30000, maximum = S.browser.sse_retry_max_ms || 120000;
+    tab.sseRetryAt = Date.now()+Math.min(maximum,base*2**(tab.sseFailures-1));
     closeLiveSse();
+    connectLiveSse();
   };
+  source.addEventListener('retry_later',({data}) => {
+    if (source !== S.eventSource) return;
+    const delay=Math.max(S.browser.sse_retry_ms || 30000,JSON.parse(data).retry_after*1000);
+    tab.sseRetryAt=Date.now()+delay;
+    closeLiveSse();
+    connectLiveSse();
+  });
+  source.addEventListener('reconnect',({data}) => {
+    if (source !== S.eventSource) return;
+    tab.sseRetryAt=Date.now()+JSON.parse(data).retry_after_ms;
+    closeLiveSse();
+    connectLiveSse();
+  });
   source.addEventListener("activity", ({data}) => {
     if (source !== S.eventSource) return;
     const state = JSON.parse(data);
