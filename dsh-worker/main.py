@@ -5,18 +5,20 @@ import shutil
 import sys
 import tempfile
 import time
+import signal
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event, Thread
 
 from mcp import Bridge, Handler
-from runtime import Runtime
+from shared_runtime import Group
 from tools import Tools
 
 from shared import db, telemetry as obs, turns
 from shared.errors import Cancelled, Failure, OperationError, from_exception
 from shared.lease import heartbeat
-from shared.runtime_config import validate, value as configured
+from shared.runtime_config import validate, value as configured, allocation
 from shared.turn_ready import Waiter
 from shared.objects import ObjectStore
 from shared.settings import DATA, setting
@@ -147,7 +149,7 @@ def execute_turn(runtime, bridge, conversation, turn):
                     obs.event("dsh.run.start", session_id=sid)
                     result = session.run(request, on_notification=adapt_events(conversation, turn, check))
                     obs.event("dsh.run.end", finish_reason=result.finish_reason)
-                    # SDK idle can precede the native log flush. Shutdown drains it before we upload.
+                    # Release only this native session; disposal drains its log.
                     runtime.stop()
                     check()
                     if result.finish_reason not in {"success", "end_turn", "completed"}:
@@ -177,7 +179,6 @@ def execute_turn(runtime, bridge, conversation, turn):
             obs.event("turn.end", level=logging.WARNING, status=status, error_code=failure.code,
                       error_type=type(error).__name__)
         finally:
-            bridge.active = None
             runtime.close()
             obs.event("turn.cleanup.end")
 
@@ -204,23 +205,34 @@ def main():
     runtime_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=runtime_root) as temp:
         address = str(Path(temp) / "mcp.sock")
-        runtime = Runtime(Path(temp), address)
         with Bridge(address, Handler) as bridge:
+            runtime = Group(Path(temp), address)
+            runtime.start_supervisor()
             wakeups = Waiter()
+            stopping = Event()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, lambda *_: stopping.set())
+            capacity = allocation('CLUSTER_DIRECTOR_CONCURRENCY', 'DSH_WORKER_COUNT')
+            executor = ThreadPoolExecutor(max_workers=max(1, capacity))
+            active = set()
             try:
-                while True:
+                while not stopping.is_set():
                     try:
-                        # A failed close must complete before this worker accepts another turn.
-                        runtime.close()
-                        claim = turns.claim()
-                        if claim:
-                            execute(runtime, bridge, *claim)
-                            continue
+                        for future in tuple(active):
+                            if future.done():
+                                active.remove(future)
+                                future.result()
+                        if len(active) < capacity and runtime.available():
+                            claim = turns.claim()
+                            if claim:
+                                active.add(executor.submit(execute, runtime.turn(claim[0]), bridge, *claim))
+                                continue
                     except Exception as error:
                         log.warning("DSH queue unavailable: %s", type(error).__name__)
                     wakeups.wait()
             finally:
                 wakeups.close()
+                executor.shutdown(wait=True)
                 runtime.close()
 
 

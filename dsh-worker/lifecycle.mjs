@@ -1,0 +1,122 @@
+// Application extension pinned to deepseek-harness-sdk/runtime 0.2.1rc2.
+// All transport remains private to the owning Python worker.
+import net from 'node:net';
+import {readFile} from 'node:fs/promises';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {HarnessSdkJsonRpcServer} from 'file:///snapshot/node/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js';
+
+export const name = 'xiaobai-session-lifecycle';
+export const inject = ['agents', 'tools'];
+const patched = Symbol.for('xiaobai.lifecycle.v1');
+const requestSession = new AsyncLocalStorage();
+
+function rpc(socketPath, request, signal) {
+  return new Promise((resolve, reject) => {
+    let body = '', done = false;
+    const socket = net.createConnection(socketPath);
+    const finish = (error, value) => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener('abort', abort);
+      socket.destroy();
+      error ? reject(error) : resolve(value);
+    };
+    const abort = () => finish(new Error('Session tool cancelled'));
+    socket.setTimeout(90000, () => finish(new Error('Tool bridge timeout')));
+    socket.on('connect', () => socket.write(JSON.stringify(request) + '\n'));
+    socket.on('error', error => finish(error));
+    socket.on('data', chunk => {
+      body += chunk;
+      if (body.length > 2 * 1024 * 1024) return finish(new Error('Tool response too large'));
+      if (!body.includes('\n')) return;
+      try {
+        const reply = JSON.parse(body.split('\n')[0]);
+        if (reply.error) throw new Error(reply.error.message);
+        finish(null, reply.result);
+      } catch (error) { finish(error); }
+    });
+    socket.on('end', () => { if (!done) finish(new Error('Tool bridge closed')); });
+    signal?.addEventListener('abort', abort, {once:true});
+    if (signal?.aborted) abort();
+  });
+}
+
+export async function apply(ctx, config) {
+  const prototype = HarnessSdkJsonRpcServer.prototype;
+  if (!prototype[patched]) {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (input, init) => {
+      const sid = requestSession.getStore();
+      const url = typeof input === 'string' ? input : input.url || String(input);
+      if (!sid || !url.startsWith('http://127.0.0.1:')) return originalFetch(input, init);
+      const headers = new Headers(init?.headers || (typeof input === 'object' ? input.headers : undefined));
+      headers.set('X-Xiaobai-Session', sid);
+      return originalFetch(input, {...init, headers});
+    };
+    const create = prototype.createSession;
+    if (typeof create !== 'function' || typeof prototype.handleRequest !== 'function') throw new Error('Unsupported SDK lifecycle ABI');
+    prototype.createSession = async function(...args) {
+      const record = await create.apply(this, args);
+      const agent = record.handle.agent, step = agent.step;
+      agent.step = function(...stepArgs) {
+        return requestSession.run(String(this.session.id), () => step.apply(this, stepArgs));
+      };
+      return record;
+    };
+    const original = prototype.handleRequest;
+    prototype.handleRequest = async function(method, params) {
+      if (method === 'xiaobai/capabilities') {
+        if (!(this.sessions instanceof Map) || !(this.sessionCreations instanceof Map)) throw new Error('Unsupported SDK lifecycle layout');
+        return {version:1, close:true, cancel:true, sessions:[...this.sessions.keys()]};
+      }
+      if (method === 'xiaobai/session/cancel' || method === 'xiaobai/session/close') {
+        const sid = params?.sessionId;
+        if (typeof sid !== 'string' || !sid) throw new Error('sessionId required');
+        this.xiaobaiClosures ??= new Map();
+        if (this.xiaobaiClosures.has(sid)) {
+          await this.xiaobaiClosures.get(sid);
+          if (!this.sessions.has(sid)) return {status:'closed'};
+          if (method.endsWith('/cancel')) return {status:'cancelled'};
+        }
+        const operation = (async () => {
+          await this.sessionCreations.get(sid);
+          const record = this.sessions.get(sid);
+          if (!record) return {status:'closed'};
+          const agent = record.handle.agent;
+          if (typeof agent.cancel !== 'function' || typeof record.handle.dispose !== 'function') throw new Error('Unsupported SDK session handle');
+          agent.cancel({kind:'user'});
+          await agent.whenIdle();
+          if (method.endsWith('/close')) {
+            await record.handle.dispose();
+            this.sessions.delete(sid);
+            return {status:'closed'};
+          }
+          return {status:'cancelled'};
+        })();
+        this.xiaobaiClosures.set(sid, operation);
+        try { return await operation; } finally {
+          if (this.xiaobaiClosures.get(sid) === operation) this.xiaobaiClosures.delete(sid);
+        }
+      }
+      if (params?.sessionId && this.xiaobaiClosures?.has(params.sessionId)) await this.xiaobaiClosures.get(params.sessionId);
+      return original.call(this, method, params);
+    };
+    Object.defineProperty(prototype, patched, {value:true});
+  }
+  if (!config?.schemas || !config?.socket) return;
+  const schemas = JSON.parse(await readFile(config.schemas, 'utf8'));
+  for (const schema of schemas) {
+    ctx.tools.register({
+      name:'mcp__xiaobai__' + schema.name,
+      description:schema.description,
+      parameters:schema.inputSchema,
+      output:{schema:{}, render:(_args, value) => [{type:'text',text:JSON.stringify(value)}]},
+      async execute(args, exec) {
+        const reply = await rpc(config.socket, {jsonrpc:'2.0',id:exec.id || 'tool',session_id:String(exec.agent.session.id),
+          method:'tools/call',params:{name:schema.name,arguments:args}}, exec.signal);
+        if (reply.isError) throw new Error(reply.content?.[0]?.text || 'Tool failed');
+        return JSON.parse(reply.content[0].text);
+      },
+    });
+  }
+}

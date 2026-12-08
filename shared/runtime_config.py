@@ -35,6 +35,10 @@ GROUPS = {
         ("BROWSER_ACTIVITY_POLL_MS", 60000, 250, 120000, "Conversation list refresh interval"),
     ),
     "Scheduling": (
+        ("CLUSTER_DSH_HARNESS_COUNT", 3, 1, 1024, "Native director Harness processes across the cluster"),
+        ("DSH_SUPERVISOR_SECONDS", 2, 1, 30, "Shared native process health check interval"),
+        ("DSH_RESTART_MAX_SECONDS", 30, 1, 120, "Maximum native restart backoff"),
+        ("DSH_SESSION_CLOSE_SECONDS", 15, 1, 120, "Session-only cancel and release timeout"),
         ("CLUSTER_MEDIA_ADMISSION_SLOTS", 4, 0, 8192, "Admission threads per media role across the cluster"),
         ("CLUSTER_MEDIA_POLL_SLOTS", 8, 0, 8192, "Observation threads per media role across the cluster"),
         ("CLUSTER_DIRECTOR_CONCURRENCY", 3, 1, 1024, "Global running director conversations"),
@@ -175,6 +179,8 @@ def validate():
     lease_settings("conversations")
     if value("CLUSTER_API_RESERVED_REQUESTS") > value("CLUSTER_API_REQUEST_LIMIT"):
         raise ValueError("Reserved API capacity must not exceed cluster request capacity")
+    if value('DSH_WORKER_COUNT') > value('CLUSTER_DSH_HARNESS_COUNT'):
+        raise ValueError('Cluster Harness count must be at least the director worker deployment count')
 
 
 def main():

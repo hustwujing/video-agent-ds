@@ -16,7 +16,7 @@ ROUTES = {"/v1/messages", "/v1/messages/count_tokens"}
 
 
 class Relay:
-    def __init__(self, upstream, key, should_yield=None):
+    def __init__(self, upstream, key, should_yield=None, session_route=None):
         self.key = secrets.token_urlsafe(32)
         fields = obs.context.get()
         guard = self.key
@@ -39,7 +39,8 @@ class Relay:
                     return
                 body = self.rfile.read(size)
                 with obs.bind(**fields):
-                    if self.path == "/v1/messages" and should_yield and should_yield():
+                    handed_off = (should_yield and should_yield()) or (session_route and session_route(self.headers.get('X-Xiaobai-Session')))
+                    if self.path == "/v1/messages" and handed_off:
                         self.finish_turn(body)
                         return
                     self.forward(body)

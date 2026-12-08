@@ -20,7 +20,9 @@ class Model(BaseHTTPRequestHandler):
         latest = messages[-1]["content"]
         text = json.dumps(latest, ensure_ascii=False)
         is_tool = any(item["type"] == "tool_result" for item in latest)
-        if "lookup" in text and not is_tool:
+        if "report-progress" in text and not is_tool:
+            tool = ("report_progress", {"stage": "understanding"})
+        elif "lookup" in text and not is_tool:
             tool = ("catalog_search", {"query": "Trouble Maker"})
         elif "prepare-plan" in text and not is_tool:
             tool = ("plan_init", {"blueprint": "trouble_maker", "topic": "测试"})

@@ -1,11 +1,14 @@
 import unittest
 from unittest.mock import patch
 
-from shared.runtime_config import share, media_slots
+from shared.runtime_config import share, media_slots, validate
 from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_harness_count_must_cover_workers(self):
+        with patch.dict('os.environ', {'XIAOBAI_DSH_WORKER_COUNT':'4','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'3'}):
+            with self.assertRaises(ValueError): validate()
     def test_integer_shares_preserve_cluster_total(self):
         for total in (0, 1, 3, 8, 90):
             for count in (1, 2, 3, 10):

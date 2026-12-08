@@ -5,7 +5,7 @@ import logging
 import socket
 import socketserver
 import sys
-from threading import Thread
+from threading import Thread, RLock
 from time import perf_counter
 
 from shared import db, telemetry as obs, turns
@@ -34,11 +34,15 @@ class Handler(socketserver.StreamRequestHandler):
             result = {"tools": SCHEMAS}
         elif method == "tools/call":
             try:
-                if not self.server.active:
+                sid = request.get('session_id')
+                with self.server.routes_lock:
+                    tools = self.server.routes.get(sid) if sid else self.server.active
+                if not tools:
                     raise ValueError("当前没有活跃对话")
-                tools = self.server.active
                 with tools.activity:
-                    if self.server.active is not tools:
+                    with self.server.routes_lock:
+                        current = self.server.routes.get(sid) if sid else self.server.active
+                    if current is not tools:
                         raise ValueError("当前会话工具已经结束")
                     with obs.bind(trace_id=tools.trace_id, conversation_id=tools.cid, turn_id=tools.turn):
                         value = call_tool(tools, params)
@@ -103,16 +107,30 @@ def call_tool(tools, params):
     return value
 
 
-class Bridge(socketserver.UnixStreamServer):
+class Bridge(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
     active = None
+
+    def __init__(self, *args, **kwargs):
+        self.routes = {}
+        self.routes_lock = RLock()
+        super().__init__(*args, **kwargs)
 
     @contextmanager
     def use(self, tools):
-        self.active = tools
+        sid = tools.conversation['session_id']
+        with self.routes_lock:
+            if sid in self.routes:
+                raise RuntimeError('Session already attached to tool bridge')
+            self.routes[sid] = tools
+            self.active = tools if len(self.routes) == 1 else None
         try:
             yield tools
         finally:
-            self.active = None
+            with self.routes_lock:
+                if self.routes.get(sid) is tools:
+                    self.routes.pop(sid)
+                self.active = next(iter(self.routes.values())) if len(self.routes) == 1 else None
             with tools.activity:
                 pass
 

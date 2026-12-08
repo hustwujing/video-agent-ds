@@ -21,6 +21,8 @@ class Stub(BaseHTTPRequestHandler):
     blocked = {}
     release = threading.Event()
     workspace = None
+    expected_workspaces = {}
+    tool_name = 'bash'
 
     def log_message(self, *args):
         pass
@@ -49,7 +51,7 @@ class Stub(BaseHTTPRequestHandler):
                     self.blocked[lane] = True
                 self.release.wait(15)
             if tool_result:
-                expected = str(self.workspace / lane)
+                expected = str(self.expected_workspaces.get(lane, self.workspace / lane))
                 assert expected in latest, ('tool cwd mismatch',lane,latest)
             self.send_response(200)
             self.send_header('Content-Type','text/event-stream')
@@ -61,8 +63,8 @@ class Stub(BaseHTTPRequestHandler):
                   'model':body['model'],'content':[],'stop_reason':None,'usage':{'input_tokens':10,'output_tokens':0}})
             if use_tool:
                 names = [tool['name'] for tool in body.get('tools', [])]
-                assert 'bash' in names, names
-                event('content_block_start',index=0,content_block={'type':'tool_use','id':'pwd-'+lane,'name':'bash','input':{}})
+                assert self.tool_name in names, names
+                event('content_block_start',index=0,content_block={'type':'tool_use','id':'pwd-'+lane,'name':self.tool_name,'input':{}})
                 event('content_block_delta',index=0,delta={'type':'input_json_delta','partial_json':json.dumps({'command':'pwd'})})
             else:
                 event('content_block_start',index=0,content_block={'type':'text','text':''})

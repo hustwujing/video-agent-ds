@@ -24,7 +24,8 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 | QUEUE_GENERATION_MAX_WAIT_SECONDS / QUEUE_EDITING_MAX_WAIT_SECONDS | 生成、剪辑排队最长时间 |
 | QUEUE_RETRY_SECONDS | 过载 Retry-After；浏览器再加 0–100% 抖动 |
 | CLUSTER_API_REQUEST_LIMIT / CLUSTER_API_RESERVED_REQUESTS | 按 API 进程数分摊；后者留给查任务、取消、事件和下载请求；不计响应后的流传输时间 |
-| CLUSTER_DIRECTOR_CONCURRENCY | MySQL 保证的集群运行对话数；单个导演进程一次执行一轮 |
+| CLUSTER_DIRECTOR_CONCURRENCY | MySQL 保证的集群运行对话数；每个 Python Worker 按总量除以部署数计算并发，再分配给本地原生 Harness 池 |
+| CLUSTER_DSH_HARNESS_COUNT | 集群原生 Harness 总数；每 Worker 按总数除以 DSH_WORKER_COUNT 向下取整，内部自动分配会话，无实例编号 |
 | CLUSTER_MEDIA_ADMISSION_SLOTS / CLUSTER_MEDIA_POLL_SLOTS | 按相应媒体角色进程数分摊本地领取、观察线程；两个角色各自使用一份总量 |
 | SANDBOX_CAPACITY | 集群沙箱上限，保留现有 MySQL 占用计数 |
 | PROVIDER_INFLIGHT_LIMIT / PROVIDER_REQUESTS_PER_MINUTE | 集群上游在途总数、每分钟提交数；事务串行检查；未知受理意图保守占位 |
@@ -39,6 +40,8 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 共享队列采用全局上限；本地参考份额不额外限制共享队列，避免空闲实例浪费容量。
 
 ## 升级与验证
+
+导演共享进程及会话生命周期见 `deploy/DSH_CONCURRENCY.md`。`DSH_SUPERVISOR_SECONDS`、`DSH_RESTART_MAX_SECONDS`、`DSH_SESSION_CLOSE_SECONDS` 分别控制存活检查、最大重启退避和单会话释放超时。
 
 工作台先通过 `/history` 分页恢复历史，再通过 `/activity` 判断是否连接 SSE。空闲状态每 60–120 秒检查，排队状态每 15–30 秒检查，均由 `BROWSER_IDLE_POLL_MS`、`BROWSER_QUEUE_POLL_MS` 配置。切到后台或关闭工作台时关闭 SSE；运行状态接收 SSE，读到终态游标后关闭。其他设备启动或完成的任务在下一次检查时恢复。
 

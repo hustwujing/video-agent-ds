@@ -31,7 +31,23 @@ TMPDIR 应使用绝对路径，并先创建目录。测试只访问本地模型�
 4. 应用层需要常驻进程监护：检测退出、同步且只启动一个替代进程、等待初始化完成，再按 sessionId 恢复检查点。旧进程的回调应通过进程代次隔离；失败重启需退避。SDK 自身不提供该监护。
 5. 当前 Worker 的 Bridge.active、Relay.should_yield、进程级取消及每轮 runtime.stop()/close() 都绑定单个对话。共享改造必须一并改成会话路由、会话取消和会话保存，不能仅增加线程数。
 
-本次部署内容是验证脚本和结论；线上导演继续使用原有串行 Worker 实现。
+## 应用层实现
+
+`dsh-worker/lifecycle.mjs` 为固定的 SDK/runtime 0.2.1rc2 加载应用扩展，提供 `xiaobai/session/cancel` 和 `xiaobai/session/close`。关闭时只取消目标 Agent、等待它空闲并 dispose 对应 handle，从 SDK 会话表移除。其他会话和共享进程保持运行。工具通过私有 Unix socket 按 sessionId 路由，不再共用单一 active 上下文。
+
+每轮结束先释放该原生会话、等待日志落盘，再将检查点交给现有对象存储并提交 MySQL；最后清理该会话的临时目录。下一轮从已提交检查点恢复到新的工作目录。旧版检查点已通过兼容测试。
+
+每个 Python Worker 启动 `CLUSTER_DSH_HARNESS_COUNT // DSH_WORKER_COUNT` 个长驻原生进程，所有同类服务使用完全相同的配置。余数暂不分配，总 Harness 数不能小于 Worker 数。各原生进程独立监护，`DSH_SUPERVISOR_SECONDS`（默认 2 秒）控制存活检查，启动失败退避至 `DSH_RESTART_MAX_SECONDS`（默认 30 秒）。崩溃后重新拉起并重新初始化，新任务从已提交检查点恢复；中断中的任务标记失败，不自动重放模型或已有副作用。进程代次隔离旧轮次的关闭操作，避免它们误关新进程。
+
+本地导演并发为 `CLUSTER_DIRECTOR_CONCURRENCY // DSH_WORKER_COUNT`，同类型配置一致，无实例编号。例如总量 12、3 个 Worker，则各 4 轮；总量小于实例数时本地份额为 0。MySQL 原有租约和集群并发检查继续执行。
+
+Harness 数和对话并发是独立预算。例如总 Harness 数 6、对话并发 12、Worker 数 3，则每个 Worker 有 2 个 Harness，最多 4 轮对话。内部按负载选择 Harness；单 Harness 会话槽向上取整，但 Worker 总槽数和 MySQL 集群上限共同约束，避免总量超额。单个 Harness 故障不会重启同 Worker 的其他 Harness。
+
+扩展使用该固定版本的原生模块及内部布局，升级 SDK 前必须适配并重新跑生命周期回归。Python 启动时校验 SDK 和 runtime 版本，原生启动后校验扩展能力，校验失败不领取任务。原始 SDK 的限制仍如前述，应用扩展不写入第三方安装目录。
+
+共享模式要求显式配置 `DEEPSEEK_BASE_URL`。原生扩展通过异步上下文向本机模型转发器标识会话；后台任务已受理时只结束目标会话的本轮，不干扰同进程其他请求。该标识不会转发到上游。
+
+验证：`tests/check_shared_runtime.py` 覆盖四路工具隔离、单会话后台交接与取消、释放后恢复、旧检查点、进程故障后自动拉起；`tests/check_shared_director.py` 验证真实导演执行函数、进度事件和 SQL 检查点，并使用本地模型桩避免付费调用。
 
 官方参考（master 文档可能先于当前安装版本）：
 

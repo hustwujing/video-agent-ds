@@ -47,7 +47,7 @@ class Runtime:
                                             "args": [str(ROOT / "dsh-worker/mcp.py"), str(socket_path)]}}]})
         self.patch.write_text(json.dumps(patch))
 
-    def start(self, should_yield=None):
+    def start(self, should_yield=None, session_route=None):
         if self.harness:
             return
         self.home.mkdir(exist_ok=True)
@@ -55,8 +55,8 @@ class Runtime:
         temp.mkdir(exist_ok=True)
         base_url = os.getenv("DEEPSEEK_BASE_URL")
         api_key = setting("DEEPSEEK_API_KEY")
-        if base_url and (should_yield or obs.debug_enabled()):
-            self.relay = Relay(base_url, api_key, should_yield=should_yield)
+        if base_url and (should_yield or session_route or obs.debug_enabled()):
+            self.relay = Relay(base_url, api_key, should_yield=should_yield, session_route=session_route)
             base_url, api_key = self.relay.url, self.relay.key
         self.harness = DeepSeekHarness(
             profile="sdk-minimal", patches=(str(self.patch),), dsh_home=str(self.home),
