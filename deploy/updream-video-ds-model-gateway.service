@@ -1,0 +1,16 @@
+[Unit]
+Description=UpDream Xiaobai sandbox model gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/video-agent-ds
+ExecStart=/opt/video-agent-ds/model-gateway/start
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

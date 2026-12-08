@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小白视频助手</title><link rel="stylesheet" href="./login.css"><script src="./backend.js?v=6" defer></script><script src="./login.js?v=2" defer></script>
+</head>
+<body>
+<form id="login">
+  <h1>小白视频助手</h1>
+  <label>账号<input name="username" autocomplete="username" maxlength="64" required></label>
+  <label>密码<input name="password" type="password" autocomplete="current-password" maxlength="256" aria-describedby="auth-hint" required></label>
+  <p id="auth-hint" hidden>账号至少 3 个字符，密码至少 12 个字符。</p>
+  <button id="auth-submit" type="submit">登录</button>
+  <button id="auth-toggle" type="button">注册账号</button>
+  <p class="error" role="alert"></p>
+</form>
+</body></html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=UpDream Xiaobai local S3 storage
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/video-agent-ds
+ExecStart=/opt/video-agent-ds/scripts/s3-local
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

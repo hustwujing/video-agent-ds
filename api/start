@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+service=${dir##*/}
+source "$dir/../shared/configure.sh"
+cd -- "$root"
+if [[ $service == api ]]; then
+    exec "$root/.venv/bin/python" -m uvicorn api.main:app --host "${XIAOBAI_API_BIND:-127.0.0.1}" --port "${XIAOBAI_API_PORT:-3458}" --no-access-log
+fi
+exec "$root/.venv/bin/python" "$dir/main.py" "$@"

@@ -1,0 +1,16 @@
+[Unit]
+Description=UpDream Xiaobai Redis queue notifications
+
+[Service]
+User=redis
+Group=redis
+RuntimeDirectory=updream-video-ds-redis
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/updream-video-ds-redis
+ExecStart=/usr/bin/redis-server --port 0 --unixsocket /run/updream-video-ds-redis/redis.sock --unixsocketperm 700 --save "" --appendonly no --maxmemory 32mb --maxmemory-policy allkeys-lru
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

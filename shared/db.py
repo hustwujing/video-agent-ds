@@ -1,0 +1,111 @@
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+import time
+import uuid
+
+import pymysql
+
+from .runtime_config import value
+
+from .settings import setting
+from . import telemetry as obs, turn_ready
+
+
+def ident():
+    return uuid.uuid4().hex
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def decode(value):
+    return json.loads(value) if isinstance(value, (bytes, str)) else value
+
+
+def fingerprint(value):
+    return hashlib.sha256(encode(value).encode()).hexdigest()
+
+
+def connect(*, autocommit=False):
+    return pymysql.connect(
+        host=os.getenv("XIAOBAI_DB_HOST", "127.0.0.1"),
+        port=int(os.getenv("XIAOBAI_DB_PORT", "13307")),
+        user=setting("XIAOBAI_DB_USER"), password=setting("XIAOBAI_DB_PASSWORD"),
+        database=os.getenv("XIAOBAI_DB_NAME", "xiaobai_ds"),
+        charset="utf8mb4", cursorclass=pymysql.cursors.DictCursor,
+        autocommit=autocommit, connect_timeout=value("DB_CONNECT_TIMEOUT"),
+        read_timeout=value("DB_READ_TIMEOUT"), write_timeout=value("DB_WRITE_TIMEOUT"),
+        init_command="SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
+    )
+
+
+@contextmanager
+def tx():
+    ready_turns = set()
+    with connect() as connection:
+        try:
+            with connection.cursor() as cursor:
+                cursor.ready_turns = ready_turns
+                yield cursor
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+    turn_ready.publish(ready_turns)
+
+
+def wake_after_commit(cur, turn_id):
+    cur.ready_turns.add(turn_id)
+
+
+def event(cur, conversation, kind, payload, turn_id=None):
+    if kind in {"turn.started", "turn.progress", "job.progress"}:
+        payload = {"at": int(time.time() * 1000), **payload}
+    cur.execute("SELECT next_seq FROM conversations WHERE id=%s FOR UPDATE", (conversation,))
+    seq = cur.fetchone()["next_seq"]
+    cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s", (conversation,))
+    cur.execute(
+        "INSERT INTO conversation_events VALUES (%s,%s,%s,%s,%s)",
+        (conversation, seq, turn_id, kind, encode(payload)),
+    )
+    return seq
+
+
+def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
+    turn_id = ident()
+    changed = cur.execute(
+        "INSERT INTO turns (id,conversation_id,dedupe_key,source,payload,trace_id) VALUES (%s,%s,%s,%s,%s,%s) "
+        "ON DUPLICATE KEY UPDATE id=id",
+        (turn_id, conversation_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
+    )
+    if changed:
+        queued = {"source": source, **payload, "queued_at": int(time.time() * 1000)}
+        if source == "user" and dedupe_key.startswith("user:"):
+            queued["request_id"] = dedupe_key.removeprefix("user:")
+        event(cur, conversation_id, "turn.queued", queued, turn_id)
+        wake_after_commit(cur, turn_id)
+        obs.event("turn.enqueued", conversation_id=conversation_id, turn_id=turn_id, source=source)
+    cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",
+                (conversation_id, dedupe_key))
+    turn = cur.fetchone()
+    if (turn["source"], decode(turn["payload"])) != (source, payload):
+        raise ValueError("Input idempotency key already used")
+    return turn["id"]
+
+
+class LeaseLost(RuntimeError):
+    pass
+
+
+def fence(cur, conversation, lease):
+    cur.execute(
+        "SELECT * FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6) FOR UPDATE",
+        (conversation, lease),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise LeaseLost()
+    return row

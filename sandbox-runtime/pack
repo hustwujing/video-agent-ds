@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+service=edit-worker
+source shared/configure.sh
+runtime_dir="$XIAOBAI_DATA/sandbox-runtime"
+mkdir -p "$runtime_dir"
+uv pip install --target "$runtime_dir/python" --python-version 3.13 --python-platform x86_64-manylinux_2_28 --index-url https://mirrors.aliyun.com/pypi/simple --cache-dir "$XIAOBAI_DATA/cache/uv" deepseek-harness-sdk==0.2.1rc2
+tar -C "$runtime_dir" -cf - python | gzip -1 > "$runtime_dir/deepseek.tar.gz.next"
+mv "$runtime_dir/deepseek.tar.gz.next" "$runtime_dir/deepseek.tar.gz"
+for vendor in codex claude; do
+    vendor_path="${!vendor:-}"
+    if [[ -n "$vendor_path" ]]; then
+        mkdir -p "$runtime_dir/vendor-$vendor/bin"
+        install -m 0755 "$vendor_path" "$runtime_dir/vendor-$vendor/bin/$vendor"
+        if [[ "$vendor" == codex ]]; then
+            for helper in codex-code-mode-host; do
+                install -m 0755 "$(dirname "$vendor_path")/$helper" "$runtime_dir/vendor-$vendor/bin/$helper"
+            done
+        fi
+        tar -C "$runtime_dir/vendor-$vendor" -cf - bin | gzip -1 > "$runtime_dir/$vendor.tar.gz.next"
+        mv "$runtime_dir/$vendor.tar.gz.next" "$runtime_dir/$vendor.tar.gz"
+    fi
+done

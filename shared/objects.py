@@ -1,0 +1,337 @@
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
+from time import perf_counter
+from urllib.parse import urlsplit
+
+from boto3.s3.transfer import TransferConfig
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import BotoCoreError, ClientError
+
+from . import telemetry as obs
+from .errors import Failure, OperationError
+from .settings import DATA, ROOT
+from .runtime_config import value
+
+CHUNK = value("OBJECT_STREAM_CHUNK_BYTES")
+TRANSFER = TransferConfig(max_concurrency=value("OBJECT_TRANSFER_CONCURRENCY"),
+                          max_io_queue=value("OBJECT_TRANSFER_IO_QUEUE"), io_chunksize=CHUNK)
+WORKSPACE = "{conversation-workspace}"
+REPOSITORY = "{template-repository}"
+UPLOAD_URL_TTL = value("UPLOAD_URL_TTL_SECONDS")
+DOWNLOAD_URL_TTL = value("DOWNLOAD_URL_TTL_SECONDS")
+
+
+def boss_public_origin():
+    value = os.getenv("XIAOBAI_BOS_PUBLIC_ENDPOINT", "").rstrip("/")
+    if not value and not os.getenv("XIAOBAI_BOS_BUCKET"):
+        return ""
+    parsed = urlsplit(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError("BOSS public endpoint must be an HTTPS origin")
+    return value
+
+
+def portable_json(name):
+    path = PurePosixPath(name)
+    return (path.suffix == ".json" and "outputs" not in path.parts[:-1]
+            and not any(part.endswith("_files") for part in path.parts[:-1]))
+
+
+@contextmanager
+def storage_access(phase):
+    try:
+        yield
+    except (OSError, BotoCoreError, ClientError, S3UploadFailedError) as error:
+        code = str(error.response.get("Error", {}).get("Code", "")) if isinstance(error, ClientError) else ""
+        if phase == "storage_read" and (isinstance(error, FileNotFoundError) or code in {"NoSuchKey", "404", "NotFound"}):
+            failure = Failure("stored_file_missing", "文件记录存在，但存储中找不到文件", phase,
+                              "重新上传原文件，或使用排查编号检查产物是否已归档")
+        elif code in {"403", "AccessDenied"}:
+            failure = Failure("storage_access_denied", "文件服务拒绝访问存储对象", phase, "使用排查编号检查存储配置")
+        elif phase == "storage_read":
+            failure = Failure("storage_read_failed", "从文件存储读取失败", phase, "稍后重试，并保留排查编号", True)
+        else:
+            failure = Failure("storage_write_failed", "文件归档失败", phase, "使用排查编号检查归档状态", True)
+        obs.event("object.access_failed", error_code=failure.code, error_phase=phase, error_type=type(error).__name__)
+        raise OperationError(failure) from error
+
+
+def digest(path):
+    sha = hashlib.sha256()
+    size = 0
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(CHUNK), b""):
+            size += len(chunk)
+            sha.update(chunk)
+    return {"sha256": sha.hexdigest(), "size": size}
+
+
+class ObjectStore:
+    def __init__(self, profile=None):
+        self.profile = profile
+        self.local = DATA / "objects"
+        self.prefix = ""
+        options = {}
+        if profile == "bos":
+            self.bucket = os.getenv("XIAOBAI_BOS_BUCKET")
+            endpoint = os.getenv("XIAOBAI_BOS_ENDPOINT")
+            access_key = os.getenv("XIAOBAI_BOS_ACCESS_KEY_ID")
+            secret_key = os.getenv("XIAOBAI_BOS_SECRET_ACCESS_KEY")
+            if not all((self.bucket, endpoint, access_key, secret_key)):
+                raise OperationError(Failure("bos_unconfigured", "附件对象存储尚未配置", "storage_access",
+                                             "联系管理员配置 BOS 后重试"))
+            credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}
+            self.prefix = os.getenv("XIAOBAI_BOS_PREFIX", "").strip("/")
+            options = {"signature_version": "s3v4", "connect_timeout": value("BOS_CONNECT_TIMEOUT"), "read_timeout": value("BOS_READ_TIMEOUT"),
+                       "retries": {"max_attempts": value("BOS_RETRIES")}, "request_checksum_calculation": "when_required",
+                       "response_checksum_validation": "when_required"}
+        else:
+            self.bucket = os.getenv("XIAOBAI_S3_BUCKET")
+            endpoint = os.getenv("XIAOBAI_S3_ENDPOINT")
+            credentials = {}
+        if self.bucket:
+            import boto3
+            from botocore.config import Config
+
+            self.client = boto3.client(
+                "s3", endpoint_url=endpoint,
+                region_name=os.getenv("XIAOBAI_BOS_REGION", "updream") if profile == "bos" else None,
+                **credentials, config=Config(s3={"addressing_style": "path"}, **options),
+            )
+            if profile == "bos":
+                self.public_client = boto3.client(
+                    "s3", endpoint_url=boss_public_origin(), region_name=os.getenv("XIAOBAI_BOS_REGION", "updream"),
+                    **credentials, config=Config(s3={"addressing_style": "path"}, **options),
+                )
+
+    @classmethod
+    def attachments(cls):
+        return cls("bos" if os.getenv("XIAOBAI_BOS_BUCKET") else None)
+
+    @staticmethod
+    def key(ref):
+        if "object_id" in ref:
+            prefix = ref.get("prefix", "")
+            object_id = ref["object_id"]
+            if (ref.get("storage") != "bos" or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", prefix)
+                    or not re.fullmatch(r"[0-9a-f]{32}", object_id)):
+                raise ValueError("Invalid upload object key")
+            return f"{prefix}/direct/{object_id}"
+        sha = ref["sha256"]
+        if not re.fullmatch("[0-9a-f]{64}", sha):
+            raise ValueError("Invalid object digest")
+        prefix = ref.get("prefix", "")
+        if prefix:
+            if not re.fullmatch(r"[\w/-]+", prefix) or "" in prefix.split("/"):
+                raise ValueError("Invalid object prefix")
+            return f"{prefix}/objects/{sha[:2]}/{sha[2:]}"
+        return f"sha256/{sha[:2]}/{sha}"
+
+    def upload_intent(self, object_id, size, media_type):
+        ref = {"storage": "bos", "prefix": self.prefix, "object_id": object_id, "size": size}
+        url = self.public_client.generate_presigned_url(
+            "put_object", Params={"Bucket": self.bucket, "Key": self.key(ref), "ContentLength": size,
+                                  "ContentType": media_type, "IfNoneMatch": "*"}, ExpiresIn=UPLOAD_URL_TTL,
+        )
+        return ref, url, {"Content-Type": media_type, "If-None-Match": "*"}
+
+    def verify_upload(self, ref, media_type):
+        with storage_access("storage_read"):
+            head = self.client.head_object(Bucket=self.bucket, Key=self.key(ref))
+        if (head["ContentLength"] != ref["size"] or head.get("ContentType") != media_type
+                or not head.get("ETag")):
+            raise OperationError(Failure("uploaded_object_mismatch", "上传文件与签发记录不一致",
+                                         "storage_read", "重新选择文件上传"))
+        return {**ref, "etag": head["ETag"]}
+
+    def download_url(self, ref, disposition, media_type):
+        return self.public_client.generate_presigned_url(
+            "get_object", Params={"Bucket": self.bucket, "Key": self.key(ref),
+                                  "ResponseContentDisposition": disposition,
+                                  "ResponseContentType": media_type, "ResponseCacheControl": "private, no-store"},
+            ExpiresIn=DOWNLOAD_URL_TTL,
+        )
+
+    def put(self, path, *, previous=None):
+        ref = digest(path)
+        if self.profile:
+            ref["storage"] = self.profile
+        if self.prefix:
+            ref["prefix"] = self.prefix
+        if ref == previous:
+            return ref
+        key = self.key(ref)
+        start = perf_counter()
+        obs.event("object.put.start", sha256=ref["sha256"], bytes=ref["size"])
+        with storage_access("storage_write"):
+            if self.bucket:
+                self.client.upload_file(str(path), self.bucket, key, Config=TRANSFER)
+            else:
+                dest = self.local / key
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not dest.exists():
+                    self.copy_local(path, dest)
+        obs.event("object.put.end", sha256=ref["sha256"], bytes=ref["size"],
+                  duration_ms=round((perf_counter() - start) * 1000))
+        return ref
+
+    @staticmethod
+    def copy_local(source, dest):
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as file:
+            tmp = Path(file.name)
+        try:
+            shutil.copyfile(source, tmp)
+            tmp.replace(dest)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def get(self, ref, dest):
+        if ref.get("storage") != self.profile:
+            return ObjectStore(ref["storage"]).get(ref, dest)
+        key = self.key(ref)
+        start = perf_counter()
+        obs.event("object.get.start", sha256=ref.get("sha256"), bytes=ref["size"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if "etag" in ref:
+            try:
+                if not ref["size"]:
+                    self.verify_size(ref)
+                with dest.open("wb") as output:
+                    if ref["size"]:
+                        for block in self.iter_bytes(ref, 0, ref["size"] - 1):
+                            output.write(block)
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+            obs.event("object.get.end", bytes=ref["size"], duration_ms=round((perf_counter() - start) * 1000))
+            return
+        with storage_access("storage_read"):
+            if self.bucket:
+                self.client.download_file(self.bucket, key, str(dest), Config=TRANSFER)
+            else:
+                shutil.copyfile(self.local / key, dest)
+        if digest(dest) != {"sha256": ref["sha256"], "size": ref["size"]}:
+            dest.unlink(missing_ok=True)
+            raise self.invalid_size()
+        obs.event("object.get.end", sha256=ref["sha256"], bytes=ref["size"],
+                  duration_ms=round((perf_counter() - start) * 1000))
+
+    @staticmethod
+    def invalid_size():
+        return OperationError(Failure("stored_file_corrupt", "文件校验失败", "storage_read",
+                                      "使用排查编号核对归档文件，或重新上传原文件"))
+
+    def verify_size(self, ref):
+        if ref.get("storage") != self.profile:
+            return ObjectStore(ref["storage"]).verify_size(ref)
+        key = self.key(ref)
+        with storage_access("storage_read"):
+            size = (self.client.head_object(Bucket=self.bucket, Key=key,
+                                            **({"IfMatch": ref["etag"]} if "etag" in ref else {}))["ContentLength"]
+                    if self.bucket else (self.local / key).stat().st_size)
+        if size != ref["size"]:
+            raise self.invalid_size()
+
+    def iter_bytes(self, ref, start, stop):
+        if ref.get("storage") != self.profile:
+            yield from ObjectStore(ref["storage"]).iter_bytes(ref, start, stop)
+            return
+        key = self.key(ref)
+        remaining = stop - start + 1
+        with storage_access("storage_read"):
+            if self.bucket:
+                result = self.client.get_object(Bucket=self.bucket, Key=key, Range=f"bytes={start}-{stop}",
+                                                **({"IfMatch": ref["etag"]} if "etag" in ref else {}))
+                stream = result["Body"]
+            else:
+                stream = (self.local / key).open("rb")
+                result = None
+            try:
+                if result is None:
+                    stream.seek(start)
+                elif result["ContentLength"] != remaining:
+                    raise self.invalid_size()
+                while remaining:
+                    block = stream.read(min(remaining, CHUNK))
+                    if not block:
+                        raise self.invalid_size()
+                    remaining -= len(block)
+                    yield block
+            finally:
+                stream.close()
+
+    def snapshot(self, root, *, portable=False, previous=None):
+        result = {}
+        for path in sorted(root.rglob("*")):
+            if path.is_symlink():
+                raise ValueError("Symbolic links are not workspace files")
+            if not path.is_file() or path.name.startswith("."):
+                continue
+            relative = path.relative_to(root).as_posix()
+            original = (previous or {}).get(relative)
+            if portable and portable_json(relative):
+                with tempfile.TemporaryDirectory(dir=root.parent) as temp:
+                    normalized = Path(temp) / "object.json"
+                    rewrite_file(path, normalized, str(root), WORKSPACE, str(ROOT), REPOSITORY)
+                    result[relative] = self.put(normalized, previous=original)
+            else:
+                result[relative] = self.put(path, previous=original)
+        return result
+
+    def hydrate(self, manifest, root, *, portable=False):
+        for name, ref in (manifest or {}).items():
+            key = PurePosixPath(name)
+            if key.is_absolute() or ".." in key.parts or not key.parts:
+                raise ValueError("Invalid workspace key")
+            path = root.joinpath(*key.parts)
+            if not path.resolve().is_relative_to(root.resolve()):
+                raise ValueError("Invalid workspace destination")
+            self.get(ref, path)
+            if portable and portable_json(name):
+                with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+                    normalized = Path(temp) / "object.json"
+                    rewrite_file(path, normalized, WORKSPACE, str(root), REPOSITORY, str(ROOT))
+                    normalized.replace(path)
+
+
+def rewrite_file(source, target, workspace_src, workspace_dest, root_src, root_dest):
+    replacements = {workspace_src + "/": workspace_dest + "/", root_src + "/": root_dest + "/"}
+    pattern = re.compile("|".join(map(re.escape, replacements)))
+    tail = max(map(len, replacements)) - 1
+    pending = ""
+    with source.open(encoding="utf-8") as incoming, target.open("w", encoding="utf-8") as outgoing:
+        while chunk := incoming.read(CHUNK):
+            pending += chunk
+            boundary = max(0, len(pending) - tail)
+            position = 0
+            for match in pattern.finditer(pending):
+                if match.start() >= boundary:
+                    break
+                outgoing.write(pending[position:match.start()])
+                outgoing.write(replacements[match[0]])
+                position = match.end()
+            if position < boundary:
+                outgoing.write(pending[position:boundary])
+                position = boundary
+            pending = pending[position:]
+        outgoing.write(pattern.sub(lambda match: replacements[match[0]], pending))
+
+
+def rewrite(text, workspace_src, workspace_dest, root_src, root_dest):
+    return text.replace(workspace_src + "/", workspace_dest + "/").replace(root_src + "/", root_dest + "/")
+
+
+def public(value, root):
+    if isinstance(value, str):
+        return rewrite(value, str(root), WORKSPACE, str(ROOT), REPOSITORY)
+    if isinstance(value, list):
+        return [public(item, root) for item in value]
+    if isinstance(value, dict):
+        return {key: public(item, root) for key, item in value.items()}
+    return value

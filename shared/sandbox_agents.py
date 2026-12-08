@@ -1,0 +1,89 @@
+"""Durable inputs to a sandbox agent and the cursor for its public output."""
+
+import os
+
+from . import db, media, sandbox_issues
+from .errors import Failure, OperationError
+
+LABELS = {"deepseek": "DeepSeek", "claude": "Claude Code", "codex": "Codex"}
+STAGES = {"agent_reading", "agent_writing", "agent_running", "agent_checking", "agent_applying_update"}
+
+
+def choices():
+    names = os.getenv("XIAOBAI_SANDBOX_HARNESSES", "").split(",")
+    return [{"id": name, "label": LABELS[name]} for name in dict.fromkeys(names) if name in LABELS]
+
+
+def selected(choice):
+    available = [item["id"] for item in choices()]
+    if not available or (choice and choice not in available):
+        raise OperationError(Failure("sandbox_harness_unavailable", "选中的沙箱 Harness 暂不可用",
+                                     "input_validation", "在设置中选择已启用的后台 Harness"))
+    return choice or available[0]
+
+
+def model_for(choice):
+    return os.getenv("XIAOBAI_SANDBOX_MODEL_" + choice.upper(), "").strip()
+
+
+def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None):
+    cur.execute("SELECT m.status,m.cancel_requested FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s "
+                "AND m.kind='agent_edit' FOR UPDATE", (job_id, cid))
+    job = cur.fetchone()
+    if not job or job["status"] not in ("queued", "running") or job["cancel_requested"]:
+        return {"status": "closed", "job_id": job_id}
+    media.inputs_for_cursor(cur, cid, attachments)
+    payload = {"instruction": instruction, "upload_ids": attachments}
+    if artifacts is not None:
+        media.artifact_names(artifacts)
+        payload["expected_artifacts"] = artifacts
+    payload = db.encode(payload)
+    cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s", (job_id, turn))
+    previous = cur.fetchone()
+    if previous:
+        if db.decode(previous["payload"]) != db.decode(payload):
+            raise ValueError("本轮已更新过这个任务")
+        return {"status": "accepted", "job_id": job_id, "revision": previous["revision"]}
+    cur.execute("UPDATE sandbox_agent_jobs SET revision=revision+1 WHERE job_id=%s", (job_id,))
+    cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s", (job_id,))
+    revision = cur.fetchone()["revision"]
+    cur.execute("INSERT INTO sandbox_agent_updates VALUES (%s,%s,%s,%s)", (job_id, revision, turn, payload))
+    db.event(cur, cid, "job.update_queued", {"job_id": job_id, "revision": revision}, turn)
+    return {"status": "accepted", "job_id": job_id, "revision": revision}
+
+
+def commit_events(job, events):
+    if not events:
+        return
+    with db.tx() as cur:
+        cur.execute("SELECT id FROM conversations WHERE id=%s FOR UPDATE", (job["conversation_id"],))
+        row = media.owned(cur, job, lock=True)
+        if row["cancel_requested"]:
+            return
+        cur.execute("SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE", (job["id"],))
+        cursor = cur.fetchone()["event_cursor"]
+        text = ""
+        for event in events:
+            if event["sequence"] <= cursor:
+                continue
+            if event["sequence"] != cursor + 1:
+                raise ValueError("Invalid sandbox event sequence")
+            cursor += 1
+            kind = event["kind"]
+            body = {"job_id": job["id"], "revision": event["revision"]}
+            if kind == "text":
+                text += event["text"][:8192]
+                continue
+            if text:
+                db.event(cur, job["conversation_id"], "job.text", {**body, "text": text}, job["turn_id"])
+                text = ""
+            if kind == "issue" and isinstance(event.get("issue"), dict):
+                issue = sandbox_issues.public(event["issue"])
+                if issue:
+                    db.event(cur, job["conversation_id"], "job.issue", {**body, **issue}, job["turn_id"])
+            if kind == "stage" and event.get("stage") in STAGES:
+                db.event(cur, job["conversation_id"], "job.progress", {**body, "stage": event["stage"]}, job["turn_id"])
+        if text:
+            db.event(cur, job["conversation_id"], "job.text",
+                     {"job_id": job["id"], "revision": events[-1]["revision"], "text": text}, job["turn_id"])
+        cur.execute("UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s", (cursor, job["id"]))

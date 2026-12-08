@@ -1,0 +1,18 @@
+[Unit]
+Description=UpDream Xiaobai DS api
+After=network-online.target docker.service updream-video-ds-objects.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/video-agent-ds
+ExecStart=/opt/video-agent-ds/api/start
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

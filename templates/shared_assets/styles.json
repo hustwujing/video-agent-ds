@@ -1,0 +1,75 @@
+{
+  "schema_version": "shared.styles/v1",
+  "styles": [
+    {
+      "style_id": "style_cinematic_film",
+      "name": "写实电影胶片",
+      "visual_domain": "写实真人",
+      "prompt_desc": "电影级写实摄影质感，自然胶片颗粒、真实街景环境光与肤质细节，镜头景深层次清晰",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_3d_blindbox",
+      "name": "三维盲盒卡通",
+      "visual_domain": "三维卡通",
+      "prompt_desc": "高品质三维动画渲染，柔和次表面散射材质、圆润可爱的立体造型与温暖全局照明",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_french_picturebook",
+      "name": "法式二维绘本",
+      "visual_domain": "二维绘本",
+      "prompt_desc": "法式二维手绘绘本动画质感，简洁手绘线条、大面积平涂色块、少量硬边阴影与柔和低饱和水粉街景",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_anime_cel",
+      "name": "日系赛璐璐动漫",
+      "visual_domain": "二维动漫",
+      "prompt_desc": "高精日系番剧赛璐璐上色，清晰利落线稿、通透明亮高光、电影级二次元作画张力",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_cctv_horror",
+      "name": "伪人监控 VHS 暗黑风",
+      "visual_domain": "写实真人",
+      "prompt_desc": "昏暗低照度战术监控或手持录像质感，微弱胶片噪点、荧光灯冷绿/暖黄高反差与悬疑压迫氛围",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_tactical_comic",
+      "name": "战术硬核漫剧风",
+      "visual_domain": "二维动漫",
+      "prompt_desc": "高对比度战术动画漫剧风格，硬朗装备线条、工业灰蓝与警示橙配色、清晰角色面部神态与硝烟粒子光效",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_guofeng_ink",
+      "name": "国风仙侠厚涂",
+      "visual_domain": "二维动漫",
+      "prompt_desc": "东方美学国漫厚涂质感，飘逸衣袂水墨留白、古建飞檐与清透灵光氛围",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_us_2d_flat",
+      "name": "美式 2D 扁平反差风",
+      "visual_domain": "二维绘本",
+      "prompt_desc": "美式二维喜剧动画风格，粗黑轮廓线、鲜明扁平色块与夸张喜剧表情张力",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_cyber_scifi",
+      "name": "赛博科幻废土",
+      "visual_domain": "混合风格",
+      "prompt_desc": "高反差霓虹光影与金属工业废土质感，硬核机械细节与赛博体积雾",
+      "sample_images": []
+    },
+    {
+      "style_id": "style_vertical_strip",
+      "name": "条漫拟人简笔画",
+      "visual_domain": "二维绘本",
+      "prompt_desc": "轻快简洁的竖屏条漫风，明快干净色块、醒目拟人五官与高频情绪符号表现",
+      "sample_images": []
+    }
+  ]
+}

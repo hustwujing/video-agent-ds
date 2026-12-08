@@ -1,0 +1,166 @@
+{
+  "schema_version": "shared.editing_presets/v1",
+  "description": "通用后期剪辑与包装建议方案库（✦0 云沙箱执行）：既可被 3 类视频模板引用为默认/可选建议方案，也可供无模板自由创作直接调用；镜头生成后可零积分随时切换重剪或双画幅导出。",
+  "presets": [
+    {
+      "preset_id": "edit_mv_beat_sync",
+      "name": "音乐卡点 MV 精剪",
+      "tagline": "微变速严丝合缝卡进原曲节拍，静音原视频并贴回完整对齐 BGM",
+      "recommended_for": ["纯视觉替换", "借壳改写:2C"],
+      "duration_align_mode": "微变速卡点对齐",
+      "speed_bounds": {"min_speed_factor": 0.75, "max_speed_factor": 1.35},
+      "transition_policy": {
+        "opening": "淡入淡出",
+        "middle_default": "硬切",
+        "climax_accent": "硬切",
+        "ending": "淡入淡出"
+      },
+      "audio_mix": {
+        "mix_rule": "静音原视频声音",
+        "ducking_db": 0.0,
+        "bgm_volume_db": 0.0,
+        "loudnorm_lufs": -14.0
+      },
+      "subtitle_style_ref": "sub_minimal_mv",
+      "burn_subtitles_by_default": false,
+      "export_aspect_ratio": "inherit_template",
+      "wrapper_mode": "none",
+      "visual_fx": {"vignette": false, "vhs_noise": false, "cctv_timestamp": false},
+      "skip_shot_audio_policy": "trim_bgm_segment"
+    },
+    {
+      "preset_id": "edit_kichiku_punch",
+      "name": "鬼畜高能花字版",
+      "tagline": "高潮闪白重音转场 + 三轨人声压低配乐 + 笑点音效 + 中上部黄黑空耳大字",
+      "recommended_for": ["借壳改写:2B", "借壳改写"],
+      "duration_align_mode": "按目标时长裁剪",
+      "speed_bounds": {"min_speed_factor": 0.85, "max_speed_factor": 1.25},
+      "transition_policy": {
+        "opening": "淡入淡出",
+        "middle_default": "硬切",
+        "climax_accent": "闪白重音转场",
+        "ending": "淡入淡出"
+      },
+      "audio_mix": {
+        "mix_rule": "人声压低背景音",
+        "ducking_db": -12.0,
+        "bgm_volume_db": -10.0,
+        "sfx_volume_db": -3.0,
+        "loudnorm_lufs": -14.0
+      },
+      "subtitle_style_ref": "sub_kichiku_bold",
+      "burn_subtitles_by_default": true,
+      "export_aspect_ratio": "16:9",
+      "wrapper_mode": "none",
+      "visual_fx": {"vignette": false, "vhs_noise": false, "cctv_timestamp": false},
+      "skip_shot_audio_policy": "keep_dialogue_flow"
+    },
+    {
+      "preset_id": "edit_comic_drama_landscape",
+      "name": "B站横屏漫剧精装版",
+      "tagline": "保留角色干声原时长对白 + BGM 自动 Ducking(-14dB) + 漫剧底栏对白字幕",
+      "recommended_for": ["角色自由演绎", "自由创作"],
+      "duration_align_mode": "保留生成原时长",
+      "speed_bounds": {"min_speed_factor": 0.9, "max_speed_factor": 1.15},
+      "transition_policy": {
+        "opening": "淡入淡出",
+        "middle_default": "硬切",
+        "climax_accent": "闪白重音转场",
+        "ending": "淡入淡出"
+      },
+      "audio_mix": {
+        "mix_rule": "人声压低背景音",
+        "ducking_db": -14.0,
+        "bgm_volume_db": -12.0,
+        "sfx_volume_db": -4.0,
+        "loudnorm_lufs": -14.0
+      },
+      "subtitle_style_ref": "sub_comic_dialogue",
+      "burn_subtitles_by_default": true,
+      "export_aspect_ratio": "16:9",
+      "wrapper_mode": "none",
+      "visual_fx": {"vignette": false, "vhs_noise": false, "cctv_timestamp": false},
+      "skip_shot_audio_policy": "keep_dialogue_flow"
+    },
+    {
+      "preset_id": "edit_douyin_hook_frame",
+      "name": "抖音竖屏标题框包装版",
+      "tagline": "16:9 最高画质成片居中嵌入 9:16 竖屏 + 顶部黄黑钩子标题 + 底部大号字幕",
+      "recommended_for": ["角色自由演绎", "纯视觉替换", "借壳改写", "自由创作"],
+      "duration_align_mode": "inherit_template",
+      "speed_bounds": {"min_speed_factor": 0.75, "max_speed_factor": 1.35},
+      "transition_policy": {
+        "opening": "淡入淡出",
+        "middle_default": "硬切",
+        "climax_accent": "闪白重音转场",
+        "ending": "淡入淡出"
+      },
+      "audio_mix": {
+        "mix_rule": "inherit_template",
+        "ducking_db": -14.0,
+        "bgm_volume_db": -10.0,
+        "sfx_volume_db": -4.0,
+        "loudnorm_lufs": -14.0
+      },
+      "subtitle_style_ref": "sub_douyin_letterbox_banner",
+      "burn_subtitles_by_default": true,
+      "export_aspect_ratio": "9:16",
+      "wrapper_mode": "16:9_centered_in_9:16",
+      "visual_fx": {"vignette": false, "vhs_noise": false, "cctv_timestamp": false},
+      "skip_shot_audio_policy": "inherit_template"
+    },
+    {
+      "preset_id": "edit_suspense_cctv",
+      "name": "伪人监控 / 悬疑氛围版",
+      "tagline": "暗角 + 轻微监控噪点 + 时间戳角标 + 低音铺底深度 Ducking(-16dB) + 警示红字",
+      "recommended_for": ["角色自由演绎", "自由创作"],
+      "duration_align_mode": "保留生成原时长",
+      "speed_bounds": {"min_speed_factor": 0.9, "max_speed_factor": 1.1},
+      "transition_policy": {
+        "opening": "淡入淡出",
+        "middle_default": "硬切",
+        "climax_accent": "闪白重音转场",
+        "ending": "淡入淡出"
+      },
+      "audio_mix": {
+        "mix_rule": "人声压低背景音",
+        "ducking_db": -16.0,
+        "bgm_volume_db": -13.0,
+        "sfx_volume_db": -3.0,
+        "loudnorm_lufs": -15.0
+      },
+      "subtitle_style_ref": "sub_alert_red",
+      "burn_subtitles_by_default": true,
+      "export_aspect_ratio": "16:9",
+      "wrapper_mode": "none",
+      "visual_fx": {"vignette": true, "vhs_noise": true, "cctv_timestamp": true},
+      "skip_shot_audio_policy": "keep_dialogue_flow"
+    },
+    {
+      "preset_id": "edit_clean_draft_fast",
+      "name": "极速纯净粗剪版",
+      "tagline": "仅统一分辨率与帧率无缝拼接，不烧硬字幕与特效，最快出片或导去剪映精修",
+      "recommended_for": ["纯视觉替换", "借壳改写", "角色自由演绎", "自由创作"],
+      "duration_align_mode": "保留生成原时长",
+      "speed_bounds": {"min_speed_factor": 0.8, "max_speed_factor": 1.25},
+      "transition_policy": {
+        "opening": "硬切",
+        "middle_default": "硬切",
+        "climax_accent": "硬切",
+        "ending": "硬切"
+      },
+      "audio_mix": {
+        "mix_rule": "等音量叠加",
+        "ducking_db": 0.0,
+        "bgm_volume_db": 0.0,
+        "loudnorm_lufs": null
+      },
+      "subtitle_style_ref": null,
+      "burn_subtitles_by_default": false,
+      "export_aspect_ratio": "inherit_template",
+      "wrapper_mode": "none",
+      "visual_fx": {"vignette": false, "vhs_noise": false, "cctv_timestamp": false},
+      "skip_shot_audio_policy": "trim_bgm_segment"
+    }
+  ]
+}

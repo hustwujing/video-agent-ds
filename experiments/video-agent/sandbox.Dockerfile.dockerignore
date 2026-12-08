@@ -1,0 +1,4 @@
+**
+!core/
+!core/sandbox_kit/
+!core/sandbox_kit/*.py

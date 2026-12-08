@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+service=model-gateway
+source shared/configure.sh
+exec .venv/bin/uvicorn main:app --app-dir model-gateway --host "${XIAOBAI_GATEWAY_BIND:?}" --port "${XIAOBAI_GATEWAY_PORT:-29892}" --no-access-log

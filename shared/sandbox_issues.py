@@ -1,0 +1,52 @@
+"""Bounded script diagnostics shared by the sandbox adapters and job projection."""
+
+import re
+
+MESSAGES = {
+    "script_dependency_missing": "脚本缺少 Python 依赖",
+    "script_input_missing": "脚本找不到所需输入文件",
+    "script_permission_denied": "脚本没有权限访问所需文件或命令",
+    "script_syntax_error": "脚本语法错误",
+    "script_timeout": "脚本执行超时",
+    "script_command_missing": "沙箱缺少所需命令",
+    "script_command_failed": "脚本命令执行失败",
+    "model_throttled": "上游模型请求受限",
+    "model_request_rejected": "上游模型拒绝了请求",
+    "model_request_unavailable": "暂时无法获取上游模型响应",
+    "model_budget_exhausted": "任务的模型调用次数已用完",
+    "model_context_over_budget": "当前模型请求的上下文超过任务剩余预算",
+}
+
+
+def classify(output, exit_code):
+    if exit_code == 124:
+        return {"code": "script_timeout"}
+    missing = re.search(r"ModuleNotFoundError: No module named ['\"]([a-zA-Z_][a-zA-Z_0-9.]{0,63})", output)
+    if missing:
+        return {"code": "script_dependency_missing", "module": missing.group(1)}
+    if re.search(r"\b(?:SyntaxError|IndentationError|TabError)\b|syntax error", output, re.I):
+        return {"code": "script_syntax_error"}
+    if re.search(r"PermissionError|Permission denied|Operation not permitted", output, re.I):
+        return {"code": "script_permission_denied"}
+    if exit_code == 127 or re.search(r"command not found|executable file not found", output, re.I):
+        return {"code": "script_command_missing"}
+    if re.search(r"FileNotFoundError|No such file or directory", output, re.I):
+        return {"code": "script_input_missing"}
+    return {"code": "script_command_failed", "exit_code": exit_code}
+
+
+def public(value):
+    code = value.get("code")
+    if not isinstance(code, str) or code not in MESSAGES:
+        return None
+    message = MESSAGES[code]
+    module = value.get("module")
+    if code == "script_dependency_missing" and isinstance(module, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9.]{0,63}", module):
+        message += f"（{module}）"
+    line = value.get("line")
+    if code == "script_syntax_error" and type(line) is int and 1 <= line <= 100_000:
+        message += f"（第 {line} 行）"
+    exit_code = value.get("exit_code")
+    if code == "script_command_failed" and type(exit_code) is int and -127 <= exit_code <= 255:
+        message += f"（退出码 {exit_code}）"
+    return {"code": code, "message": message, "phase": "model" if code.startswith("model_") else "sandbox_execution"}

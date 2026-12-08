@@ -1,0 +1,459 @@
+import asyncio
+import time
+from contextlib import closing
+import json
+import mimetypes
+import os
+import re
+import secrets
+import tempfile
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from api.auth import COOKIE, conversation, owner
+from api.observability import TraceMiddleware
+from api.studio import asset_filename, media_response, router as studio_router, valid_key
+from shared import accounts, db, sandbox_agents, transfers
+from shared.documents import parse
+from shared.errors import Failure
+from shared.objects import ObjectStore, UPLOAD_URL_TTL, boss_public_origin
+from shared.runtime_config import validate, value as configured
+from shared.settings import DATA, MAX_INPUT_FILES, ROOT
+
+validate()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+WEB = ROOT / "frontend"
+MAX_UPLOAD = configured("MAX_UPLOAD_BYTES")
+
+
+class Credentials(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class Conversation(BaseModel):
+    title: str = Field(default="新对话", min_length=1, max_length=100)
+    copy_from: str | None = Field(default=None, max_length=32)
+
+
+class Message(BaseModel):
+    text: str = Field(min_length=1, max_length=configured("MAX_MESSAGE_CHARS"))
+    sandbox_harness: str | None = Field(default=None, max_length=20)
+    request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,80}$")
+    asset_ids: list[str] = Field(default_factory=list, max_length=MAX_INPUT_FILES)
+
+
+class RemoteFile(BaseModel):
+    url: str = Field(min_length=1, max_length=8192)
+
+
+class RemoteImport(RemoteFile):
+    name: str = Field(default="", max_length=140)
+
+
+class DirectUpload(BaseModel):
+    name: str = Field(min_length=1, max_length=140)
+    size: int = Field(ge=0, le=MAX_UPLOAD)
+
+
+@app.middleware("http")
+async def headers(request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return await http_failure(request, HTTPException(403, "禁止从其他站点提交请求"))
+        origin = request.headers.get("origin")
+        base = os.getenv("XIAOBAI_WEB_ORIGIN", str(request.base_url).rstrip("/"))
+        if origin and origin != base:
+            return await http_failure(request, HTTPException(403, "请求来源与服务域名不一致"))
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    boss = boss_public_origin()
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'self'; connect-src 'self' {boss}; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        f"img-src 'self' {boss} data: blob:; media-src 'self' {boss} blob: data:; font-src 'self' data:; "
+        "object-src 'none'; frame-ancestors 'none'"
+    )
+    return response
+
+
+app.add_middleware(TraceMiddleware)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_failure(request, error):
+    status_names = {400: "invalid_input", 401: "not_authenticated", 403: "permission_denied",
+                    404: "not_found", 409: "state_conflict", 413: "payload_too_large",
+                    405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input"}
+    detail = error.detail if isinstance(error.detail, str) else "请求失败"
+    guidance = {401: "登录后重试", 403: "从当前 Studio 页面重新操作", 404: "检查文件或对话是否仍存在",
+                409: "刷新页面后确认当前状态", 413: "缩小文件或请求大小后重试", 416: "重新打开文件或从头下载"}
+    failure = Failure(status_names.get(error.status_code, "request_failed"), detail,
+                      "authorization" if error.status_code in {401, 403} else "input_validation",
+                      guidance.get(error.status_code, "检查当前操作和请求参数"))
+    return JSONResponse({"detail": detail, "error": failure.public()}, status_code=error.status_code,
+                        headers=error.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, error):
+    if any(item["loc"] == ("body", "asset_ids") and item["type"] == "too_long" for item in error.errors()):
+        failure = Failure("too_many_attachments", f"每条消息最多附带 {MAX_INPUT_FILES} 个文件",
+                          "input_validation", "移除部分附件或分开发送")
+        return JSONResponse({"detail": failure.message, "error": failure.public()}, status_code=422)
+    fields = list(dict.fromkeys(str(item["loc"][1]) for item in error.errors()
+                                if len(item["loc"]) > 1 and re.fullmatch(r"[a-zA-Z_]\w{0,47}", str(item["loc"][1]))))[:6]
+    failure = Failure("invalid_input", "请求字段无效（" + "、".join(fields) + "）" if fields else "请求格式无效",
+                      "input_validation", "检查必填字段和格式")
+    return JSONResponse({"detail": failure.message, "error": failure.public()}, status_code=422)
+
+
+@app.get("/healthz")
+def health():
+    with db.tx() as cur:
+        cur.execute("SELECT 1")
+    return {"status": "ok"}
+
+
+@app.get("/api/limits")
+def limits():
+    return {"max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
+            "browser": {key: configured("BROWSER_" + key.upper())
+                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms")}}
+
+
+def set_session_cookie(response, token):
+    response.set_cookie(COOKIE, token, max_age=configured("LOGIN_SESSION_SECONDS"), httponly=True, samesite="strict",
+                        path=os.getenv("XIAOBAI_COOKIE_PATH", "/"),
+                        secure=os.getenv("XIAOBAI_SECURE_COOKIE", "0") == "1")
+
+
+@app.post("/api/register", status_code=201)
+def register(body: Credentials, response: Response):
+    username = body.username.strip()
+    token = secrets.token_urlsafe(32)
+    try:
+        accounts.create(username, body.password, session_token=token)
+    except accounts.UsernameTaken as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    set_session_cookie(response, token)
+    return {"username": username}
+
+
+@app.post("/api/login")
+def login(body: Credentials, response: Response):
+    uid = accounts.verify(body.username, body.password)
+    if not uid:
+        raise HTTPException(401, "账号或密码有误")
+    token = secrets.token_urlsafe(32)
+    with db.tx() as cur:
+        accounts.create_session(cur, uid, token)
+    set_session_cookie(response, token)
+    return {"username": body.username}
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response, uid: str = Depends(owner)):
+    with db.tx() as cur:
+        cur.execute("DELETE FROM login_sessions WHERE token_hash=%s AND owner_id=%s",
+                    (accounts.token_hash(request.cookies[COOKIE]), uid))
+    response.delete_cookie(COOKIE, path=os.getenv("XIAOBAI_COOKIE_PATH", "/"))
+    return {"ok": True}
+
+
+@app.get("/api/conversations")
+def conversations(uid: str = Depends(owner)):
+    with db.tx() as cur:
+        cur.execute(
+            "SELECT c.id,c.title,c.created_at,c.active_run AS active_run_id,COALESCE(("
+            "SELECT e.seq FROM conversation_events e "
+            "LEFT JOIN turns t ON t.id=e.turn_id AND t.conversation_id=c.id "
+            "WHERE e.conversation_id=c.id AND (e.kind IN ('job.completed','job.failed','job.cancelled') "
+            "OR (e.kind='assistant.message' AND t.source='media')) ORDER BY e.seq DESC LIMIT 1"
+            "),0) AS media_seq FROM conversations c WHERE c.owner_id=%s ORDER BY c.created_at DESC,c.id",
+            (uid,),
+        )
+        return cur.fetchall()
+
+
+@app.post("/api/conversations", status_code=201)
+def create(body: Conversation, uid: str = Depends(owner)):
+    cid = db.ident()
+    with db.tx() as cur:
+        previous = conversation(cur, body.copy_from, uid, lock=True) if body.copy_from else {}
+        cur.execute(
+            "INSERT INTO conversations(id,owner_id,title,session_id,workspace,active_run) VALUES (%s,%s,%s,%s,%s,%s)",
+            (cid, uid, body.title, f"session-{cid}", previous.get("workspace"), previous.get("active_run")),
+        )
+        if previous:
+            cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s", (body.copy_from,))
+            for row in cur.fetchall():
+                cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)",
+                            (db.ident(), cid, row["name"], row["media_type"], row["object_ref"]))
+            db.enqueue(cur, cid, "copy:" + cid, "copy", {"run_id": previous["active_run"]})
+    return {"id": cid, "title": body.title}
+
+
+@app.post("/api/conversations/{cid}/messages", status_code=202)
+def message(cid: str, body: Message, uid: str = Depends(owner)):
+    try:
+        with db.tx() as cur:
+            conversation(cur, cid, uid, lock=True)
+            payload = {"text": body.text}
+            if body.sandbox_harness:
+                if body.sandbox_harness not in {option["id"] for option in sandbox_agents.choices()}:
+                    raise HTTPException(422, "该后台 Harness 暂不可用")
+                payload["sandbox_harness"] = body.sandbox_harness
+            if body.asset_ids:
+                attachments = []
+                for asset_id in dict.fromkeys(body.asset_ids):
+                    cur.execute("SELECT id,name,media_type FROM assets WHERE id=%s AND conversation_id=%s",
+                                (asset_id, cid))
+                    asset = cur.fetchone()
+                    if not asset:
+                        raise HTTPException(404, "当前对话没有该附件")
+                    attachments.append(asset)
+                payload["attachments"] = attachments
+            turn = db.enqueue(cur, cid, "user:" + body.request_id, "user", payload)
+    except ValueError:
+        raise HTTPException(409, "消息请求号已使用") from None
+    return {"turn_id": turn}
+
+
+def event_page(cid, uid, after):
+    with db.tx() as cur:
+        conversation(cur, cid, uid)
+        cur.execute(
+            "SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND seq>%s "
+            "ORDER BY seq LIMIT %s", (cid, after, configured("EVENT_BATCH_SIZE")),
+        )
+        return [{**row, "payload": db.decode(row["payload"])} for row in cur.fetchall()]
+
+
+@app.get("/api/conversations/{cid}/events")
+async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(owner)):
+    try:
+        last = max(after, 0, int(request.headers.get("last-event-id", "0")))
+    except ValueError:
+        raise HTTPException(400, "事件游标无效") from None
+    await asyncio.to_thread(event_page, cid, uid, last)
+
+    async def stream():
+        cursor = last
+        expires = time.monotonic() + configured("EVENT_RECONNECT_SECONDS")
+        next_heartbeat = 0
+        # Reconnect periodically so an expired or revoked login cannot keep a stream open indefinitely.
+        while time.monotonic() < expires:
+            if await request.is_disconnected():
+                break
+            rows = await asyncio.to_thread(event_page, cid, uid, cursor)
+            for row in rows:
+                cursor = row["seq"]
+                yield f"id: {cursor}\ndata: {json.dumps(row, ensure_ascii=False)}\n\n"
+            if not rows:
+                now = time.monotonic()
+                if now >= next_heartbeat:
+                    next_heartbeat = now + configured("EVENT_HEARTBEAT_SECONDS")
+                    yield "event: heartbeat\ndata: {}\n\n"
+                await asyncio.sleep(configured("EVENT_POLL_SECONDS"))
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/conversations/{cid}/approvals/{approval_id}/{decision}")
+def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner)):
+    if decision not in {"approved", "declined"}:
+        raise HTTPException(400, "确认选项无效")
+    with db.tx() as cur:
+        conversation(cur, cid, uid, lock=True)
+        cur.execute("SELECT status FROM approvals WHERE id=%s AND conversation_id=%s FOR UPDATE", (approval_id, cid))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404, "确认单不存在")
+        if row["status"] == decision:
+            return {"status": decision}
+        if row["status"] != "pending":
+            raise HTTPException(409, "确认单已处理")
+        cur.execute("UPDATE approvals SET status=%s WHERE id=%s", (decision, approval_id))
+        db.event(cur, cid, "approval.decided", {"id": approval_id, "status": decision})
+        db.enqueue(cur, cid, "approval:" + approval_id, "approval",
+                   {"id": approval_id, "status": decision})
+    return {"status": decision}
+
+
+@app.post("/api/conversations/{cid}/assets", status_code=201)
+async def upload(cid: str, request: Request, name: str = "upload", uid: str = Depends(owner)):
+    await asyncio.to_thread(check_owner, cid, uid)
+    if os.getenv("XIAOBAI_BOS_BUCKET"):
+        raise HTTPException(409, "此环境使用 BOSS 直传，请刷新页面后上传")
+    name = upload_name(name)
+    asset_id = db.ident()
+    # User filenames are metadata. The UUID is the on-disk identity.
+    filename = asset_id + "-" + name
+    with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
+        path = Path(folder) / "body"
+        size = 0
+        with path.open("wb") as target:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, "素材过大")
+                await asyncio.to_thread(target.write, chunk)
+        await asyncio.to_thread(save_upload, cid, uid, asset_id, filename, path)
+    return {"id": asset_id, "name": filename}
+
+
+def upload_name(name):
+    return re.sub(r"[\x00-\x1f/\\]", "_", name)[:140].strip().strip(".") or "upload"
+
+
+@app.post("/api/conversations/{cid}/assets/uploads", status_code=201)
+def create_asset_upload(cid: str, body: DirectUpload, uid: str = Depends(owner)):
+    aid = db.ident()
+    name = upload_name(body.name)
+    media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    with db.tx() as cur:
+        conversation(cur, cid, uid, lock=True)
+        ref, url, signed_headers = ObjectStore("bos").upload_intent(aid, body.size, media_type)
+        cur.execute("INSERT INTO asset_uploads VALUES (%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)",
+                    (aid, cid, aid + "-" + name, media_type, db.encode(ref), UPLOAD_URL_TTL))
+    return {"id": aid, "url": url, "headers": signed_headers}
+
+
+@app.post("/api/conversations/{cid}/assets/uploads/{aid}/complete")
+def complete_asset_upload(cid: str, aid: str, uid: str = Depends(owner)):
+    with db.tx() as cur:
+        conversation(cur, cid, uid, lock=True)
+        cur.execute("SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s", (aid, cid))
+        asset = cur.fetchone()
+        if asset:
+            return {"id": aid, **asset}
+        cur.execute("SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) FOR UPDATE",
+                    (aid, cid))
+        ticket = cur.fetchone()
+        if not ticket:
+            raise HTTPException(404, "上传链接无效或已过期")
+        ref = ObjectStore("bos").verify_upload(db.decode(ticket["object_ref"]), ticket["media_type"])
+        cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)",
+                    (aid, cid, ticket["name"], ticket["media_type"], db.encode(ref)))
+        cur.execute("DELETE FROM asset_uploads WHERE id=%s", (aid,))
+        db.event(cur, cid, "asset.ready", {"id": aid, "name": ticket["name"], "media_type": ticket["media_type"]})
+    return {"id": aid, "name": ticket["name"], "media_type": ticket["media_type"]}
+
+
+@app.post("/api/conversations/{cid}/assets/import", status_code=201)
+def import_asset(cid: str, body: RemoteImport, uid: str = Depends(owner)):
+    check_owner(cid, uid)
+    try:
+        name = body.name or unquote(Path(urlsplit(body.url).path).name)
+    except ValueError:
+        raise HTTPException(400, "文件传输链接格式无效") from None
+    asset_id = db.ident()
+    filename = asset_id + "-" + upload_name(name)
+    with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
+        path = Path(folder) / "body"
+        transfers.download(body.url, path, MAX_UPLOAD)
+        save_upload(cid, uid, asset_id, filename, path)
+    return {"id": asset_id, "name": filename}
+
+
+@app.post("/api/conversations/{cid}/assets/{asset_id}/export")
+def export_asset(cid: str, asset_id: str, body: RemoteFile, uid: str = Depends(owner)):
+    with db.tx() as cur:
+        conversation(cur, cid, uid)
+        cur.execute("SELECT object_ref,media_type FROM assets WHERE id=%s AND conversation_id=%s", (asset_id, cid))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "素材不存在")
+    return {"size_bytes": transfers.upload(body.url, ObjectStore(), db.decode(row["object_ref"]), row["media_type"])}
+
+
+@app.post("/api/conversations/{cid}/workspace-export")
+def export_workspace_file(cid: str, path: str, body: RemoteFile, uid: str = Depends(owner)):
+    key = valid_key(path)
+    with db.tx() as cur:
+        row = conversation(cur, cid, uid)
+    ref = (db.decode(row["workspace"]) or {}).get(key)
+    if not ref:
+        raise HTTPException(404, "当前对话没有该文件")
+    media_type = mimetypes.guess_type(key)[0] or "application/octet-stream"
+    return {"size_bytes": transfers.upload(body.url, ObjectStore(), ref, media_type)}
+
+
+def check_owner(cid, uid):
+    with db.tx() as cur:
+        conversation(cur, cid, uid)
+
+
+def save_upload(cid, uid, asset_id, name, path):
+    ref = ObjectStore.attachments().put(path)
+    media = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    with db.tx() as cur:
+        conversation(cur, cid, uid, lock=True)
+        cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media, db.encode(ref)))
+        db.event(cur, cid, "asset.ready", {"id": asset_id, "name": name, "media_type": media})
+
+
+@app.api_route("/api/conversations/{cid}/assets/{asset_id}", methods=["GET", "HEAD"])
+def download(cid: str, asset_id: str, request: Request, download: bool = False, preview: bool = False,
+             uid: str = Depends(owner)):
+    with db.tx() as cur:
+        conversation(cur, cid, uid)
+        cur.execute("SELECT name,media_type,object_ref FROM assets WHERE id=%s AND conversation_id=%s", (asset_id, cid))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "素材不存在")
+    name = asset_filename(row["name"])
+    media_type = row["media_type"]
+    ref = db.decode(row["object_ref"])
+    if preview and not download and media_type.startswith("image/"):
+        ref, media_type = image_preview(cid, asset_id, uid, ref)
+    return media_response(request, name, media_type, ref, download=download)
+
+
+def image_preview(cid, asset_id, uid, ref):
+    cached = ref.get("image_preview")
+    if cached:
+        return cached["object_ref"], cached["media_type"]
+    if not ref["size"]:
+        raise HTTPException(422, "图片为空")
+    store = ObjectStore()
+    with closing(store.iter_bytes(ref, 0, min(ref["size"], 64) - 1)) as blocks:
+        header = b"".join(blocks)
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ref, "image/png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return ref, "image/jpeg"
+    if header.startswith((b"GIF87a", b"GIF89a")):
+        return ref, "image/gif"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return ref, "image/webp"
+    if header[4:8] == b"ftyp" and header[8:12] in (b"avif", b"avis"):
+        return ref, "image/avif"
+    if ref["size"] > 64 * 1024 * 1024:
+        raise HTTPException(413, "图片超过预览转换上限，可下载原图")
+    with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
+        source = Path(folder) / "source.img"
+        store.get(ref, source)
+        preview = ObjectStore.attachments().put(parse(source, "image"))
+    with db.tx() as cur:
+        conversation(cur, cid, uid, lock=True)
+        cur.execute("UPDATE assets SET object_ref=JSON_SET(object_ref, '$.image_preview', CAST(%s AS JSON)) "
+                    "WHERE id=%s AND conversation_id=%s",
+                    (db.encode({"object_ref": preview, "media_type": "image/jpeg"}), asset_id, cid))
+        if not cur.rowcount:
+            raise HTTPException(404, "素材不存在")
+    return preview, "image/jpeg"
+
+app.include_router(studio_router)
+app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

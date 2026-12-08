@@ -1,0 +1,110 @@
+CREATE TABLE IF NOT EXISTS accounts (
+  id CHAR(32) PRIMARY KEY, username VARCHAR(64) NOT NULL UNIQUE,
+  password_hash VARCHAR(200) NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id CHAR(32) PRIMARY KEY, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,
+  session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,
+  active_run VARCHAR(80), project_id VARCHAR(80),
+  next_seq BIGINT NOT NULL DEFAULT 1, lease CHAR(32), lease_until DATETIME(6),
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY ix_owner_created (owner_id, created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS turns (
+  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL,
+  dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,
+  sequence_id BIGINT NOT NULL AUTO_INCREMENT UNIQUE,
+  status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),
+  trace_id CHAR(32), cancel_requested DATETIME(6),
+  UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
+  KEY ix_turn_queue (status, sequence_id), KEY ix_turn_conversation (conversation_id, sequence_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS conversation_events (
+  conversation_id CHAR(32) NOT NULL, seq BIGINT NOT NULL, turn_id CHAR(32),
+  kind VARCHAR(32) NOT NULL, payload JSON NOT NULL, PRIMARY KEY (conversation_id, seq)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,
+  phase VARCHAR(20) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,
+  scope JSON NOT NULL, KEY ix_approval_conv (conversation_id, status)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS media_jobs (
+  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL,
+  run_id VARCHAR(80) NOT NULL, kind VARCHAR(24) NOT NULL, dedupe_key CHAR(64) NOT NULL,
+  payload JSON NOT NULL, result JSON, status VARCHAR(20) NOT NULL DEFAULT 'queued',
+  phase VARCHAR(24) NOT NULL DEFAULT 'queued', sandbox_id VARCHAR(128),
+  allocation_deadline BIGINT, execution_deadline BIGINT,
+  draft_workspace JSON, lease CHAR(32), lease_until DATETIME(6),
+  next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  trace_id CHAR(32), cancel_requested DATETIME(6), collection_retries SMALLINT NOT NULL DEFAULT 0,
+  created_at DATETIME(6), started_at DATETIME(6), finished_at DATETIME(6),
+  UNIQUE KEY uk_media_dedupe (conversation_id, dedupe_key),
+  KEY ix_media_claim (status, next_at), KEY ix_media_conversation (conversation_id, run_id, status)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS assets (
+  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL,
+  name VARCHAR(180) NOT NULL, media_type VARCHAR(96) NOT NULL, object_ref JSON NOT NULL,
+  UNIQUE KEY uk_asset_conversation_name (conversation_id, name)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS asset_uploads (
+  id CHAR(32) PRIMARY KEY,
+  conversation_id CHAR(32) NOT NULL,
+  name VARCHAR(180) NOT NULL,
+  media_type VARCHAR(96) NOT NULL,
+  object_ref JSON NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  KEY ix_asset_upload_scope (conversation_id, expires_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS tool_receipts (
+  turn_id CHAR(32) NOT NULL, call_key CHAR(64) NOT NULL,
+  result JSON NOT NULL, PRIMARY KEY (turn_id, call_key)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS login_sessions (
+  token_hash CHAR(64) PRIMARY KEY, owner_id CHAR(32) NOT NULL,
+  expires DATETIME(6) NOT NULL, KEY ix_login_expiry (expires)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS provider_attempts (
+        job_id CHAR(32) NOT NULL, request_key VARCHAR(96) NOT NULL,
+        media_kind VARCHAR(12) NOT NULL, item_id VARCHAR(100) NOT NULL,
+        project_id VARCHAR(80), task_id VARCHAR(128), state VARCHAR(24) NOT NULL DEFAULT 'submitting',
+        error_code VARCHAR(80), updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+            ON UPDATE CURRENT_TIMESTAMP(6),
+        receipt JSON,
+        PRIMARY KEY (job_id, request_key)
+    ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
+  template VARCHAR(128) NOT NULL, runner CHAR(64) NOT NULL, capabilities JSON NOT NULL,
+  checked_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (template, runner), KEY ix_edit_profile_runner (runner, checked_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS sandbox_agent_jobs (
+  job_id CHAR(32) PRIMARY KEY,
+  revision INT NOT NULL DEFAULT 0, event_cursor BIGINT NOT NULL DEFAULT 0,
+  execution_id CHAR(32), execution_revision INT NOT NULL DEFAULT 0,
+  capability_hash CHAR(64), requests_left INT NOT NULL DEFAULT 70,
+  tokens_left INT NOT NULL DEFAULT 450000
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS sandbox_agent_updates (
+  job_id CHAR(32) NOT NULL, revision INT NOT NULL, turn_id CHAR(32) NOT NULL,
+  payload JSON NOT NULL,
+  PRIMARY KEY (job_id, revision), UNIQUE KEY uk_sandbox_update_turn (job_id, turn_id)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE IF NOT EXISTS media_admission (
+  resource VARCHAR(24) PRIMARY KEY
+) ENGINE=InnoDB;
+INSERT IGNORE INTO media_admission(resource) VALUES ('sandbox');

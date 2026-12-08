@@ -1,0 +1,22 @@
+[Unit]
+Description=UpDream Xiaobai DS dsh-worker
+After=network-online.target docker.service updream-video-ds-objects.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/video-agent-ds
+ExecStartPre=/opt/video-agent-ds/dsh-worker/start --clear-local
+ExecStart=/opt/video-agent-ds/dsh-worker/start
+ExecStopPost=/opt/video-agent-ds/dsh-worker/start --clear-local
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+RuntimeDirectory=%N
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

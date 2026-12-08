@@ -1,0 +1,253 @@
+function loginPage() {
+  const url = new URL("./login.html", location.href);
+  const id = new URLSearchParams(location.search).get("conversation");
+  if (id) url.searchParams.set("conversation", id);
+  location.replace(url);
+}
+
+const BackendAdapter = {
+  supportsConversations: true,
+
+  async json(path, options = {}) {
+    const res = await request("./api/" + path, {
+      ...options,
+      headers: {"Content-Type": "application/json", ...options.headers},
+      cache: "no-store",
+    });
+    if (!res.ok) throw await responseError(res);
+    try {
+      return await res.json();
+    } catch {
+      throw new Error(describeFailure({reference: res.headers.get("X-Trace-Id")}, "服务返回了无法解析的数据"));
+    }
+  },
+
+  conversation(id = activeTab()?.id) {
+    if (!id) throw new Error("请先开启一个对话");
+    return "conversations/" + encodeURIComponent(id);
+  },
+
+  async probeHealth() {
+    const resp = await fetch("./healthz");
+    return resp.ok ? {ok: true} : null;
+  },
+
+  limits() {
+    return this.json("limits");
+  },
+
+  listConversations() {
+    return this.json("conversations");
+  },
+
+  createConversation(payload = {}) {
+    return this.json("conversations", {method: "POST", body: JSON.stringify(payload)});
+  },
+
+  async switchConversation(id) {
+    const tab = S.tabs.find(item => item.id === id);
+    if (!tab) return;
+    if (S.activeTabId !== id || S.openStreamId !== id) {
+      if (activeTab()) activeTab().inputText = S.inputText;
+      S.stagedUploads = tab.stagedUploads;
+      S.citedRefs = tab.citedRefs;
+      S.inputText = tab.inputText;
+    }
+    S.activeTabId = id;
+    S.activeJobs = [...tab.jobs.values()];
+    const url = new URL(location.href);
+    url.searchParams.set("conversation", id);
+    history.replaceState(null, "", url);
+    connectLiveSse();
+    renderStudio();
+    if (tab.runId && !tab.view && !tab.historyPending) loadRunView(tab.runId, tab);
+  },
+
+  async deleteConversation(id) {
+    await this.json(this.conversation(id), {method: "DELETE"});
+    S.tabs = S.tabs.filter(item => item.id !== id);
+    if (id === S.activeTabId || !activeTab()) {
+      if (!S.tabs.length) await createLiveTab();
+      else await this.switchConversation(S.tabs[0].id);
+    }
+    hydrateHomepageProjects();
+  },
+
+  sendPrompt(cid, message, uploadIds, requestId = uid(), sandboxHarness = null) {
+    return this.json(this.conversation(cid) + "/messages", {
+      method: "POST",
+      body: JSON.stringify({text: message, asset_ids: uploadIds, request_id: requestId, sandbox_harness: sandboxHarness}),
+      signal: AbortSignal.timeout(S.browser.request_timeout_ms),
+    });
+  },
+
+  stopReply(cid, turnId) {
+    return this.json(this.conversation(cid) + "/turns/" + encodeURIComponent(turnId) + "/cancel",
+                     {method: "POST", body: "{}"});
+  },
+
+  cancelJob(cid, jobId) {
+    return this.json(this.conversation(cid) + "/jobs/" + encodeURIComponent(jobId) + "/cancel",
+                     {method: "POST", body: "{}"});
+  },
+
+  respondUi(payload, cid = activeTab()?.id) {
+    const decision = payload.confirmed ? "approved" : "declined";
+    return this.json(this.conversation(cid) + "/approvals/" + encodeURIComponent(payload.id) + "/" + decision,
+                     {method: "POST", body: "{}"});
+  },
+
+  async action(cid, action, args) {
+    const base = this.conversation(cid);
+    const result = await this.json(base + "/studio-actions", {
+      method: "POST",
+      body: JSON.stringify({action, args, request_id: uid()}),
+    });
+    const deadline = Date.now() + S.browser.action_timeout_ms;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, S.browser.action_poll_ms));
+      const state = await this.json(base + "/turns/" + result.turn_id);
+      if (state.status === "completed") return state;
+      if (["failed", "interrupted", "cancelled"].includes(state.status)) {
+        throw new Error(describeFailure(state.error, state.message || "操作未完成"));
+      }
+    }
+    throw new Error("操作仍在排队，可在对话中查看结果");
+  },
+
+  listRuns(cid) {
+    return this.json(this.conversation(cid) + "/runs");
+  },
+
+  listFiles(cid) {
+    return this.json(this.conversation(cid) + "/files");
+  },
+
+  transferFile(cid, file, url, name) {
+    let endpoint = "/assets/import";
+    if (file?.id) endpoint = "/assets/" + encodeURIComponent(file.id) + "/export";
+    else if (file?.path) endpoint = "/workspace-export?path=" + encodeURIComponent(file.path);
+    return this.json(this.conversation(cid) + endpoint, {
+      method: "POST", body: JSON.stringify(file ? {url} : {url, name}),
+    });
+  },
+
+  getRunView(runId, cid) {
+    return this.json(this.conversation(cid) + "/runs/" + encodeURIComponent(runId) + "/view");
+  },
+
+  patchRun(runId, stage, payload) {
+    return this.action(activeTab()?.id, "plan_patch", {run_id: runId, stage, payload});
+  },
+
+  videoRead(runId, source) {
+    return this.action(activeTab()?.id, "video_read", {run_id: runId, source, mode: "qc_audit"});
+  },
+
+  async assemble(runId, body) {
+    await this.action(activeTab()?.id, "post_assemble", {
+      run_id: runId,
+      editing_preset: body.editing_preset_id || body.editing_preset || S.selectedPresetId,
+      resolution: body.profile_resolution || body.resolution || S.postRes,
+      hook_title: body.hook_title || "",
+      fallback_source: Boolean(body.fallback_source),
+    });
+    return {};
+  },
+
+  listCatalog() {
+    return this.json("studio/catalog");
+  },
+
+  listPresets() {
+    return this.json("studio/presets");
+  },
+
+  async uploadFile(file, cid) {
+    if (S.directUpload) {
+      const base = this.conversation(cid) + "/assets/uploads";
+      const ticket = await this.json(base, {
+        method: "POST", body: JSON.stringify({name: file.name, size: file.size}),
+      });
+      const upload = await request(ticket.url, {
+        method: "PUT", body: file, headers: ticket.headers, credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+      if (!upload.ok) throw new Error("BOSS 直传失败（HTTP " + upload.status + "）");
+      const asset = await this.json(base + "/" + encodeURIComponent(ticket.id) + "/complete", {
+        method: "POST", body: "{}",
+      });
+      return attachmentView(asset, cid, file.name, asset.media_type);
+    }
+    const asset = await this.json(this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name), {
+      method: "POST",
+      headers: {"Content-Type": file.type || "application/octet-stream"},
+      body: file,
+    });
+    return attachmentView(asset, cid, file.name, file.type);
+  },
+};
+
+async function request(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") throw error;
+    throw new Error(navigator.onLine === false ? "当前设备已离线，请联网后重试" : "无法连接服务，请检查网络后重试");
+  }
+}
+
+async function responseError(res, {redirectUnauthorized = true} = {}) {
+  if (res.status === 401 && redirectUnauthorized) loginPage();
+  const statusMessages = {
+    401: "请先登录", 403: "没有权限执行此操作", 404: "请求的文件或页面不存在",
+    413: "请求超过服务大小限制", 416: "无法读取所请求的文件范围",
+    429: "请求过于频繁，请稍后重试", 502: "网关无法连接后端服务",
+    503: "服务暂时不可用", 504: "网关等待服务响应超时",
+  };
+  let data;
+  try { data = await res.json(); } catch { /* HEAD and proxy failures may have no JSON body. */ }
+  const fallback = typeof data?.detail === "string" ? data.detail :
+    (statusMessages[res.status] || "请求失败") + "（HTTP " + res.status + "）";
+  return new Error(describeFailure(data?.error || {reference: res.headers.get("X-Trace-Id")}, fallback));
+}
+
+async function startFileDownload(link) {
+  if (link.getAttribute("aria-busy") === "true") return;
+  link.setAttribute("aria-busy", "true");
+  try {
+    const res = await request(link.href, {method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
+    if (!res.ok) {
+      if (res.status === 401) throw await responseError(res);
+      const detail = await request(link.href, {headers: {Range: "bytes=0-0"}, cache: "no-store",
+                                              signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
+      if (!detail.ok) throw await responseError(detail);
+      await detail.body?.cancel();
+    }
+    const download = document.createElement("a");
+    download.href = link.href;
+    download.download = "";
+    document.body.append(download);
+    download.click();
+    download.remove();
+  } catch (error) {
+    showToast(error.name === "TimeoutError" ? "检查下载文件时超时，请稍后重试" : error.message, 6500);
+  } finally {
+    link.removeAttribute("aria-busy");
+  }
+}
+
+function describeFailure(error, fallback) {
+  if (!error) return fallback;
+  return [error.message || fallback, error.guidance,
+          error.reference ? "排查编号 " + error.reference : null].filter(Boolean).join(" · ");
+}
+
+function attachmentView(asset, cid, filename = asset.name, type = asset.media_type) {
+  return {
+    upload_id: asset.id,
+    filename,
+    kind: type === "application/pdf" || /\.pdf$/i.test(filename) ? "pdf" : (type || "").split("/")[0],
+    url: "./api/" + BackendAdapter.conversation(cid) + "/assets/" + encodeURIComponent(asset.id),
+  };
+}

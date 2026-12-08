@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+service=deployment
+source "$dir/../shared/configure.sh"
+cd -- "$root"
+exec "$root/.venv/bin/python" "$dir/worker_scale.py" "$@"

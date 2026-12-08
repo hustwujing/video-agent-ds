@@ -1,0 +1,86 @@
+"""Best-effort director wakeups. MySQL owns the queue and its leases."""
+
+import logging
+import os
+from functools import lru_cache
+from time import monotonic, sleep
+
+from redis import Redis
+from redis.exceptions import RedisError
+
+from . import telemetry as obs
+from .runtime_config import value
+
+last_warning = {}
+
+
+def warning(operation, error):
+    now = monotonic()
+    if now - last_warning.get(operation, float("-inf")) >= 30:
+        last_warning[operation] = now
+        obs.event("redis.turn_ready." + operation, level=logging.WARNING, error_type=type(error).__name__)
+
+
+def client(url, timeout):
+    return Redis.from_url(url, decode_responses=True, socket_timeout=timeout,
+                          socket_connect_timeout=value("REDIS_WAKE_IO_SECONDS"), retry_on_timeout=False)
+
+
+def stream_key():
+    return os.getenv("XIAOBAI_REDIS_PREFIX", "xiaobai:") + "ready:turn"
+
+
+@lru_cache(maxsize=1)
+def writer(url):
+    return client(url, value("REDIS_WAKE_IO_SECONDS"))
+
+
+def publish(turn_ids):
+    url = os.getenv("XIAOBAI_REDIS_URL")
+    if not url or not turn_ids:
+        return
+    try:
+        key = stream_key()
+        size = value("REDIS_WAKE_STREAM_MAX")
+        with writer(url).pipeline(transaction=True) as pipe:
+            for turn_id in turn_ids:
+                pipe.xadd(key, {"turn_id": turn_id}, maxlen=size, approximate=True)
+            pipe.expire(key, value("REDIS_WAKE_STREAM_TTL_SECONDS"))
+            pipe.execute()
+    except (RedisError, ValueError) as error:
+        warning("publish_failed", error)
+
+
+class Waiter:
+    def __init__(self):
+        self.delay = value("DSH_CLAIM_SECONDS")
+        self.key = stream_key()
+        self.cursor = "0-0"
+        self.redis = None
+        url = os.getenv("XIAOBAI_REDIS_URL")
+        if not url:
+            return
+        try:
+            self.redis = client(url, self.delay + value("REDIS_WAKE_IO_SECONDS"))
+            rows = self.redis.xrevrange(self.key, count=1)
+            if rows:
+                self.cursor = rows[0][0]
+        except (RedisError, ValueError) as error:
+            warning("cursor_failed", error)
+
+    def wait(self):
+        if self.redis is not None:
+            try:
+                rows = self.redis.xread({self.key: self.cursor}, count=100, block=max(1, int(self.delay * 1000)))
+                if rows:
+                    _, entries = rows[0]
+                    self.cursor = entries[-1][0]
+                    obs.event("redis.turn_ready.received", notification_count=len(entries))
+                return
+            except RedisError as error:
+                warning("wait_failed", error)
+        sleep(self.delay)
+
+    def close(self):
+        if self.redis is not None:
+            self.redis.close()

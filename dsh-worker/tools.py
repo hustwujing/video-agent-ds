@@ -1,0 +1,561 @@
+import codecs
+import json
+import re
+import tempfile
+from threading import Lock
+from pathlib import Path
+
+from shared import db, edit_runtime, sandbox_agents, turns
+from shared.business import MEDIA, checked_id, options, run_cli, run_id
+from shared.errors import Failure, OperationError
+from shared.documents import DOCUMENT_TYPES, parse
+from shared.objects import ObjectStore, public
+from shared.settings import MAX_INPUT_FILES
+from shared.vision import recognize
+from shared.workspace import asset_filename, file_info, hydrate_named, metadata, read_state, references, workspace_key
+
+STRING = {"type": "string"}
+INTEGER = {"type": "integer"}
+BOOLEAN = {"type": "boolean"}
+OBJECT = {"type": "object"}
+IDS = {"type": "array", "items": STRING}
+PHASE = {"enum": ["design", "smoke", "batch", "repair"]}
+REPORT_STAGES = {
+    "understanding": "正在梳理你的需求",
+    "finding_references": "正在查找创作参考",
+    "reviewing_assets": "正在查看参考素材",
+    "planning": "正在整理创作方案",
+    "storyboarding": "正在设计分镜",
+    "revising": "正在调整方案",
+    "checking_results": "正在核对生成结果",
+}
+TOOL_STAGES = {
+    "asset_list": "正在读取对话素材清单",
+    "read_file": "正在读取文件正文",
+    "workspace_list": "正在读取工作区文件清单",
+    "edit_context": "正在读取剪辑素材和环境信息",
+    "agent_edit": "正在提交沙箱任务",
+    "job_status": "正在查询后台任务",
+}
+RUN = {"run_id": STRING}
+TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
+                   ".srt", ".vtt", ".ass", ".log", ".xml"}
+READ_BYTES = 16 * 1024
+PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
+        "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
+        "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
+GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
+TASK = {**RUN, "instruction": STRING, "title": STRING, "upload_ids": IDS,
+        "workspace_paths": IDS, "expected_artifacts": IDS, "continue_after": BOOLEAN}
+
+
+def schema(name, description, properties, required=()):
+    return {"name": name, "description": description,
+            "inputSchema": {"type": "object", "properties": properties,
+                            "required": list(required), "additionalProperties": False}}
+
+
+SCHEMAS = [
+    schema("report_progress", "主动告诉用户你当前正在做什么。长任务开始和阶段切换时调用。",
+           {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
+    schema("catalog_search", "检索视频模板、角色、小队和剪辑预设，返回系统 ID。",
+           {"query": STRING, "types": IDS, "top_k": INTEGER}, ["query"]),
+    schema("catalog_get", "读取模板、角色或剪辑预设详情，各版本、slot 和素材以返回为准。",
+           {"type": {"enum": ["blueprint", "character", "editing_preset"]}, "id": STRING}, ["type", "id"]),
+    schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
+    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的图片、视频或音频附件。",
+           PLAN),
+    schema("plan_patch", "给当前计划添加创作内容。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。",
+           {**RUN, "stage": STRING, "payload": OBJECT}, ["run_id", "stage", "payload"]),
+    schema("run_list", "列出本对话计划。", {}),
+    schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
+    schema("asset_list", "列出本对话原始上传、编辑产物及下载地址。", {}),
+    schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。",
+           {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER}),
+    schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
+           {"prefix": STRING, "after": STRING, "limit": INTEGER}),
+    schema("edit_context", "读取远程剪辑素材元数据、已验证的沙箱能力和 edit_kit 约定。", RUN),
+    schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。",
+           {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
+    schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
+           {**GEN, "approval_id": STRING, "dry_run": BOOLEAN}, ["run_id", "phase"]),
+    schema("post_assemble", "异步按计划合片及混音，返回任务号。",
+           {**RUN, "editing_preset": STRING, "resolution": STRING, "hook_title": STRING,
+            "fallback_source": BOOLEAN}, ["run_id"]),
+    schema("extract_qc", "异步抽取质检图，检查计划镜头。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
+           {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
+            "mode": {"enum": ["qc_audit", "understand", "compare"]}}),
+    schema("run_sandbox_task", "遇到任何需要写代码做的事情，就把任务交给沙箱。填写目标、素材和验收条件，沙箱负责写代码、运行、修复和交付。", TASK, ["title", "instruction"]),
+    schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "expected_artifacts": IDS}, ["job_id", "instruction"]),
+    schema("cancel_sandbox_task", "用户明确要求停止当前任务时，取消该任务。", {"job_id": STRING}, ["job_id"]),
+    schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
+]
+BY_NAME = {tool["name"]: tool["inputSchema"] for tool in SCHEMAS}
+
+
+def validate(name, args):
+    schema = BY_NAME[name]
+    if not set(schema["required"]) <= set(args) <= set(schema["properties"]):
+        raise ValueError("工具参数不符合约定")
+    types = {"array": list, "object": dict, "string": str, "integer": int, "boolean": bool}
+    if len(json.dumps(args, ensure_ascii=False)) > 160000:
+        raise ValueError("工具参数过大")
+    for key, value in args.items():
+        definition = schema["properties"][key]
+        expected = definition.get("type")
+        if expected and type(value) is not types[expected]:
+            raise ValueError(f"{key} 类型无效")
+        if "enum" in definition and value not in definition["enum"]:
+            raise ValueError(f"{key} 选项无效")
+        if expected == "array" and "items" in definition and any(type(item) is not str for item in value):
+            raise ValueError(f"{key} 元素类型无效")
+
+
+class Tools:
+    def __init__(self, conversation, turn, root, *, store=None, check=None):
+        self.conversation = conversation
+        self.cid = conversation["id"]
+        self.lease = conversation["lease"]
+        self.turn = turn["id"]
+        self.trace_id = turn.get("trace_id") or self.turn
+        self.root = root
+        self.store = store or ObjectStore()
+        self.manifest = None
+        self.check = check
+        self.activity = Lock()
+        self.progress_stage = None
+        self.background_job = None
+        self.request = {}
+        self.documents = {}
+
+    def cli(self, command, root):
+        return run_cli(command, root, check=self.check)
+
+    def restore_metadata(self, workspace):
+        manifest = db.decode(workspace) or {}
+        if manifest == self.manifest:
+            return
+        previous = self.manifest or {}
+        changed = {name: ref for name, ref in metadata(manifest).items() if ref != previous.get(name)}
+        self.store.hydrate(changed, self.root, portable=True)
+        for name in metadata(previous).keys() - manifest.keys():
+            (self.root / name).unlink(missing_ok=True)
+        for name in previous.keys() - metadata(previous).keys():
+            if previous[name] != manifest.get(name):
+                (self.root / name).unlink(missing_ok=True)
+        self.manifest = manifest
+
+    def call(self, name, args):
+        validate(name, args)
+        if name == "run_sandbox_task":
+            name = "agent_edit"
+        with db.tx() as cur:
+            turns.assert_running(cur, self.cid, self.turn, self.lease)
+            if name == "report_progress":
+                stage = args["stage"]
+                if stage != self.progress_stage:
+                    db.event(cur, self.cid, "turn.progress",
+                             {"status": "working", "message": REPORT_STAGES[stage]}, self.turn)
+                    self.progress_stage = stage
+                return {"reported": True}
+            if name in {"update_sandbox_task", "cancel_sandbox_task"}:
+                from shared import media
+                job_id = checked_id(args["job_id"])
+                if name == "cancel_sandbox_task":
+                    cur.execute("SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit'",
+                                (job_id, self.cid))
+                    return {"status": media.cancel(cur, self.cid, job_id) if cur.fetchone() else "closed"}
+                instruction = args["instruction"].strip()
+                uploads = args.get("upload_ids", [item["id"] for item in self.request.get("attachments", [])])
+                if not instruction or len(instruction) > 24000 or len(set(uploads)) > MAX_INPUT_FILES:
+                    raise ValueError("请提供修改要求并检查附件数量")
+                return sandbox_agents.update(cur, self.cid, self.turn, job_id, instruction, list(dict.fromkeys(uploads)),
+                                             args.get("expected_artifacts"))
+            current = db.fence(cur, self.cid, self.lease)
+            if name == "read_file":
+                source = self.resolve_text_file(cur, current, args)
+            if name in TOOL_STAGES:
+                db.event(cur, self.cid, "turn.progress", {"status": "working", "message": TOOL_STAGES[name]}, self.turn)
+                self.progress_stage = None
+        if name == "workspace_list":
+            return self.workspace_list(db.decode(current["workspace"]) or {}, args)
+        if name == "read_file":
+            return self.read_attachment(*source, args.get("offset", 0), args.get("question"), args.get("page"))
+        selected = args.get("run_id") or current["active_run"]
+        if selected:
+            selected = run_id(selected)
+        if name == "request_approval":
+            self.restore_metadata(current["workspace"])
+            return self.approval(selected, args)
+        if name == "agent_edit":
+            return self.submit(name, selected, {**args, "harness": self.request.get("sandbox_harness")})
+        if name in MEDIA and not args.get("dry_run"):
+            return self.submit(name, selected, args)
+        if name == "asset_list":
+            with db.tx() as cur:
+                cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s ORDER BY name", (self.cid,))
+                return [{**row, "url": f"/api/conversations/{self.cid}/assets/{row['id']}"} for row in cur.fetchall()]
+        if name == "job_status":
+            with db.tx() as cur:
+                cur.execute("SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s",
+                            (args["job_id"], self.cid))
+                row = cur.fetchone()
+            if not row:
+                raise ValueError("任务不存在")
+            return {**row, "result": db.decode(row["result"])}
+        if name in {"run_get", "run_list", "plan_init", "plan_patch", "edit_context", "run_generation"}:
+            self.restore_metadata(current["workspace"])
+        if name in {"plan_init", "plan_patch"}:
+            return self.plan(name, selected, args)
+        command = [name.replace("_", "-")]
+        if name == "catalog_search":
+            command += ["--query", args["query"], "--types", ",".join(args.get("types", ["blueprint", "character"])),
+                        "--top-k", str(max(1, min(20, args.get("top_k", 5))))]
+        elif name == "catalog_get":
+            command += ["--type", args["type"], "--id", checked_id(args["id"])]
+        elif name == "editing_presets":
+            command += options(args, {"category": "--category"})
+        elif name in {"run_get", "edit_context"}:
+            if selected:
+                command += ["--run-id", selected]
+            if name == "edit_context":
+                index = self.root / ".workspace-index.json"
+                index.write_text(json.dumps(list(self.manifest), ensure_ascii=False))
+                command += ["--workspace-index", str(index)]
+        elif name == "run_generation":
+            return self.quote(selected, args)
+        result = public(self.cli(command, self.root), self.root)
+        if name == "edit_context":
+            result["capabilities"] = edit_runtime.profile()
+        return result
+
+    def resolve_text_file(self, cur, current, args):
+        aid, path = args.get("asset_id"), args.get("path")
+        if bool(aid) == bool(path):
+            raise ValueError("请选择一个附件 ID 或工作区相对路径")
+        if aid:
+            cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s",
+                        (self.cid, checked_id(aid)))
+            row = cur.fetchone()
+            if row is None:
+                raise ValueError("当前对话没有该附件")
+            name = asset_filename(row["name"])
+            return name, row["media_type"], db.decode(row["object_ref"])
+        key = workspace_key(path)
+        ref = (db.decode(current["workspace"]) or {}).get(key)
+        if ref is None:
+            raise ValueError("当前对话工作区没有该文件")
+        return key, file_info(key, ref)["media_type"], ref
+
+    def read_attachment(self, name, media_type, ref, offset, question=None, page=None):
+        kind = Path(name).suffix.lower()
+        image = media_type.startswith("image/")
+        if page is not None and (kind != ".pdf" or not 1 <= page <= 100000):
+            raise ValueError("页码必须为 PDF 的有效正整数")
+        if kind in DOCUMENT_TYPES or image:
+            if image and offset:
+                raise ValueError("图片识别不使用读取偏移")
+            if question and len(question) > 2000:
+                raise ValueError("图片识别问题最多 2000 字符")
+            identity = ref.get("object_id") or ref["sha256"]
+            cache_key = (identity, kind, page)
+            output = self.documents.get(cache_key)
+            if output is None:
+                with tempfile.TemporaryDirectory(dir=self.root.parent) as directory:
+                    source = Path(directory) / ("source" + (kind if not image else ".img"))
+                    self.store.get(ref, source)
+                    parsed = parse(source, "image" if image else kind, page=page, check=self.check)
+                    if image:
+                        return {"name": name, "content": recognize(parsed, question), "kind": "image",
+                                "size_bytes": ref["size"], "next_offset": None}
+                    if kind == ".pdf" and not offset:
+                        with parsed.open("rb") as stream:
+                            has_text = any(chunk.strip() for chunk in iter(lambda: stream.read(READ_BYTES), b""))
+                        if not has_text:
+                            preview = parse(source, "pdf-image", page=page or 1, check=self.check)
+                            return {"name": name, "content": recognize(preview, question), "kind": "scanned_pdf_page",
+                                    "page": page or 1, "size_bytes": ref["size"], "next_offset": None}
+                    output = self.root.parent / (identity + kind + "-" + str(page or 0) + ".txt")
+                    parsed.replace(output)
+                    self.documents[cache_key] = output
+            size = output.stat().st_size
+            if not size:
+                raise OperationError(Failure("document_no_text", "未提取到可搜索的文字，可能是扫描版文件",
+                                             "document_read", "可上传需要识别的页面截图"))
+            if not 0 <= offset <= size:
+                raise ValueError("读取偏移超出正文范围")
+            with output.open("rb") as stream:
+                stream.seek(offset)
+                data = stream.read(READ_BYTES)
+            return self.decode_text(name, size, offset, data)
+        if not media_type.startswith("text/") and kind not in TEXT_EXTENSIONS:
+            raise ValueError("此格式暂不能直接解析，视频可用视频验收")
+        size = ref["size"]
+        if not 0 <= offset <= size:
+            raise ValueError("读取偏移超出文件范围")
+        if not size:
+            self.store.verify_size(ref)
+        end = min(size, offset + READ_BYTES)
+        data = b"".join(self.store.iter_bytes(ref, offset, end - 1)) if end > offset else b""
+        return self.decode_text(name, size, offset, data)
+
+    @staticmethod
+    def decode_text(name, size, offset, data):
+        end = offset + len(data)
+        decoder = codecs.getincrementaldecoder("utf-8-sig" if offset == 0 else "utf-8")()
+        try:
+            content = decoder.decode(data, final=end == size)
+        except UnicodeError:
+            raise ValueError("文件不是可读的 UTF-8 文本，或起始位置无效。续读请使用 next_offset") from None
+        if "\x00" in content:
+            raise ValueError("文件包含二进制内容，无法按文本读取")
+        pending, _ = decoder.getstate()
+        return {"name": name, "content": content, "size_bytes": size,
+                "next_offset": end - len(pending) if end < size else None}
+
+    @staticmethod
+    def workspace_list(manifest, args):
+        prefix = workspace_key(args["prefix"].rstrip("/")) if args.get("prefix") else ""
+        after = workspace_key(args["after"]) if args.get("after") else ""
+        limit = max(1, min(100, args.get("limit", 40)))
+        names = [name for name in sorted(manifest) if name > after
+                 and (not prefix or name == prefix or name.startswith(prefix + "/"))]
+        return {"files": [file_info(name, manifest[name]) for name in names[:limit]],
+                "next_after": names[limit - 1] if len(names) > limit else None}
+
+    def import_plan_assets(self, asset_ids):
+        if (not isinstance(asset_ids, list) or not 1 <= len(asset_ids) <= MAX_INPUT_FILES
+                or any(not isinstance(aid, str) or not re.fullmatch(r"[a-f0-9]{32}", aid) for aid in asset_ids)):
+            raise ValueError(f"请选择当前对话的附件 ID，每次最多 {MAX_INPUT_FILES} 个")
+        assets = []
+        with db.tx() as cur:
+            turns.assert_running(cur, self.cid, self.turn, self.lease)
+            for aid in dict.fromkeys(asset_ids):
+                cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s",
+                            (self.cid, aid))
+                asset = cur.fetchone()
+                if not asset:
+                    raise ValueError("当前对话找不到指定附件")
+                if not asset["media_type"].startswith(("image/", "video/", "audio/")):
+                    raise OperationError(Failure("plan_attachment_type_unsupported", "只有图片、视频和音频能绑定为分镜素材",
+                                                 "input_validation", "选择同一对话里的媒体附件"))
+                assets.append(asset)
+        selected = []
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            for index, asset in enumerate(assets):
+                ref = db.decode(asset["object_ref"])
+                suffix = Path(asset["name"]).suffix
+                filename = re.sub(r"^[0-9a-f]{32}-", "", Path(asset["name"]).name)
+                digest = ref.get("sha256")
+                expected = f"runs/uploads/upl_{digest[:10]}{suffix.lower()[:12] or '.bin'}" if digest else None
+                if expected in self.manifest and self.manifest[expected] == ref:
+                    hydrate_named(self.store, self.manifest, self.root, [expected])
+                    source = self.root / expected
+                else:
+                    source = Path(directory) / f"attachment-{index}{suffix}"
+                    self.store.get(ref, source)
+                registered = self.cli(["upload-add", "--path", str(source), "--filename=" + filename,
+                                       "--mime", asset["media_type"]], self.root)
+                selected.append(registered["upload_id"])
+        return selected
+
+    def plan(self, name, selected, args, *, studio=False):
+        from shared.media import active_media
+
+        with db.tx() as cur:
+            current = db.fence(cur, self.cid, self.lease)
+            if active_media(cur, self.cid):
+                raise ValueError("请等当前媒体任务结束后再修改计划")
+            key = db.fingerprint([name, args])
+            cur.execute("SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s", (self.turn, key))
+            receipt = cur.fetchone()
+            if receipt:
+                return db.decode(receipt["result"])
+        self.restore_metadata(current["workspace"])
+        validate_plan_data(args)
+        if name == "plan_init":
+            for field in ("blueprint", "variant", "style_id", "editing_preset"):
+                if args.get(field):
+                    checked_id(args[field])
+            if args.get("max_shots", 0) not in range(31):
+                raise ValueError("镜头数超出范围")
+            command = ["plan-init", "--conversation-id", self.cid] + options(
+                {key: value for key, value in args.items() if key != "asset_ids"},
+                {key: "--" + key.replace("_", "-") for key in PLAN} |
+                {"slots": "--slots-json", "segments": "--segments-json"})
+            if args.get("asset_ids"):
+                command += ["--custom-refs-json", db.encode(self.import_plan_assets(args["asset_ids"]))]
+        else:
+            stages = {"script", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
+                                     "remove_ref_image", "add_shots", "remove_shots", "reorder_shots",
+                                     "editing_preset", "subtitles", "qc_repair", "character_view", "select_take",
+                                     "bind_uploads"}
+            if studio:
+                stages.add("studio_config")
+            if args["stage"] not in stages:
+                raise ValueError("计划阶段无效")
+            payload = args["payload"]
+            state = read_state(self.root, run_id(selected))
+            if args["stage"] == "bind_uploads":
+                if set(payload) - {"asset_ids", "shot_ids"}:
+                    raise ValueError("绑定附件仅接受 asset_ids 和可选的 shot_ids")
+                shot_ids = payload.get("shot_ids", [])
+                if not isinstance(shot_ids, list):
+                    raise ValueError("shot_ids 必须是镜头 ID 列表")
+                shot_ids = [checked_id(shot) for shot in shot_ids]
+                if set(shot_ids) - {shot["shot_id"] for shot in state.get("video_shots", [])}:
+                    raise ValueError("当前方案找不到指定镜头")
+                payload = {"upload_ids": self.import_plan_assets(payload.get("asset_ids")), "shot_ids": shot_ids}
+            names = references(state, self.root, self.manifest)
+            hydrate_named(self.store, self.manifest, self.root, (
+                name for name in names if file_info(name, self.manifest[name])["media_type"].startswith("image/")
+            ))
+            command = ["plan-patch", "--run-id", run_id(selected), "--stage", args["stage"],
+                       "--payload-json", db.encode(payload)]
+        result = public(self.cli(command, self.root), self.root)
+        manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
+        if name == "plan_init":
+            selected = result.get("run_id") or result.get("view", {}).get("run_id")
+            if not selected:
+                raise RuntimeError("Missing compiled run")
+        with db.tx() as cur:
+            turns.assert_running(cur, self.cid, self.turn, self.lease)
+            current = db.fence(cur, self.cid, self.lease)
+            if (db.decode(current["workspace"]) or {}) != self.manifest or active_media(cur, self.cid):
+                raise ValueError("工作区已更新，请重新读取计划后再修改")
+            cur.execute("UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s",
+                        (db.encode(manifest), selected, self.cid))
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved')",
+                        (self.cid,))
+            for approval in cur.fetchall():
+                cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s", (approval["id"],))
+                db.event(cur, self.cid, "approval.invalidated", {"id": approval["id"], "status": "invalidated"})
+            cur.execute("INSERT INTO tool_receipts VALUES (%s,%s,%s)", (self.turn, key, db.encode(result)))
+            db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
+        self.manifest = manifest
+        return result
+
+    def studio_action(self, request):
+        action, args = request["action"], request["args"]
+        selected = run_id(args.get("run_id"))
+        with db.tx() as cur:
+            current = db.fence(cur, self.cid, self.lease)
+            if current["active_run"] != selected:
+                raise ValueError("当前方案已变更，请刷新后重试")
+            approval = None
+            if action == "revise_approval":
+                cur.execute("SELECT id,status,run_id,phase,scope,summary FROM approvals "
+                            "WHERE id=%s AND conversation_id=%s", (checked_id(args["approval_id"]), self.cid))
+                approval = cur.fetchone()
+                if not approval or approval["run_id"] != selected or approval["status"] != "pending":
+                    raise ValueError("这张确认卡已经失效，请刷新方案")
+                if db.decode(approval["scope"])["workspace"] != db.fingerprint(db.decode(current["workspace"])):
+                    raise ValueError("方案已经更新，请重新获取报价")
+        if action == "revise_approval":
+            updates = args.get("updates", {})
+            if not isinstance(updates, dict) or not updates or set(updates) - {
+                    "aspect_ratio", "resolution", "enable_audio", "shot_states"}:
+                raise ValueError("请填写有效的镜头规格")
+            state_config = {}
+            budget = {}
+            if "resolution" in updates:
+                if updates["resolution"] not in {"480p", "720p", "1080p"}:
+                    raise ValueError("无效分辨率")
+                budget["resolution"] = updates["resolution"]
+            if "aspect_ratio" in updates:
+                if updates["aspect_ratio"] not in {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "4:5", "5:4"}:
+                    raise ValueError("无效画幅")
+                budget["aspect_ratio"] = updates["aspect_ratio"]
+            if budget:
+                state_config["budget"] = budget
+            if "enable_audio" in updates:
+                if type(updates["enable_audio"]) is not bool:
+                    raise ValueError("无效声音模式")
+                state_config["shot_refs"] = {"shot_ids": "all", "enable_audio": updates["enable_audio"]}
+            if updates.get("shot_states"):
+                state_config["shot_states"] = {"updates": updates["shot_states"]}
+            self.plan("plan_patch", selected, {"run_id": selected, "stage": "studio_config",
+                                               "payload": state_config}, studio=True)
+            return self.approval(selected, {"phase": approval["phase"], "summary": approval["summary"],
+                                           "shot_ids": db.decode(approval["scope"])["shot_ids"]})
+        if action not in {"plan_patch", "video_read", "post_assemble"}:
+            raise ValueError("无效的 Studio 操作")
+        return self.call(action, args)
+
+    @staticmethod
+    def quote_args(selected, args):
+        shots = ",".join(checked_id(item) for item in args.get("shot_ids", []))
+        return ["--run-id", run_id(selected), "--phase", args["phase"], "--shots", shots, "--dry-run"]
+
+    def quote(self, selected, args):
+        with tempfile.TemporaryDirectory(dir=self.root.parent) as temp:
+            copied = Path(temp) / self.root.name
+            self.store.hydrate(metadata(self.manifest or {}), copied, portable=True)
+            state = self.cli(["run-get", "--run-id", run_id(selected)], copied)
+            raw = self.cli(["run-generation", *self.quote_args(selected, args)], copied)
+            budget = state["budget"]
+            rate = budget.get("rate_per_video_sec", 0)
+            design_rate = budget.get("design_image_credits", 0) // max(budget.get("design_image_pending", 0), 1)
+            seconds = {shot["shot_id"]: float(shot["duration_sec"]) for shot in state["video_shots"]}
+            items = [{"id": item["shot_id"], "name": "视频镜头", "seconds": seconds[item["shot_id"]],
+                      "credits": round(seconds[item["shot_id"]] * rate)}
+                     for item in raw.get("video_results", [])]
+            items.extend({"id": item["design_id"], "name": "参考图", "credits": design_rate}
+                         for item in raw.get("design_results", []))
+            return {"estimated_credits": sum(item["credits"] for item in items), "items": items,
+                    "phase": args["phase"], "resolution": state.get("resolution")}
+
+    def approval(self, selected, args):
+        selected = run_id(selected)
+        quote = self.quote(selected, args)
+        if not quote["items"]:
+            raise ValueError("当前范围没有待生成任务")
+        summary = args["summary"][:500].strip()
+        if not summary:
+            raise ValueError("需要说明这次生成的内容")
+        with db.tx() as cur:
+            turns.assert_running(cur, self.cid, self.turn, self.lease)
+            row = db.fence(cur, self.cid, self.lease)
+            scope = {"workspace": db.fingerprint(db.decode(row["workspace"])),
+                     "shot_ids": sorted(set(args.get("shot_ids", [])))}
+            cur.execute("SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND run_id=%s AND phase=%s "
+                        "AND status IN ('pending','approved')", (self.cid, selected, args["phase"]))
+            for item in cur.fetchall():
+                if db.decode(item["scope"]) == scope:
+                    return {"approval_id": item["id"], "status": item["status"], "quote": quote}
+            approval_id = db.ident()
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,summary,scope) VALUES (%s,%s,%s,%s,%s,%s)",
+                        (approval_id, self.cid, selected, args["phase"], summary, db.encode(scope)))
+            payload = {"id": approval_id, "phase": args["phase"], "run_id": selected, "summary": summary, "quote": quote}
+            db.event(cur, self.cid, "approval.required", payload, self.turn)
+        return {"approval_id": approval_id, "status": "pending", "quote": quote}
+
+    def submit(self, name, selected, args):
+        from shared.media import submit
+        if self.background_job:
+            raise ValueError("本轮已提交后台任务，请等待任务卡更新")
+        result = submit(self.cid, self.lease, self.turn, name, selected, args)
+        if result["status"] in {"queued", "running"}:
+            self.background_job = result["job_id"]
+        return result
+
+    def should_yield(self):
+        return self.background_job is not None
+
+
+def validate_plan_data(value):
+    """Protect paths and upstream project identity from editable plan content."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in {"updream_project_id", "project_id", "project_url", "conversation_id", "run_id", "local_path",
+                       "source_path", "path", "output_dir", "cloud_asset_id", "uri", "url"}:
+                if key != "run_id" or not isinstance(item, str) or not re.fullmatch(r"[\w.-]{1,100}", item):
+                    raise ValueError(f"字段 {key} 由服务管理")
+            validate_plan_data(item)
+    elif isinstance(value, list):
+        for item in value:
+            validate_plan_data(item)
+    elif isinstance(value, str) and value.startswith(("/", "file:", "../", "{conversation-", "{template-")):
+        raise ValueError("此参数不能引用文件路径")

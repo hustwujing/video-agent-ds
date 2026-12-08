@@ -1,0 +1,174 @@
+"""One bounded public error across API, tool and queue boundaries."""
+from dataclasses import asdict, dataclass, replace
+import re
+
+from .telemetry import scrub, trace_id
+
+
+@dataclass(frozen=True)
+class Failure:
+    code: str
+    message: str
+    phase: str
+    guidance: str = "查看失败详情后重试"
+    retryable: bool = False
+    side_effect_state: str = "none"
+
+    def public(self, reference=None):
+        value = asdict(self)
+        value["reference"] = trace_id() or reference
+        return value
+
+
+class OperationError(RuntimeError):
+    def __init__(self, failure):
+        super().__init__(failure.message)
+        self.failure = failure
+
+
+class Cancelled(RuntimeError):
+    pass
+
+
+OPERATIONS = {
+    "agent_edit": "沙箱处理", "run_generation": "素材生成", "edit_script": "剪辑脚本", "post_assemble": "成片合成",
+    "extract_qc": "验收截图", "media_preprocess": "素材预处理", "video_read": "视频验收",
+}
+
+PROVIDER = {
+    "INSUFFICIENT_CREDIT": Failure("insufficient_credit", "生成积分不足", "submission", "补充积分后重新提交"),
+    "AUTH_INVALID": Failure("provider_auth_invalid", "生成服务认证失败", "authorization", "检查生成服务凭证"),
+    "PERMISSION_DENIED": Failure("provider_permission_denied", "生成服务拒绝访问", "authorization", "检查模型访问权限"),
+    "CONTENT_POLICY": Failure("provider_content_rejected", "上游内容审核未通过", "validation", "调整提示词或参考素材后重新提交"),
+    "FACE_AUDIT_REJECTED": Failure("provider_content_rejected", "上游人脸素材审核未通过", "validation", "更换参考素材后重新提交"),
+    "REFERENCE_MISMATCH": Failure("reference_mismatch", "镜头提示词与引用素材不匹配", "input_validation", "检查镜头引用后重新提交"),
+    "INVALID_ARGUMENT": Failure("provider_invalid_arguments", "上游拒绝了生成参数", "input_validation", "核对模型和镜头参数"),
+    "MISSING_LOCAL_ASSETS": Failure("media_input_missing", "任务缺少必需素材", "input_validation", "补齐参考素材后重新提交"),
+    "COLLECTION_FAILED": Failure("artifact_collection_failed", "上游已生成，成片回收失败", "collection", "继续回收同一上游任务", True, "completed"),
+    "SUBMISSION_UNKNOWN": Failure("provider_submission_unknown", "正在核实上游是否受理生成及扣费", "reconciliation", "保留排查编号，核对原任务后再决定是否补拍", False, "unknown"),
+    "PROVIDER_PENDING": Failure("provider_task_pending", "上游已受理，仍在等待结果", "status", "继续查询原生成任务", True, "accepted"),
+    "TASK_TIMEOUT": Failure("provider_task_pending", "上游已受理，等待结果超时", "status", "继续查询原生成任务", True, "accepted"),
+    "TASK_FAILED": Failure("provider_task_failed", "上游生成任务执行失败", "execution", "查看上游任务记录和排查编号", False, "accepted"),
+    "TASK_CANCELLED": Failure("provider_task_cancelled", "上游生成任务已取消", "cancellation", "核对原任务和积分记录后重新提交", False, "accepted"),
+    "GENERATION_NOT_SUBMITTED": Failure("generation_not_submitted", "此项生成请求未提交", "submission", "查看原任务状态后按需重新提交"),
+    "RATE_LIMITED": Failure("provider_rate_limited", "生成服务请求频率超限", "submission", "稍后重新提交", True),
+    "SERVICE_UNAVAILABLE": Failure("provider_unavailable", "生成服务暂时不可用", "reconciliation", "核对原任务后再决定是否重新提交", False, "unknown"),
+}
+
+
+def record(value):
+    return value if isinstance(value, dict) else {}
+
+
+def provider_failure(code):
+    if not isinstance(code, str):
+        return None
+    code = {"TASK_CANCELED": "TASK_CANCELLED"}.get(code, code)
+    if code in PROVIDER:
+        return PROVIDER[code]
+    if re.fullmatch(r"[A-Z][A-Z0-9_]{1,47}", code):
+        return Failure("provider_unclassified_error", f"生成服务返回错误（{code}）", "provider",
+                       "使用排查编号核对上游任务与积分状态", False, "unknown")
+    return None
+
+
+def safe_reason(value):
+    if not isinstance(value, str):
+        return ""
+    compact = " ".join(str(scrub(value)).split())
+    return re.sub(r"(?:/[^ /]+){2,}", "[路径省略]", compact)[:280]
+
+
+def from_exception(error, phase="execution"):
+    if isinstance(error, Cancelled):
+        return Failure("turn_cancelled", "操作已停止", "cancellation", "需要时可以重新发起")
+    if isinstance(error, OperationError):
+        return error.failure
+    if isinstance(error, FileNotFoundError):
+        return Failure("media_input_missing", "任务需要的文件不存在", phase, "检查素材是否已上传")
+    if isinstance(error, TimeoutError):
+        return Failure("operation_timeout", "当前步骤等待超时", phase, "使用排查编号检查任务状态")
+    if isinstance(error, ValueError):
+        return Failure("invalid_input", safe_reason(str(error)) or "参数无效", "input_validation", "检查输入参数")
+    return Failure("execution_failed", "执行服务遇到异常", phase, "使用排查编号查看日志")
+
+
+EDIT_OUTPUT_FAILURES = {
+    "edit_output_missing": Failure("edit_output_missing", "剪辑脚本没有生成目标文件", "collection",
+                                   "把交付文件写入 edit_kit.artifact_path(文件名)，或写入已指定的主输出路径"),
+    "edit_report_missing": Failure("edit_report_missing", "脚本没有返回执行报告", "collection",
+                                   "用 edit_kit.report() 返回结构化结果"),
+    "edit_output_empty": Failure("edit_output_empty", "剪辑脚本生成了空文件", "collection",
+                                 "检查编码是否成功，并将完整文件写入目标路径"),
+    "edit_output_invalid": Failure("edit_output_invalid", "生成的文件无法解析为有效视频", "collection",
+                                   "确认输出编码与文件扩展名匹配后重试"),
+}
+
+
+def edit_failure(value):
+    if value.get("timed_out"):
+        return Failure("edit_timeout", "剪辑脚本执行超时", "execution", "缩短素材或优化脚本后重新提交")
+    stderr = value.get("stderr_tail") or ""
+    missing = re.search(r"ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z_0-9.]{0,79})'", stderr)
+    if missing:
+        return Failure("edit_python_dependency_missing", f"沙箱缺少 Python 模块 {missing.group(1)}", "execution",
+                       "使用沙箱中已验证的能力改写脚本")
+    if "Option loop not found" in stderr:
+        return Failure("edit_ffmpeg_loop_unsupported", "FFmpeg 无法直接循环此图片输入格式", "execution",
+                       "交付图片请输出一帧。需要生成视频时，可先将源图解码为 PNG 再循环")
+    if re.search(r"Object of type (?:PosixPath|WindowsPath|Path) is not JSON serializable", stderr):
+        return Failure("edit_report_path_serialization", "脚本报告中的文件路径无法序列化", "execution",
+                       "请用当前执行工具，或将报告中的路径转换为字符串")
+    output_failure = EDIT_OUTPUT_FAILURES.get(value.get("error_code"))
+    if output_failure:
+        return output_failure
+    if re.search(r"\bdrawtext\b|Parsed_drawtext_", stderr, re.I) and re.search(
+        r"(?:Failed to parse expression|Undefined constant)[^\n]*\b(?:ih|iw)\b", stderr, re.I
+    ):
+        return Failure("edit_drawtext_dimensions", "FFmpeg 无法解析字幕位置中的 ih 或 iw", "execution",
+                       "drawtext 请用 h 或 w 指代画面高度或宽度，例如把 y=ih-96 改为 y=h-96")
+    if re.search(r"missing inputs|final video not resolvable|No such file or directory|FileNotFoundError|没有找到.*输入", stderr, re.I):
+        return Failure("edit_input_missing", "剪辑脚本找不到所需素材", "input_validation",
+                       "按原始路径选择素材，使用剪辑上下文返回的本地挂载路径")
+    exit_code = value.get("exit_code")
+    if type(exit_code) is int and exit_code:
+        return Failure("edit_script_failed", f"剪辑脚本退出（代码 {exit_code}）", "execution",
+                       "使用排查编号查看脚本日志")
+    return None
+
+
+def media_failure(value, operation):
+    label = OPERATIONS[operation]
+    if not isinstance(value, dict):
+        return Failure("invalid_media_result", f"{label}未返回有效结果", "result_validation", "使用排查编号检查任务结果")
+    if not (value.get("ok") is False or value.get("blocked") or value.get("halted")
+            or value.get("status") in ("failed", "error")):
+        return None
+    if operation == "edit_script":
+        failure = edit_failure(value)
+        if failure:
+            return failure
+    if operation == "run_generation":
+        for code in (value.get("reason"), record(value.get("error")).get("code")):
+            failure = provider_failure(code)
+            if failure:
+                return failure
+        for result_key, item_key, title in (
+            ("design_results", "design_id", "参考图"), ("video_results", "shot_id", "镜头")
+        ):
+            items = value.get(result_key)
+            for item in items if isinstance(items, list) else []:
+                if record(item).get("status") not in ("failed", "halted"):
+                    continue
+                attempts = item.get("attempts")
+                final_error = next((record(record(attempt).get("error")).get("code")
+                                    for attempt in reversed(attempts)
+                                    if record(record(attempt).get("error")).get("code")), None) if isinstance(attempts, list) else None
+                failure = provider_failure(record(item.get("error")).get("code")) or provider_failure(final_error)
+                item_id = item.get(item_key)
+                if failure and isinstance(item_id, str) and re.fullmatch(r"[\w.-]{1,48}", item_id):
+                    return replace(failure, message=f"{title} {item_id}：{failure.message}")
+                if failure:
+                    return failure
+    return Failure(f"{operation}_failed", f"{label}未完成，执行服务未返回可识别的原因",
+                   "execution", "使用排查编号查看执行日志")

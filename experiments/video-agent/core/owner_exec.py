@@ -1,0 +1,109 @@
+"""Execute an owner-scoped host process with a Linux Landlock file allowlist."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import platform
+import re
+import stat
+import sys
+from pathlib import Path
+
+EXPERIMENT = Path(__file__).resolve().parents[1]
+OWNER_ID = re.compile(r"[a-f0-9]{32}")
+READ = (1 << 0) | (1 << 2)
+READ_DIR = 1 << 3
+WRITE_FILE = (1 << 1) | (1 << 14)
+ALL_FS = (1 << 15) - 1
+
+
+class PathRule(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+
+def restrict(workspace: Path) -> None:
+    if sys.platform != "linux" or platform.machine() not in ("x86_64", "aarch64"):
+        raise RuntimeError("User isolation requires Linux Landlock")
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+
+    def checked(result: int) -> int:
+        if result < 0:
+            raise OSError(ctypes.get_errno(), "Could not apply workspace filesystem restrictions")
+        return result
+
+    if checked(libc.syscall(444, 0, 0, 1)) < 3:
+        raise RuntimeError("User isolation requires Landlock ABI 3 or later")
+    access = ctypes.c_uint64(ALL_FS)
+    ruleset = checked(libc.syscall(444, ctypes.byref(access), ctypes.sizeof(access), 0))
+
+    def allow(path: Path, permissions: int) -> None:
+        try:
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        except FileNotFoundError:
+            return
+        try:
+            if not stat.S_ISDIR(os.fstat(fd).st_mode):
+                permissions &= READ | WRITE_FILE
+            rule = PathRule(permissions, fd)
+            checked(libc.syscall(445, ruleset, 1, ctypes.byref(rule), 0))
+        finally:
+            os.close(fd)
+
+    try:
+        shared_paths = [
+            Path(absolute) for absolute in (
+                "/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/hosts", "/etc/resolv.conf",
+                "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/ld.so.cache",
+                "/etc/ssl", "/etc/alternatives", "/etc/fonts", "/var/cache/fontconfig",
+                "/etc/localtime", "/etc/host.conf", "/etc/machine-id", "/etc/os-release", "/etc/mime.types",
+            )
+        ]
+        shared_paths.extend(EXPERIMENT / name for name in (
+            "core", "pi-extension", "prompts", "node_modules", "overlays", "library", "package.json",
+        ))
+        shared_paths.append(EXPERIMENT.parents[1] / "templates")
+        root = EXPERIMENT.parents[1]
+        shared_paths.extend((root / ".venv", root / "shared", root / "edit-worker",
+                             Path(os.environ["XIAOBAI_DATA"]) / "bin"))
+        allow(root, READ_DIR)
+        # Python resolves the core package by listing its parent import directory.
+        allow(EXPERIMENT, READ_DIR)
+        for path in shared_paths:
+            allow(path, READ | READ_DIR)
+        for device in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
+            allow(Path(device), READ | WRITE_FILE)
+        allow(workspace, ALL_FS)
+        checked(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
+        checked(libc.syscall(446, ruleset, 0))
+    finally:
+        os.close(ruleset)
+
+
+def main() -> None:
+    owner = os.environ.get("VIDEO_AGENT_OWNER_ID", "")
+    if not OWNER_ID.fullmatch(owner) or len(sys.argv) < 2:
+        raise SystemExit("Missing workspace identity")
+    parent = Path(os.environ["VIDEO_AGENT_WORKSPACES_DIR"]).resolve(strict=True)
+    workspace = parent / owner
+    if workspace.resolve(strict=True) != workspace or not workspace.is_dir():
+        raise SystemExit("Invalid workspace")
+    for directory in ("home", "tmp", "runs", "sessions"):
+        target = workspace / directory
+        target.mkdir(mode=0o700, exist_ok=True)
+        if target.resolve(strict=True) != target or not target.is_dir():
+            raise SystemExit("Invalid workspace directory")
+    os.environ.update(
+        HOME=str(workspace / "home"),
+        TMPDIR=str(workspace / "tmp"),
+        XDG_CONFIG_HOME=str(workspace / "home" / ".config"),
+        XDG_CACHE_HOME=str(workspace / "home" / ".cache"),
+    )
+    restrict(workspace)
+    os.execvpe(sys.argv[1], sys.argv[1:], os.environ)
+
+
+if __name__ == "__main__":
+    main()

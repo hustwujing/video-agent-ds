@@ -1,0 +1,158 @@
+"""Durable submission receipts for UpDream generation."""
+import hashlib
+import os
+import re
+
+from . import db, media, telemetry as obs
+from .errors import record
+
+UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
+SUCCESS = {"completed", "succeeded", "success", "done"}
+TERMINAL_ERROR = {"failed", "error", "cancelled", "canceled"}
+
+
+def response(code, task_id=None):
+    return {"ok": False, "error": {"code": code, "data": {"task_id": task_id} if task_id else {}}}
+
+
+def task_data(reply):
+    data = record(reply.get("data"))
+    task = record(data.get("task"))
+    return data, data.get("task_id") or task.get("task_id") or task.get("id")
+
+
+def error_code(error):
+    code = record(error).get("code")
+    return code if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,47}", code) else None
+
+
+def receipt_fields(data):
+    task = record(data.get("task"))
+    receipt = {}
+    for values in (data, task, record(data.get("billing")), record(task.get("billing"))):
+        for key in ("node_id", "credit_cost", "credits_charged", "consumed_credits", "cost_credits",
+                    "refund_credits", "charge_status", "billing_status"):
+            value = values.get(key)
+            if value is not None and type(value) in (int, float, str) and len(str(value)) < 100:
+                receipt[key] = value
+    return receipt
+
+
+def recorded_project(job):
+    with db.tx() as cur:
+        media.owned(cur, job)
+        cur.execute("SELECT project_id FROM provider_attempts WHERE job_id=%s AND project_id IS NOT NULL LIMIT 1",
+                    (job["id"],))
+        row = cur.fetchone()
+    return row["project_id"] if row else None
+
+
+def remember(job, key, *, task_id=None, state, error=None, receipt=None):
+    with db.tx() as cur:
+        media.owned(cur, job, lock=True)
+        cur.execute("UPDATE provider_attempts SET task_id=COALESCE(%s,task_id),state=%s,error_code=%s,"
+                    "receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) "
+                    "WHERE job_id=%s AND request_key=%s", (task_id, state, error, db.encode(receipt or {}), job["id"], key))
+
+
+def attempts(job):
+    with db.tx() as cur:
+        media.owned(cur, job)
+        cur.execute("SELECT item_id,media_kind,task_id,state,error_code,receipt FROM provider_attempts "
+                    "WHERE job_id=%s ORDER BY item_id, request_key", (job["id"],))
+        return [{**row, "receipt": db.decode(row["receipt"]) or {}} for row in cur.fetchall()]
+
+
+def pending_attempts(job):
+    with db.tx() as cur:
+        media.owned(cur, job)
+        cur.execute("SELECT state,COUNT(*) AS n FROM provider_attempts WHERE job_id=%s "
+                    "AND state IN ('submitting','unknown','accepted') GROUP BY state", (job["id"],))
+        return {row["state"]: row["n"] for row in cur.fetchall()}
+
+
+def submit_and_wait(cmd, item_id, tier, runner):
+    job = {"id": os.environ["XIAOBAI_MEDIA_JOB_ID"], "lease": os.environ["XIAOBAI_MEDIA_JOB_LEASE"]}
+    kind = cmd[cmd.index("generate") + 1]
+    project = cmd[cmd.index("--project") + 1] if "--project" in cmd else None
+    # UpDream accepts at most 64 characters in an idempotency key.
+    key = hashlib.sha256(f"xiaobai:{job['id']}:{kind}:{item_id}:{tier}".encode()).hexdigest()
+    with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"]):
+        with db.tx() as cur:
+            row = media.owned(cur, job, lock=True)
+            cur.execute("SELECT task_id,state,error_code,project_id,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s",
+                        (job["id"], key))
+            recorded = cur.fetchone()
+            if recorded is None:
+                if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
+                    return response("GENERATION_NOT_SUBMITTED")
+                cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id) "
+                            "VALUES (%s,%s,%s,%s,%s)", (job["id"], key, kind, item_id, project))
+        if recorded:
+            if not recorded["task_id"]:
+                return response(recorded["error_code"] or "SUBMISSION_UNKNOWN")
+            if recorded["state"] == "failed":
+                return response(recorded["error_code"] or "TASK_FAILED", recorded["task_id"])
+            task_id = recorded["task_id"]
+            project = recorded["project_id"]
+            acceptance = db.decode(recorded["receipt"]) or {}
+        else:
+            submission = list(cmd)
+            submission.remove("--wait")
+            if "--wait-timeout" in submission:
+                offset = submission.index("--wait-timeout")
+                del submission[offset:offset+2]
+            submission[submission.index("--idempotency-key") + 1] = key
+            obs.event("provider.submit.start", provider="updream", media_kind=kind, item_id=item_id)
+            reply = record(runner(submission))
+            acceptance, task_id = task_data(reply)
+            if not task_id:
+                details = record(record(reply.get("error")).get("data"))
+                acceptance, task_id = task_data({"data": details})
+            if type(task_id) not in (str, int) or not str(task_id).strip() or len(str(task_id)) > 128:
+                task_id = None
+            if not task_id:
+                code = error_code(reply.get("error"))
+                # A response carrying no definitive rejection cannot authorize another submit.
+                unknown = not code or code in UNKNOWN
+                remember(job, key, state="unknown" if unknown else "rejected",
+                         error="SUBMISSION_UNKNOWN" if unknown else code)
+                obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
+                          status="unknown" if unknown else "rejected", error_code=code)
+                return response("SUBMISSION_UNKNOWN") if unknown else reply
+            remember(job, key, task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
+            media.progress(job, "provider_accepted", item_id=item_id)
+            obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
+                      status="accepted", provider_job_id=task_id)
+        # Accepted work is polled even after cancellation because UpDream has no cancel endpoint.
+        poll = ["updream", *([] if not project else ["--project", project])]
+        obs.event("provider.wait.start", provider_job_id=task_id)
+        collected = bool(recorded and recorded["state"] == "completed")
+        reply = record(runner([*poll, "task", "get", str(task_id)]))
+        data, _ = task_data(reply)
+        outer_error = record(reply.get("error"))
+        details = record(outer_error.get("data"))
+        task = record(data.get("task")) or record(details.get("task")) or data or details
+        status = str(task.get("status") or "").lower()
+        outer_code = error_code(outer_error)
+        code = error_code(task.get("error")) or error_code({"code": task.get("error_code")}) or outer_code
+        if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
+            if status in {"cancelled", "canceled"}:
+                code = "TASK_CANCELLED"
+            elif not code or code in UNKNOWN:
+                code = "TASK_FAILED"
+            remember(job, key, state="failed", error=code, receipt=receipt_fields(data or details))
+            obs.event("provider.wait.end", provider_job_id=task_id, status="failed", error_code=code)
+            return response(code, str(task_id))
+        if reply.get("ok") is not True or status not in SUCCESS:
+            obs.event("provider.wait.end", provider_job_id=task_id, status="accepted",
+                      error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None))
+            percent = task.get("progress")
+            unavailable = not status or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
+            media.progress(job, "provider_status_unavailable" if unavailable else "provider_waiting", item_id=item_id,
+                           percent=percent if type(percent) in (int, float) and 0 <= percent <= 100 else None)
+            return response("COLLECTION_FAILED" if collected else "PROVIDER_PENDING", str(task_id))
+        remember(job, key, state="completed", receipt=receipt_fields(data))
+        media.progress(job, "artifact_downloading", item_id=item_id)
+        obs.event("provider.wait.end", provider_job_id=task_id, status="completed")
+        return {**reply, "data": {**acceptance, **data, "task_id": str(task_id)}}

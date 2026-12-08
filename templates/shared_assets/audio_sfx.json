@@ -1,0 +1,15 @@
+{
+  "schema_version": "shared.audio_sfx/v1",
+  "items": [
+    {"asset_id": "sfx_question", "name": "问号音", "type": "短音效", "mood_tags": ["喜剧", "困惑", "鬼畜"], "cloud_asset_id": "pending_upload://sfx_question.wav"},
+    {"asset_id": "sfx_slap_melon", "name": "拍瓜清脆声", "type": "短音效", "mood_tags": ["鬼畜", "买瓜", "重音"], "cloud_asset_id": "pending_upload://sfx_slap_melon.wav"},
+    {"asset_id": "sfx_flash_hit", "name": "闪白重音转场", "type": "短音效", "mood_tags": ["卡点", "高燃", "鬼畜"], "cloud_asset_id": "pending_upload://sfx_flash_hit.wav"},
+    {"asset_id": "sfx_crow", "name": "乌鸦飞过冷场音", "type": "短音效", "mood_tags": ["尴尬", "吐槽", "日常"], "cloud_asset_id": "pending_upload://sfx_crow.wav"},
+    {"asset_id": "sfx_punch_slap", "name": "喜剧巴掌/打斗拟音", "type": "短音效", "mood_tags": ["反差", "互殴", "搞笑"], "cloud_asset_id": "pending_upload://sfx_punch_slap.wav"},
+    {"asset_id": "sfx_tactical_alarm", "name": "撤离倒计时警报", "type": "短音效", "mood_tags": ["战术", "紧张", "三角洲"], "cloud_asset_id": "pending_upload://sfx_tactical_alarm.wav"},
+    {"asset_id": "sfx_cctv_hum", "name": "监控电流底噪", "type": "短音效", "mood_tags": ["伪人", "悬疑", "后室"], "cloud_asset_id": "pending_upload://sfx_cctv_hum.wav"},
+    {"asset_id": "bgm_kichiku_upbeat", "name": "欢快鬼畜鼓点", "type": "情绪配乐", "mood_tags": ["鬼畜", "轻快", "改词"], "cloud_asset_id": "pending_upload://bgm_kichiku_upbeat.mp3"},
+    {"asset_id": "bgm_suspense_low", "name": "悬疑低音铺底", "type": "情绪配乐", "mood_tags": ["伪人", "战术", "反转"], "cloud_asset_id": "pending_upload://bgm_suspense_low.mp3"},
+    {"asset_id": "bgm_tactical_comedy", "name": "战术轻喜剧节奏配乐", "type": "情绪配乐", "mood_tags": ["日常", "漫剧", "小队"], "cloud_asset_id": "pending_upload://bgm_tactical_comedy.mp3"}
+  ]
+}

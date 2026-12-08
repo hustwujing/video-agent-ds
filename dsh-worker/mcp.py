@@ -1,0 +1,145 @@
+"""A private socket bridges the trusted Python tool dispatcher to DSH's MCP stdio child."""
+from contextlib import contextmanager
+import json
+import logging
+import socket
+import socketserver
+import sys
+from threading import Thread
+from time import perf_counter
+
+from shared import db, telemetry as obs, turns
+from shared.errors import Failure, from_exception
+
+log = logging.getLogger("xiaobai.mcp")
+LIMIT = 2 * 1024 * 1024
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        from tools import SCHEMAS
+
+        self.request.settimeout(90)
+        request = json.loads(self.rfile.readline(LIMIT))
+        if "id" not in request:
+            return
+        method = request["method"]
+        params = request.get("params", {})
+        error = None
+        if method == "initialize":
+            result = {"protocolVersion": params.get("protocolVersion", "2024-11-05"),
+                      "serverInfo": {"name": "xiaobai", "version": "1.0"},
+                      "capabilities": {"tools": {}}}
+        elif method == "tools/list":
+            result = {"tools": SCHEMAS}
+        elif method == "tools/call":
+            try:
+                if not self.server.active:
+                    raise ValueError("当前没有活跃对话")
+                tools = self.server.active
+                with tools.activity:
+                    if self.server.active is not tools:
+                        raise ValueError("当前会话工具已经结束")
+                    with obs.bind(trace_id=tools.trace_id, conversation_id=tools.cid, turn_id=tools.turn):
+                        value = call_tool(tools, params)
+            except Exception as exc:
+                failure = from_exception(exc)
+                result = {"isError": True, "content": [{"type": "text", "text": obs.packed(failure.public())}]}
+            else:
+                tool_error = isinstance(value, dict) and "__mcp_error__" in value
+                text = json.dumps(value["__mcp_error__"] if tool_error else value, ensure_ascii=False)
+                if len(text.encode()) > LIMIT - 4096:
+                    failure = Failure("tool_result_too_large", "工具返回的结果超过大小限制", "result_validation",
+                                      "缩小查询范围后重试")
+                    obs.event("mcp.result_rejected", trace_id=tools.trace_id, error_code=failure.code)
+                    text = json.dumps(failure.public(tools.trace_id), ensure_ascii=False)
+                    tool_error = True
+                result = {"isError": tool_error, "content": [{"type": "text", "text": text}]}
+        elif method in {"resources/list", "resources/templates/list", "prompts/list"}:
+            result = {method.split("/")[0] if method != "resources/templates/list" else "resourceTemplates": []}
+        elif method == "ping":
+            result = {}
+        else:
+            error = {"code": -32601, "message": "Unsupported method"}
+        reply = {"jsonrpc": "2.0", "id": request["id"]}
+        if error:
+            reply["error"] = error
+        else:
+            reply["result"] = result
+        self.wfile.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+
+
+def call_tool(tools, params):
+    from tools import TOOL_STAGES
+
+    name = params["name"]
+    clock = perf_counter()
+    obs.event("mcp.start", operation=name)
+    obs.capture("mcp", "input", params, fields={"operation": name})
+    try:
+        value = tools.call(name, params.get("arguments", {}))
+    except Exception as error:
+        failure = from_exception(error)
+        obs.capture("mcp", "output", {"detail": str(error), "error": failure.public()})
+        obs.event("mcp.end", operation=name, error_code=failure.code, error_phase=failure.phase,
+                  duration_ms=round((perf_counter() - clock) * 1000))
+        # Freeze the reference before leaving the worker's trace context.
+        result = failure.public()
+        return {"__mcp_error__": result}
+    finally:
+        if name in TOOL_STAGES:
+            try:
+                with db.tx() as cur:
+                    turns.assert_running(cur, tools.cid, tools.turn, tools.lease)
+                    db.event(cur, tools.cid, "turn.progress", {"status": "working", "stage": "working"}, tools.turn)
+            except Exception as error:
+                obs.event("mcp.progress_failed", error_type=type(error).__name__)
+    if name == "read_file":
+        obs.capture("mcp", "output", {"size_bytes": value["size_bytes"], "next_offset": value["next_offset"]},
+                    fields={"operation": name})
+    else:
+        obs.capture("mcp", "output", value, fields={"operation": name})
+    obs.event("mcp.end", operation=name, duration_ms=round((perf_counter() - clock) * 1000))
+    return value
+
+
+class Bridge(socketserver.UnixStreamServer):
+    active = None
+
+    @contextmanager
+    def use(self, tools):
+        self.active = tools
+        try:
+            yield tools
+        finally:
+            self.active = None
+            with tools.activity:
+                pass
+
+    def __enter__(self):
+        self.thread = Thread(target=self.serve_forever, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.shutdown()
+        self.server_close()
+        self.thread.join()
+
+
+def stdio(address):
+    for line in sys.stdin.buffer:
+        request = json.loads(line)
+        if "id" not in request:
+            continue
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(100)
+            client.connect(address)
+            client.sendall(line)
+            reply = client.makefile("rb").readline(LIMIT * 2)
+        sys.stdout.buffer.write(reply)
+        sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    stdio(sys.argv[1])

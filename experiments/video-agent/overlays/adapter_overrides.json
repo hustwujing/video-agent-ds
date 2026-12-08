@@ -1,0 +1,157 @@
+{
+  "schema_version": "experiment.adapter_overrides/v4",
+  "description": "实验台积分估算、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制；视频路由直接沿用 templates/platform/model_adapter_policy.json。",
+  "credit_estimates": {
+    "image_per_task": 25,
+    "video_per_sec_by_resolution": {
+      "480p": 40,
+      "720p": 75,
+      "1080p": 120
+    },
+    "default_experiment_budget_cap": 5000
+  },
+  "image_model_frontend_aliases": {
+    "cheap-banana-2": "cheap-b-2",
+    "banana-2": "b-2",
+    "banana-pro": "b-pro",
+    "gpt-image-2.6": "gpt-image-2-6-sunburst",
+    "gpt-image-2-6": "gpt-image-2-6-sunburst"
+  },
+  "image_routes": {
+    "default_design": {
+      "primary": {
+        "model": "gpt-image-2-6-sunburst",
+        "aspect_ratio_mode": "inherit_template",
+        "params": {
+          "image_resolution": "2K",
+          "image_quality": "high"
+        },
+        "updream_field_map": {
+          "ref_images": "reference_images",
+          "aspect_ratio": "ratio",
+          "resolution": "image_resolution",
+          "quality": "image_quality"
+        }
+      },
+      "fallback_1": {
+        "model": "gpt-image-2-6-flare",
+        "aspect_ratio_mode": "inherit_template",
+        "params": {
+          "image_resolution": "2K",
+          "image_quality": "high"
+        },
+        "updream_field_map": {
+          "ref_images": "reference_images",
+          "aspect_ratio": "ratio",
+          "resolution": "image_resolution",
+          "quality": "image_quality"
+        }
+      },
+      "fallback_2": {
+        "model": "cheap-banana-2",
+        "aspect_ratio_mode": "inherit_template",
+        "params": {
+          "image_resolution": "2K"
+        },
+        "updream_field_map": {
+          "ref_images": "reference_images",
+          "aspect_ratio": "ratio",
+          "resolution": "image_resolution"
+        }
+      }
+    },
+    "high_detail_scene_or_style_bridge": {
+      "primary": {
+        "model": "gpt-image-2-6-sunburst",
+        "aspect_ratio_mode": "inherit_template",
+        "params": {
+          "image_resolution": "2K",
+          "image_quality": "high"
+        },
+        "updream_field_map": {
+          "ref_images": "reference_images",
+          "aspect_ratio": "ratio",
+          "resolution": "image_resolution",
+          "quality": "image_quality"
+        }
+      },
+      "fallback_1": {
+        "model": "gpt-image-2-6-flare",
+        "aspect_ratio_mode": "inherit_template",
+        "params": {
+          "image_resolution": "2K",
+          "image_quality": "high"
+        },
+        "updream_field_map": {
+          "ref_images": "reference_images",
+          "aspect_ratio": "ratio",
+          "resolution": "image_resolution",
+          "quality": "image_quality"
+        }
+      },
+      "fallback_2": {
+        "model": "seedream-5.0-pro",
+        "aspect_ratio_mode": "inherit_template",
+        "params": {
+          "image_resolution": "2K"
+        },
+        "updream_field_map": {
+          "ref_images": "reference_images",
+          "aspect_ratio": "ratio",
+          "resolution": "image_resolution"
+        }
+      }
+    }
+  },
+  "live_operation_constraints": {
+    "wan-3.0": {
+      "aspect_ratios": [
+        "adaptive",
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16"
+      ],
+      "video_edit": {
+        "max_ref_images": 10,
+        "max_ref_videos": 1,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      },
+      "ref2v": {
+        "max_ref_images": 10,
+        "max_ref_videos": 5,
+        "max_ref_audios": 5,
+        "supports_audio_url": true
+      },
+      "i2v": {
+        "max_ref_images": 1,
+        "max_ref_videos": 0,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      },
+      "t2v": {
+        "max_ref_images": 0,
+        "max_ref_videos": 0,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      }
+    },
+    "kling-v3-omni": {
+      "aspect_ratios": [
+        "16:9",
+        "9:16",
+        "1:1"
+      ],
+      "ref2v": {
+        "max_ref_images": 7,
+        "max_ref_images_with_video": 4,
+        "max_ref_videos": 1,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      }
+    }
+  }
+}

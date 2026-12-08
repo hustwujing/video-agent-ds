@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+service=api
+source "$(dirname -- "$0")/../shared/configure.sh"
+exec "$root/.venv/bin/python" -c 'import getpass,sys; from shared.accounts import create; print(create(sys.argv[1], getpass.getpass()))' "$@"

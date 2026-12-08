@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Unified JSON CLI for UpDream Video Creation Agent deterministic core.
+
+Shared by:
+  - pi 1.7.0 Extension (experiments/video-agent/pi-extension/index.ts)
+  - Regression & Acceptance Web GUI (experiments/video-agent/gui/server.mjs)
+  - Future DeepSeek Harness (dsh) plugin overlay
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import base64
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+# Support direct execution (`python3 core/cli.py ...`) as well as `-m core.cli`
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.catalog import LocalCatalogProvider
+from core.edit_script import build_edit_context, run_edit_script
+from core import edit_queue
+from core.executor import check_updream_auth, create_updream_project, rename_updream_project, run_generation
+from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media
+from core.orchestrator import DEFAULT_VIDEO_RESOLUTION, _is_concrete_ref, build_ui_view, init_run_plan, list_runs, load_run_state, patch_run_stage
+from core.post_assemble import post_assemble
+from core.uploads import delete_upload, list_uploads, register_upload_file
+from core.video_read import read_video
+from shared.errors import OperationError
+
+
+def _emit(payload: Any, ok: bool = True) -> None:
+    print(json.dumps({"ok": ok, "data": payload} if ok else {"ok": False, "error": payload}, ensure_ascii=False))
+
+
+def _emit_plan(state: dict[str, Any]) -> None:
+    bindings = {
+        sh["shot_id"]: [r.get("owner_name") or r.get("label") or r.get("role_tag") or "参考图"
+                        for r in sh.get("ref_images", []) if _is_concrete_ref(r)]
+        for sh in state["video_shots"]
+    }
+    _emit({**state, "shot_ref_images": bindings})
+
+
+def _load_json_arg(raw: str | None) -> dict[str, Any]:
+    if not raw:
+        return {}
+    if raw.startswith("@"):
+        return json.loads(Path(raw[1:]).read_text(encoding="utf-8"))
+    return json.loads(raw)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="UpDream Video Agent deterministic core CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_search = sub.add_parser("catalog-search")
+    p_search.add_argument("--query", default="")
+    p_search.add_argument("--types", default="blueprint,character")
+    p_search.add_argument("--filters-json", default="{}")
+    p_search.add_argument("--top-k", type=int, default=5)
+    p_search.add_argument("--include-distractors", action="store_true")
+
+    p_get = sub.add_parser("catalog-get")
+    p_get.add_argument("--type", required=True, choices=["blueprint", "character", "editing_preset"])
+    p_get.add_argument("--id", required=True)
+
+    p_presets = sub.add_parser("editing-presets")
+    p_presets.add_argument("--category", default="")
+
+    p_auth = sub.add_parser("auth-status")
+    _ = p_auth
+
+    p_proj_init = sub.add_parser("project-init")
+    p_proj_init.add_argument("--name", default="")
+
+    p_proj_ren = sub.add_parser("project-rename")
+    p_proj_ren.add_argument("--project", required=True)
+    p_proj_ren.add_argument("--name", required=True)
+
+    p_runs = sub.add_parser("run-list")
+    _ = p_runs
+
+    p_get_run = sub.add_parser("run-get")
+    p_get_run.add_argument("--run-id", required=True)
+
+    p_view_run = sub.add_parser("run-view")
+    p_view_run.add_argument("--run-id", required=True)
+    p_view_run.add_argument("--workspace-index", default="")
+
+    p_init = sub.add_parser("plan-init")
+    p_init.add_argument("--blueprint", default="")
+    p_init.add_argument("--variant", default="")
+    p_init.add_argument("--slots-json", default="{}")
+    p_init.add_argument("--topic", default="")
+    p_init.add_argument("--resolution", default=DEFAULT_VIDEO_RESOLUTION, choices=["480p", "720p", "1080p"])
+    p_init.add_argument("--style-id", default="")
+    p_init.add_argument("--editing-preset", default="")
+    p_init.add_argument("--budget-cap", type=int, default=5000)
+    p_init.add_argument("--low-credit", action="store_true")
+    p_init.add_argument("--max-shots", type=int, default=0)
+    p_init.add_argument("--hook-title", default="")
+    p_init.add_argument("--custom-refs-json", default="[]")
+    p_init.add_argument("--segments-json", default="")
+    p_init.add_argument("--world-anchor-segment", type=int, default=0)
+    p_init.add_argument("--aspect-ratio", default="")
+    p_init.add_argument("--enable-audio", choices=["true", "false", ""], default="")
+    p_init.add_argument("--project", default="")
+    p_init.add_argument("--project-url", default="")
+    p_init.add_argument("--project-name", default="")
+    p_init.add_argument("--conversation-id", default="")
+
+    p_sf = sub.add_parser("extract-style-frame")
+    p_sf.add_argument("--run-id", required=True)
+    p_sf.add_argument("--source", required=True)
+    p_sf.add_argument("--timestamp-sec", type=float, default=None)
+    p_sf.add_argument("--ratio", type=float, default=0.5)
+    p_sf.add_argument("--frame-id", default="")
+    p_sf.add_argument("--label", default="")
+
+    p_up_add = sub.add_parser("upload-add")
+    p_up_add.add_argument("--path", required=True)
+    p_up_add.add_argument("--filename", default="")
+    p_up_add.add_argument("--role-tag", default="参考素材")
+    p_up_add.add_argument("--note", default="")
+    p_up_add.add_argument("--mime", default="")
+
+    p_up_list = sub.add_parser("upload-list")
+    _ = p_up_list
+
+    p_up_del = sub.add_parser("upload-delete")
+    p_up_del.add_argument("--upload-id", required=True)
+
+    p_patch = sub.add_parser("plan-patch")
+    p_patch.add_argument("--run-id", required=True)
+    p_patch.add_argument("--stage", required=True)
+    p_patch.add_argument("--payload-json", required=True)
+
+    p_prep = sub.add_parser("media-preprocess")
+    p_prep.add_argument("--run-id", required=True)
+    p_prep.add_argument("--shots", default="")
+    p_prep.add_argument("--upload", action="store_true")
+    p_prep.add_argument("--project", default="")
+    p_prep.add_argument("--dry-run", action="store_true")
+
+    p_gen = sub.add_parser("run-generation")
+    p_gen.add_argument("--run-id", required=True)
+    p_gen.add_argument("--phase", default="smoke", choices=["design", "smoke", "batch", "repair"])
+    p_gen.add_argument("--shots", default="")
+    p_gen.add_argument("--confirmed", action="store_true")
+    p_gen.add_argument("--dry-run", action="store_true")
+    p_gen.add_argument("--project", default="")
+    p_gen.add_argument("--max-concurrency", type=int, default=3)
+
+    p_qc = sub.add_parser("extract-qc")
+    p_qc.add_argument("--run-id", required=True)
+    p_qc.add_argument("--shots", default="")
+
+    p_vread = sub.add_parser("video-read")
+    p_vread.add_argument("--source", required=True)
+    p_vread.add_argument("--run-id", default="")
+    p_vread.add_argument("--mode", default="qc_audit", choices=["qc_audit", "understand", "compare"])
+    p_vread.add_argument("--focus", default="")
+    p_vread.add_argument("--source-kind", default="auto", choices=["auto", "generated", "source"])
+    p_vread.add_argument("--no-refs", action="store_true")
+    p_vread.add_argument("--provider", default="")
+    p_vread.add_argument("--offline-only", action="store_true")
+
+    p_post = sub.add_parser("post-assemble")
+    p_post.add_argument("--run-id", required=True)
+    p_post.add_argument("--editing-preset", default="")
+    p_post.add_argument("--bgm", default="")
+    p_post.add_argument("--hook-title", default="")
+    p_post.add_argument("--resolution", default="480p", choices=["480p", "720p"])
+    p_post.add_argument("--fallback-source", action="store_true")
+
+    p_ectx = sub.add_parser("edit-context")
+    p_ectx.add_argument("--run-id", default="")
+    p_ectx.add_argument("--upload-id", action="append", default=[])
+    p_ectx.add_argument("--workspace-index", default="")
+
+    p_escript = sub.add_parser("edit-script")
+    p_escript.add_argument("--run-id", default="")
+    p_escript.add_argument("--language", default="python", choices=["python", "bash"])
+    p_escript.add_argument("--code", default="")
+    p_escript.add_argument("--code-file", default="")
+    p_escript.add_argument("--code-b64", default="")
+    p_escript.add_argument("--title", default="脚本任务")
+    p_escript.add_argument("--output-target", choices=["post_output", "shot_take", "artifact", "report"])
+    p_escript.add_argument("--target-shot-id", default="")
+    p_escript.add_argument("--output-ext", default="")
+    p_escript.add_argument("--timeout-sec", type=int, default=240)
+    p_escript.add_argument("--upload-id", action="append", default=[])
+    p_escript.add_argument("--workspace-inputs-file", default="")
+    p_escript.add_argument("--attachments-file", default="")
+    p_escript.add_argument("--conversation-id", default="")
+    p_escript.add_argument("--submission-id", default="")
+
+    args = parser.parse_args()
+    cat = LocalCatalogProvider()
+
+    try:
+        if args.cmd == "catalog-search":
+            types = [t.strip() for t in args.types.split(",") if t.strip()]
+            _emit(
+                cat.search(
+                    query=args.query,
+                    entity_types=types,
+                    filters=_load_json_arg(args.filters_json),
+                    top_k=args.top_k,
+                    include_distractors=args.include_distractors,
+                )
+            )
+        elif args.cmd == "catalog-get":
+            _emit(cat.get(args.type, args.id))
+        elif args.cmd == "editing-presets":
+            _emit(cat.list_editing_presets(args.category or None))
+        elif args.cmd == "auth-status":
+            _emit(check_updream_auth())
+        elif args.cmd == "project-init":
+            _emit(create_updream_project(name=args.name or None))
+        elif args.cmd == "project-rename":
+            _emit(rename_updream_project(project_id=args.project, name=args.name))
+        elif args.cmd == "run-list":
+            _emit(list_runs())
+        elif args.cmd == "run-get":
+            _emit(load_run_state(args.run_id))
+        elif args.cmd == "run-view":
+            available = None
+            if args.workspace_index:
+                from core.loader import WORKSPACE_ROOT
+                names = set(json.loads(Path(args.workspace_index).read_text()))
+
+                def available(value):
+                    if not value:
+                        return False
+                    path = Path(value)
+                    if path.is_relative_to(WORKSPACE_ROOT):
+                        return path.relative_to(WORKSPACE_ROOT).as_posix() in names
+                    return path.is_file()
+
+            _emit(build_ui_view(load_run_state(args.run_id), available))
+        elif args.cmd == "plan-init":
+            en_aud = True if args.enable_audio == "true" else (False if args.enable_audio == "false" else None)
+            segs = json.loads(args.segments_json) if args.segments_json else None
+            _emit_plan(
+                init_run_plan(
+                    blueprint_id=args.blueprint,
+                    variant_id=args.variant,
+                    slot_args=_load_json_arg(args.slots_json),
+                    topic=args.topic,
+                    resolution=args.resolution,
+                    style_id=args.style_id,
+                    editing_preset_id=args.editing_preset,
+                    budget_cap=args.budget_cap,
+                    low_credit=args.low_credit,
+                    max_shots=args.max_shots or None,
+                    hook_title=args.hook_title,
+                    custom_refs=json.loads(args.custom_refs_json) if args.custom_refs_json else [],
+                    aspect_ratio=args.aspect_ratio,
+                    enable_audio=en_aud,
+                    segments=segs,
+                    world_anchor_segment=args.world_anchor_segment or None,
+                    updream_project_id=args.project,
+                    updream_project_url=args.project_url,
+                    updream_project_name=args.project_name,
+                    conversation_id=args.conversation_id,
+                )
+            )
+        elif args.cmd == "extract-style-frame":
+            _emit(
+                extract_run_style_frame(
+                    run_id=args.run_id,
+                    source=args.source,
+                    timestamp_sec=args.timestamp_sec,
+                    ratio=args.ratio,
+                    frame_id=args.frame_id or None,
+                    label=args.label or None,
+                )
+            )
+        elif args.cmd == "upload-add":
+            _emit(
+                register_upload_file(
+                    src_path=args.path,
+                    filename=args.filename or None,
+                    role_tag=args.role_tag,
+                    note=args.note,
+                    mime_hint=args.mime,
+                )
+            )
+        elif args.cmd == "upload-list":
+            _emit(list_uploads())
+        elif args.cmd == "upload-delete":
+            _emit({"deleted": delete_upload(args.upload_id), "upload_id": args.upload_id})
+        elif args.cmd == "plan-patch":
+            _emit_plan(patch_run_stage(args.run_id, args.stage, _load_json_arg(args.payload_json)))
+        elif args.cmd == "media-preprocess":
+            shots = [s.strip() for s in args.shots.split(",") if s.strip()] or None
+            _emit(
+                preprocess_run_media(
+                    run_id=args.run_id,
+                    shot_ids=shots,
+                    upload=args.upload,
+                    project_id=args.project or None,
+                    dry_run=args.dry_run,
+                )
+            )
+        elif args.cmd == "run-generation":
+            shots = [s.strip() for s in args.shots.split(",") if s.strip()] or None
+            _emit(
+                run_generation(
+                    run_id=args.run_id,
+                    phase=args.phase,
+                    shot_ids=shots,
+                    confirmed=args.confirmed,
+                    dry_run=args.dry_run,
+                    project_id=args.project or None,
+                    max_concurrency=args.max_concurrency,
+                )
+            )
+        elif args.cmd == "extract-qc":
+            shots = [s.strip() for s in args.shots.split(",") if s.strip()] or None
+            _emit(extract_qc_sheet(args.run_id, shot_ids=shots))
+        elif args.cmd == "video-read":
+            _emit(
+                read_video(
+                    source=args.source,
+                    run_id=args.run_id or None,
+                    mode=args.mode,
+                    focus=args.focus or None,
+                    source_kind=args.source_kind,
+                    include_refs=not args.no_refs,
+                    provider=args.provider or "auto",
+                    offline_fallback=args.offline_only,
+                )
+            )
+        elif args.cmd == "post-assemble":
+            _emit(
+                post_assemble(
+                    run_id=args.run_id,
+                    editing_preset_id=args.editing_preset or None,
+                    bgm_override=args.bgm or None,
+                    hook_title=args.hook_title or None,
+                    profile_resolution=args.resolution,
+                    fallback_to_source_clips=args.fallback_source,
+                )
+            )
+        elif args.cmd == "edit-context":
+            index = json.loads(Path(args.workspace_index).read_text()) if args.workspace_index else None
+            _emit(build_edit_context(run_id=args.run_id or None, upload_ids=args.upload_id, workspace_index=index))
+        elif args.cmd == "edit-script":
+            code_str = args.code
+            if args.code_b64:
+                code_str = base64.b64decode(args.code_b64.encode("ascii")).decode("utf-8")
+            elif args.code_file:
+                code_str = Path(args.code_file).read_text(encoding="utf-8")
+            kwargs = dict(
+                    code=code_str,
+                    language=args.language,
+                    run_id=args.run_id or None,
+                    title=args.title,
+                    output_target=args.output_target,
+                    target_shot_id=args.target_shot_id or None,
+                    output_ext=args.output_ext,
+                    timeout_sec=args.timeout_sec,
+                    upload_ids=args.upload_id,
+            )
+            if job_id := os.environ.get("XIAOBAI_MEDIA_JOB_ID"):
+                from aliyun import run
+                selected_inputs = json.loads(Path(args.workspace_inputs_file).read_text()) if args.workspace_inputs_file else None
+                attachments = json.loads(Path(args.attachments_file).read_text()) if args.attachments_file else None
+                _emit(run_edit_script(**kwargs, job_id=job_id, execute_remote=run,
+                                      workspace_inputs=selected_inputs, attachment_inputs=attachments))
+            else:
+                if args.output_target is None:
+                    kwargs.update(output_target="post_output", output_ext=args.output_ext or ".mp4")
+                if edit_queue.enabled() and args.conversation_id:
+                    from core.edit_worker import submit
+
+                    _emit(submit(args.conversation_id, args.submission_id, **kwargs))
+                else:
+                    _emit(run_edit_script(**kwargs))
+    except OperationError as exc:
+        _emit({**exc.failure.public(), "type": "OperationError"}, ok=False)
+        sys.exit(1)
+    except Exception as exc:
+        _emit({"message": str(exc), "type": type(exc).__name__}, ok=False)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
