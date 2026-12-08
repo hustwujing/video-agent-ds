@@ -17,8 +17,12 @@ def publish(conversations):
     url = os.getenv("XIAOBAI_REDIS_URL")
     if url and conversations:
         try:
-            with writer(url).pipeline(transaction=False) as pipe:
+            from .live_state import key
+            with writer(url).pipeline(transaction=True) as pipe:
                 for cid in conversations:
+                    pipe.incr(key('version', cid))
+                    pipe.expire(key('version', cid), 86400)
+                    pipe.delete(key('state', cid))
                     pipe.publish(channel(), cid)
                 pipe.execute()
         except (RedisError, ValueError) as error:

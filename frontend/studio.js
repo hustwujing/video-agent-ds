@@ -728,7 +728,7 @@ function renderHeaderBar() {
   if (dot) {
     if (S.mode === "offline") dot.className = "status-dot demo";
     else if (activeTab()?.busy) dot.className = "status-dot busy";
-    else if (S.sseConnected) dot.className = "status-dot ok";
+    else if (S.sseConnected || activeTab()?.liveStatusOk) dot.className = "status-dot ok";
     else dot.className = "status-dot err";
   }
   const chat = $("#chat");
@@ -743,7 +743,7 @@ function renderHeaderBar() {
   const status = $("#conversation-connection");
   if (status) {
     const tab = activeTab();
-    status.hidden = S.mode !== "live" || !tab || S.sseConnected;
+    status.hidden = S.mode !== "live" || !tab || S.sseConnected || tab.liveStatusOk;
     if (!status.hidden) {
       const time = tab.lastSyncedAt
         ? new Date(tab.lastSyncedAt).toLocaleTimeString("zh-CN", {hour12: false})
@@ -1918,7 +1918,7 @@ function renderLayer() {
         "model-row" + (S.sandboxHarness === option.id ? " on" : ""), option.id)).join("") : "";
     const modeInfo =
       S.mode === "live"
-        ? `在线模式 · SSE ${S.sseConnected ? "已连接" : "重连中"}`
+        ? `在线模式 · ${S.sseConnected || tab?.liveStatusOk ? "状态已同步" : "正在连接"}`
         : "离线视觉预览模式（未连接 127.0.0.1:3456，可完整交互体验 UI 与方案 A 确认门）";
 
     const projLine =
@@ -2033,6 +2033,7 @@ function openStudioDialog(refresh = true) {
   const dlg = $("#studio");
   if (!dlg) return;
   if (!dlg.open) dlg.showModal();
+  if (S.mode === "live") connectLiveSse();
   if (refresh) renderStudio();
 }
 
@@ -2138,7 +2139,73 @@ function appendStreamingDelta(kind, delta) {
   if (chat && nearBottom) chat.scrollTop = chat.scrollHeight;
 }
 
+function closeLiveSse() {
+  S.eventSource?.close();
+  S.eventSource = null;
+  S.openStreamId = null;
+  S.sseConnected = false;
+  renderHeaderBar();
+}
+
+async function syncLiveHistory(tab) {
+  if (tab.liveHistorySync) return tab.liveHistorySync;
+  tab.liveHistorySync = (async () => {
+    const batch = {runs: new Set(), changed: false, followSubmission: null};
+    let more;
+    do {
+      const page = await BackendAdapter.json(BackendAdapter.conversation(tab.id) + "/history?after=" + tab.cursor);
+      for (const event of page.events) {
+        if (event.seq <= tab.cursor) continue;
+        tab.cursor = event.seq;
+        applyStudioEvent(tab, event, batch);
+      }
+      more = page.more;
+    } while (more);
+    tab.historyPending = false;
+    for (const run of tab.replayRuns) batch.runs.add(run);
+    tab.replayRuns.clear();
+    const latest = [...batch.runs].pop();
+    for (const run of batch.runs) loadRunView(run, tab, {activate: run === latest});
+    if (tab.runId && !tab.view) loadRunView(tab.runId, tab);
+    tab.lastSyncedAt = Date.now();
+    renderStudioEvents(tab, batch.followSubmission);
+  })();
+  try { await tab.liveHistorySync; } finally { tab.liveHistorySync = null; }
+}
+
 function connectLiveSse() {
+  const tab = activeTab();
+  const generation = S.liveWatchGeneration = (S.liveWatchGeneration || 0) + 1;
+  clearTimeout(S.liveWatchTimer);
+  if (S.openStreamId !== tab?.id) closeLiveSse();
+  if (!tab) return;
+  const current = () => S.liveWatchGeneration === generation && activeTab() === tab;
+  const check = async () => {
+    let delay = S.browser.idle_poll_ms || 60000;
+    try {
+      if (!current()) return;
+      if (document.hidden || !$("#studio")?.open) { closeLiveSse(); return; }
+      if (S.eventSource) return;
+      if (tab.historyPending) await syncLiveHistory(tab);
+      if (!current()) return;
+      const state = await BackendAdapter.json(BackendAdapter.conversation(tab.id) + "/activity");
+      tab.liveStatusOk = true;
+      renderHeaderBar();
+      if (state.cursor > tab.cursor) await syncLiveHistory(tab);
+      if (!current() || document.hidden) return;
+      if (state.running) openLiveSse();
+      if (state.queued) delay = S.browser.queue_poll_ms || 15000;
+    } catch (error) {
+      if (current()) { tab.liveStatusOk = false; renderHeaderBar(); }
+      delay = Math.max(S.browser.queue_poll_ms || 15000, (error.retryAfter || 0) * 1000);
+    } finally {
+      if (current()) S.liveWatchTimer = setTimeout(check, delay * (1 + Math.random()));
+    }
+  };
+  void check();
+}
+
+function openLiveSse() {
   const tab = activeTab();
   if (S.openStreamId === tab?.id) return;
   S.eventSource?.close();
@@ -2192,9 +2259,18 @@ function connectLiveSse() {
   });
   source.onerror = () => {
     if (source !== S.eventSource) return;
-    S.sseConnected = false;
-    renderHeaderBar();
+    tab.liveStatusOk = false;
+    closeLiveSse();
   };
+  source.addEventListener("activity", ({data}) => {
+    if (source !== S.eventSource) return;
+    const state = JSON.parse(data);
+    if (!state.running && tab.cursor >= state.cursor) {
+      if (frame !== null) { cancelAnimationFrame(frame); flush(); }
+      closeLiveSse();
+      connectLiveSse();
+    }
+  });
   source.onmessage = ({data}) => {
     if (source !== S.eventSource) return;
     const event = JSON.parse(data);
@@ -3817,6 +3893,12 @@ function bindEvents() {
 
   // Studio header actions
   $("#exit-studio")?.addEventListener("click", () => studioDialog?.close());
+  studioDialog?.addEventListener("close", () => {
+    ++S.liveWatchGeneration;
+    clearTimeout(S.liveWatchTimer);
+    closeLiveSse();
+  });
+  document.addEventListener("visibilitychange", () => connectLiveSse());
   $("#btn-studio-settings")?.addEventListener("click", () => {
     S.modal = { type: "settings" };
     renderLayer();

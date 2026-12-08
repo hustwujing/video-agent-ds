@@ -14,6 +14,11 @@ GROUPS = {
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
     ),
     "API and browser": (
+        ("LIVE_CACHE_SECONDS", 300, 5, 3600, "Activity cache expiry; commits invalidate immediately"),
+        ("LIVE_AUTH_CACHE_SECONDS", 300, 5, 3600, "Lightweight activity authentication cache lifetime"),
+        ("LIVE_CACHE_LOCK_SECONDS", 15, 1, 120, "Distributed activity snapshot lock lifetime"),
+        ("BROWSER_QUEUE_POLL_MS", 15000, 1000, 120000, "Queued conversation activity check interval"),
+        ("BROWSER_IDLE_POLL_MS", 60000, 5000, 300000, "Idle conversation activity check interval"),
         ("CLUSTER_API_REQUEST_LIMIT", 64, 1, 10000, "API requests in progress across the cluster"),
         ("CLUSTER_API_RESERVED_REQUESTS", 16, 0, 10000, "API slots reserved for accepted task operations"),
         ("MAX_INPUT_FILES", 8, 1, 100, "Attachments per message or edit request"),

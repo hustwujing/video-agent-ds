@@ -16,7 +16,11 @@ const BackendAdapter = {
     });
     if (!res.ok) throw await responseError(res);
     try {
-      return await res.json();
+      const result = await res.json();
+      if (options.method === "POST" && path.startsWith("conversations/") && typeof connectLiveSse === "function") {
+        setTimeout(connectLiveSse, 0);
+      }
+      return result;
     } catch {
       throw new Error(describeFailure({reference: res.headers.get("X-Trace-Id")}, "服务返回了无法解析的数据"));
     }

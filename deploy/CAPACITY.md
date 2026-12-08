@@ -40,6 +40,10 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 
 ## 升级与验证
 
+工作台先通过 `/history` 分页恢复历史，再通过 `/activity` 判断是否连接 SSE。空闲状态每 60–120 秒检查，排队状态每 15–30 秒检查，均由 `BROWSER_IDLE_POLL_MS`、`BROWSER_QUEUE_POLL_MS` 配置。切到后台或关闭工作台时关闭 SSE；运行状态接收 SSE，读到终态游标后关闭。其他设备启动或完成的任务在下一次检查时恢复。
+
+`/activity` 的会话状态和登录校验均优先读取 Redis。状态缓存由提交事务的事件失效，最长 `LIVE_CACHE_SECONDS` 秒；冷缓存由 Redis 分布式锁保护回查 MySQL，读取期间提交的新事件会阻止旧快照写回。登录缓存最长 `LIVE_AUTH_CACHE_SECONDS` 秒且不超过登录有效期，正常退出会写入撤销标记；数据库外部直接撤销会话最长存在该缓存时间的延迟。Redis 不可用时轻量状态接口返回 503，浏览器退避重试，不逐连接回查 MySQL；普通历史及任务操作仍按既有鉴权读取。SSE 首批事件复用建连时已读取的结果，不再重复查询。
+
 1. 加载服务数据库配置后运行 `PYTHONPATH=. .venv/bin/python scripts/migrate_controls.py`，增加排队时间和公平调度表。
 2. 为同类型服务发布完全相同的总量及部署数配置。旧 EVENT_POLL_SECONDS=0.5、BROWSER_ACTIVITY_POLL_MS=5000 需显式改为 30 和 60000，旧覆盖值会继续生效。
 3. 运行 `PYTHONPATH=. .venv/bin/python scripts/render_ingress.py --output .data/ingress`，为所有入口发布相同的 nginx-http.conf（http 块）和 nginx.conf（server 块）。速率按每分钟请求数均分，支持小于每秒一次的本地配额。等待页复制至 `/var/lib/nginx/xiaobai-static/waiting.html`，供 Nginx 用户读取。

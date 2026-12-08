@@ -202,6 +202,7 @@ def claim(role=None, *, admission=None):
         job = cur.fetchone()
         if not job:
             return None
+        cur.changed_conversations.add(job['conversation_id'])
         cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM media_jobs WHERE id=%s",
                     (configured("QUEUE_GENERATION_MAX_WAIT_SECONDS" if job["kind"] == "run_generation" else
                                 "QUEUE_EDITING_MAX_WAIT_SECONDS"), job["id"]))

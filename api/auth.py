@@ -1,6 +1,9 @@
 from fastapi import HTTPException, Request
 
 from shared import accounts, db
+from shared import live_state
+from redis.exceptions import RedisError
+import time
 
 COOKIE = "xiaobai_session"
 
@@ -9,12 +12,27 @@ def owner(request: Request):
     token = request.cookies.get(COOKIE)
     if token and len(token) < 100:
         with db.tx() as cur:
-            cur.execute("SELECT owner_id FROM login_sessions WHERE token_hash=%s AND expires>NOW(6)",
+            cur.execute("SELECT owner_id,UNIX_TIMESTAMP(expires) AS expires_at FROM login_sessions WHERE token_hash=%s AND expires>NOW(6)",
                         (accounts.token_hash(token),))
             row = cur.fetchone()
         if row:
+            try:
+                live_state.cache_session(accounts.token_hash(token), row['owner_id'], int(float(row['expires_at']) - time.time()))
+            except RedisError:
+                pass
             return row["owner_id"]
     raise HTTPException(401, "请先登录")
+
+
+def live_owner(request: Request):
+    token = request.cookies.get(COOKIE)
+    if not token or len(token) >= 100:
+        raise HTTPException(401, '请先登录')
+    try:
+        uid = live_state.session(accounts.token_hash(token))
+        return uid or owner(request)
+    except RedisError:
+        raise HTTPException(503, '状态服务暂不可用，请稍后重试', headers={'Retry-After': '30'}) from None
 
 
 def conversation(cur, cid, uid, *, lock=False):

@@ -17,7 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from api.auth import COOKIE, conversation, owner
+from api.auth import COOKIE, conversation, owner, live_owner
+from shared import live_state
+from redis.exceptions import RedisError
 from api.observability import TraceMiddleware
 from api.studio import asset_filename, media_response, router as studio_router, valid_key
 from shared import accounts, db, sandbox_agents, transfers
@@ -159,7 +161,7 @@ def limits():
                          "cluster_dialogue_limit": configured("QUEUE_DIALOGUE_LIMIT"),
                          "local_dialogue_target": allocation("QUEUE_DIALOGUE_LIMIT", "API_INSTANCE_COUNT")},
             "browser": {key: configured("BROWSER_" + key.upper())
-                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms")}}
+                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms", "queue_poll_ms", "idle_poll_ms")}}
 
 
 @app.get("/api/admission")
@@ -207,6 +209,10 @@ def login(body: Credentials, response: Response):
 
 @app.post("/api/logout")
 def logout(request: Request, response: Response, uid: str = Depends(owner)):
+    try:
+        live_state.revoke(accounts.token_hash(request.cookies[COOKIE]))
+    except RedisError:
+        pass
     with db.tx() as cur:
         cur.execute("DELETE FROM login_sessions WHERE token_hash=%s AND owner_id=%s",
                     (accounts.token_hash(request.cookies[COOKIE]), uid))
@@ -283,20 +289,62 @@ def event_page(cid, uid, after):
         return [{**row, "payload": db.decode(row["payload"])} for row in cur.fetchall()]
 
 
+def activity_snapshot(cid, uid, min_cursor=0):
+    def load():
+        with db.tx() as cur:
+            row = conversation(cur, cid, uid, lock=True)
+            cur.execute("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND status='running') "
+                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND status='running') AS running, "
+                        "EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND status='queued') "
+                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND status='queued') AS queued",
+                        (cid, cid, cid, cid))
+            state = cur.fetchone()
+            return {'owner_id': uid, 'cursor': row['next_seq'] - 1,
+                    'running': bool(state['running']), 'queued': bool(state['queued'])}
+    try:
+        result = live_state.activity(cid, uid, load)
+        if result['cursor'] < min_cursor:
+            live_state.client().delete(live_state.key('state', cid))
+            result = live_state.activity(cid, uid, load)
+        return {k: v for k, v in result.items() if k != 'owner_id'}
+    except PermissionError:
+        raise HTTPException(404, '对话不存在') from None
+    except RedisError:
+        raise HTTPException(503, '状态服务暂不可用，请稍后重试', headers={'Retry-After': str(configured('QUEUE_RETRY_SECONDS'))}) from None
+
+
+@app.get('/api/conversations/{cid}/activity')
+def activity(cid: str, uid: str = Depends(live_owner)):
+    return activity_snapshot(cid, uid)
+
+
+@app.get('/api/conversations/{cid}/history')
+def history_page(cid: str, after: int = 0, uid: str = Depends(owner)):
+    if after < 0:
+        raise HTTPException(400, '事件游标无效')
+    rows = event_page(cid, uid, after)
+    return {'events': rows, 'more': len(rows) == configured('EVENT_BATCH_SIZE')}
+
+
 @app.get("/api/conversations/{cid}/events")
 async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(owner)):
     try:
         last = max(after, 0, int(request.headers.get("last-event-id", "0")))
     except ValueError:
         raise HTTPException(400, "事件游标无效") from None
-    await asyncio.to_thread(event_page, cid, uid, last)
+    wake = broker.subscribe(cid)
+    try:
+        initial = await asyncio.to_thread(event_page, cid, uid, last)
+    except BaseException:
+        broker.unsubscribe(cid, wake)
+        raise
 
     async def stream():
         cursor = last
         expires = time.monotonic() + configured("EVENT_RECONNECT_SECONDS")
         next_heartbeat = 0
-        wake = broker.subscribe(cid)
         recovery = 0
+        first = initial
         # Reconnect periodically so an expired or revoked login cannot keep a stream open indefinitely.
         try:
             while time.monotonic() < expires:
@@ -305,7 +353,10 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
                 now = time.monotonic()
                 if wake.is_set() or now >= recovery:
                     wake.clear()
-                    rows = await asyncio.to_thread(event_page, cid, uid, cursor)
+                    if first is not None:
+                        rows, first = first, None
+                    else:
+                        rows = await asyncio.to_thread(event_page, cid, uid, cursor)
                     recovery = time.monotonic() + configured("EVENT_POLL_SECONDS")
                     for row in rows:
                         cursor = row["seq"]
@@ -313,6 +364,17 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
                     if len(rows) == configured("EVENT_BATCH_SIZE"):
                         recovery = 0
                         continue
+                    try:
+                        state = await asyncio.to_thread(activity_snapshot, cid, uid, cursor)
+                        if state['cursor'] > cursor:
+                            recovery = 0
+                            continue
+                        yield 'event: activity\ndata: ' + json.dumps(state) + '\n\n'
+                        if not state['running']:
+                            return
+                    except HTTPException as error:
+                        if error.status_code != 503:
+                            raise
                 if now >= next_heartbeat:
                     next_heartbeat = now + configured("EVENT_HEARTBEAT_SECONDS")
                     yield "event: heartbeat\ndata: {}\n\n"
