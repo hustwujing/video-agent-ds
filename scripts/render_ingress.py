@@ -1,5 +1,6 @@
 """Render this ingress's share of cluster limits; does not reload Nginx."""
 import argparse
+import os
 from pathlib import Path
 import re
 
@@ -21,6 +22,8 @@ def render():
     server = re.sub(r" burst=\d+", f" burst={burst}" if burst else "", server)
     server = re.sub(r"Retry-After \d+", f"Retry-After {value('QUEUE_RETRY_SECONDS')}", server)
     server = re.sub(r"proxy_cache_valid 200 \d+s", f"proxy_cache_valid 200 {value('ADMISSION_CACHE_SECONDS')}s", server)
+    http = http.replace('/var/lib/nginx/xiaobai', os.getenv('XIAOBAI_INGRESS_CACHE_ROOT', '/var/lib/nginx/xiaobai'))
+    server = server.replace('/var/lib/nginx/xiaobai-static', os.getenv('XIAOBAI_INGRESS_WAITING_ROOT', '/var/lib/nginx/xiaobai-static'))
     return http, server
 
 
