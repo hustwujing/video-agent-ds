@@ -389,6 +389,8 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         first = initial
         # Reconnect periodically so an expired or revoked login cannot keep a stream open indefinitely.
         try:
+            # Also protect older pages that rely on native EventSource retry.
+            yield 'retry: '+str(configured('BROWSER_SSE_RETRY_MS'))+'\n\n'
             while time.monotonic() < expires:
                 if lost.is_set():
                     yield 'event: retry_later\ndata: '+json.dumps({'retry_after':configured('SSE_RETRY_SECONDS')})+'\n\n'
@@ -414,6 +416,8 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
                         if state['cursor'] > cursor:
                             recovery = 0
                             continue
+                        if not state['running']:
+                            yield 'event: heartbeat\ndata: {}\n\n'
                         yield 'event: activity\ndata: ' + json.dumps(state) + '\n\n'
                         if not state['running']:
                             return

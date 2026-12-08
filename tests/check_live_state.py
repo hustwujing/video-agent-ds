@@ -43,6 +43,7 @@ def main():
                 with patch('api.main.event_page', wraps=event_page) as reads:
                     response = client.get(path + '/events').raise_for_status()
                     assert 'delivered' in response.text and 'event: activity' in response.text
+                    assert 'retry: 30000' in response.text and 'event: heartbeat' in response.text
                     assert reads.call_count == 1, reads.call_count
                 history = client.get(path + '/history').raise_for_status().json()
                 assert history['events'][-1]['seq'] == terminal['cursor']

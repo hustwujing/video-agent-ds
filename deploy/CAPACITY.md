@@ -51,6 +51,8 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 
 异常重连从 BROWSER_SSE_RETRY_MS（默认 30 秒）指数退避，基准最大 BROWSER_SSE_RETRY_MAX_MS（默认 120 秒），最后加 0–100% 抖动；原生 EventSource 自动重连会被关闭。正常到期轮换使用 BROWSER_SSE_RECONNECT_MS（默认 1 秒）短延迟重新验证登录。完整响应在 EVENT_RECONNECT_SECONDS 加 EVENT_HEARTBEAT_SECONDS 内结束，覆盖慢接收方阻塞发送的情况。
 
+服务端首帧也发送 EventSource retry 指令，降低仍使用原生自动重连的旧页面重试频率；未运行的会话补完历史后发送一次保活和终态再结束，兼容旧页面的历史恢复流程。完整的新退避与正常轮换行为在刷新页面后生效。
+
 连接名额与短请求额度、数据库连接数不是同一指标。默认值为保守起步值，整体吞吐仍需混合负载压测。变更入口参数后重新生成 Nginx 配置并重载，变更 API 参数后重启 API，浏览器参数刷新页面后生效。
 
 ## 升级与验证步骤
