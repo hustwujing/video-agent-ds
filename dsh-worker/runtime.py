@@ -119,6 +119,11 @@ class Runtime:
 
     def checkpoint(self, sid, store):
         log = self.home / self.session_path(sid, "session.v4.jsonl")
+        return self.snapshot(log.parent, store)
+
+    @staticmethod
+    def snapshot(root, store):
+        log = root / 'session.v4.jsonl'
         last_turn = None
         with log.open(encoding="utf-8") as handle:
             for line in handle:
@@ -127,7 +132,6 @@ class Runtime:
                     last_turn = record["type"]
         if last_turn != "turn/end":
             raise RuntimeError("Incomplete native DSH session checkpoint")
-        root = log.parent
         return {
             path.relative_to(root).as_posix(): store.put(path)
             for path in root.rglob("*")

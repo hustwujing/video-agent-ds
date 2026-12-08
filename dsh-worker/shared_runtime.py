@@ -7,6 +7,9 @@ import uuid
 import importlib.metadata
 import os
 import math
+import queue
+import re
+import weakref
 
 from runtime import Runtime
 from shared import telemetry as obs
@@ -37,11 +40,13 @@ class Pool(Runtime):
         self.ready = threading.Event()
         self.thread = None
         self.handoffs = {}
+        self.owners = {}
+        self.session_locks = weakref.WeakValueDictionary()
 
-    def should_yield(self, sid):
+    def should_yield(self, sid, lease):
         with self.lock:
-            callback = self.handoffs.get(sid)
-        return bool(callback and callback())
+            callback = self.handoffs.get((sid, lease))
+        return None if callback is None else bool(callback())
 
     def ensure(self):
         with self.lock:
@@ -70,7 +75,15 @@ class Pool(Runtime):
             delay = value('DSH_SUPERVISOR_SECONDS')
             while not self.stopping.is_set():
                 try:
-                    self.ensure()
+                    harness, _ = self.ensure()
+                    # Session.run owns its filtered subscriptions. Unmatched
+                    # initialization/disposal notifications otherwise accumulate
+                    # forever in the SDK's unused global notification queue.
+                    while True:
+                        try:
+                            harness.client._notifications.get_nowait()
+                        except queue.Empty:
+                            break
                     delay = value('DSH_SUPERVISOR_SECONDS')
                 except Exception as error:
                     obs.event('dsh.shared.restart_failed', error_type=type(error).__name__)
@@ -80,7 +93,7 @@ class Pool(Runtime):
         self.thread.start()
 
     def turn(self, conversation):
-        return Turn(self, conversation['session_id'])
+        return Turn(self, conversation['session_id'], conversation.get('lease'))
 
     def close(self):
         self.stopping.set()
@@ -92,8 +105,16 @@ class Pool(Runtime):
 
 
 class Turn:
-    def __init__(self, pool, sid):
+    def __init__(self, pool, sid, lease=None):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,96}', sid):
+            raise ValueError('Invalid session identity')
         self.pool, self.sid = pool, sid
+        self.route_token = lease or uuid.uuid4().hex
+        with pool.lock:
+            self.session_lock = pool.session_locks.get(sid)
+            if self.session_lock is None:
+                self.session_lock = threading.RLock()
+                pool.session_locks[sid] = self.session_lock
         self.directory = pool.directory / ('turn-' + uuid.uuid4().hex)
         self.directory.mkdir(mode=0o700)
         self.workspace = self.directory / 'workspace'
@@ -107,15 +128,23 @@ class Turn:
         if sid != self.sid:
             raise ValueError('Session identity mismatch')
         self.harness, self.generation = self.pool.ensure()
-        with self.pool.lock:
-            if should_yield:
-                self.pool.handoffs[sid] = should_yield
-        if manifest:
-            store.hydrate({self.pool.session_path(sid,name):ref for name,ref in manifest.items()}, self.pool.home)
-            session = self.harness.resume_session(sid)
-        else:
-            session = self.harness.start_session(sid)
-        session.set_working_directory(str(self.workspace))
+        with self.session_lock:
+            self.harness.client._request_raw('xiaobai/session/close', {'sessionId':sid},
+                                            timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+            native_root = (self.pool.home / self.pool.session_path(sid,'session.v4.jsonl')).parent
+            if native_root.is_dir():
+                shutil.rmtree(native_root)
+            with self.pool.lock:
+                self.pool.owners[sid] = self.route_token
+                self.pool.handoffs[sid,self.route_token] = should_yield or (lambda:False)
+            if manifest:
+                store.hydrate({self.pool.session_path(sid,name):ref for name,ref in manifest.items()}, self.pool.home)
+                session = self.harness.resume_session(sid)
+            else:
+                session = self.harness.start_session(sid)
+            self.harness.client._request_raw('xiaobai/session/bind', {'sessionId':sid,'lease':self.route_token},
+                                            timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+            session.set_working_directory(str(self.workspace))
         return session
 
     def alive(self):
@@ -125,31 +154,43 @@ class Turn:
 
     def interrupt(self, force=False):
         if self.alive() and not self.released:
-            self.harness.client._request_raw('xiaobai/session/cancel', {'sessionId':self.sid},
+            self.harness.client._request_raw('xiaobai/session/cancel', {'sessionId':self.sid,'lease':self.route_token},
                                             timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
 
     def stop(self):
         if not self.released and self.alive():
-            self.harness.client._request_raw('xiaobai/session/close', {'sessionId':self.sid},
-                                            timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+            result = self.harness.client._request_raw('xiaobai/session/close', {'sessionId':self.sid,'lease':self.route_token},
+                                                     timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+            if result.get('status') == 'stale':
+                raise RuntimeError('Session ownership changed')
         self.released = True
 
     def checkpoint(self, sid, store):
         if not self.alive() or not self.released:
             raise RuntimeError('Cannot checkpoint an active or lost session')
-        return self.pool.checkpoint(sid, store)
+        with self.session_lock:
+            if self.pool.owners.get(sid) != self.route_token:
+                raise RuntimeError('Session ownership changed')
+            native_root = (self.pool.home / self.pool.session_path(sid,'session.v4.jsonl')).parent
+            snapshot = self.directory / 'checkpoint'
+            shutil.copytree(native_root, snapshot, ignore=shutil.ignore_patterns('session.lock'))
+        return Runtime.snapshot(snapshot, store)
 
     def close(self):
         try:
-            self.stop()
-            with self.pool.lock:
-                self.pool.handoffs.pop(self.sid, None)
+            with self.session_lock:
+                self.stop()
+                with self.pool.lock:
+                    self.pool.handoffs.pop((self.sid,self.route_token), None)
+                    owns_files = self.pool.owners.get(self.sid) == self.route_token
+                    if owns_files:
+                        self.pool.owners.pop(self.sid)
+                if owns_files and self.alive():
+                    session_path = self.pool.home / self.pool.session_path(self.sid, 'session.v4.jsonl')
+                    if session_path.parent.is_dir():
+                        shutil.rmtree(session_path.parent)
             if self.directory.is_dir():
                 shutil.rmtree(self.directory)
-            if self.alive():
-                session_path = self.pool.home / self.pool.session_path(self.sid, 'session.v4.jsonl')
-                if session_path.parent.is_dir():
-                    shutil.rmtree(session_path.parent)
         finally:
             callback, self.on_close = self.on_close, None
             if callback:

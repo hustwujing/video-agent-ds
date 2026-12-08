@@ -1,0 +1,100 @@
+# 服务地址、模型与凭证配置
+
+数值控制项的完整默认值、范围及作用域见 [CONFIGURATION.md](CONFIGURATION.md)。本页说明其余部署配置。凭证没有可用的代码默认值，必须按部署环境提供，不提交到 GitHub。
+
+`shared/configure.sh` 依次加载 `.data/mysql.env`、`.data/runtime.env`、`.data/sandbox-agent.env`、对应服务环境文件、`.data/storage.env`。后加载的同名变量覆盖前面的值。所有同类型实例使用相同配置；地址和共享目录需要在各主机按同一约定可达。修改环境后重启对应服务。
+
+## 路径、入口与日志
+
+| 参数 | 默认值／要求 | 含义与生效位置 |
+| --- | --- | --- |
+| `XIAOBAI_DATA` | 项目 `.data` | 本机运行数据、环境文件、临时文件和检查点缓存根目录。各主机可有独立数据卷，MySQL、Redis、对象存储应共用。 |
+| `XIAOBAI_API_BIND` | `127.0.0.1` | API 监听地址，由 `api/start` 读取。 |
+| `XIAOBAI_API_PORT` | `3458` | API 监听端口；Nginx upstream 必须与之匹配。 |
+| `XIAOBAI_WEB_ORIGIN` | 请求的 base URL | 校验浏览器写请求 Origin 的允许源，例如部署站点的协议和域名，不包含业务路径。 |
+| `XIAOBAI_COOKIE_PATH` | `/` | 登录 Cookie 的发送路径；站点挂在子路径时设置为该路径。 |
+| `XIAOBAI_SECURE_COOKIE` | `0` | `1` 表示 Cookie 仅通过 HTTPS 发送；正式 HTTPS 站点应按实际入口配置。 |
+| `XIAOBAI_LOG_LEVEL` | `INFO` | 应用日志级别；DEBUG 会启用额外诊断采集。 |
+| `XIAOBAI_DIAGNOSTIC_STDERR` | 未设 | `1` 将诊断记录输出到 stderr，主要用于受控排障和子进程采集。 |
+| `XIAOBAI_INGRESS_CACHE_ROOT` | `/var/lib/nginx/xiaobai` | Nginx 准入状态缓存目录；必须可由 Nginx 用户写入，空间充足；同盘创建临时缓存文件。 |
+| `XIAOBAI_INGRESS_WAITING_ROOT` | `/var/lib/nginx/xiaobai-static` | Nginx 等待页和 waiting.js 的目录；须允许 Nginx 读取。 |
+
+入口路径设置由 `scripts/render_ingress.py` 读取。变更后重新生成 Nginx 配置并复制 waiting.html、waiting.js 到等待页目录，执行 `nginx -t` 后重载；单独改环境文件不会自动重载 Nginx。
+
+## MySQL 与 Redis
+
+| 参数 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_DB_HOST` | `127.0.0.1` | MySQL 主机；各实例必须指向同一个业务数据库。 |
+| `XIAOBAI_DB_PORT` | `13307` | MySQL 端口；本地自建实例常用 3306，须显式匹配。 |
+| `XIAOBAI_DB_NAME` | `xiaobai_ds` | 业务库名。 |
+| `XIAOBAI_DB_USER` | 必填 | 业务数据库账号。 |
+| `XIAOBAI_DB_PASSWORD` | 必填，保密 | 业务数据库密码。 |
+| `MYSQL_USER`、`MYSQL_PASSWORD` | 可选兼容来源 | 从 mysql.env 加载时，未设 XIAOBAI_DB_USER/PASSWORD 才用这两个值补充；随后不向子进程保留 MYSQL_PASSWORD。 |
+| `XIAOBAI_REDIS_URL` | 生产功能需配置 | 共用 Redis URL，支持 TCP 或 Unix socket；用于导演唤醒、事件通知、活动状态与鉴权缓存。Unix socket 仅适用于能访问同一 socket 的本机进程，多机应用使用可达的 Redis 地址。 |
+| `XIAOBAI_REDIS_PREFIX` | `xiaobai:` | Redis 键和通知频道前缀；同一业务集群一致，不同独立环境使用不同前缀。 |
+
+MySQL 是任务、事件和检查点引用的权威数据源；Redis 不保存唯一任务副本。Redis 不可用时轻量活动状态返回 503 并退避，运行中的 SSE 仍可按配置补查 MySQL。
+
+## 宿主机导演
+
+建议放在 `.data/dsh-worker.env`，所有导演实例相同。
+
+| 参数 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `DEEPSEEK_BASE_URL` | 共享模式必填 | 导演模型兼容接口的根地址；请求经过本机按会话路由的转发器，用于独立结束已提交后台任务的轮次。 |
+| `DEEPSEEK_API_KEY` | 必填，保密 | 导演模型上游密钥；原生进程使用本机转发器短期密钥，不直接持有该上游密钥。 |
+| `XIAOBAI_DSH_MODEL` | `deepseek-v4-flash` | 导演模型名称；这是代码默认值，线上可覆盖成实际可用模型。 |
+| `XIAOBAI_DSH_PROVIDER` | `deepseek-official` | SDK provider 路由名，必须由所用 profile 支持。 |
+| `XIAOBAI_DSH_MAX_TOKENS` | 未设时由 SDK／上游决定 | 单次模型输出 token 上限，配置时使用正整数；不是集群总 token 预算。 |
+| `XIAOBAI_DSH_TIMEOUT` | `240` 秒 | SDK 普通协议响应等待时间；不等于整轮对话最长执行时间，模型转发连接与读取还受 DSH_PROXY_* 控制。 |
+| `DSH_CONTEXT_WINDOW` | `1000000` token | 原生 Harness 的上下文窗口参数；结合模型实际能力设置。 |
+
+共享生命周期扩展严格依赖 `deepseek-harness-sdk==0.2.1rc2` 和对应 runtime。升级版本必须先适配扩展并运行并发、取消、恢复和崩溃回归，不通过时 Worker 不领取任务。Harness 总数、对话并发和 Worker 部署数是三个独立的数值配置，见完整运行配置表。
+
+## 对象存储和直传
+
+建议放在 `.data/storage.env`，供 API、导演和媒体 Worker 读取。
+
+| 参数 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_S3_BUCKET` | 未设 | 会话检查点和工作区对象桶；未配置桶时使用 XIAOBAI_DATA/objects 本机目录。多机部署应提供共享对象存储。 |
+| `XIAOBAI_S3_ENDPOINT` | boto3 默认解析 | S3 兼容服务地址；自托管存储应显式设置，不与桶名混用。 |
+| `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` | 按存储要求，保密 | 常规 S3 客户端使用的 boto3 标准凭证。 |
+| `AWS_SESSION_TOKEN` | 使用临时凭证时配置，保密 | 常规 S3 临时凭证的会话令牌。 |
+| `XIAOBAI_BOS_BUCKET` | 未设 | 附件和交付的 BOSS 桶；配置后启用附件直传，其他 BOS 必填项必须齐全。 |
+| `XIAOBAI_BOS_ENDPOINT` | BOSS 启用时必填 | 服务端访问 BOSS 的 S3 兼容地址。 |
+| `XIAOBAI_BOS_ACCESS_KEY_ID`、`XIAOBAI_BOS_SECRET_ACCESS_KEY` | BOSS 启用时必填，保密 | BOSS 访问凭证，不发送给浏览器。 |
+| `XIAOBAI_BOS_PUBLIC_ENDPOINT` | `https://boss-shjd.biliapi.net` | 浏览器签名上传／下载使用的 HTTPS origin；不带路径、查询参数或用户信息。 |
+| `XIAOBAI_BOS_REGION` | `updream` | BOSS 签名区域参数。 |
+| `XIAOBAI_BOS_PREFIX` | 空 | BOSS 业务对象键前缀；按实际桶内命名约定设置。 |
+| `XIAOBAI_TRANSFER_TRUSTED_HOSTS` | 空 | 逗号分隔的外部文件传输可信主机名单；仅为明确允许的私网来源设置，不影响账号鉴权。 |
+
+## 生成、剪辑和沙箱模型
+
+建议使用 `.data/edit-worker.env`、`.data/sandbox-agent.env` 及 model-gateway.env。生成和剪辑角色复用同一程序，但同类型实例配置相同。
+
+| 参数／参数族 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_MEDIA_WORKER_ROLE` | `editing` | `generation` 只领取 run_generation；`editing` 领取非生成媒体任务；由对应服务单元统一设置。 |
+| `UPDREAM_API_KEY` | 实际生成服务需要，保密 | UpDream CLI 的服务凭证；接入真实生成时按服务要求配置。 |
+| `VIDEO_AGENT_EDIT_SANDBOX_TEMPLATE` | 必填 | 阿里云剪辑沙箱的基础模板 ID。 |
+| `VIDEO_AGENT_EDIT_SANDBOX_API_KEY` | 必填，保密 | 沙箱控制面访问密钥。 |
+| `VIDEO_AGENT_EDIT_SANDBOX_API_URL` | 必填 | 沙箱控制 API 地址。 |
+| `VIDEO_AGENT_EDIT_SANDBOX_DOMAIN` | 必填 | 沙箱访问域名配置。 |
+| `VIDEO_AGENT_EDIT_SANDBOX_DATA_DOMAIN` | 默认使用 DOMAIN | 沙箱数据面的访问域名，与控制面地址可不同。 |
+| `XIAOBAI_SANDBOX_HARNESSES` | 空 | 向用户开放的后台 Harness，逗号分隔，只支持 deepseek、claude、codex；顺序决定默认选择；空表示不开放。 |
+| `XIAOBAI_SANDBOX_MODEL_DEEPSEEK`、`..._CLAUDE`、`..._CODEX` | 对应角色启用时配置 | 各后台 Harness 使用的模型名称。 |
+| `XIAOBAI_MEDIA_TEMPLATE_DEEPSEEK`、`..._CLAUDE`、`..._CODEX` | 可选，按部署模板配置 | 各 Harness 专属沙箱模板；应与已构建的运行环境一致。 |
+| `XIAOBAI_GATEWAY_BIND` | 必填 | 模型网关监听地址，由 model-gateway/start 读取。 |
+| `XIAOBAI_GATEWAY_PORT` | `29892` | 模型网关监听端口。 |
+| `XIAOBAI_GATEWAY_LOCAL` | Agent 沙箱任务必填 | 沙箱实际可访问的内部网关根地址，不等同于监听地址。 |
+| `XIAOBAI_GATEWAY_DEEPSEEK_UPSTREAM`、`..._CLAUDE_UPSTREAM`、`..._CODEX_UPSTREAM` | 对应角色启用时配置 | 各模型上游兼容接口根地址；未配置的路由返回 503。 |
+| `XIAOBAI_GATEWAY_DEEPSEEK_KEY`、`..._CLAUDE_KEY`、`..._CODEX_KEY` | 对应角色启用时配置，保密 | 各模型上游凭证；不下发给远端任务，任务使用受预算限制的短期能力令牌。 |
+| `BILIBILI_LLM_GATEWAY_API_KEY` | 图片识别需配置，保密 | 宿主机图片识别使用的网关密钥。当前 shared/vision.py 的主机和模型是代码常量；XIAOBAI_VISION_HOST/MODEL 并非有效配置项。 |
+
+## 程序生成的上下文
+
+`XIAOBAI_SERVICE`、`XIAOBAI_TRACE_ID`、`XIAOBAI_MEDIA_JOB_ID`、任务租约、`XIAOBAI_MEDIA_RECOVERY_ONLY`、`RUNTIME_DIRECTORY`、EDIT_CONTEXT_JSON、EDIT_REPORT_JSON、EDIT_PROGRESS_JSON、EDIT_ARTIFACT_DIR、RUN_DIR、WORK_DIR、OUTPUT_PATH 等由服务或单个任务生成，不是运维手工调整的集群额度。`XIAOBAI_SCRIPT_ISSUES` 是任务问题回传数据。不要复制旧任务的 ID、租约或执行路径来配置新实例。
+
+模板或渲染脚本还可读取工具专属参数（例如 RENDER_TEXT_BIN），其意义由对应模板定义；它们不改变 API、队列、Harness 或集群并发上限。

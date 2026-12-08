@@ -46,11 +46,12 @@ export async function apply(ctx, config) {
   if (!prototype[patched]) {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (input, init) => {
-      const sid = requestSession.getStore();
+      const route = requestSession.getStore();
       const url = typeof input === 'string' ? input : input.url || String(input);
-      if (!sid || !url.startsWith('http://127.0.0.1:')) return originalFetch(input, init);
+      if (!route || !url.startsWith('http://127.0.0.1:')) return originalFetch(input, init);
       const headers = new Headers(init?.headers || (typeof input === 'object' ? input.headers : undefined));
-      headers.set('X-Xiaobai-Session', sid);
+      headers.set('X-Xiaobai-Session', route.sid);
+      headers.set('X-Xiaobai-Lease', route.lease || '');
       return originalFetch(input, {...init, headers});
     };
     const create = prototype.createSession;
@@ -59,7 +60,7 @@ export async function apply(ctx, config) {
       const record = await create.apply(this, args);
       const agent = record.handle.agent, step = agent.step;
       agent.step = function(...stepArgs) {
-        return requestSession.run(String(this.session.id), () => step.apply(this, stepArgs));
+        return requestSession.run({sid:String(this.session.id),lease:this.xiaobaiLease}, () => step.apply(this, stepArgs));
       };
       return record;
     };
@@ -68,6 +69,12 @@ export async function apply(ctx, config) {
       if (method === 'xiaobai/capabilities') {
         if (!(this.sessions instanceof Map) || !(this.sessionCreations instanceof Map)) throw new Error('Unsupported SDK lifecycle layout');
         return {version:1, close:true, cancel:true, sessions:[...this.sessions.keys()]};
+      }
+      if (method === 'xiaobai/session/bind') {
+        const record = await this.getOrCreateSession(params.sessionId);
+        if (typeof params.lease !== 'string' || !params.lease) throw new Error('Session lease required');
+        record.handle.agent.xiaobaiLease = params.lease;
+        return {status:'bound'};
       }
       if (method === 'xiaobai/session/cancel' || method === 'xiaobai/session/close') {
         const sid = params?.sessionId;
@@ -83,6 +90,7 @@ export async function apply(ctx, config) {
           const record = this.sessions.get(sid);
           if (!record) return {status:'closed'};
           const agent = record.handle.agent;
+          if (params.lease && agent.xiaobaiLease !== params.lease) return {status:'stale'};
           if (typeof agent.cancel !== 'function' || typeof record.handle.dispose !== 'function') throw new Error('Unsupported SDK session handle');
           agent.cancel({kind:'user'});
           await agent.whenIdle();
@@ -112,7 +120,7 @@ export async function apply(ctx, config) {
       parameters:schema.inputSchema,
       output:{schema:{}, render:(_args, value) => [{type:'text',text:JSON.stringify(value)}]},
       async execute(args, exec) {
-        const reply = await rpc(config.socket, {jsonrpc:'2.0',id:exec.id || 'tool',session_id:String(exec.agent.session.id),
+        const reply = await rpc(config.socket, {jsonrpc:'2.0',id:exec.id || 'tool',session_id:String(exec.agent.session.id),lease:exec.agent.xiaobaiLease,
           method:'tools/call',params:{name:schema.name,arguments:args}}, exec.signal);
         if (reply.isError) throw new Error(reply.content?.[0]?.text || 'Tool failed');
         return JSON.parse(reply.content[0].text);

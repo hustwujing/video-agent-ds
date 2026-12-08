@@ -2,6 +2,33 @@
 
 等待室、有界队列及集群容量配置见 [deploy/CAPACITY.md](deploy/CAPACITY.md)。同类型服务使用完全相同的配置，根据集群总量和部署数自动计算相同本地阈值。
 
+全部数值控制项的含义、默认值、单位、合法范围和作用域见 [完整配置参考](deploy/CONFIGURATION.md)；服务地址、模型、凭证及配置加载顺序见 [服务配置](deploy/SERVICE_CONFIGURATION.md)。表中是代码默认值，线上环境文件可覆盖，修改后须重启相应服务；入口配置需重新生成并重载 Nginx。
+
+## 导演 Worker、Harness 与对话并发
+
+所有同类型服务配置必须相同，不配置实例编号。三项独立预算为：
+
+| 配置（均加 XIAOBAI_） | 含义 | 当前部署 |
+| --- | --- | ---: |
+| DSH_WORKER_COUNT | 集群 Python 导演服务进程总数 | 3 |
+| CLUSTER_DSH_HARNESS_COUNT | 集群原生 DS Harness 进程总数；每 Worker 向下均分 | 3 |
+| CLUSTER_DIRECTOR_CONCURRENCY | 集群同时执行的导演轮次上限；本地并发也向下均分，MySQL 再统一检查 | 3 |
+
+例如部署 3 个 Worker、全局 6 个 Harness、12 轮对话并发：每 Worker 管理 2 个 Harness，最多同时处理 4 轮不同对话。同一对话的轮次保持串行。余数不分配；增加服务副本数不会自动增加集群总预算。
+
+Harness 常驻，不随一轮对话结束而退出。每轮从已提交检查点恢复到新工作目录；结束时释放该原生会话、等待日志落盘、保存检查点，再清理会话临时环境。单会话取消不关闭共享进程。监护线程检测原生进程退出后重新拉起；中断轮次会明确失败，不自动重放可能产生副作用的工具。下一轮从最后成功提交的检查点恢复。实现与固定 SDK 版本限制见 [会话生命周期](deploy/DSH_CONCURRENCY.md)。
+
+## 一条消息如何处理
+
+1. 浏览器先保留待提交内容和 request_id，再提交消息。Nginx 按入口总速率和单 IP 限制，API 按请求处理额度保护服务，并预留查状态、取消和下载通道。
+2. API 校验登录、对话和附件归属；相同 request_id 和相同内容返回原任务编号。MySQL 事务检查账号额度、集群队列数量与最老等待时间，通过后持久化消息及 queued 事件，返回 202 和 turn_id。
+3. 个人额度不足返回 429，系统容量不足返回 503，均带 Retry-After。未受理内容保留在浏览器；按 Retry-After 加随机抖动查询轻量准入状态，再用同一 request_id 重试。等待室尚无严格 FIFO 放行票据。
+4. 排队中的已受理任务每 15–30 秒检查 Redis 活动状态，空闲会话每 60–120 秒检查；打开对话时用普通历史接口恢复记录，未运行时不建立 SSE。Redis 缓存失效时受分布式锁保护回查 MySQL，不可用时返回 503 退避。
+5. 导演 Worker 被 Redis 唤醒或兜底领取任务。MySQL 租约保证同对话串行，账号间公平领取；集群并发预算、本地线程和 Harness 池共同决定何时开始执行。
+6. Worker 恢复历史并在独立工具上下文中执行。事件先写 MySQL，再通过 Redis 通知唤醒 API。运行中的浏览器建立 SSE 接收推送；SSE 定时补查用于补漏，建连首批事件只读取一次。
+7. 如需生成或剪辑，导演提交持久化媒体任务后结束本轮，释放导演额度。媒体任务另受生成／剪辑队列、账号执行并发、上游在途与速率、沙箱容量约束。当前同一对话最多挂一个排队或运行中的媒体任务，第二个独立任务会被拒绝；明确修改当前 Agent 沙箱任务可更新原任务。
+8. 媒体产物和最终结果仍通过原任务回执核对、保存与交付。浏览器收齐终态游标后关闭 SSE，刷新可恢复。Harness 故障不会自动重放任务；已受理上游任务按已有编号继续核对和回收。
+
 Video Agent DS 是一个可自托管的视频创作工作台。用户在对话里提交创意、上传素材并确认生成方案。宿主机上的 DeepSeek Harness 负责沟通和调度，沙箱中的 DeepSeek、Claude Code 或 Codex 可以编写脚本、执行剪辑并交付文件。
 
 ## 架构
@@ -74,7 +101,7 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 | 剪辑沙箱 | 配置 `VIDEO_AGENT_EDIT_SANDBOX_*`、`XIAOBAI_MEDIA_TEMPLATE_*` 和 `XIAOBAI_SANDBOX_HARNESSES`，启动 `edit-worker/start` |
 | 沙箱模型网关 | 配置 `XIAOBAI_GATEWAY_BIND`、`XIAOBAI_GATEWAY_*_UPSTREAM`、对应的 `*_KEY` 和沙箱可访问的 `XIAOBAI_GATEWAY_LOCAL`，启动 `model-gateway/start` |
 | 外部生成 | 安装 UpDream CLI，设置服务凭证，以 `XIAOBAI_MEDIA_WORKER_ROLE=generation` 启动媒体 Worker |
-| 图片识别 | 配置 `XIAOBAI_VISION_HOST`、`XIAOBAI_VISION_MODEL` 和 `BILIBILI_LLM_GATEWAY_API_KEY` |
+| 图片识别 | 配置 `BILIBILI_LLM_GATEWAY_API_KEY`；当前主机和模型在 shared/vision.py 中固定，XIAOBAI_VISION_HOST/MODEL 不是有效配置 |
 
 并发、轮询、租约、超时、预算和上传限制见 [deploy/runtime.env.example](deploy/runtime.env.example)。生产部署示例位于 [deploy/](deploy/)。沙箱和生成链路需要各自的服务凭证与资源模板。
 

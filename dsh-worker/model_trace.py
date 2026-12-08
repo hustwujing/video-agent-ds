@@ -39,7 +39,11 @@ class Relay:
                     return
                 body = self.rfile.read(size)
                 with obs.bind(**fields):
-                    handed_off = (should_yield and should_yield()) or (session_route and session_route(self.headers.get('X-Xiaobai-Session')))
+                    routed = session_route(self.headers.get('X-Xiaobai-Session'), self.headers.get('X-Xiaobai-Lease')) if session_route else False
+                    if session_route and routed is None:
+                        self.send_error(409, 'Session model lease expired')
+                        return
+                    handed_off = (should_yield and should_yield()) or routed
                     if self.path == "/v1/messages" and handed_off:
                         self.finish_turn(body)
                         return

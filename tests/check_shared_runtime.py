@@ -30,10 +30,11 @@ class Store:
 
 
 class Tools:
-    def __init__(self,sid,directory,handoff=False):
+    def __init__(self,sid,directory,handoff=False,lease=None):
         self.conversation={'session_id':sid}; self.cid=sid; self.turn='test'; self.trace_id='test'
         self.directory=directory; self.activity=threading.Lock()
         self.handoff=handoff; self.submitted=False
+        self.lease=lease
     def call(self,name,args):
         assert name=='probe'
         self.submitted=self.handoff
@@ -55,13 +56,17 @@ def main():
                  Bridge(str(root/'mcp.sock'),Handler) as bridge:
                 pool=Pool(root,str(root/'mcp.sock')); pool.start_supervisor()
                 assert pool.ready.wait(10)
+                pool.harness.client._notifications.put('unmatched-lifecycle-fixture')
+                deadline=time.monotonic()+3
+                while pool.harness.client._notifications.qsize() and time.monotonic()<deadline: time.sleep(.02)
+                assert pool.harness.client._notifications.qsize()==0
                 pid=pool.harness.client._proc.pid
                 store=Store(); manifests={}
                 def turn(i,first=False,handoff=False):
                     sid='shared-session-'+str(i); runtime=pool.turn({'session_id':sid})
                     Stub.expected_workspaces['lane'+str(i)]=runtime.workspace
                     try:
-                        task=Tools(sid,runtime.workspace,handoff)
+                        task=Tools(sid,runtime.workspace,handoff,runtime.route_token)
                         with bridge.use(task):
                             session=runtime.session(sid,manifests.get(i),store,should_yield=lambda:task.submitted)
                             if first:
@@ -88,7 +93,7 @@ def main():
                     finally: legacy.close()
                     restored=pool.turn({'session_id':'legacy-session'})
                     try:
-                        with bridge.use(Tools(restored.sid,restored.workspace)):
+                        with bridge.use(Tools(restored.sid,restored.workspace,lease=restored.route_token)):
                             session=restored.session(restored.sid,old_manifest,store)
                             assert 'reply-lane0' in session.run('LEGACY-RESTORE').final_response
                     finally: restored.close()
@@ -102,7 +107,7 @@ def main():
                         runtimes=[pool.turn({'session_id':'shared-session-'+str(i)}) for i in range(2)]
                         sessions=[]
                         for i,runtime in enumerate(runtimes):
-                            stack.enter_context(bridge.use(Tools(runtime.sid,runtime.workspace)))
+                            stack.enter_context(bridge.use(Tools(runtime.sid,runtime.workspace,lease=runtime.route_token)))
                             sessions.append(runtime.session(runtime.sid,manifests[i],store))
                         Stub.blocked.clear(); Stub.release.clear()
                         futures=[executor.submit(s.run,'BLOCK-ROUND') for s in sessions]
@@ -122,7 +127,7 @@ def main():
                     # Simulate a native crash during an unfinished turn, without
                     # allowing the supervisor to replay that prompt or its tools.
                     lost=pool.turn({'session_id':'shared-session-0'})
-                    with bridge.use(Tools(lost.sid,lost.workspace)):
+                    with bridge.use(Tools(lost.sid,lost.workspace,lease=lost.route_token)):
                         session=lost.session(lost.sid,manifests[0],store)
                         Stub.blocked.clear(); Stub.release.clear()
                         pending=executor.submit(session.run,'BLOCK-ROUND')
@@ -159,7 +164,7 @@ def main():
                         def run_assigned(i):
                             task=assigned[i]
                             try:
-                                with bridge.use(Tools(task.sid,task.workspace)):
+                                with bridge.use(Tools(task.sid,task.workspace,lease=task.route_token)):
                                     session=task.session(task.sid,None,store)
                                     assert 'reply-lane'+str(i) in session.run('MUX:lane'+str(i)+' GROUP-ROUND').final_response
                             finally: task.close()

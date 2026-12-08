@@ -39,6 +39,8 @@ class Handler(socketserver.StreamRequestHandler):
                     tools = self.server.routes.get(sid) if sid else self.server.active
                 if not tools:
                     raise ValueError("当前没有活跃对话")
+                if sid and request.get('lease') != tools.lease:
+                    raise ValueError('会话工具租约已失效')
                 with tools.activity:
                     with self.server.routes_lock:
                         current = self.server.routes.get(sid) if sid else self.server.active
