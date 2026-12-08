@@ -8,7 +8,7 @@
 
 配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。
 
-## Deployment
+## 部署拓扑
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
@@ -18,7 +18,7 @@
 | `EDIT_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。 |
 | `GENERATION_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 集群生成 Worker 总数；用于计算每进程领取和观察线程数。 |
 
-## API and browser
+## API 与浏览器
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
@@ -29,10 +29,10 @@
 | `BROWSER_IDLE_POLL_MS` | 60000 | 5000～300000 | 浏览器页面 | 空闲会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍；不建立 SSE。 |
 | `CLUSTER_API_REQUEST_LIMIT` | 64 | 1～10000 | 集群配置／按部署数计算 | 集群 API 正在处理的请求预算；每 API 进程向下均分；不包含响应头返回后的流传输时长。 |
 | `CLUSTER_API_RESERVED_REQUESTS` | 16 | 0～10000 | 集群配置／按部署数计算 | API 总预算中预留给查任务、取消、事件和下载的份额；普通请求额度为总额度减预留额度。 |
-| `MAX_INPUT_FILES` | 8 | 1～100 | 单任务／单进程调度 | 每条消息或剪辑请求最多附带的文件数。 |
-| `MAX_UPLOAD_BYTES` | 1073741824 | 1～5368709120 | 单任务／单进程调度 | 单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。 |
-| `MAX_MESSAGE_CHARS` | 24000 | 1～100000 | 单任务／单进程调度 | 单条用户消息允许的最大字符数。 |
-| `LOGIN_SESSION_SECONDS` | 43200 | 60～604800 | 单任务／单进程调度 | 登录 Cookie 和数据库会话的有效秒数。 |
+| `MAX_INPUT_FILES` | 8 | 1～100 | 每条消息／每次剪辑请求 | 每条消息或剪辑请求最多附带的文件数。 |
+| `MAX_UPLOAD_BYTES` | 1073741824 | 1～5368709120 | 单个上传文件 | 单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。 |
+| `MAX_MESSAGE_CHARS` | 24000 | 1～100000 | 每条消息 | 单条用户消息允许的最大字符数。 |
+| `LOGIN_SESSION_SECONDS` | 43200 | 60～604800 | 每个登录会话 | 登录 Cookie 和数据库会话的有效秒数。 |
 | `EVENT_BATCH_SIZE` | 200 | 1～1000 | 每次事件查询／每条运行中 SSE | 一次 MySQL 事件查询最多读取的记录数；历史接口分页和 SSE 补历史共用。 |
 | `EVENT_POLL_SECONDS` | 30.0 | 0.05～60.0 | 每次事件查询／每条运行中 SSE | 运行中 SSE 的兜底查询间隔秒数；Redis 通知会提前唤醒，不等待该间隔。 |
 | `EVENT_HEARTBEAT_SECONDS` | 10 | 1～60 | 每次事件查询／每条运行中 SSE | SSE 保活消息间隔秒数；心跳本身不查询数据库。 |
@@ -42,14 +42,14 @@
 | `BROWSER_ACTION_POLL_MS` | 450 | 50～30000 | 浏览器页面 | 工作台操作结果检查间隔毫秒数；区别于普通会话的 Redis 状态轮询。 |
 | `BROWSER_ACTIVITY_POLL_MS` | 60000 | 250～120000 | 浏览器页面 | 首页会话列表刷新基准毫秒数；实际间隔为基准的 1–2 倍；后台标签页跳过；此接口仍查询 MySQL。 |
 
-## Scheduling
+## 调度与会话生命周期
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
 | `CLUSTER_DSH_HARNESS_COUNT` | 3 | 1～1024 | 集群配置／按部署数计算 | 集群原生 DS Harness 总数；每导演 Worker 按总数除以部署数向下取整，余数不分配；不能少于启用的 Worker 数。 |
-| `DSH_SUPERVISOR_SECONDS` | 2 | 1～30 | 导演 Worker／原生进程／轮次 | 每个原生 Harness 进程的退出检测间隔秒数；也清理 SDK 未被会话订阅消费的生命周期通知。 |
-| `DSH_RESTART_MAX_SECONDS` | 30 | 1～120 | 导演 Worker／原生进程／轮次 | 原生进程连续启动失败时的最大退避秒数；不是对话执行超时。 |
-| `DSH_SESSION_CLOSE_SECONDS` | 15 | 1～120 | 导演 Worker／原生进程／轮次 | 单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。 |
+| `DSH_SUPERVISOR_SECONDS` | 2 | 1～30 | 每个原生 Harness | 每个原生 Harness 进程的退出检测间隔秒数；也清理 SDK 未被会话订阅消费的生命周期通知。 |
+| `DSH_RESTART_MAX_SECONDS` | 30 | 1～120 | 每个原生 Harness | 原生进程连续启动失败时的最大退避秒数；不是对话执行超时。 |
+| `DSH_SESSION_CLOSE_SECONDS` | 15 | 1～120 | 单会话控制 RPC | 单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。 |
 | `CLUSTER_MEDIA_ADMISSION_SLOTS` | 4 | 0～8192 | 集群配置／按部署数计算 | 每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。 |
 | `CLUSTER_MEDIA_POLL_SLOTS` | 8 | 0～8192 | 集群配置／按部署数计算 | 每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。 |
 | `CLUSTER_DIRECTOR_CONCURRENCY` | 3 | 1～1024 | 集群配置／按部署数计算 | 集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。 |
@@ -66,16 +66,16 @@
 | `MEDIA_ADMISSION_SLOTS` | 2 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_ADMISSION_SLOTS 计算，此值不再用于线程分配。 |
 | `MEDIA_POLL_SLOTS` | 4 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。 |
 | `MEDIA_OWNER_CONCURRENCY` | 1 | 1～128 | 跨实例账号额度 | 同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。 |
-| `GENERATION_CONCURRENCY` | 2 | 1～64 | 单任务／单进程调度 | 单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。 |
-| `MEDIA_CLAIM_SECONDS` | 0.25 | 0.05～30.0 | 单任务／单进程调度 | 媒体进程检查可领取任务的循环间隔秒数。 |
-| `DSH_CLAIM_SECONDS` | 0.5 | 0.05～30.0 | 导演 Worker／原生进程／轮次 | 导演空闲领取的兜底间隔秒数；Redis 新任务通知可提前唤醒。 |
-| `REDIS_WAKE_IO_SECONDS` | 0.2 | 0.02～5.0 | 单任务／单进程调度 | 导演 Redis 通知连接与写入操作的基础超时秒数。 |
-| `REDIS_WAKE_STREAM_MAX` | 10000 | 100～1000000 | 单任务／单进程调度 | 导演唤醒 Redis Stream 的近似最大条数；任务本体仍在 MySQL。 |
-| `REDIS_WAKE_STREAM_TTL_SECONDS` | 86400 | 60～604800 | 单任务／单进程调度 | 导演唤醒 Stream 的过期秒数；不是任务有效期。 |
-| `DSH_CANCEL_POLL_SECONDS` | 0.25 | 0.05～30.0 | 导演 Worker／原生进程／轮次 | 每轮导演对话检查取消请求和租约是否仍有效的间隔秒数。 |
-| `MEDIA_LEASE_SECONDS` | 45 | 3～600 | 单任务／单进程调度 | 媒体任务及清理任务租约有效秒数；失效后允许其他 Worker 接管。 |
-| `DSH_LEASE_SECONDS` | 45 | 3～600 | 导演 Worker／原生进程／轮次 | 导演对话租约有效秒数；用于防止同一对话被多个 Worker 同时执行。 |
-| `LEASE_HEARTBEAT_SECONDS` | 10 | 1～120 | 单任务／单进程调度 | 运行任务续租间隔秒数；必须严格小于导演和媒体租约有效期。 |
+| `GENERATION_CONCURRENCY` | 2 | 1～64 | 单个生成任务内部 | 单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。 |
+| `MEDIA_CLAIM_SECONDS` | 0.25 | 0.05～30.0 | 每个媒体 Worker | 媒体进程检查可领取任务的循环间隔秒数。 |
+| `DSH_CLAIM_SECONDS` | 0.5 | 0.05～30.0 | 每个导演 Worker | 导演空闲领取的兜底间隔秒数；Redis 新任务通知可提前唤醒。 |
+| `REDIS_WAKE_IO_SECONDS` | 0.2 | 0.02～5.0 | Redis 唤醒通道／Worker 通知连接 | 导演 Redis 通知连接与写入操作的基础超时秒数。 |
+| `REDIS_WAKE_STREAM_MAX` | 10000 | 100～1000000 | Redis 唤醒通道／Worker 通知连接 | 导演唤醒 Redis Stream 的近似最大条数；任务本体仍在 MySQL。 |
+| `REDIS_WAKE_STREAM_TTL_SECONDS` | 86400 | 60～604800 | Redis 唤醒通道／Worker 通知连接 | 导演唤醒 Stream 的过期秒数；不是任务有效期。 |
+| `DSH_CANCEL_POLL_SECONDS` | 0.25 | 0.05～30.0 | 每轮运行中导演对话 | 每轮导演对话检查取消请求和租约是否仍有效的间隔秒数。 |
+| `MEDIA_LEASE_SECONDS` | 45 | 3～600 | 每个媒体或清理任务租约 | 媒体任务及清理任务租约有效秒数；失效后允许其他 Worker 接管。 |
+| `DSH_LEASE_SECONDS` | 45 | 3～600 | 每个导演对话租约 | 导演对话租约有效秒数；用于防止同一对话被多个 Worker 同时执行。 |
+| `LEASE_HEARTBEAT_SECONDS` | 10 | 1～120 | 每份运行中租约 | 运行任务续租间隔秒数；必须严格小于导演和媒体租约有效期。 |
 | `SANDBOX_POLL_SECONDS` | 1 | 1～300 | 单任务／单进程调度 | 剪辑任务查询沙箱执行状态的间隔秒数。 |
 | `GENERATION_POLL_SECONDS` | 5 | 1～300 | 单任务／单进程调度 | 生成任务查询已受理上游状态的间隔秒数。 |
 | `MEDIA_RETRY_SECONDS` | 6 | 1～300 | 单任务／单进程调度 | 媒体任务异常核对或恢复时延后再次处理的秒数。 |
@@ -84,7 +84,7 @@
 | `SANDBOX_CLEANUP_POLL_SECONDS` | 1 | 1～120 | 单任务／单进程调度 | 剪辑 Worker 检查沙箱回收队列的间隔秒数。 |
 | `SANDBOX_CLEANUP_RETRY_SECONDS` | 30 | 1～600 | 单任务／单进程调度 | 删除或回收沙箱失败后的重试间隔秒数。 |
 
-## Ingress
+## 入口限流
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
@@ -96,7 +96,7 @@
 | `INGRESS_IP_RPS` | 2 | 1～1000 | Nginx 入口 | 每个入口上同一来源 IP 的写入请求每秒速率；作用于登录、注册和新任务提交，不用于取消请求。 |
 | `ADMISSION_CACHE_SECONDS` | 5 | 1～60 | Nginx 入口 | Nginx 缓存公开准入状态的秒数；提示可用不保证提交成功，实际提交仍检查数据库容量。 |
 
-## Sandbox and model gateway
+## 沙箱与模型网关
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
@@ -119,13 +119,13 @@
 | `GATEWAY_DEEPSEEK_OUTPUT_TOKENS` | 8192 | 1～1000000 | 单沙箱任务／单网关请求 | 沙箱 DeepSeek 请求使用的输出 token 上限。 |
 | `GATEWAY_CACHE_READ_PERCENT` | 10 | 0～100 | 单沙箱任务／单网关请求 | 缓存读取输入 token 折算为预算 token 时使用的百分比。 |
 | `GATEWAY_CACHE_WRITE_PERCENT` | 125 | 0～500 | 单沙箱任务／单网关请求 | 缓存写入 token 折算为预算 token 时使用的百分比。 |
-| `DSH_PROXY_MAX_REQUEST_BYTES` | 16777216 | 1024～67108864 | 单沙箱任务／单网关请求 | 宿主机导演模型转发器接收单次请求的最大字节数。 |
-| `DSH_PROXY_CONNECT_SECONDS` | 8 | 1～60 | 单沙箱任务／单网关请求 | 导演模型转发器连接上游的超时秒数。 |
-| `DSH_PROXY_READ_SECONDS` | 180 | 1～3600 | 单沙箱任务／单网关请求 | 导演模型转发器读取上游响应的超时秒数。 |
-| `DSH_PROXY_WRITE_SECONDS` | 45 | 1～3600 | 单沙箱任务／单网关请求 | 导演模型转发器向上游写入请求的超时秒数。 |
-| `DSH_PROXY_POOL_SECONDS` | 5 | 1～300 | 单沙箱任务／单网关请求 | 导演模型转发器等待 HTTP 连接池可用连接的超时秒数。 |
+| `DSH_PROXY_MAX_REQUEST_BYTES` | 16777216 | 1024～67108864 | 单个导演模型 HTTP 请求 | 宿主机导演模型转发器接收单次请求的最大字节数。 |
+| `DSH_PROXY_CONNECT_SECONDS` | 8 | 1～60 | 单个导演模型 HTTP 请求 | 导演模型转发器连接上游的超时秒数。 |
+| `DSH_PROXY_READ_SECONDS` | 180 | 1～3600 | 单个导演模型 HTTP 请求 | 导演模型转发器读取上游响应的超时秒数。 |
+| `DSH_PROXY_WRITE_SECONDS` | 45 | 1～3600 | 单个导演模型 HTTP 请求 | 导演模型转发器向上游写入请求的超时秒数。 |
+| `DSH_PROXY_POOL_SECONDS` | 5 | 1～300 | 单个导演模型 HTTP 请求 | 导演模型转发器等待 HTTP 连接池可用连接的超时秒数。 |
 
-## Database and storage
+## 数据库、存储与解析
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |

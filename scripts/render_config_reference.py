@@ -117,6 +117,25 @@ DESCRIPTIONS=dict(line.split('|',1) for line in TEXT.strip().splitlines())
 
 
 def scope(name, group):
+    specific={
+        'LOGIN_SESSION_SECONDS':'每个登录会话',
+        'MAX_INPUT_FILES':'每条消息／每次剪辑请求',
+        'MAX_MESSAGE_CHARS':'每条消息',
+        'MAX_UPLOAD_BYTES':'单个上传文件',
+        'GENERATION_CONCURRENCY':'单个生成任务内部',
+        'DSH_SUPERVISOR_SECONDS':'每个原生 Harness',
+        'DSH_RESTART_MAX_SECONDS':'每个原生 Harness',
+        'DSH_SESSION_CLOSE_SECONDS':'单会话控制 RPC',
+        'DSH_CANCEL_POLL_SECONDS':'每轮运行中导演对话',
+        'DSH_LEASE_SECONDS':'每个导演对话租约',
+        'DSH_CLAIM_SECONDS':'每个导演 Worker',
+        'MEDIA_CLAIM_SECONDS':'每个媒体 Worker',
+        'MEDIA_LEASE_SECONDS':'每个媒体或清理任务租约',
+        'LEASE_HEARTBEAT_SECONDS':'每份运行中租约',
+    }
+    if name in specific: return specific[name]
+    if name.startswith('DSH_PROXY_'): return '单个导演模型 HTTP 请求'
+    if name.startswith('REDIS_WAKE_'): return 'Redis 唤醒通道／Worker 通知连接'
     if name in {'QUEUE_DIALOGUE_LIMIT','QUEUE_GENERATION_LIMIT','QUEUE_EDITING_LIMIT','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','SANDBOX_CAPACITY'}:
         return '集群共享硬限制'
     if name in {'QUEUE_OWNER_LIMIT','MEDIA_OWNER_CONCURRENCY'}: return '跨实例账号额度'
@@ -141,8 +160,10 @@ def render():
          '', '同类型服务发布完全相同的配置。计数以集群进程或入口实例为单位；本地份额向下取整，余数不分配。新增参数必须同时补充本表解释，生成器会检查遗漏。',
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
+    titles={'Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
+            'Ingress':'入口限流','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
-        out += ['## '+group,'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']
+        out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']
         for name,default,minimum,maximum,_ in entries:
             out.append(f'| `{name}` | {default} | {minimum}～{maximum} | {scope(name,group)} | {DESCRIPTIONS[name]} |')
         out.append('')
