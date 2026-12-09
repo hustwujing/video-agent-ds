@@ -54,10 +54,15 @@ def read_state(root, run_id):
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
-def hydrate_named(store, manifest, root, names):
+def hydrate_named(store, manifest, root, names, progress=None):
     keys = {require_file(manifest, name) for name in names}
     chosen = {name: manifest[name] for name in sorted(keys) if not (root / name).is_file()}
-    store.hydrate(chosen, root, portable=True)
+    if progress:
+        for index,(name,ref) in enumerate(chosen.items(),1):
+            progress(index,len(chosen))
+            store.hydrate({name:ref},root,portable=True)
+    else:
+        store.hydrate(chosen, root, portable=True)
 
 
 def require_file(manifest, name):

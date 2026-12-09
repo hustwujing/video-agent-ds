@@ -13,7 +13,8 @@ HOST = "llmapi.bilibili.co"
 MODEL = "Doubao-Seed-2.1-pro-260628"
 
 
-def recognize(preview, question=None):
+def recognize(preview, question=None, *, progress=None):
+    report=progress or (lambda stage:None)
     key = os.getenv("BILIBILI_LLM_GATEWAY_API_KEY")
     host = os.getenv('XIAOBAI_VISION_HOST', HOST)
     model = os.getenv('XIAOBAI_VISION_MODEL', MODEL)
@@ -27,6 +28,7 @@ def recognize(preview, question=None):
     prefix += json.dumps({"type": "text", "text": prompt}, ensure_ascii=False)
     prefix += ',{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,'
     try:
+        report('preparing')
         with tempfile.TemporaryFile(dir=preview.parent) as request, preview.open("rb") as image:
             request.write(prefix.encode())
             while chunk := image.read(3 * 16384):
@@ -38,6 +40,7 @@ def recognize(preview, question=None):
                 client.request("POST", "/v1/chat/completions", body=request,
                                headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
                                         "Content-Length": str(size)})
+                report('checking')
                 with client.getresponse() as response:
                     if response.status != 200:
                         raise OperationError(Failure("vision_request_failed", f"图片识别网关返回 HTTP {response.status}",
@@ -45,9 +48,11 @@ def recognize(preview, question=None):
                     raw = response.read(256 * 1024 + 1)
                     if len(raw) > 256 * 1024:
                         raise ValueError()
+        report('reviewing')
         answer = json.loads(raw)["choices"][0]["message"]["content"]
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError()
+        report('completed')
         return answer[:16384]
     except (OSError, HTTPException, ValueError, IndexError, KeyError, TypeError):
         raise OperationError(Failure("vision_failed", "图片识别服务暂时无法返回结果", "image_analysis",

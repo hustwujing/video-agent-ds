@@ -240,7 +240,7 @@ def phase(job, value):
             cur.execute("UPDATE media_jobs SET phase=%s WHERE id=%s", (value, job["id"]))
 
 
-def progress(job, stage, *, item_id=None, percent=None):
+def progress(job, stage, *, item_id=None, percent=None, message=None):
     cid = job.get("conversation_id")
     if not cid:
         cid = lookup_conversation(job)
@@ -248,8 +248,17 @@ def progress(job, stage, *, item_id=None, percent=None):
         cur.execute("SELECT id FROM conversations WHERE id=%s FOR UPDATE", (cid,))
         row = owned(cur, job, lock=True)
         if row["status"] == "running" and not row["cancel_requested"]:
+            counts={}
+            if row['kind']=='run_generation' and (stage.startswith('provider_') or stage=='artifact_downloading'):
+                cur.execute("SELECT media_kind,item_id,MAX(state='completed') AS done, "
+                            "MAX(state IN ('accepted','submitting')) AS pending FROM provider_attempts "
+                            "WHERE job_id=%s GROUP BY media_kind,item_id",(job['id'],))
+                for item in cur.fetchall():
+                    summary=counts.setdefault(item['media_kind'],{'completed':0,'pending':0})
+                    summary['completed']+=int(item['done'])
+                    summary['pending']+=int(item['pending'] and not item['done'])
             db.event(cur, cid, "job.progress", {"job_id": job["id"], "stage": stage, "item_id": item_id,
-                                               "percent": percent}, row["turn_id"])
+                                               "percent": percent, 'generation_counts':counts, 'message':message}, row["turn_id"])
 
 
 def lookup_conversation(job):

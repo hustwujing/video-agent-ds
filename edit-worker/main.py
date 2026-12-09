@@ -26,14 +26,22 @@ import agent_job
 log = logging.getLogger("xiaobai.edit")
 
 
+def file_progress(job,stage,label):
+    def report(current,total):
+        if current in (1,total) or current%max(1,(total+9)//10)==0:
+            media.progress(job,stage,message=f'{label}（{current}/{total}）')
+    return report
+
+
 def stage_workspace(job, args, workspace, store, manifest):
+    progress=file_progress(job,'workspace_preparing','正在准备本次需要的素材') if job['phase']=='queued' else None
     if job["kind"] == "edit_script":
         names = list(args.get("workspace_paths", []))
         if job["run_id"]:
             state_file = f"runs/{checked_id(job['run_id'])}/run_state.json"
             if state_file in manifest:
                 names.append(state_file)
-        hydrate_named(store, manifest, workspace, names)
+        hydrate_named(store, manifest, workspace, names,progress=progress)
         return
     store.hydrate(metadata(manifest), workspace, portable=True)
     state = read_state(workspace, job["run_id"])
@@ -67,7 +75,7 @@ def stage_workspace(job, args, workspace, store, manifest):
         names = set(references([clips, state.get("post_assembly")], workspace, manifest))
     else:
         names = set(references(state, workspace, manifest))
-    hydrate_named(store, manifest, workspace, names)
+    hydrate_named(store, manifest, workspace, names,progress=progress)
 
 
 def process(job, workspace, store, prior, check=None):
@@ -87,7 +95,9 @@ def process(job, workspace, store, prior, check=None):
         wanted = list(dict.fromkeys(args.get("upload_ids", [])))
     elif kind == "video_read" and args.get("asset_id"):
         wanted = [args["asset_id"]]
-    for row in media.inputs(cid, wanted):
+    input_rows=media.inputs(cid,wanted)
+    for index,row in enumerate(input_rows,1):
+        media.progress(job,'processing_inputs',message=f'正在打开你选择的素材（{index}/{len(input_rows)}）')
         name = asset_filename(row["name"])
         ref = db.decode(row["object_ref"])
         suffix = Path(name).suffix.lower()
@@ -221,7 +231,8 @@ def execute_job(job):
                     for item in value.get("artifacts", []):
                         Path(item["path"]).unlink(missing_ok=True)
             media.progress(job, "publishing")
-            manifest = prior | store.snapshot(workspace, portable=True, previous=prior)
+            progress=file_progress(job,'publishing','正在整理保存结果文件') if job['kind']!='run_generation' or job['phase']=='queued' else None
+            manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress)
             if job["kind"] == "run_generation":
                 pending = provider.pending_attempts(job)
                 if failure and failure.code == "provider_capacity" and not job.get("cancel_requested"):

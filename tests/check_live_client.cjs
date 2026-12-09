@@ -5,7 +5,7 @@ const {chromium} = require('playwright');
   const browser = await chromium.launch({executablePath: process.env.CHROME_PATH, args:['--no-sandbox']});
   try {
     const page = await browser.newPage();
-    let phase = 'idle', streams = 0;
+    let phase = 'idle', streams = 0, listReads=0, historyReads=0, foregroundEvents=[];
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     const queued = {seq:1,kind:'turn.queued',turn_id:'task',payload:{source:'user',text:'draft',request_id:'request-test'}};
@@ -16,10 +16,11 @@ const {chromium} = require('playwright');
       const url = new URL(route.request().url());
       let json = [];
       if (url.pathname.endsWith('/limits')) json={max_input_files:8,browser:{idle_poll_ms:60000,queue_poll_ms:15000},sandbox_harnesses:[]};
-      else if (url.pathname.endsWith('/conversations')) json=[{id:'conversation',title:'live test',media_seq:0}];
+      else if (url.pathname.endsWith('/conversations')) {listReads++;json=[{id:'conversation',title:'live test',media_seq:0}];}
       else if (url.pathname.endsWith('/history')) {
+        historyReads++;
         const events = phase==='idle'?[]:phase==='queued'?[queued]:phase==='running'?[queued,started]:[queued,started,answer,finished];
-        json={events:events.filter(e=>e.seq>Number(url.searchParams.get('after'))),more:false};
+        json={events:[...events,...foregroundEvents].filter(e=>e.seq>Number(url.searchParams.get('after'))),more:false};
       } else if (url.pathname.endsWith('/activity')) {
         json={running:phase==='running',queued:phase==='queued',cursor:{idle:0,queued:1,running:2,done:4}[phase]};
       } else if (url.pathname.endsWith('/events')) {
@@ -59,9 +60,56 @@ const {chromium} = require('playwright');
     await page.reload();
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !activeTab().historyPending);
     assert.equal(streams,3,'refresh of completed task opened SSE');
+    const beforeList=listReads,beforeHistory=historyReads;
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(100);
+    assert.equal(listReads,beforeList);assert.equal(historyReads,beforeHistory);
+    foregroundEvents=[{seq:5,kind:'assistant.message',turn_id:'task',payload:{text:'后台完成后的新消息'}}];
+    await page.evaluate(()=>{
+      S.lastForegroundRefresh=0;
+      Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+    });
+    await page.waitForFunction(()=>activeTab()?.cursor===5,{timeout:5000});
+    assert.equal(listReads,beforeList+1,'foreground events were not coalesced');
+    assert.equal(historyReads,beforeHistory+1,'foreground did not immediately sync history');
+    const start=Date.now()-90000;
+    await page.evaluate(at=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:5,kind:'turn.queued',turn_id:'review',payload:{source:'media',origin_turn_id:'task'}});
+      applyStudioEvent(tab,{seq:6,kind:'turn.started',turn_id:'review',payload:{source:'media',at}});
+      applyStudioEvent(tab,{seq:7,kind:'turn.progress',turn_id:'review',payload:{at,message:'正在检查第8镜画面中的角色和细节',stage_status:'running'}});
+    },start);
+    const status=page.locator('#chat-active-status');
+    assert((await status.innerText()).includes('正在检查第8镜画面中的角色和细节'));
+    assert((await status.innerText()).includes('本步骤已用'));
+    assert.equal(await page.evaluate(()=>activeTab().turnStageAt),start);
+    await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:8,kind:'turn.progress',turn_id:'review',payload:{at:Date.now(),message:'正在检查第8镜画面中的角色和细节',stage_status:'running'}}));
+    assert.equal(await page.evaluate(()=>activeTab().turnStageAt),start,'duplicate phase reset its elapsed time');
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:9,kind:'turn.progress',turn_id:'review',payload:{at:Date.now(),message:'第8镜画面检查完成',stage_status:'completed'}});
+      applyStudioEvent(tab,{seq:10,kind:'job.queued',turn_id:'review',payload:{job_id:'generation',kind:'run_generation'}});
+      applyStudioEvent(tab,{seq:11,kind:'job.progress',turn_id:'review',payload:{at:Date.now(),job_id:'generation',stage:'provider_waiting',item_id:'shot_08',percent:20,generation_counts:{video:{completed:6,pending:3}}}});
+    });
+    const text=await status.innerText();
+    assert(text.includes('第8镜画面检查完成') && text.includes('第8镜'));
+    assert(text.includes('已生成 6 个镜头') && text.includes('3 个镜头仍在处理'));
+    assert(!text.includes('shot_08') && !text.includes('上游') && !text.includes('沙箱'));
+    const thumbnail=await page.evaluate(()=>{
+      const video={kind:'video',label:'第1镜',local_path:'workspace:runs/test/shot.mp4'};
+      const template=document.createElement('template');template.innerHTML=artifactThumbnail(video);
+      return {image:resolveImgSrc(video),video:!!template.content.querySelector('video'),brokenImage:!!template.content.querySelector('img')};
+    });
+    assert.equal(thumbnail.image,'');assert(thumbnail.video && !thumbnail.brokenImage);
     await page.evaluate(()=>document.querySelector('#studio').close());
     assert(await page.evaluate(()=>!S.eventSource));
     assert.deepEqual(errors,[]);
-    console.log('PASS: idle/queued have no SSE; running opens once; final delivery closes stream; refresh restores history');
+    console.log('PASS: SSE lifecycle, readable stages, stable elapsed time, generation counts and immediate coalesced foreground refresh');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

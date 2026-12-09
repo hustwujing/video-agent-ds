@@ -266,13 +266,18 @@ class ObjectStore:
             finally:
                 stream.close()
 
-    def snapshot(self, root, *, portable=False, previous=None):
+    def snapshot(self, root, *, portable=False, previous=None, progress=None):
         result = {}
-        for path in sorted(root.rglob("*")):
+        paths=sorted(root.rglob("*"))
+        total=sum(path.is_file() and not path.name.startswith('.') for path in paths)
+        current=0
+        for path in paths:
             if path.is_symlink():
                 raise ValueError("Symbolic links are not workspace files")
             if not path.is_file() or path.name.startswith("."):
                 continue
+            current+=1
+            if progress: progress(current,total)
             relative = path.relative_to(root).as_posix()
             original = (previous or {}).get(relative)
             if portable and portable_json(relative):

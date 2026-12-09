@@ -37,8 +37,10 @@ def main():
                 assert timeout==600
                 return HTTPConnection('127.0.0.1',server.server_port,timeout=timeout)
             start=time.monotonic()
+            stages=[]
             with patch('shared.vision.HTTPSConnection',side_effect=connection):
-                assert vision.recognize(image)=='识别成功'
+                assert vision.recognize(image,progress=stages.append)=='识别成功'
+            assert stages==['preparing','checking','reviewing','completed'],stages
             elapsed=time.monotonic()-start
             assert elapsed>=26
             print('PASS: vision response after %.2fs succeeds with 600s timeout; tool bridge budget covers preprocessing and recognition' % elapsed)

@@ -31,7 +31,7 @@ REPORT_STAGES = {
 }
 TOOL_STAGES = {
     "asset_list": "正在读取对话素材清单",
-    "read_file": "正在读取文件正文",
+    "read_file": "正在打开文件",
     "workspace_list": "正在读取工作区文件清单",
     "edit_context": "正在读取剪辑素材和环境信息",
     "agent_edit": "正在提交沙箱任务",
@@ -252,6 +252,20 @@ class Tools:
     def read_attachment(self, name, media_type, ref, offset, question=None, page=None):
         kind = Path(name).suffix.lower()
         image = media_type.startswith("image/")
+        matched=re.search(r'(?:vread|qc_sheet)_shot_(\d+)',name)
+        subject=(('第'+str(int(matched.group(1)))+'镜画面') if matched else '图片') if image else '文档'
+        def progress(stage):
+            labels={'opening':'正在打开'+subject, 'preparing':'正在准备'+subject+'检查',
+                    'checking':'正在检查'+subject+'中的角色和细节', 'reviewing':'正在整理'+subject+'检查结果',
+                    'completed':subject+'检查完成', 'failed':'暂时没能完成'+subject+'检查'}
+            if image and not matched: labels['checking']='正在查看图片内容和细节'
+            if not image:
+                labels.update(preparing='正在整理文档内容',checking='正在查看文档中的画面',
+                              reviewing='正在整理文档识别结果',completed='文档内容已读取',failed='暂时没能完成文档读取')
+            with db.tx() as cur:
+                turns.assert_running(cur,self.cid,self.turn,self.lease)
+                db.event(cur,self.cid,'turn.progress',{'status':'working','stage':('image_' if image else 'document_')+stage,
+                          'message':labels[stage],'stage_status':'completed' if stage=='completed' else 'failed' if stage=='failed' else 'running'},self.turn)
         if page is not None and (kind != ".pdf" or not 1 <= page <= 100000):
             raise ValueError("页码必须为 PDF 的有效正整数")
         if kind in DOCUMENT_TYPES or image:
@@ -265,17 +279,23 @@ class Tools:
             if output is None:
                 with tempfile.TemporaryDirectory(dir=self.root.parent) as directory:
                     source = Path(directory) / ("source" + (kind if not image else ".img"))
+                    progress('opening')
                     self.store.get(ref, source)
+                    progress('preparing')
                     parsed = parse(source, "image" if image else kind, page=page, check=self.check)
                     if image:
-                        return {"name": name, "content": recognize(parsed, question), "kind": "image",
-                                "size_bytes": ref["size"], "next_offset": None}
+                        try:
+                            content=recognize(parsed,question,progress=progress)
+                        except OperationError:
+                            progress('failed')
+                            raise
+                        return {"name": name, "content": content, "kind": "image", "size_bytes": ref["size"], "next_offset": None}
                     if kind == ".pdf" and not offset:
                         with parsed.open("rb") as stream:
                             has_text = any(chunk.strip() for chunk in iter(lambda: stream.read(READ_BYTES), b""))
                         if not has_text:
                             preview = parse(source, "pdf-image", page=page or 1, check=self.check)
-                            return {"name": name, "content": recognize(preview, question), "kind": "scanned_pdf_page",
+                            return {"name": name, "content": recognize(preview, question,progress=progress), "kind": "scanned_pdf_page",
                                     "page": page or 1, "size_bytes": ref["size"], "next_offset": None}
                     output = self.root.parent / (identity + kind + "-" + str(page or 0) + ".txt")
                     parsed.replace(output)
@@ -289,6 +309,7 @@ class Tools:
             with output.open("rb") as stream:
                 stream.seek(offset)
                 data = stream.read(READ_BYTES)
+            progress('completed')
             return self.decode_text(name, size, offset, data)
         if not media_type.startswith("text/") and kind not in TEXT_EXTENSIONS:
             raise ValueError("此格式暂不能直接解析，视频可用视频验收")

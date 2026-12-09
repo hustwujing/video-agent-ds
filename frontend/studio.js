@@ -137,14 +137,14 @@ const TOOL_LABELS = {
   list_uploaded_assets: "读取参考素材",
   extract_style_frame: "原片画风抽帧",
   generation_status: "查询后台进度",
-  video_read: "VideoRead 音视频验收",
+  video_read: "检查画面与声音",
   extract_qc_sheet: "生成视觉对比图",
   plan_init: "整理创作方案",
   plan_patch_stage: "更新方案与分镜",
   request_stage_transition: "等待方案确认",
-  run_generation: "Wan 3.0 媒体生成",
+  run_generation: "生成视频画面",
   post_assemble: "后期合片",
-  run_edit_script: "自定义脚本剪辑",
+  run_edit_script: "处理画面与声音",
 };
 
 const VERDICT_LABEL = {
@@ -210,6 +210,7 @@ const thumbUrl = (ref) => mediaUrl(ref);
 
 const resolveImgSrc = (obj, w = 280) => {
   if (!obj) return "";
+  if (obj.kind === "video" || obj.type === "video") return "";
   if (obj.data_url) return obj.data_url;
   if (obj.local_path) {
     if (String(obj.local_path).startsWith("data:") || String(obj.local_path).startsWith("blob:")) return obj.local_path;
@@ -228,6 +229,15 @@ const resolveMediaSrc = (obj) => {
   if (obj.url) return obj.url;
   return "";
 };
+
+function artifactThumbnail(obj) {
+  const video = obj.kind === "video";
+  const src = video ? resolveMediaSrc(obj) : resolveImgSrc(obj);
+  if (!src) return "";
+  return video
+    ? `<video src="${esc(src)}" muted playsinline preload="metadata" aria-label="${esc(obj.label || '视频预览')}" style="pointer-events:none"></video>`
+    : `<img src="${esc(src)}" alt="${esc(obj.label || '')}" loading="lazy" referrerpolicy="no-referrer">`;
+}
 
 /* ─── Backend Adapter (Live + Multi-Conversation Forward Seam) ───────────── */
 
@@ -946,7 +956,7 @@ function renderArchiveStrip() {
   const artifacts = (view.artifacts || []).filter((a) => a.folder !== "archive");
 
   const coverArt =
-    artifacts.find((a) => a.local_path || a.url) ||
+    artifacts.find((a) => resolveImgSrc(a)) ||
     (view.bound_characters?.[0] ? { local_path: view.bound_characters[0].selected_view_local, url: view.bound_characters[0].selected_view_url } : null);
   const coverSrc = resolveImgSrc(coverArt, 120) || HOME_ART.gold || "";
 
@@ -965,12 +975,12 @@ function renderArchiveStrip() {
   const printsHtml = prints.length
     ? prints
         .map((a) => {
-          const src = resolveImgSrc(a, 180);
+          const thumb = artifactThumbnail(a);
           const vidBadge = a.kind === "video" ? `<span class="shelf-vid-mark">${I("play")}</span>` : "";
           const qcDot = a.qc_verdict ? `<span class="shelf-qc ${esc(a.qc_verdict)}"></span>` : "";
           return B(
             "previewArtifact",
-            (src ? `<img src="${esc(src)}" alt="${esc(a.label)}" loading="lazy" referrerpolicy="no-referrer">` : `<span style="display:grid;place-items:center;height:100%;font-size:11px;color:#a1a1a1">${a.kind === "video" ? "VID" : "IMG"}</span>`) +
+            (thumb || `<span style="display:grid;place-items:center;height:100%;font-size:11px;color:#a1a1a1">${a.kind === "video" ? "视频" : "图片"}</span>`) +
               vidBadge +
               qcDot +
               `<b>${esc(a.label)}</b>`,
@@ -1366,7 +1376,7 @@ function renderProgressCardsHtml(tab, jobs) {
   return running
     .map((job) => {
       const elapsed = Math.max(0, Math.floor((Date.now() - (job.started_at || Date.now())) / 1000));
-      const shotsTag = job.shot_ids?.length ? ` · ${job.shot_ids.join(", ")}` : "";
+      const shotsTag = job.shot_ids?.length ? ` · ${job.shot_ids.map(progressTarget).filter(Boolean).join("、")}` : "";
       const prog = job.total_count > 0 ? ` (${job.completed_count || 0}/${job.total_count})` : "";
       const logs = (job.progress_log || []).length
         ? `<details class="progress-logs"><summary>实时日志（${job.progress_log.length} 条）</summary><ul>${job.progress_log.map((p) => `<li>${esc(p.message)}</li>`).join("")}</ul></details>`
@@ -1374,12 +1384,13 @@ function renderProgressCardsHtml(tab, jobs) {
       return `<div class="entry"><article class="gate-card progress" data-live-job="${esc(job.job_id)}" data-job-card="${esc(job.job_id)}">
         ${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ""}
         <div class="progress-meta-row">
-          <span class="eyebrow"><i class="spin"></i>${esc(S.sandboxHarnesses?.find(option => option.id === job.harness)?.label || mediaLabel(job.kind))}${esc(prog)}</span>
+          <span class="eyebrow"><i class="spin"></i>${esc(mediaLabel(job.kind))}${esc(prog)}</span>
           <span class="progress-clock">已等待 <span data-progress-since="${esc(job.started_at || "")}">${fmtClock(elapsed)}</span></span>
         </div>
-        <h3>${esc(job.phase || "Wan 3.0")}${esc(shotsTag)}</h3>
+        <h3>${esc(job.phase || "正在处理任务")}${esc(shotsTag)}</h3>
         <p>${esc(job.latest_message || "任务已进入队列")}${job.stageAt
           ? `<small> · 本步骤 <span data-progress-since="${esc(job.stageAt)}">${fmtClock((Date.now() - job.stageAt) / 1000)}</span></small>` : ""}</p>
+        ${job.generationSummary ? `<p class="micro">${esc(job.generationSummary)}</p>` : ''}
         ${job.text ? `<div class="chat-markdown">${renderMd(job.text)}</div>` : ""}
         ${renderSandboxIssues(job.issues)}
         ${logs}
@@ -1426,7 +1437,7 @@ function renderMessageStatus(item) {
   const elapsed = Math.max(0, Math.floor((Date.now() - item.sentAt) / 1000));
   const clock = !settled && item.sentAt
     ? `<span class="message-status-clock">已等待 <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>
-       ${delivery === "running" && item.stageAt ? `<span> · 本步骤 <span data-progress-since="${esc(item.stageAt)}">${fmtClock((Date.now() - item.stageAt) / 1000)}</span></span>` : ""}</span>` : "";
+       ${delivery === "running" && item.stageAt && !item.stageDone ? `<span> · 本步骤已用 <span data-progress-since="${esc(item.stageAt)}">${fmtClock((Date.now() - item.stageAt) / 1000)}</span></span>` : ""}</span>` : "";
   const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) :
     delivery === "waiting" ? B("cancelWaiting", "取消等待", "message-retry", item.requestId) : "";
   return `<div class="message-status${failed ? " failed" : ""}" role="status">
@@ -1541,7 +1552,8 @@ function renderChatStream() {
   }
 
   if (tab.runningTurn && !hasRunningMessage) {
-    liveStatuses.push(`<div class="message-status" role="status"><i class="spin" aria-hidden="true"></i><span>${esc(tab.turnStage || "导演正在处理")}</span></div>`);
+    const clock=tab.turnStageAt && !tab.turnStageDone ? `<small> · 本步骤已用 <span data-progress-since="${esc(tab.turnStageAt)}">${fmtClock((Date.now()-tab.turnStageAt)/1000)}</span></small>` : '';
+    liveStatuses.push(`<div class="message-status" role="status"><i class="spin" aria-hidden="true"></i><span>${esc(tab.turnStage || "正在处理你的要求")}${clock}</span></div>`);
   }
   for (const submission of tab.generationSubmissions.values()) {
     if (!submission.finished) liveStatuses.push(renderGenerationSubmission(submission));
@@ -1745,8 +1757,7 @@ function renderLayer() {
           ? items.length
             ? `<div class="file-list ${S.cloudGrid ? "tiles" : ""}">${items
                 .map((a) => {
-                  const src = resolveImgSrc(a, 240);
-                  const face = src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : paperMark();
+                  const face = artifactThumbnail(a) || paperMark();
                   const sub = a.qc_verdict ? VERDICT_LABEL[a.qc_verdict] : a.sub || a.status || "";
                   return `<div class="file-line">${B("previewArtifact", `${face}<span><b>${esc(a.label)}</b><small>${esc(sub)}</small></span>`, "file-face", a.id)}${B("citeArtifact", I("link"), "icon", a.id, "引用到对话")}</div>`;
                 })
@@ -2173,6 +2184,21 @@ async function syncLiveHistory(tab) {
   try { await tab.liveHistorySync; } finally { tab.liveHistorySync = null; }
 }
 
+async function refreshForeground() {
+  if (document.hidden || S.mode!=='live' || !S.activeTabId) return;
+  if (S.foregroundRefresh) return S.foregroundRefresh;
+  const tab=activeTab(), opened=$("#studio")?.open;
+  if (S.eventSource) {
+    tab.sseRetryAt=Math.max(tab.sseRetryAt || 0,Date.now()+(S.browser.sse_reconnect_ms || 1000));
+    closeLiveSse();
+  }
+  S.foregroundRefresh=(async()=>{
+    await Promise.allSettled([refreshConversationActivity(),opened && tab ? syncLiveHistory(tab) : Promise.resolve()]);
+    if (!document.hidden && activeTab()===tab && $("#studio")?.open) connectLiveSse();
+  })();
+  try {await S.foregroundRefresh;} finally {S.foregroundRefresh=null;}
+}
+
 function connectLiveSse() {
   const tab = activeTab();
   const generation = S.liveWatchGeneration = (S.liveWatchGeneration || 0) + 1;
@@ -2344,6 +2370,8 @@ function applyStudioEvent(tab, event, batch = null) {
     case "turn.started": {
       tab.pendingTurns.add(event.turn_id);
       tab.runningTurn = event.turn_id;
+      tab.turnStageAt=row.at;
+      tab.turnStageDone=false;
       const submission = tab.generationReceipts.get(event.turn_id);
       if (submission && tab.generationSubmissions.has(submission.id)) submission.message = "正在提交生成任务…";
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
@@ -2361,7 +2389,12 @@ function applyStudioEvent(tab, event, batch = null) {
           item.stage = stage;
           item.stageAt = row.at;
         }
-        if (tab.runningTurn === event.turn_id) tab.turnStage = stage;
+        if (item?.activeTurnId === event.turn_id) item.stageDone=row.stage_status==='completed' || row.stage_status==='failed';
+        if (tab.runningTurn === event.turn_id) {
+          if (tab.turnStage!==stage) tab.turnStageAt=row.at;
+          tab.turnStage=stage;
+          tab.turnStageDone=row.stage_status==='completed' || row.stage_status==='failed';
+        }
       }
       break;
     }
@@ -2378,7 +2411,7 @@ function applyStudioEvent(tab, event, batch = null) {
         submission.message = event.kind === "turn.completed" ? "尚未创建生成任务" : "生成任务未能提交";
       }
       if (tab.runningTurn === event.turn_id) tab.runningTurn = null;
-      if (!tab.runningTurn) tab.turnStage = null;
+      if (!tab.runningTurn) { tab.turnStage=null; tab.turnStageAt=null; tab.turnStageDone=false; }
       if (tab.stoppingTurn === event.turn_id) tab.stoppingTurn = null;
       const origin = originMessageId(tab, event.turn_id);
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === origin);
@@ -2497,10 +2530,20 @@ function applyStudioEvent(tab, event, batch = null) {
         if (row.revision === job.pendingRevision) job.pendingRevision = null;
         if (["provider_waiting", "provider_status_unavailable"].includes(job.stage) &&
             ["workspace_preparing", "processing_inputs", "publishing"].includes(row.stage)) break;
-        if (job.stage !== row.stage) job.stageAt = row.at;
+        const phase=row.stage.startsWith('provider_') ? 'generating' : row.stage;
+        job.phaseTimes ||= {};
+        if (!(phase in job.phaseTimes)) job.phaseTimes[phase]=row.at;
+        if (job.progressPhase!==phase) job.stageAt=job.phaseTimes[phase];
+        job.progressPhase=phase;
         job.stage = row.stage;
-        job.latest_message = [row.item_id, progressText(row.stage),
-                              row.percent == null ? "" : row.percent + "%"].filter(Boolean).join(" · ");
+        job.latest_message = [progressTarget(row.item_id), row.message || progressText(row.stage),
+                              row.percent == null ? "" : '当前画面 '+row.percent + "%"].filter(Boolean).join(" · ");
+        if (row.generation_counts && Object.keys(row.generation_counts).length) {
+          job.generationSummary='本次'+Object.entries(row.generation_counts).map(([kind,count])=>[
+            count.completed ? `已生成 ${count.completed} ${kind==='video'?'个镜头':'张图片'}` : '',
+            count.pending ? `${count.pending} ${kind==='video'?'个镜头':'张图片'}仍在处理` : ''
+          ].filter(Boolean).join('，')).filter(Boolean).join('；');
+        }
       }
       break;
     }
@@ -2571,43 +2614,50 @@ function generationOutputAssets(row, assets) {
 }
 
 function mediaLabel(kind) {
-  return {agent_edit: "沙箱任务", run_generation: "生成镜头", video_read: "音视频验收", extract_qc: "质检对照",
-          edit_script: "脚本任务", post_assemble: "成片交付", media_preprocess: "素材预处理"}[kind] || "媒体产出";
+  return {agent_edit: "处理素材", run_generation: "生成镜头", video_read: "检查画面与声音", extract_qc: "画面对比检查",
+          edit_script: "处理画面与声音", post_assemble: "成片交付", media_preprocess: "准备素材"}[kind] || "制作结果";
 }
 
 function progressText(stage) {
   return {
-    agent_reading: "正在读取素材和环境",
-    agent_writing: "正在编写脚本",
-    agent_running: "正在执行脚本",
-    agent_checking: "正在校验结果",
+    agent_reading: "正在查看你的素材和要求",
+    agent_writing: "正在制定处理方案",
+    agent_running: "正在处理画面和声音",
+    agent_checking: "正在检查成品效果",
     agent_applying_update: "正在应用修改",
-    initialization: "正在启动导演",
-    session_restore: "正在恢复会话",
-    working: "导演正在处理",
-    checkpoint: "正在保存会话",
+    initialization: "正在准备处理你的要求",
+    session_restore: "正在接着上次的内容处理",
+    working: "正在理解和整理你的要求",
+    checkpoint: "正在保存本次结果",
     recovering: "正在恢复原任务，核对已提交的工作",
-    workspace_preparing: "正在读取参考素材与工作区",
+    workspace_preparing: "正在准备本次所需的素材",
     processing_inputs: "正在处理所需素材",
-    editing: "正在准备脚本任务",
-    sandbox_allocating: "正在启动远端沙箱",
-    sandbox_observation_retry: "正在重新连接原沙箱",
-    sandbox_allocation_checking: "正在核对沙箱创建结果",
-    sandbox_probing: "正在验证沙箱运行环境",
-    sandbox_input_transfer: "正在传入输入文件",
-    sandbox_running: "正在执行脚本",
+    editing: "正在准备处理画面和声音",
+    sandbox_allocating: "正在准备处理任务",
+    sandbox_observation_retry: "正在重新确认任务进展",
+    sandbox_allocation_checking: "正在确认任务是否就绪",
+    sandbox_probing: "正在检查处理准备情况",
+    sandbox_input_transfer: "正在准备需要使用的素材",
+    sandbox_running: "正在处理画面和声音",
     edit_analyzing: "正在分析输入文件",
     edit_transforming: "正在处理输入文件",
-    edit_rendering: "FFmpeg 正在渲染",
+    edit_rendering: "正在制作成品",
     edit_checking: "正在检查处理结果",
-    sandbox_collecting: "正在回收和校验交付文件",
-    provider_accepted: "上游已受理",
-    provider_waiting: "上游生成中",
-    provider_status_unavailable: "暂时无法查询上游状态，系统会继续核对原任务",
-    artifact_downloading: "正在回收产物",
-    publishing: "正在归档任务产物",
-    archive_retry: "产物归档暂时失败，正在重试原任务",
+    sandbox_collecting: "正在检查和整理交付文件",
+    provider_accepted: "已开始生成，正在等待画面",
+    provider_waiting: "正在生成画面",
+    provider_status_unavailable: "暂时没能查到最新进展，正在继续确认",
+    artifact_downloading: "正在准备可预览的结果",
+    publishing: "正在保存并准备交付",
+    archive_retry: "保存结果暂时遇到问题，正在继续尝试",
   }[stage] || "";
+}
+
+function progressTarget(value) {
+  const shot=/^shot_(\d+)$/.exec(value || '');
+  if (shot) return '第'+Number(shot[1])+'镜';
+  const image=/^(?:ref_img|design)_(\d+)$/.exec(value || '');
+  return image ? '第'+Number(image[1])+'张参考图' : '';
 }
 
 function displayAssetName(name) {
@@ -3917,7 +3967,12 @@ function bindEvents() {
     clearTimeout(S.liveWatchTimer);
     closeLiveSse();
   });
-  document.addEventListener("visibilitychange", () => connectLiveSse());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) connectLiveSse();
+    else void refreshForeground();
+  });
+  window.addEventListener('focus',()=>void refreshForeground());
+  window.addEventListener('pageshow',event=>{if(event.persisted)void refreshForeground();});
   $("#btn-studio-settings")?.addEventListener("click", () => {
     S.modal = { type: "settings" };
     renderLayer();
