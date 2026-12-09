@@ -101,6 +101,23 @@ const {chromium} = require('playwright');
     assert(text.includes('第8镜画面检查完成') && text.includes('第8镜'));
     assert(text.includes('已生成 6 个镜头') && text.includes('3 个镜头仍在处理'));
     assert(!text.includes('shot_08') && !text.includes('上游') && !text.includes('沙箱'));
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:12,kind:'job.queued',turn_id:'review',payload:{job_id:'retrying',kind:'agent_edit'}});
+      applyStudioEvent(tab,{seq:13,kind:'job.issue',turn_id:'review',payload:{job_id:'retrying',message:'脚本命令执行失败（退出码 1）'}});
+    });
+    assert.equal(await page.locator('#chat .sandbox-issues').count(),0,'transient error shown while running');
+    await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:14,kind:'job.completed',turn_id:'review',payload:{job_id:'retrying',kind:'agent_edit',result:{title:'已恢复成功'}}}));
+    assert.equal(await page.locator('#chat .sandbox-issues').count(),0,'recovered error shown after success');
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:15,kind:'job.queued',turn_id:'review',payload:{job_id:'failure',kind:'agent_edit'}});
+      applyStudioEvent(tab,{seq:16,kind:'job.issue',turn_id:'review',payload:{job_id:'failure',message:'脚本命令执行失败（退出码 1）'}});
+      applyStudioEvent(tab,{seq:17,kind:'job.failed',turn_id:'review',payload:{job_id:'failure',kind:'agent_edit',result:{message:'最终未能完成剪辑'}}});
+    });
+    assert.equal(await page.locator('#chat .sandbox-issues').count(),0,'intermediate failure history shown after final failure');
+    assert((await page.locator('[data-job-card="failure"] [role="alert"]').innerText()).includes('最终未能完成剪辑'));
+    assert(!(await page.locator('[data-job-card="failure"]').innerText()).includes('退出码 1'));
     const thumbnail=await page.evaluate(()=>{
       const video={kind:'video',label:'第1镜',local_path:'workspace:runs/test/shot.mp4'};
       const template=document.createElement('template');template.innerHTML=artifactThumbnail(video);

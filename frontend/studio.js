@@ -1273,14 +1273,6 @@ function renderPlanCardHtml(it, tab) {
   </article>`;
 }
 
-function renderSandboxIssues(issues) {
-  if (!issues?.length) return "";
-  const latest = issues.at(-1);
-  return `<details class="sandbox-issues"><summary>${esc(latest.message)}${issues.length > 1 ? " · 共 " + issues.length + " 条" : ""}</summary>
-    <ul>${issues.map(issue => `<li>${esc(issue.message)}${issue.revision ? " · 版本 " + (issue.revision + 1) : ""}</li>`).join("")}</ul>
-  </details>`;
-}
-
 function renderMediaCardHtml(it) {
   const items = it.items || [];
   if (!it.jobStatus && !it.error && !it.report && !items.some((m) => resolveMediaSrc(m))) return "";
@@ -1316,7 +1308,6 @@ function renderMediaCardHtml(it) {
     ${it.error ? `<p role="alert">${esc(it.error)}</p>` : ""}
     ${it.note ? `<p>${esc(it.note)}</p>` : ""}
     ${it.text ? `<div class="chat-markdown">${renderMd(it.text)}</div>` : ""}
-    ${renderSandboxIssues(it.issues)}
     ${body}
     ${report || steps || verification
       ? `<details><summary>执行报告${exec?.elapsed_ms ? " · " + (exec.elapsed_ms / 1000).toFixed(1) + " 秒" : ""}</summary>${steps}${verification}${report}</details>` : ""}
@@ -1392,7 +1383,6 @@ function renderProgressCardsHtml(tab, jobs) {
           ? `<small> · 本步骤 <span data-progress-since="${esc(job.stageAt)}">${fmtClock((Date.now() - job.stageAt) / 1000)}</span></small>` : ""}</p>
         ${job.generationSummary ? `<p class="micro">${esc(job.generationSummary)}</p>` : ''}
         ${job.text ? `<div class="chat-markdown">${renderMd(job.text)}</div>` : ""}
-        ${renderSandboxIssues(job.issues)}
         ${logs}
         ${B("cancelJob", job.cancelling ? "取消处理中…" : job.kind === "run_generation" ? "取消生成" : "取消任务",
             "outline wide", job.job_id, "", job.cancelling ? "disabled" : "")}
@@ -2573,7 +2563,7 @@ function applyStudioEvent(tab, event, batch = null) {
         tab.history.push({kind: "media", id, jobId: row.job_id,
                           jobStatus: status,
                           title: trial ? "试拍结果" : row.result?.title || liveJob?.phase || mediaLabel(row.kind), items,
-                          text: event.kind === "job.completed" ? liveJob?.text : null, issues: liveJob?.issues, error: failure, note: event.kind === "job.cancelled" ? row.result?.message : null,
+                          text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure, note: event.kind === "job.cancelled" ? row.result?.message : null,
                           report: row.result?.execution_report, execution: row.result?.execution});
         if (trial && items.some((item) => item.type === "video")) tab.latestTrialResult = id;
       }
