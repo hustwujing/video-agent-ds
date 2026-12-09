@@ -1,0 +1,84 @@
+"""Real SQL + Tools integration. Fixtures stay invisible inside one transaction."""
+from contextlib import contextmanager
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+from unittest.mock import patch
+
+from shared import db, media, sandbox_agents, task_inputs
+from shared.errors import OperationError
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'dsh-worker'))
+from tools import Tools
+
+
+def main():
+    uid,cid,tid,lease,aid,other=(db.ident() for _ in range(6))
+    original=db.tx
+    with tempfile.TemporaryDirectory() as directory, original() as cur:
+        root=Path(directory);library=root/'library';library.mkdir();(library/'shared.bin').write_bytes(b'shared media')
+        manifest={f'inputs/{i}.bin':{'size':4,'sha256':str(i)*64} for i in range(8)}
+        context={'shots':[{'preferred_video':'{conversation-workspace}/'+p} for p in manifest],
+                 'bgm_path':'{template-repository}/templates/shared.bin','tips':['legacy OUTPUT_PATH']}
+        @contextmanager
+        def borrowed():yield cur
+        with patch('shared.db.tx',borrowed),patch.object(task_inputs,'current',return_value=library), \
+             patch('shared.library_paths.current',return_value=library), \
+             patch.dict('os.environ',{'XIAOBAI_SANDBOX_HARNESSES':'deepseek','XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'fixture'}):
+            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'protocol-'+uid[:12]))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until,workspace) VALUES(%s,%s,'protocol fixture',%s,%s,NOW(6)+INTERVAL 1 HOUR,%s)",(cid,uid,cid,lease,db.encode(manifest)))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','running')",(tid,cid,tid))
+            cur.execute("INSERT INTO assets VALUES(%s,%s,'private.bin','application/octet-stream',%s)",(aid,other,db.encode({'sha256':'a'*64,'size':4})))
+            conversation={'id':cid,'lease':lease};turn={'id':tid}
+            tools=Tools(conversation,turn,root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
+            tools.request={'sandbox_harness':'deepseek'}
+            with patch.object(tools,'cli',return_value=context),patch('shared.edit_runtime.profile',return_value={}):
+                described=tools.call('edit_context',{})
+            refs=described['inputs'];assert len({r['ref'] for r in refs})==9
+            cur.execute('SELECT COUNT(*) n FROM media_jobs WHERE conversation_id=%s',(cid,));before=cur.fetchone()['n']
+            bad=[{'title':'missing contract','instruction':'make film'},
+                 {'title':'empty inputs','instruction':'use inputs','input_mode':'selected','result_mode':'files','expected_artifacts':['成片.mp4']},
+                 {'title':'empty delivery','instruction':'deliver file','input_mode':'none','result_mode':'files'},
+                 {'title':'foreign asset','instruction':'use it','input_mode':'selected','result_mode':'text','input_refs':[{'ref':'asset:'+aid}]}]
+            for args in bad:
+                try:tools.call('run_sandbox_task',args)
+                except (ValueError,OperationError):pass
+                else:raise AssertionError('invalid request accepted: '+args['title'])
+            cur.execute('SELECT COUNT(*) n FROM media_jobs WHERE conversation_id=%s',(cid,));assert cur.fetchone()['n']==before
+            submitted=tools.call('run_sandbox_task',{'title':'nine inputs','instruction':'verify selected bytes','input_mode':'selected','input_refs':refs,'result_mode':'files','expected_artifacts':['结果.json']})
+            jid=submitted['job_id'];cur.execute('SELECT payload FROM media_jobs WHERE id=%s',(jid,));spec=db.decode(cur.fetchone()['payload'])
+            assert spec['protocol_version']==2 and spec['result_mode']=='files'
+            assert len(task_inputs.resolve(spec,cid,manifest))==9
+            assert 'shots' not in spec and 'OUTPUT_PATH' not in json.dumps(spec)
+            updated=sandbox_agents.update(cur,cid,tid,jid,'new output',[],['新结果.json'],extra={'input_refs':[refs[0]],'result_mode':'files'})
+            replay=sandbox_agents.update(cur,cid,tid,jid,'new output',[],['新结果.json'],extra={'input_refs':[refs[0]],'result_mode':'files'})
+            assert updated==replay and updated['revision']==1
+            try:sandbox_agents.update(cur,cid,db.ident(),jid,'bad',[],[],extra={'result_mode':'files'})
+            except ValueError:pass
+            else:raise AssertionError('update removed required outputs')
+            # Finish only this fixture through the real failure/public event path.
+            joblease=db.ident()
+            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",(joblease,jid))
+            job={'id':jid,'conversation_id':cid,'turn_id':tid,'run_id':'','kind':'agent_edit','lease':joblease,'payload':db.encode(spec)}
+            result={'code':'sandbox_task_blocked','message':'任务受阻：缺少依赖','task_status':'blocked','missing_inputs':['required audio']}
+            # A failed attempt still observes the pending revision fence.
+            assert media.finish(job,result=result,failed=True,revision=0)=='revision_pending'
+            cur.execute('UPDATE sandbox_agent_jobs SET execution_revision=revision WHERE job_id=%s',(jid,))
+            assert media.finish(job,result=result,failed=True,revision=1)=='failed'
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.failed' ORDER BY seq DESC LIMIT 1",(cid,))
+            assert db.decode(cur.fetchone()['payload'])['result']['task_status']=='blocked'
+            cur.execute('DELETE FROM material_task_refs WHERE task_id IN (%s,%s)',(tid,jid))
+            cur.execute('DELETE FROM sandbox_agent_updates WHERE job_id=%s',(jid,))
+            cur.execute('DELETE FROM sandbox_agent_jobs WHERE job_id=%s',(jid,))
+            for table in ('conversation_events','media_jobs','turns'):
+                cur.execute('DELETE FROM '+table+' WHERE conversation_id=%s',(cid,))
+            cur.execute('DELETE FROM assets WHERE id=%s',(aid,))
+            cur.execute('DELETE FROM conversations WHERE id=%s',(cid,))
+            cur.execute('DELETE FROM accounts WHERE id=%s',(uid,))
+    print('PASS: real SQL/Tools context refs, nine mixed inputs, missing/foreign inputs, required files, update replay/fencing, blocked terminal event')
+
+
+if __name__=='__main__':main()

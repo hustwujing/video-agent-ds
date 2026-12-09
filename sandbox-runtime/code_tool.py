@@ -31,7 +31,7 @@ def execute(args):
                     "syntax_line": error.lineno}
     executable = [sys.executable, "-"] if language == "python" else ["/bin/bash", "-e", "-o", "pipefail"]
     env = {key: os.environ[key] for key in ("PATH", "LANG", "PYTHONPATH", "WORK_DIR", "EDIT_ARTIFACT_DIR",
-            "EDIT_CONTEXT_JSON") if key in os.environ}
+            "EDIT_CONTEXT_JSON", "XIAOBAI_TASK_RESULT_JSON") if key in os.environ}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as source:
         source.write(code.encode())
         source.seek(0)

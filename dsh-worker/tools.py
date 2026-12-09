@@ -47,7 +47,10 @@ PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
-TASK = {**RUN, "instruction": STRING, "title": STRING, "upload_ids": IDS,
+INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
+              "required": ["ref"], "additionalProperties": False}}
+TASK = {"input_mode": {"enum": ["none", "selected"]}, "input_refs": INPUT_REFS,
+        "result_mode": {"enum": ["text", "files"]}, **RUN, "instruction": STRING, "title": STRING, "upload_ids": IDS,
         "workspace_paths": IDS, "expected_artifacts": IDS, "continue_after": BOOLEAN}
 
 
@@ -77,7 +80,7 @@ SCHEMAS = [
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
-    schema("edit_context", "读取远程剪辑素材元数据、已验证的沙箱能力和 edit_kit 约定。", RUN),
+    schema("edit_context", "读取可选素材引用及元数据。所选 inputs 条目原样传给 run_sandbox_task.input_refs；metadata 不会自动注入沙箱。", RUN),
     schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
@@ -90,8 +93,8 @@ SCHEMAS = [
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]}}),
-    schema("run_sandbox_task", "遇到任何需要写代码做的事情，就把任务交给沙箱。填写目标、素材和验收条件，沙箱负责写代码、运行、修复和交付。", TASK, ["title", "instruction"]),
-    schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "expected_artifacts": IDS}, ["job_id", "instruction"]),
+    schema("run_sandbox_task", "遇到任何需要写代码做的事情，就把任务交给沙箱。填写目标、素材和验收条件，沙箱负责写代码、运行、修复和交付。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
+    schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，取消该任务。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
 ]
@@ -179,7 +182,8 @@ class Tools:
                 if not instruction or len(instruction) > 24000 or len(set(uploads)) > MAX_INPUT_FILES:
                     raise ValueError("请提供修改要求并检查附件数量")
                 return sandbox_agents.update(cur, self.cid, self.turn, job_id, instruction, list(dict.fromkeys(uploads)),
-                                             args.get("expected_artifacts"))
+                                             args.get("expected_artifacts"),
+                                             extra={k: args[k] for k in ("workspace_paths", "input_refs", "result_mode") if k in args})
             current = db.fence(cur, self.cid, self.lease)
             if name == "read_file":
                 source = self.resolve_text_file(cur, current, args)
@@ -249,7 +253,9 @@ class Tools:
             return self.quote(selected, args)
         result = public(self.cli(command, self.root), self.root)
         if name == "edit_context":
+            from shared.task_inputs import describe
             result["capabilities"] = edit_runtime.profile()
+            result = describe(result, self.manifest)
         return result
 
     def resolve_text_file(self, cur, current, args):

@@ -156,6 +156,7 @@ GROUPS = {
         ("SANDBOX_TASK_SECONDS", 420, 15, 7200, "Sandbox task execution limit"),
         ("SANDBOX_TTL_BUFFER_SECONDS", 240, 30, 3600, "Sandbox TTL beyond execution limit"),
         ("SANDBOX_ALLOCATION_GRACE_SECONDS", 90, 1, 900, "Additional allocation reconciliation window"),
+        ("SANDBOX_MAX_INPUT_FILES", 32, 1, 1000, "Distinct selected files per sandbox task"),
         ("SANDBOX_MAX_INPUT_BYTES", 2 * 1024**3, 1, 10 * 1024**3, "Total bytes of staged attachments"),
         ("SANDBOX_CODE_TIMEOUT_SECONDS", 90, 1, 3600, "Time per script in the agent sandbox"),
         ("SANDBOX_DSH_TIMEOUT_SECONDS", 130, 1, 3600, "Sandbox DeepSeek request timeout"),

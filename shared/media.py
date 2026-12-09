@@ -108,6 +108,8 @@ def submit(cid, lease, turn, kind, selected, args):
     if kind == "post_assemble" and args.get("editing_preset"):
         checked_id(args["editing_preset"])
     if kind == "agent_edit":
+        from .task_contract import normalize_request
+        args = normalize_request(args)
         from .sandbox_agents import model_for, selected as select_harness
         if not args["instruction"].strip() or len(args["instruction"]) > 24000:
             raise ValueError("请提供 24000 字以内的任务说明")
@@ -116,7 +118,7 @@ def submit(cid, lease, turn, kind, selected, args):
                 "sandbox_template": os.environ.get("XIAOBAI_MEDIA_TEMPLATE_" + choice.upper(), "").strip()}
         if not args["model"]:
             raise ValueError("后台模型尚未配置")
-    if kind in {"agent_edit", "edit_script"} and (len(set(args.get("upload_ids", [])))
+    if kind == "edit_script" and (len(set(args.get("upload_ids", [])))
             + len(set(args.get("workspace_paths", []))) > MAX_INPUT_FILES):
         raise ValueError(f"每次任务最多选择 {MAX_INPUT_FILES} 个文件")
     if kind == "edit_script":
@@ -139,6 +141,9 @@ def submit(cid, lease, turn, kind, selected, args):
             if review:
                 return review
         manifest = db.decode(row["workspace"]) or {}
+        if kind == "agent_edit":
+            from .task_inputs import resolve
+            resolve(args, cid, manifest)
         for path in args.get("workspace_paths", []):
             require_file(manifest, path)
         if args.get("path"):

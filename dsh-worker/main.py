@@ -147,7 +147,8 @@ def execute_turn(runtime, bridge, conversation, turn):
                         cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='agent_edit' "
                                     "AND status IN ('queued','running')", (cid,))
                         active = cur.fetchone()
-                    request = turns.input_text(turn, active["id"] if active else None)
+                    from shared.task_contract import director_input
+                    request = director_input(turns.input_text(turn, active["id"] if active else None))
                     obs.capture("dsh.rpc", "input", {"sessionId": sid, "contentBlocks": [{"type": "text", "text": request}]},
                                 fields={"method": "session/prompt"})
                     obs.event("dsh.run.start", session_id=sid)

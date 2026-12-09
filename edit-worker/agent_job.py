@@ -75,6 +75,7 @@ def stage_runtime(sandbox, harness, template, image_harness):
     mkdir(sandbox, BUNDLE)
     for filename in ("runner.py", "model_transport.py", "code_tool.py"):
         put(sandbox, RUNTIME / filename, (ROOT / "sandbox-runtime" / filename).read_bytes())
+    put(sandbox, RUNTIME / "task_contract.py", (ROOT / "shared" / "task_contract.py").read_bytes())
     put(sandbox, RUNTIME / "sandbox_issues.py", (ROOT / "shared" / "sandbox_issues.py").read_bytes())
     if image_harness:
         return
@@ -93,14 +94,16 @@ def prepare_inputs(sandbox, job, spec, store, manifest, *, previous=()):
     folder = WORK_DIR / "inputs"
     mkdir(sandbox, folder)
     inputs = {item["key"]: item for item in previous}
-    for row in media.inputs(job["conversation_id"], list(dict.fromkeys(spec.get("upload_ids", [])))):
-        ref = db.decode(row["object_ref"])
-        key = row["id"]
-        inputs[key] = {"key": key, "name": row["name"], "size": ref["size"], "ref": ref}
-    for path in spec.get("workspace_paths", []):
-        ref = manifest[require_file(manifest, path)]
-        key = db.fingerprint(path)[:32]
-        inputs[key] = {"key": key, "name": Path(path).name, "workspace_path": path, "size": ref["size"], "ref": ref}
+    from shared.task_inputs import resolve
+    for item in resolve(spec, job['conversation_id'], manifest, store):
+        key = sha256(item['ref'].encode()).hexdigest()[:32]
+        ref = item.pop('object_ref')
+        input_ref = item.pop('ref')
+        old_roles = inputs.get(key, {}).get('roles', [])
+        item['roles'] = sorted(set(old_roles + item['roles']))
+        inputs[key] = {'key': key, **item, 'ref': ref, 'input_ref': input_ref, 'sha256': ref['sha256']}
+    if len(inputs) > configured('SANDBOX_MAX_INPUT_FILES'):
+        raise ValueError('沙箱选用的素材文件数量超过配置上限')
     if sum(item["size"] for item in inputs.values()) > BYTES_LIMIT:
         raise OperationError(Failure("sandbox_inputs_too_large", "任务素材总大小超过配置上限", "input_validation"))
     for key, item in inputs.items():
@@ -216,9 +219,11 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
         media.progress(job, "sandbox_input_transfer")
         inputs = prepare_inputs(sandbox, job, spec, store, manifest)
         expected = spec.get("expected_artifacts", [])
+        contract = dict(spec)
         instructions = [spec["instruction"]]
         for update in updates[:revision]:
             inputs = prepare_inputs(sandbox, job, update, store, manifest, previous=inputs)
+            contract.update({k: v for k, v in update.items() if k in ("input_mode", "result_mode", "expected_artifacts")})
             expected = update.get("expected_artifacts", expected)
             instructions.append("\n最新修改 " + update["instruction"])
         execution_id = db.ident()
@@ -227,6 +232,7 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
                    "instruction": "".join(instructions), "harness": spec["harness"], "model": spec["model"],
                    "image_harness": bool(spec.get("sandbox_template")) and spec["harness"] != "codex",
                    "capability": token, "gateway": gateway, "expected_artifacts": expected,
+                   **{k: contract[k] for k in ("protocol_version", "input_mode", "result_mode") if k in contract},
                    "runtime_options": {
                        "code_timeout": configured("SANDBOX_CODE_TIMEOUT_SECONDS"),
                        "dsh_timeout": configured("SANDBOX_DSH_TIMEOUT_SECONDS"),
@@ -253,6 +259,10 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
 def run(job, workspace, store, manifest):
     spec = db.decode(job["payload"])
     template = spec.get("sandbox_template", "")
+    # Validate declared dependencies before allocating a remote sandbox.
+    if job['phase'] == 'queued':
+        from shared.task_inputs import resolve
+        resolve(spec, job['conversation_id'], manifest)
     gateway, host, port = gateway_address()
     sandbox, row = allocate(job, template, host)
     jid, lease = job["id"], job["lease"]
@@ -275,7 +285,7 @@ def run(job, workspace, store, manifest):
             prepare_execution(sandbox, job, spec, state, updates, store, manifest, gateway)
             owned(jid, lease)
             command = (f"if mkdir control/launch-{revision} 2>/dev/null; then "
-                       "PYTHONPATH=/workspace/edit/runner:/workspace/edit/harness/python "
+                       "PYTHONPATH=/workspace/edit/runtime:/workspace/edit/runner:/workspace/edit/harness/python "
                        f"python3 runtime/runner.py {revision}; fi")
             with sandbox_step("launch"):
                 sandbox.commands.run(command, background=True, cwd=str(WORK_DIR), user=SANDBOX_USER,
@@ -304,8 +314,19 @@ def run(job, workspace, store, manifest):
     expected = spec.get("expected_artifacts", [])
     for update in updates[:revision]:
         expected = update.get("expected_artifacts", expected)
+    from shared.task_contract import delivery_error
+    effective = dict(spec)
+    for update in updates[:revision]:
+        effective.update({k: v for k, v in update.items() if k in ('result_mode', 'expected_artifacts')})
+    error = delivery_error(effective, receipt.get('task_result'), receipt.get('artifacts', []))
+    if error:
+        outcome = receipt.get('task_result') if isinstance(receipt.get('task_result'), dict) else {}
+        return {'ok': False, 'status': 'failed', 'revision': revision, 'title': spec['title'],
+                'task_status': outcome.get('status', 'failed'),
+                'missing_inputs': outcome.get('missing_inputs', []),
+                'failure_reason': {**error, 'phase': 'sandbox_delivery'}}
     media.progress(job, "sandbox_collecting")
     with sandbox_step("collection"):
         output = workspace / "results" / (jid + "-" + str(revision))
         value = collect(sandbox, output, receipt)
-    return {"ok": True, "revision": revision, "title": spec["title"], "expected_artifacts": expected, **value}
+    return {"ok": True, "revision": revision, "title": spec["title"], "expected_artifacts": expected, "task_result": receipt.get("task_result"), **value}

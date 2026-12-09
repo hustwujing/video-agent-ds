@@ -26,17 +26,31 @@ def model_for(choice):
     return os.getenv("XIAOBAI_SANDBOX_MODEL_" + choice.upper(), "").strip()
 
 
-def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None):
-    cur.execute("SELECT m.status,m.cancel_requested FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s "
+def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, extra=None):
+    cur.execute("SELECT m.status,m.cancel_requested,m.payload,m.draft_workspace FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s "
                 "AND m.kind='agent_edit' FOR UPDATE", (job_id, cid))
     job = cur.fetchone()
     if not job or job["status"] not in ("queued", "running") or job["cancel_requested"]:
         return {"status": "closed", "job_id": job_id}
     media.inputs_for_cursor(cur, cid, attachments)
-    payload = {"instruction": instruction, "upload_ids": attachments}
+    payload = {"instruction": instruction, "upload_ids": attachments, **(extra or {})}
     if artifacts is not None:
         media.artifact_names(artifacts)
         payload["expected_artifacts"] = artifacts
+    base = db.decode(job['payload']) or {}
+    if base.get('protocol_version', 1) >= 2:
+        from .task_contract import normalize_request, input_refs
+        from .task_inputs import resolve
+        cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s ORDER BY revision', (job_id,))
+        for row in cur.fetchall():
+            base.update(db.decode(row['payload']))
+        candidate = {**base, **payload}
+        candidate['input_mode'] = 'selected' if input_refs(candidate) else 'none'
+        effective = normalize_request(candidate)
+        media.artifact_names(effective['expected_artifacts'])
+        resolve(effective, cid, db.decode(job['draft_workspace']) or {})
+        # Updates add inputs; older selected inputs remain available in the same sandbox.
+        payload['input_mode'] = 'selected' if input_refs(effective) else 'none'
     payload = db.encode(payload)
     cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s", (job_id, turn))
     previous = cur.fetchone()

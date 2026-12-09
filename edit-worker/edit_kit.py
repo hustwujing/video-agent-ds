@@ -75,6 +75,17 @@ def report(result: dict[str, Any]) -> None:
     _write_json(Path(target), result, 8192)
 
 
+def finish_task(status: str, summary: str = "", *, missing_inputs=None, deviations=None) -> None:
+    """Seal the v2 task outcome. Missing dependencies must be reported as blocked."""
+    from task_contract import validate_status
+    value = validate_status({'status': status, 'summary': summary,
+                             'missing_inputs': missing_inputs or [], 'deviations': deviations or []})
+    target = os.environ.get('XIAOBAI_TASK_RESULT_JSON')
+    if not target:
+        raise RuntimeError('This runtime has no structured task result channel')
+    _write_json(Path(target), value, 8192)
+
+
 def run_dir() -> Path | None:
     """Return the active run directory (read inputs / outputs), or None in scratch mode."""
     raw = os.environ.get("RUN_DIR", "").strip()

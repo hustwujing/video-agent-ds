@@ -149,6 +149,7 @@ VISION_TIMEOUT_SECONDS|宿主机单次图片识别请求总时限秒数，默认
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
 SANDBOX_ALLOCATION_GRACE_SECONDS|沙箱分配状态不确定时，额外等待核对的秒数。
+SANDBOX_MAX_INPUT_FILES|一个沙箱任务显式选择的去重素材文件数量上限，独立于每条消息的附件数量限制。
 SANDBOX_MAX_INPUT_BYTES|一个沙箱任务选中的输入素材总字节数上限。
 SANDBOX_CODE_TIMEOUT_SECONDS|沙箱内一次脚本或命令执行的超时秒数。
 SANDBOX_DSH_TIMEOUT_SECONDS|沙箱内一次 DeepSeek 请求的超时秒数；与宿主机导演超时不同。

@@ -273,6 +273,8 @@ def execute_pinned_job(job):
             result = public(value, workspace) if not failure else {
                 "code": failure.code, "message": failure.message, "error": failure.public(),
             }
+            if job['kind'] == 'agent_edit' and failure and value.get('task_status'):
+                result.update(task_status=value['task_status'], missing_inputs=value.get('missing_inputs', []))
             if job["kind"] == "run_generation":
                 result["provider_attempts"] = provider.attempts(job)
             obs.capture("job", "output", result)
@@ -326,8 +328,10 @@ def execute_pinned_job(job):
                     return
                 if pending.get("unknown") or pending.get("submitting"):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]
-            status = media.finish(job, result={"code": failure.code, "message": failure.message,
-                                               "error": failure.public()}, failed=True)
+            terminal = {"code": failure.code, "message": failure.message, "error": failure.public()}
+            if failure.code == 'sandbox_input_missing':
+                terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))
+            status = media.finish(job, result=terminal, failed=True)
             obs.event("job.end", level=logging.WARNING, status=status, error_code=failure.code,
                       error_phase=failure.phase, error_type=type(error).__name__)
 
