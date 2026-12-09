@@ -15,7 +15,8 @@ def main():
                 tid=db.ident();cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload) VALUES(%s,%s,%s,'user','{}')",(tid,cid,tid))
         original=cur.execute
         def execute(sql,args=None):
-            if sql.startswith('SELECT c.* FROM conversations c'):
+            if sql.endswith('FOR UPDATE OF c SKIP LOCKED'):
+                assert 'WHERE (c.lease_until' in sql
                 sql=sql.replace('WHERE (c.lease_until','WHERE c.owner_id=%s AND (c.lease_until',1);args=(owner,*(args or ()))
             return original(sql,args)
         @contextmanager

@@ -80,9 +80,15 @@ def claim():
     expired_sql = "(t.status='queued' AND t.source IN ('user','studio','copy','approval') AND t.created_at<NOW(6)-INTERVAL %s SECOND)"
     with tx() as cur:
         cur.execute(
-            "SELECT c.* FROM conversations c LEFT JOIN owner_dispatch fair ON fair.owner_id=c.owner_id "
-            "JOIN turns t ON t.sequence_id=("
-            "SELECT MIN(sequence_id) FROM turns WHERE conversation_id=c.id AND status IN ('queued','running')) "
+            # GROUP BY prevents derived-table merging. Drive the join from this
+            # complete active set, not historical conversations. No early LIMIT:
+            # every eligible owner must participate in the fairness ordering.
+            "SELECT c.* FROM (SELECT conversation_id,MIN(sequence_id) AS sequence_id "
+            "FROM turns FORCE INDEX (ix_turn_queue) WHERE status IN ('queued','running') "
+            "GROUP BY conversation_id) pending "
+            "STRAIGHT_JOIN turns t ON t.sequence_id=pending.sequence_id "
+            "STRAIGHT_JOIN conversations c ON c.id=pending.conversation_id "
+            "LEFT JOIN owner_dispatch fair ON fair.owner_id=c.owner_id "
             "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) AND t.status IN ('queued','running') "
             "AND ((SELECT COUNT(*) FROM conversations busy WHERE busy.owner_id=c.owner_id "
             "AND busy.id<>c.id AND busy.lease_until>NOW(6))<%s OR " + expired_sql + ") "
@@ -100,6 +106,10 @@ def claim():
         cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND status IN ('queued','running') "
                     "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
         turn = cur.fetchone()
+        # Cancellation can remove the last active task after the candidate set
+        # was read. Recheck under the existing conversation/account locks.
+        if not turn:
+            return None
         cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s",
                     (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
         expired = cur.fetchone()["expired"]

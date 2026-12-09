@@ -14,7 +14,8 @@ def main():
     with original_tx() as cur:
         execute=cur.execute
         def fixture_execute(query,args=None):
-            if query.startswith('SELECT c.* FROM conversations c'):
+            if query.endswith('FOR UPDATE OF c SKIP LOCKED'):
+                assert 'WHERE (c.lease_until' in query
                 query=query.replace('WHERE (c.lease_until','WHERE c.id=%s AND (c.lease_until',1)
                 args=(cid,*(args or ()))
             return execute(query,args)

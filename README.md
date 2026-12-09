@@ -148,3 +148,5 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 每轮用户对话到后续生图、生视频、剪辑和结果交付的日志／展示口径见 [全链路进度与耗时](deploy/WORKFLOW_OBSERVABILITY.md)。系统排队按 MySQL 入库到 Worker 领取计算；处理时长独立，用户确认等待不算系统排队。后台接续通过 root_turn_id 关联原始请求，下载日志按资产编号串联。VLM 默认 qwen3.8-flash，图片与视频均支持；逐张识别显示实际序号，完整清单已校验时显示总数。
 
 首页按事件类型查询最新媒体结果；状态和历史鉴权只读取必要的对话字段，减少普通进度扫描和工作区 JSON 传输。实测、回归及调度／配额／素材回收的待讨论风险见 [数据库读取优化说明](deploy/READ_QUERY_REVIEW.md)。
+
+导演 Worker 从活动任务索引汇总候选会话，保持最早轮次、账号公平、过期回收及数据库额度复核。执行计划、隔离并发测试、性能对比和剩余统计开销见 [导演候选查询](deploy/DIRECTOR_CLAIM.md)。

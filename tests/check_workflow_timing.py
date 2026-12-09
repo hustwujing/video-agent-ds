@@ -18,7 +18,8 @@ def main():
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'workflow fixture',%s)",(cid,uid,cid))
             execute=cur.execute
             def scoped(sql,args=None):
-                if sql.startswith('SELECT c.* FROM conversations c'):
+                if sql.endswith('FOR UPDATE OF c SKIP LOCKED'):
+                    assert 'WHERE (c.lease_until' in sql
                     sql=sql.replace('WHERE (c.lease_until','WHERE c.id=%s AND (c.lease_until',1);args=(cid,*(args or ()))
                 elif sql.startswith('SELECT j.*,c.owner_id FROM media_jobs'):
                     sql=sql.replace('WHERE j.status IN','WHERE j.conversation_id=%s AND j.status IN',1);args=(cid,*(args or ()))
