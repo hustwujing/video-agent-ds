@@ -1,7 +1,7 @@
 import os
 import time
 
-from . import db, telemetry as obs, turns
+from . import db, telemetry as obs, turns, workflow
 from .business import checked_id
 from .edit_runtime import script_output
 from .runtime_config import value as configured
@@ -177,8 +177,10 @@ def submit(cid, lease, turn, kind, selected, args):
                         (jid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
         from .materials import inherit
         inherit(cur,'turn',turn,'media',jid)
-        db.event(cur, cid, "job.queued", {"job_id": jid, "kind": kind, "run_id": selected, "title": args.get("title"),
-                                        "queued_at": int(time.time() * 1000), "harness": args.get("harness")}, turn)
+        metadata=workflow.timing(cur,"media_jobs",jid);context=workflow.link(cur,cid,turn)
+        obs.event("job.enqueued",conversation_id=cid,turn_id=turn,job_id=jid,kind=kind,queued_at=metadata.get("queued_at"),**context)
+        db.event(cur, cid, "job.queued", {**context,"job_id": jid, "kind": kind, "run_id": selected, "title": args.get("title"),
+                                        "queued_at": metadata.get("queued_at"), "harness": args.get("harness")}, turn)
         return {"job_id": jid, "status": "queued"}
 
 
@@ -231,11 +233,24 @@ def claim(role=None, *, admission=None):
                             "AND (status='running' OR phase='cleanup')")
                 if cur.fetchone()["n"] >= sandbox_limit:
                     return None
+        first_start=job["status"]=="queued"
         job["recovering"] = job["status"] == "running" and job["lease"] is not None
         job["lease"] = db.ident()
         cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,"
                     "started_at=COALESCE(started_at,NOW(6)) WHERE id=%s", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
+        job.update(workflow.timing(cur,'media_jobs',job['id']));job.update(workflow.link(cur,job['conversation_id'],job['turn_id']))
+        job['first_start']=first_start
         return job
+
+
+def started(job):
+    if not (job.get('first_start') or job.get('recovering')):return
+    with db.tx() as cur:
+        cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(job['conversation_id'],))
+        owned(cur,job,lock=True)
+        cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND kind='job.started' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id'))=%s LIMIT 1",(job['conversation_id'],job['id']))
+        if cur.fetchone():return
+        db.event(cur,job['conversation_id'],'job.started',{'job_id':job['id'],'kind':job['kind'],**{key:job.get(key) for key in ('root_turn_id','root_queued_at','queued_at','processing_started_at','queue_wait_ms')}},job['turn_id'])
 
 
 def phase(job, value):
@@ -256,14 +271,28 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
             counts={}
             if row['kind']=='run_generation' and (stage.startswith('provider_') or stage=='artifact_downloading'):
                 cur.execute("SELECT media_kind,item_id,MAX(state='completed') AS done, "
-                            "MAX(state IN ('accepted','submitting')) AS pending FROM provider_attempts "
+                            "MAX(state IN ('accepted','submitting','unknown')) AS pending FROM provider_attempts "
                             "WHERE job_id=%s GROUP BY media_kind,item_id",(job['id'],))
                 for item in cur.fetchall():
                     summary=counts.setdefault(item['media_kind'],{'completed':0,'pending':0})
                     summary['completed']+=int(item['done'])
                     summary['pending']+=int(item['pending'] and not item['done'])
-            db.event(cur, cid, "job.progress", {"job_id": job["id"], "stage": stage, "item_id": item_id,
-                                               "percent": percent, 'generation_counts':counts, 'message':message}, row["turn_id"])
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.progress' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id'))=%s ORDER BY seq DESC LIMIT 1",(cid,job['id']))
+            latest=cur.fetchone();previous=db.decode(latest['payload']) if latest else {}
+            metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.link(cur,cid,row['turn_id'])
+            display=workflow.media_phase(stage)
+            if previous.get('display_phase') in {'generating','waiting_capacity'} and stage in {'workspace_preparing','processing_inputs'}:
+                obs.event('job.attempt.phase',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
+                return
+            since=previous.get('phase_started_at') if previous.get('display_phase')==display else None
+            since=since or metadata['observed_at']
+            payload={'job_id':job['id'],'stage':stage,'display_phase':display,'phase_started_at':since,
+                     'phase_elapsed_ms':max(0,metadata['observed_at']-since),'item_id':item_id,
+                     'percent':percent,'generation_counts':counts,'message':message,**metadata,**context}
+            if previous.get('display_phase')!=display:
+                obs.event('job.phase',conversation_id=cid,turn_id=row['turn_id'],kind=row['kind'],previous_phase=previous.get('display_phase'),
+                          previous_phase_ms=max(0,metadata['observed_at']-(previous.get('phase_started_at') or previous.get('at') or metadata['observed_at'])),**payload)
+            db.event(cur,cid,'job.progress',payload,row['turn_id'])
 
 
 def lookup_conversation(job):
@@ -310,8 +339,17 @@ def execution_summary(cur, job, outputs):
 
 def publish(cur, job, outcome, result, assets):
     cid, jid = job["conversation_id"], job["id"]
-    payload = {"job_id": jid, "kind": job["kind"], "status": outcome, "run_id": job["run_id"],
-               "result": result, "assets": assets}
+    metrics=workflow.timing(cur,'media_jobs',jid);context=workflow.link(cur,cid,job['turn_id'])
+    finished=metrics['observed_at']
+    if metrics.get('processing_started_at') is None and metrics.get('queued_at') is not None:metrics['queue_wait_ms']=max(0,finished-metrics['queued_at'])
+    payload={"job_id":jid,"kind":job['kind'],"status":outcome,"run_id":job['run_id'],"result":result,"assets":assets,
+             **metrics,**context,'processing_elapsed_ms':workflow.processing_elapsed(metrics,finished),
+             'workflow_elapsed_ms':max(0,finished-context['root_queued_at']) if context.get('root_queued_at') is not None else None}
+    obs.event('job.result.prepared',conversation_id=cid,turn_id=job['turn_id'],job_id=jid,status=outcome,kind=job['kind'],
+              queue_wait_ms=metrics.get('queue_wait_ms'),processing_elapsed_ms=payload['processing_elapsed_ms'],workflow_elapsed_ms=payload['workflow_elapsed_ms'],**context)
+    job.update(queue_wait_ms=metrics.get('queue_wait_ms'),processing_elapsed_ms=payload['processing_elapsed_ms'],workflow_elapsed_ms=payload['workflow_elapsed_ms'],root_turn_id=context.get('root_turn_id'))
+    for asset in assets:
+        obs.event('artifact.prepared',conversation_id=cid,job_id=jid,turn_id=job['turn_id'],asset_id=asset.get('id'),media_type=asset.get('media_type'),**context)
     db.event(cur, cid, "job." + outcome, payload, job["turn_id"])
     if job["kind"] in {"agent_edit", "edit_script"}:
         args = db.decode(job["payload"]) or {}

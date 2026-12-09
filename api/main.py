@@ -27,7 +27,7 @@ from shared.sse_limit import Limiter as SSELimiter, Rejected as SSERejected
 from api.observability import TraceMiddleware
 from api.resource_limit import ResourceLimit
 from api.studio import asset_filename, media_response, router as studio_router, valid_key
-from shared import accounts, db, sandbox_agents, transfers
+from shared import accounts, db, sandbox_agents, transfers, workflow, telemetry as obs
 from shared.admission import Overloaded
 from shared.event_wakeup import broker
 from shared.documents import parse
@@ -512,9 +512,11 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
         if row["status"] != "pending":
             raise HTTPException(409, "确认单已处理")
         cur.execute("UPDATE approvals SET status=%s WHERE id=%s", (decision, approval_id))
-        db.event(cur, cid, "approval.decided", {"id": approval_id, "status": decision})
+        context=workflow.approval_context(cur,cid,approval_id)
+        db.event(cur,cid,"approval.decided",{"id":approval_id,"status":decision,**context})
         db.enqueue(cur, cid, "approval:" + approval_id, "approval",
                    {"id": approval_id, "status": decision})
+    obs.event("approval.decided",conversation_id=cid,approval_id=approval_id,status=decision,**context)
     return {"status": decision}
 
 

@@ -1,6 +1,7 @@
 """Reach the subprocess and its descendants on timeouts and cancellation."""
 import os
 import signal
+import selectors
 import subprocess
 from time import monotonic
 
@@ -12,12 +13,41 @@ def kill_group(process, sig=signal.SIGTERM):
         pass
 
 
-def run(argv, *, timeout, check=None, **kwargs):
+class OutputLimitExceeded(RuntimeError):pass
+
+
+def _stream(proc,argv,timeout,check,on_stderr,output_limit):
+    deadline=monotonic()+timeout;next_check=0;buffers={'stdout':bytearray(),'stderr':bytearray()};pending=bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(proc.stdout,selectors.EVENT_READ,'stdout');selector.register(proc.stderr,selectors.EVENT_READ,'stderr')
+        while selector.get_map():
+            now=monotonic()
+            if check and now>=next_check:check();now=monotonic();next_check=now+.35
+            remaining=deadline-now
+            if remaining<=0:raise subprocess.TimeoutExpired(argv[0],timeout)
+            wait=min(remaining,max(0,next_check-now)) if check else remaining
+            for key,_ in selector.select(wait):
+                chunk=os.read(key.fileobj.fileno(),65536)
+                if not chunk:selector.unregister(key.fileobj);continue
+                buffers[key.data].extend(chunk)
+                if output_limit and sum(map(len,buffers.values()))>output_limit:raise OutputLimitExceeded('CLI output exceeds configured byte budget')
+                if key.data=='stderr':
+                    pending.extend(chunk)
+                    while (end:=pending.find(b'\n'))>=0:
+                        line=bytes(pending[:end]);del pending[:end+1];on_stderr(line)
+        if pending:on_stderr(bytes(pending))
+        proc.wait(timeout=max(.001,deadline-monotonic()))
+        if check:check()
+        return subprocess.CompletedProcess(argv,proc.returncode,bytes(buffers['stdout']),bytes(buffers['stderr']))
+
+
+def run(argv, *, timeout, check=None,on_stderr=None,output_limit=None, **kwargs):
     kwargs.setdefault("stdout", subprocess.PIPE)
     kwargs.setdefault("stderr", subprocess.PIPE)
     with subprocess.Popen(argv, start_new_session=True, **kwargs) as proc:
         deadline = monotonic() + timeout
         try:
+            if on_stderr is not None:return _stream(proc,argv,timeout,check,on_stderr,output_limit)
             while True:
                 if check:
                     check()

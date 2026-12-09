@@ -2,7 +2,7 @@
 
 import os
 
-from . import db, media, sandbox_issues
+from . import db, media, sandbox_issues, telemetry as obs
 from .errors import Failure, OperationError
 
 LABELS = {"deepseek": "DeepSeek", "claude": "Claude Code", "codex": "Codex"}
@@ -48,7 +48,8 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None):
     cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s", (job_id,))
     revision = cur.fetchone()["revision"]
     cur.execute("INSERT INTO sandbox_agent_updates VALUES (%s,%s,%s,%s)", (job_id, revision, turn, payload))
-    db.event(cur, cid, "job.update_queued", {"job_id": job_id, "revision": revision}, turn)
+    db.event(cur,cid,"job.update_queued",{"job_id":job_id,"revision":revision},turn)
+    obs.event("job.update.accepted",conversation_id=cid,turn_id=turn,job_id=job_id,revision=revision)
     return {"status": "accepted", "job_id": job_id, "revision": revision}
 
 

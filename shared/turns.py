@@ -1,6 +1,7 @@
 from .runtime_config import value
 from .db import decode, enqueue, event, fence, ident, tx, wake_after_commit
 from .errors import Cancelled, Failure
+from . import workflow, telemetry as obs
 
 
 def stopped():
@@ -17,10 +18,14 @@ def cancel(cur, cid, tid):
         return "cancelling"
     if row["status"] == "queued":
         cur.execute("UPDATE turns SET cancel_requested=NOW(6),status='cancelled' WHERE id=%s", (tid,))
-        event(cur, cid, "turn.cancelled", stopped(), tid)
+        metadata=workflow.timing(cur,'turns',tid);context=workflow.link(cur,cid,tid)
+        event(cur,cid,'turn.cancelled',{**stopped(),**context,'queue_wait_ms':metadata.get('queue_wait_ms'),'processing_started_at':None,'processing_elapsed_ms':0},tid)
+        obs.event('turn.cancelled',conversation_id=cid,turn_id=tid,queue_wait_ms=metadata.get('queue_wait_ms'),processing_elapsed_ms=0,**context)
         return "cancelled"
     cur.execute("UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s", (tid,))
-    event(cur, cid, "turn.cancel_requested", {}, tid)
+    context=workflow.link(cur,cid,tid)
+    event(cur,cid,'turn.cancel_requested',context,tid)
+    obs.event('turn.cancel.requested',conversation_id=cid,turn_id=tid,**context)
     return "cancelling"
 
 
@@ -101,7 +106,9 @@ def claim():
         if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval"} and expired:
             cur.execute("UPDATE turns SET status='failed' WHERE id=%s", (turn["id"],))
             failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
-            event(cur, cid, "turn.failed", {"text": failure.message,"error":failure.public(turn['id'])}, turn["id"])
+            metadata=workflow.timing(cur,'turns',turn['id']);context=workflow.link(cur,cid,turn['id'])
+            event(cur,cid,'turn.failed',{'text':failure.message,'error':failure.public(turn['id']),'queue_wait_ms':metadata.get('queue_wait_ms'),'processing_started_at':None,'processing_elapsed_ms':0,**context},turn['id'])
+            obs.event('turn.queue.expired',conversation_id=cid,turn_id=turn['id'],queue_wait_ms=metadata.get('queue_wait_ms'),**context)
             wake_next(cur, cid)
             return None
         if owner_busy:
@@ -128,7 +135,8 @@ def claim():
         cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
                     (row["lease"], value("DSH_LEASE_SECONDS"), cid))
         cur.execute("UPDATE turns SET status='running' WHERE id=%s", (turn["id"],))
-        event(cur, cid, "turn.started", {"source": turn["source"]}, turn["id"])
+        turn.update(workflow.timing(cur,'turns',turn['id']));turn.update(workflow.link(cur,cid,turn['id']))
+        event(cur,cid,'turn.started',{'source':turn['source'],**{key:turn.get(key) for key in ('queued_at','processing_started_at','queue_wait_ms','root_turn_id','root_queued_at')},'at':turn['processing_started_at']},turn['id'])
         return row, turn
 
 
@@ -136,16 +144,18 @@ def finish(conversation, turn, *, checkpoint=None, failure=None):
     cid, lease = conversation["id"], conversation["lease"]
     with tx() as cur:
         fence(cur, cid, lease)
-        cur.execute("SELECT cancel_requested FROM turns WHERE id=%s AND conversation_id=%s FOR UPDATE",
+        cur.execute("SELECT cancel_requested,UNIX_TIMESTAMP(NOW(6))*1000 AS ended_at FROM turns WHERE id=%s AND conversation_id=%s FOR UPDATE",
                     (turn["id"], cid))
-        cancelled = bool(cur.fetchone()["cancel_requested"])
+        ending=cur.fetchone();cancelled=bool(ending["cancel_requested"])
         if checkpoint is not None and not cancelled:
             from .db import encode
             cur.execute("UPDATE conversations SET checkpoint=%s WHERE id=%s", (encode(checkpoint), cid))
         status = "cancelled" if cancelled else "failed" if failure else "completed"
         cur.execute("UPDATE turns SET status=%s WHERE id=%s", (status, turn["id"]))
         cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s", (cid,))
-        event(cur, cid, "turn." + status, stopped() if cancelled else failure or {}, turn["id"])
+        metrics={key:turn.get(key) for key in ('root_turn_id','root_queued_at','queue_wait_ms','processing_started_at')}
+        ended_at=int(ending.get('ended_at') or 0);metrics.update(processing_elapsed_ms=workflow.processing_elapsed(turn,ended_at) if ended_at else None)
+        event(cur,cid,'turn.'+status,{**(stopped() if cancelled else failure or {}),**metrics},turn['id'])
         wake_next(cur, cid)
         return status
 

@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+from time import monotonic
 
 from . import db, media, telemetry as obs
 from .errors import record
@@ -79,9 +80,10 @@ def submit_and_wait(cmd, item_id, tier, runner):
     # UpDream accepts at most 64 characters in an idempotency key.
     key = hashlib.sha256(f"xiaobai:{job['id']}:{kind}:{item_id}:{tier}".encode()).hexdigest()
     with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"]):
+        capacity_reason=None;capacity_count=None;capacity_limit=None
         with db.tx() as cur:
             row = media.owned(cur, job, lock=True)
-            cur.execute("SELECT task_id,state,error_code,project_id,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s",
+            cur.execute("SELECT task_id,state,error_code,project_id,receipt,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS attempt_age_ms FROM provider_attempts WHERE job_id=%s AND request_key=%s",
                         (job["id"], key))
             recorded = cur.fetchone()
             if recorded is None:
@@ -90,13 +92,18 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource")
                 cur.execute("SELECT resource FROM media_admission WHERE resource='provider' FOR UPDATE")
                 cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown')")
-                if cur.fetchone()["n"] >= value("PROVIDER_INFLIGHT_LIMIT"):
-                    return response("PROVIDER_CAPACITY")
-                cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE")
-                if cur.fetchone()["n"] >= value("PROVIDER_REQUESTS_PER_MINUTE"):
-                    return response("PROVIDER_CAPACITY")
-                cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id) "
-                            "VALUES (%s,%s,%s,%s,%s)", (job["id"], key, kind, item_id, project))
+                capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_INFLIGHT_LIMIT')
+                if capacity_count>=capacity_limit:capacity_reason='inflight'
+                else:
+                    cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE")
+                    capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_REQUESTS_PER_MINUTE')
+                    if capacity_count>=capacity_limit:capacity_reason='submission_rate'
+                if not capacity_reason:
+                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id) VALUES (%s,%s,%s,%s,%s)",(job['id'],key,kind,item_id,project))
+        if capacity_reason:
+            obs.event('provider.capacity_wait',media_kind=kind,item_id=item_id,reason=capacity_reason,current=capacity_count,limit=capacity_limit)
+            media.progress(job,'provider_capacity_wait',item_id=item_id,message='正在等待生成名额')
+            return response('PROVIDER_CAPACITY')
         if recorded:
             if not recorded["task_id"]:
                 return response(recorded["error_code"] or "SUBMISSION_UNKNOWN")
@@ -112,7 +119,8 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 offset = submission.index("--wait-timeout")
                 del submission[offset:offset+2]
             submission[submission.index("--idempotency-key") + 1] = key
-            obs.event("provider.submit.start", provider="updream", media_kind=kind, item_id=item_id)
+            submission_started=monotonic()
+            obs.event("provider.submit.start",provider="updream",media_kind=kind,item_id=item_id)
             reply = record(runner(submission))
             acceptance, task_id = task_data(reply)
             if not task_id:
@@ -127,15 +135,16 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 remember(job, key, state="unknown" if unknown else "rejected",
                          error="SUBMISSION_UNKNOWN" if unknown else code)
                 obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                          status="unknown" if unknown else "rejected", error_code=code)
+                          status="unknown" if unknown else "rejected",error_code=code,duration_ms=round((monotonic()-submission_started)*1000))
                 return response("SUBMISSION_UNKNOWN") if unknown else reply
             remember(job, key, task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
             media.progress(job, "provider_accepted", item_id=item_id)
             obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                      status="accepted", provider_job_id=task_id)
+                      status="accepted",provider_job_id=task_id,duration_ms=round((monotonic()-submission_started)*1000))
         # Accepted work is polled even after cancellation because UpDream has no cancel endpoint.
         poll = ["updream", *([] if not project else ["--project", project])]
-        obs.event("provider.wait.start", provider_job_id=task_id)
+        poll_started=monotonic();attempt_age_ms=int(recorded.get('attempt_age_ms') or 0) if recorded else round((monotonic()-submission_started)*1000)
+        obs.event('provider.wait.start',provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
         collected = bool(recorded and recorded["state"] == "completed")
         reply = record(runner([*poll, "task", "get", str(task_id)]))
         data, _ = task_data(reply)
@@ -151,11 +160,11 @@ def submit_and_wait(cmd, item_id, tier, runner):
             elif not code or code in UNKNOWN:
                 code = "TASK_FAILED"
             remember(job, key, state="failed", error=code, receipt=receipt_fields(data or details))
-            obs.event("provider.wait.end", provider_job_id=task_id, status="failed", error_code=code)
+            obs.event("provider.wait.end", provider_job_id=task_id, status="failed",error_code=code,media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
             return response(code, str(task_id))
         if reply.get("ok") is not True or status not in SUCCESS:
             obs.event("provider.wait.end", provider_job_id=task_id, status="accepted",
-                      error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None))
+                      error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
             percent = task.get("progress")
             unavailable = not status or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
             media.progress(job, "provider_status_unavailable" if unavailable else "provider_waiting", item_id=item_id,
@@ -163,5 +172,5 @@ def submit_and_wait(cmd, item_id, tier, runner):
             return response("COLLECTION_FAILED" if collected else "PROVIDER_PENDING", str(task_id))
         remember(job, key, state="completed", receipt=receipt_fields(data))
         media.progress(job, "artifact_downloading", item_id=item_id)
-        obs.event("provider.wait.end", provider_job_id=task_id, status="completed")
+        obs.event("provider.wait.end",provider_job_id=task_id,status="completed",media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
         return {**reply, "data": {**acceptance, **data, "task_id": str(task_id)}}

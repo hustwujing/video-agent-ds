@@ -114,9 +114,11 @@ def watch_stop(runtime, conversation, turn):
 
 def execute(runtime, bridge, conversation, turn):
     cid, sid = conversation["id"], conversation["session_id"]
-    with obs.bind(trace_id=turn.get("trace_id") or turn["id"], conversation_id=cid, turn_id=turn["id"]):
-        obs.event("turn.start", source=turn["source"])
-        return execute_turn(runtime, bridge, conversation, turn)
+    with obs.bind(trace_id=turn.get("trace_id") or turn["id"],conversation_id=cid,turn_id=turn["id"],root_turn_id=turn.get('root_turn_id') or turn['id'],root_queued_at=turn.get('root_queued_at')):
+        obs.event('turn.start',source=turn['source'],queue_wait_ms=turn.get('queue_wait_ms'),queued_at=turn.get('queued_at'),processing_started_at=turn.get('processing_started_at'))
+        started=time.monotonic()
+        try:return execute_turn(runtime,bridge,conversation,turn)
+        finally:obs.event('turn.processing.end',processing_elapsed_ms=round((time.monotonic()-started)*1000),timing_scope='worker_execution')
 
 
 def execute_turn(runtime, bridge, conversation, turn):

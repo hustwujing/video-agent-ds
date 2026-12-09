@@ -155,21 +155,18 @@ def process(job, workspace, store, prior, check=None):
 
 def execute(job):
     with obs.bind(trace_id=job.get("trace_id") or job["id"], conversation_id=job["conversation_id"],
-                  job_id=job["id"], turn_id=job["turn_id"]):
-        obs.event("job.start", kind=job["kind"], phase=job["phase"])
+                  job_id=job["id"],turn_id=job["turn_id"],root_turn_id=job.get("root_turn_id"),root_queued_at=job.get("root_queued_at")):
+        obs.event("job.start",kind=job["kind"],phase=job["phase"],queue_wait_ms=job.get("queue_wait_ms"),processing_started_at=job.get("processing_started_at"),queued_at=job.get("queued_at"))
+        media.started(job)
         if job.get("recovering"):
             media.progress(job, "recovering")
         started = time.monotonic()
-        if job["created_at"] and not job["started_at"]:
-            with db.tx() as cur:
-                cur.execute("SELECT TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS wait_ms "
-                            "FROM media_jobs WHERE id=%s", (job["id"],))
-                obs.event("job.queue_wait", wait_ms=int(cur.fetchone()["wait_ms"]))
+        if job.get('queue_wait_ms') is not None:obs.event('job.queue_wait',queue_wait_ms=job['queue_wait_ms'])
         try:
             return execute_job(job)
         finally:
-            obs.event("job.execution_elapsed", phase=job["phase"],
-                      duration_ms=round((time.monotonic() - started) * 1000))
+            obs.event("job.execution_elapsed",phase=job["phase"],timing_scope="worker_attempt",
+                      duration_ms=round((time.monotonic()-started)*1000),queue_wait_ms=job.get("queue_wait_ms"),processing_elapsed_ms=job.get("processing_elapsed_ms"),workflow_elapsed_ms=job.get("workflow_elapsed_ms"))
 
 
 def execute_job(job):

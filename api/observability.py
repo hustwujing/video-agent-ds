@@ -23,6 +23,8 @@ class TraceMiddleware:
         headers = dict(scope.get("headers", []))
         supplied = headers.get(b"traceparent", b"").decode(errors="ignore")
         trace = supplied.split("-")[1] if re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}", supplied) else uuid4().hex
+        client_message=headers.get(b"x-client-message-id",b"").decode(errors="ignore")
+        client_message=client_message if re.fullmatch(r"[A-Za-z0-9_-]{8,80}",client_message) else None
         request = uuid4().hex
         method = scope["method"]
         status = 500
@@ -38,6 +40,9 @@ class TraceMiddleware:
         clock = perf_counter()
         incoming_logged = False
         response_started = False
+        response_complete=False
+        response_bytes=0
+        client_disconnected=False
 
         def capture_request():
             nonlocal incoming_logged
@@ -46,7 +51,9 @@ class TraceMiddleware:
                 incoming_logged = True
 
         async def receive_body():
+            nonlocal client_disconnected
             message = await receive()
+            if message["type"]=="http.disconnect":client_disconnected=True
             if inbound is not None and message["type"] == "http.request":
                 inbound.add(message.get("body", b""))
                 if not message.get("more_body"):
@@ -54,7 +61,7 @@ class TraceMiddleware:
             return message
 
         async def send_body(message):
-            nonlocal status, response_type, response_started
+            nonlocal status,response_type,response_started,response_complete,response_bytes
             if message["type"] == "http.response.start":
                 response_started = True
                 status = message["status"]
@@ -65,8 +72,11 @@ class TraceMiddleware:
             elif outbound is not None and message["type"] == "http.response.body":
                 outbound.add(message.get("body", b""))
             await send(message)
+            if message["type"]=="http.response.body":
+                response_bytes+=len(message.get("body",b""))
+                if not message.get("more_body",False):response_complete=True
 
-        with obs.bind(trace_id=trace, request_id=request):
+        with obs.bind(trace_id=trace,request_id=request,client_message_id=client_message):
             try:
                 await self.app(scope, receive_body, send_body)
             except Exception as error:
@@ -95,9 +105,11 @@ class TraceMiddleware:
                     if outbound is not None:
                         obs.capture("http.server", "output", outbound.sample(response_type),
                                     fields={"status": status, "route": route})
+                    params=scope.get('path_params') or {}
+                    identifiers={name:str(params[key])[:128] for name,key in (('conversation_id','cid'),('turn_id','tid'),('job_id','jid'),('run_id','rid'),('asset_id','asset_id'),('upload_asset_id','aid'),('material_id','ident')) if params.get(key) is not None}
                     if scope.get('xiaobai_admitted'):
                         obs.event("http.server.end", method=method, route=route, status=status,
-                                  duration_ms=round((perf_counter() - clock) * 1000))
+                                  duration_ms=round((perf_counter()-clock)*1000),timing_scope="http_response",response_complete=response_complete,response_bytes=response_bytes,client_disconnected=client_disconnected,**identifiers)
                     else:
                         self.rejected[status] = self.rejected.get(status,0)+1
                         if perf_counter()-self.rejected_at >= value('API_REJECTION_LOG_SECONDS'):

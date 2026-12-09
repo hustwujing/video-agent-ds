@@ -1,5 +1,6 @@
 """Transactional queue bounds. Internal completion turns retain reserved capacity."""
 from .runtime_config import value
+from . import telemetry as obs
 
 
 class Overloaded(Exception):
@@ -24,14 +25,18 @@ def check(cur, category, owner):
                 "JOIN conversations c ON c.id=j.conversation_id WHERE j.status IN ('queued','running') AND " + condition,
                 (owner,))
     counts = cur.fetchone()
-    if counts["personal"] >= value("QUEUE_OWNER_LIMIT"):
+    if counts["personal"]>=value("QUEUE_OWNER_LIMIT"):
+        obs.event("admission.rejected",category=category,reason="account_limit",personal_tasks=int(counts["personal"]),limit=value("QUEUE_OWNER_LIMIT"))
         raise Overloaded(True)
     max_wait = value("QUEUE_MAX_WAIT_SECONDS" if category == "dialogue" else
                      "QUEUE_" + category.upper() + "_MAX_WAIT_SECONDS")
     if (counts["total"] >= value("QUEUE_" + category.upper() + "_LIMIT") or
             (counts["oldest"] or 0) >= max_wait):
+        obs.event("admission.rejected",category=category,reason="queue_count_or_age",total=int(counts["total"]),oldest_wait_seconds=counts["oldest"],limit=value("QUEUE_"+category.upper()+"_LIMIT"))
         raise Overloaded()
     if category == "generation":
         cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown')")
-        if cur.fetchone()["n"] >= value("PROVIDER_INFLIGHT_LIMIT"):
+        pending=cur.fetchone()["n"]
+        if pending>=value("PROVIDER_INFLIGHT_LIMIT"):
+            obs.event("admission.rejected",category=category,reason="generation_inflight",current=int(pending),limit=value("PROVIDER_INFLIGHT_LIMIT"))
             raise Overloaded()

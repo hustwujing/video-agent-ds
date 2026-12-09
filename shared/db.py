@@ -96,10 +96,9 @@ def wake_after_commit(cur, turn_id):
 
 def event(cur, conversation, kind, payload, turn_id=None):
     cur.changed_conversations.add(conversation)
-    if kind in {"turn.started", "turn.progress", "job.progress"}:
-        payload = {"at": int(time.time() * 1000), **payload}
-    cur.execute("SELECT next_seq FROM conversations WHERE id=%s FOR UPDATE", (conversation,))
-    seq = cur.fetchone()["next_seq"]
+    cur.execute("SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s FOR UPDATE", (conversation,))
+    row=cur.fetchone();seq=row['next_seq']
+    payload={"at":int(row.get('event_at') or time.time()*1000),**{key:obs.context.get()[key] for key in ("root_turn_id","root_queued_at") if obs.context.get().get(key) is not None},**payload}
     cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s", (conversation,))
     cur.execute(
         "INSERT INTO conversation_events VALUES (%s,%s,%s,%s,%s)",
@@ -125,22 +124,27 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         "ON DUPLICATE KEY UPDATE id=id",
         (turn_id, conversation_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
     )
+    cur.execute("SELECT id,source,payload,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s",(conversation_id,dedupe_key))
+    turn=cur.fetchone()
+    if (turn['source'],decode(turn['payload']))!=(source,payload):raise ValueError('Input idempotency key already used')
     if changed:
         from .materials import inherit
+        from . import workflow
         if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id)
         if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id)
-        queued = {"source": source, **payload, "queued_at": int(time.time() * 1000)}
-        if source == "user" and dedupe_key.startswith("user:"):
-            queued["request_id"] = dedupe_key.removeprefix("user:")
-        event(cur, conversation_id, "turn.queued", queued, turn_id)
-        wake_after_commit(cur, turn_id)
-        obs.event("turn.enqueued", conversation_id=conversation_id, turn_id=turn_id, source=source)
-    cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",
-                (conversation_id, dedupe_key))
-    turn = cur.fetchone()
-    if (turn["source"], decode(turn["payload"])) != (source, payload):
-        raise ValueError("Input idempotency key already used")
-    return turn["id"]
+        queued_at=int(turn['queued_at']) if turn.get('queued_at') is not None else int(time.time()*1000)
+        parent=workflow.origin(cur,conversation_id,source,payload)
+        context=workflow.link(cur,conversation_id,parent) if parent else {'root_turn_id':turn_id,'root_queued_at':queued_at}
+        queued={'source':source,**payload,'queued_at':queued_at,**context}
+        if parent:queued['origin_turn_id']=parent
+        client_message_id=None
+        if source in {'user','studio'} and dedupe_key.startswith(source+':'):
+            client_message_id=dedupe_key.split(':',1)[1];queued['request_id']=client_message_id
+        event(cur,conversation_id,'turn.queued',queued,turn_id)
+        wake_after_commit(cur,turn_id)
+        obs.event('turn.enqueued',conversation_id=conversation_id,turn_id=turn_id,source=source,queued_at=queued_at,
+                  origin_turn_id=parent,client_message_id=client_message_id,**context)
+    return turn['id']
 
 
 class LeaseLost(RuntimeError):

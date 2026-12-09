@@ -10,6 +10,7 @@ import time
 from unittest.mock import patch
 
 from shared import vision
+from shared.settings import DATA
 from shared.runtime_config import value, validate
 
 
@@ -31,16 +32,17 @@ def main():
     server=ThreadingHTTPServer(('127.0.0.1',0),Gateway)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'test-only'}):
+        with tempfile.TemporaryDirectory(dir=DATA/"tmp") as temp, patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'test-only'}):
             image=Path(temp)/'preview.jpg'; image.write_bytes(b'timeout-test-fixture')
             def connection(host,timeout):
                 assert timeout==600
                 return HTTPConnection('127.0.0.1',server.server_port,timeout=timeout)
             start=time.monotonic()
             stages=[]
+            def progress(stage,**fields):stages.append(stage)
             with patch('shared.vision.HTTPSConnection',side_effect=connection):
-                assert vision.recognize(image,progress=stages.append)=='识别成功'
-            assert stages==['preparing','checking','reviewing','completed'],stages
+                assert vision.recognize(image,progress=progress)=='识别成功'
+            assert stages==['preparing','connecting','uploading','waiting_response','reviewing','completed'],stages
             elapsed=time.monotonic()-start
             assert elapsed>=26
             print('PASS: vision response after %.2fs succeeds with 600s timeout; tool bridge budget covers preprocessing and recognition' % elapsed)

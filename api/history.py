@@ -35,10 +35,10 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             cap=value('QUEUE_OWNER_LIMIT')+3
             cur.execute("SELECT id,status FROM turns WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",(cid,cap))
             active_turns=cur.fetchall();ids.update(row['id'] for row in active_turns)
-            cur.execute("SELECT id,status FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
+            cur.execute("SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
             cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
             state={'turns':active_turns,'jobs':jobs,'approvals':approvals}
-            for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
+            for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('job.started','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
                 if values:
                     marks=','.join(['%s']*len(values))
                     cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind=%s AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.{field}')) IN ({marks}) ORDER BY e.seq DESC LIMIT %s",(cid,kind,*values,cap))

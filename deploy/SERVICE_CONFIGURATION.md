@@ -97,11 +97,17 @@ MySQL 是任务、事件和检查点引用的权威数据源；Redis 不保存�
 | `XIAOBAI_GATEWAY_LOCAL` | Agent 沙箱任务必填 | 沙箱实际可访问的内部网关根地址，不等同于监听地址。 |
 | `XIAOBAI_GATEWAY_DEEPSEEK_UPSTREAM`、`..._CLAUDE_UPSTREAM`、`..._CODEX_UPSTREAM` | 对应角色启用时配置 | 各模型上游兼容接口根地址；未配置的路由返回 503。 |
 | `XIAOBAI_GATEWAY_DEEPSEEK_KEY`、`..._CLAUDE_KEY`、`..._CODEX_KEY` | 对应角色启用时配置，保密 | 各模型上游凭证；不下发给远端任务，任务使用受预算限制的短期能力令牌。 |
-| `BILIBILI_LLM_GATEWAY_API_KEY` | 图片识别需配置，保密 | 宿主机图片识别使用的网关密钥。 |
+| `BILIBILI_LLM_GATEWAY_API_KEY` | 图片识别需配置，保密 | 宿主机图片识别及可信视频验收 CLI 使用的网关密钥，导演私有环境需配置；视频 CLI 也可按下一行从私有文件读取。不传给用户脚本／远端沙箱。 |
+| `XIAOBAI_VISION_API_KEY_FILE` | `.data/vision-api-key`，0600 | 媒体服务只在启动可信视频识别 CLI 时读取该文件，把密钥放入这次调用环境；不把它扩展给其他任务或用户脚本。已设置 BILIBILI_LLM_GATEWAY_API_KEY 时优先用环境值。文件不能提交到 Git。 |
 | `XIAOBAI_VISION_HOST` | `llmapi.bilibili.co` | 图片识别网关主机名，不含协议或路径。 |
-| `XIAOBAI_VISION_MODEL` | `Doubao-Seed-2.1-pro-260628` | 图片识别模型名称。 |
+| `XIAOBAI_VISION_MODEL` | `qwen3.8-flash` | 图片／扫描文档识别模型名称，视频检查默认跟随此值。 |
 
-宿主机看图的连接／读取超时由 `XIAOBAI_VISION_TIMEOUT_SECONDS` 控制，默认 600 秒。外层导演工具和桥接由 `XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS` 控制，默认 720 秒，必须大于图片识别加文档预处理时限，避免外层提前结束请求。修改后重启导演 Worker；各同类型实例配置相同。
+| `XIAOBAI_VIDEO_REVIEW_MODEL` | 跟随 XIAOBAI_VISION_MODEL，默认 qwen3.8-flash | 视频画面检查模型；需要独立选择时覆盖，同类型 Worker 配置相同。 |
+| `XIAOBAI_VIDEO_REVIEW_ENDPOINT` | https://VISION_HOST/v1/chat/completions | 视频识别的 HTTPS 请求地址；不允许 URL 内带账号、口令或查询参数。 |
+
+图片识别总时限 VISION_TIMEOUT_SECONDS 默认 600 秒；视频识别 VIDEO_REVIEW_TIMEOUT_SECONDS 默认 120 秒。外层导演工具 DSH_TOOL_TIMEOUT_SECONDS 默认 720 秒，覆盖图片预处理与识别。VLM 已实测 qwen3.8-flash 的图片、文字及视频输入，支持流式推理和结果阶段；不查询外部排队。
+
+`BILIBILI_LLM_GATEWAY_API_KEY` 配在导演私有环境；媒体服务优先使用已有环境值，否则只对视频调用读取私有密钥文件。视频 CLI 通过明确白名单接收识别所需凭据和调度租约，临时文件仅写本用户工作区，不能读取其他用户目录。视频通道失败会明确记录错误，并以“尚需看图复核”的结果回退，不伪装成视频已验收通过。
 
 ## 程序生成的上下文
 

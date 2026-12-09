@@ -1,4 +1,4 @@
-"""VideoRead sends video to Doubao through the Bilibili gateway and checks audio with FFmpeg."""
+"""Review video with the configured VLM; check audio separately with FFmpeg."""
 
 from __future__ import annotations
 
@@ -15,16 +15,18 @@ from pathlib import Path
 from typing import Any, Callable
 
 from shared import telemetry as obs
-from shared.errors import Failure, OperationError
+from shared.errors import Failure, OperationError,from_exception
+from shared.vision import complete as vision_complete
+from shared.runtime_config import value as configured
 
 from .media_ops import probe_media
 from .orchestrator import _BINDING_HEADER, _active_take, _now_iso, audit_ref_sources, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
 
-VIDEO_MODEL = "Doubao-Seed-2.1-pro-260628"
+VIDEO_MODEL=os.getenv("XIAOBAI_VIDEO_REVIEW_MODEL",os.getenv("XIAOBAI_VISION_MODEL","qwen3.8-flash"))
 VIDEO_ENGINE = f"bilibili-gateway/{VIDEO_MODEL}"
 MAX_INLINE_VIDEO_BYTES = 12 * 1024 * 1024
-GATEWAY_ENDPOINT = os.getenv("XIAOBAI_VIDEO_REVIEW_ENDPOINT", "")
+GATEWAY_ENDPOINT=os.getenv("XIAOBAI_VIDEO_REVIEW_ENDPOINT","https://"+os.getenv("XIAOBAI_VISION_HOST","llmapi.bilibili.co")+"/v1/chat/completions")
 
 ModelInvoker = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -285,17 +287,6 @@ def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9
     }
 
 
-def _gateway_api_key() -> str:
-    key = os.environ.get("BILIBILI_LLM_GATEWAY_API_KEY", "").strip()
-    if not key:
-        result = subprocess.run(["security", "find-generic-password", "-s", "bilibili-llm-gateway", "-w"],
-                                capture_output=True, text=True, timeout=8)
-        key = result.stdout.strip() if result.returncode == 0 else ""
-    if not key:
-        raise RuntimeError("缺少 Bilibili LLM 网关凭据")
-    return key
-
-
 def _strip_json_fence(raw: str) -> str:
     txt = (raw or "").strip()
     if txt.startswith("```"):
@@ -481,22 +472,27 @@ def _inline_video_url(video: Path, work: Path, duration_sec: float) -> str:
     return "data:video/mp4;base64," + base64.b64encode(video.read_bytes()).decode("ascii")
 
 
-def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]]) -> dict[str, Any]:
+def _call_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]]) -> dict[str, Any]:
     content = [{"type": "text", "text": prompt}]
     for label, path in ref_images:
         img = _inline_image(path)
         url = f"data:{img['mime_type']};base64,{img['data']}"
         content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
     content.append({"type": "video_url", "video_url": {"url": video_url}})
-    payload = {"model": VIDEO_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 8192}
-    req = urllib.request.Request(GATEWAY_ENDPOINT, data=json.dumps(payload).encode(), headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {_gateway_api_key()}",
-    })
-    with urllib.request.urlopen(req, timeout=120) as response:
-        data = json.load(response)
-    answer = data["choices"][0]["message"]["content"]
-    if not answer:
-        raise RuntimeError("豆包未返回验收正文")
+    reported=None
+    def report(stage,**details):
+        nonlocal reported
+        job_id=os.getenv('XIAOBAI_MEDIA_JOB_ID');lease=os.getenv('XIAOBAI_MEDIA_JOB_LEASE')
+        if not job_id or not lease:return
+        phase='video_preparing' if stage in {'preparing','connecting','uploading'} else 'video_reviewing' if stage in {'responding','reviewing','completed'} else 'video_inference' if stage=='inference' else 'video_analyzing'
+        if reported==phase:return
+        reported=phase
+        from shared import media
+        labels={'video_preparing':'正在准备视频画面检查','video_analyzing':'正在查看视频内容和细节','video_inference':'推理中，正在分析视频画面','video_reviewing':'正在整理视频检查结果'}
+        media.progress({'id':job_id,'lease':lease},phase,message=labels[phase])
+    answer=vision_complete([{'role':'user','content':content}],model=VIDEO_MODEL,
+                           max_tokens=configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS'),timeout=configured('VIDEO_REVIEW_TIMEOUT_SECONDS'),
+                           progress=report,endpoint=GATEWAY_ENDPOINT)
     return _parse_json_lenient(answer)
 
 
@@ -663,7 +659,7 @@ def read_video(
                 prompt_text += "\n" + "\n".join(engine_errors) + "。请说明缺失对照的素材。"
             try:
                 video_url = _inline_video_url(video_path, tdir, tech["duration_sec"])
-                analysis = _call_doubao_video_understand(video_url, prompt_text, ref_images)
+                analysis = _call_video_understand(video_url,prompt_text,ref_images)
                 engine_used = VIDEO_ENGINE
                 analysis["audio_and_lipsync"] = {
                     "has_speech": None, "heard_transcript": "", "matches_expected_dialogue": None,
@@ -673,6 +669,7 @@ def read_video(
                     if isinstance(note, dict):
                         note["audio"] = "未听验"
             except Exception as exc:
+                obs.event("vision.video_failed",vision_model=VIDEO_MODEL,error_type=type(exc).__name__,error_code=from_exception(exc).code)
                 engine_errors.append(f"{VIDEO_ENGINE}: {exc}")
 
     # Fallback: high-res 1fps keyframe grid so vision-capable director can still inspect visually

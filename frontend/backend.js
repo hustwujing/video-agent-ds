@@ -86,6 +86,7 @@ const BackendAdapter = {
       try { return await this.json(this.conversation(cid) + "/messages", {
       method: "POST",
       body: JSON.stringify({text: message, asset_ids: uploadIds, request_id: requestId, sandbox_harness: sandboxHarness}),
+      headers:{"X-Client-Message-Id":requestId},
       signal: AbortSignal.timeout(S.browser.request_timeout_ms),
       }); } catch (error) {
         if (![429, 503].includes(error.status)) throw error;
@@ -116,9 +117,11 @@ const BackendAdapter = {
 
   async action(cid, action, args) {
     const base = this.conversation(cid);
+    const requestId=uid();
     const result = await this.json(base + "/studio-actions", {
       method: "POST",
-      body: JSON.stringify({action, args, request_id: uid()}),
+      body: JSON.stringify({action, args, request_id: requestId}),
+      headers:{"X-Client-Message-Id":requestId},
     });
     const deadline = Date.now() + S.browser.action_timeout_ms;
     while (Date.now() < deadline) {

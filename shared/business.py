@@ -3,10 +3,12 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from time import perf_counter
 
 from .settings import BUSINESS, DATA, ROOT
 from . import process, telemetry as obs
+from .runtime_config import value as configured
 from .errors import Cancelled, Failure, OPERATIONS, OperationError, provider_failure, record, safe_reason
 from .library_paths import pinned,current
 
@@ -17,6 +19,24 @@ MEDIA = {"run_generation", "edit_script", "post_assemble", "extract_qc", "media_
 def run_cli(arguments, root, **options):
     with pinned():
         return _run_cli(arguments,root,**options)
+
+
+def _forward_child_line(raw,operation):
+    if len(raw)>256*1024:return
+    line=raw.decode(errors='replace') if isinstance(raw,bytes) else raw
+    if not line.startswith("{"):
+        return
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(entry, dict) or entry.get("service") != "edit-cli":
+        return
+    if "direction" in entry:
+        obs.capture("cli.child", "output", entry, fields={"operation": operation})
+    elif isinstance(entry.get("event"), str) and entry["event"].startswith(("provider.","sandbox.","vision.")):
+        allowed={"item_id","media_kind","provider_job_id","sandbox_id","status","error_code","duration_ms","attempt_age_ms","reason","current","limit","vision_request_id","vision_model","phase","previous_phase","previous_phase_ms","phase_durations_ms","first_signal_ms","first_content_ms","response_bytes","reasoning_chars","output_chars","gateway_request_id","outcome","elapsed_ms","error_type","frames"}
+        obs.event(entry["event"],emitted_at=int(entry["ts"]*1000) if type(entry.get("ts")) in (int,float) else None,**{k:v for k,v in entry.items() if k in allowed})
 
 
 def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None):
@@ -34,11 +54,20 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         "XIAOBAI_DATA": str(DATA),
         "VIDEO_AGENT_TEMPLATES_ROOT": str(current()),
     })
-    if job and job["kind"] in {"edit_script", "run_generation"}:
+    if job and job["kind"] in {"edit_script","run_generation","video_read"}:
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
         env["XIAOBAI_MEDIA_JOB_LEASE"] = job["lease"]
+        if job['kind']=='video_read':
+            env.update({key:val for key,val in os.environ.items() if key.startswith(('XIAOBAI_VISION_','XIAOBAI_VIDEO_REVIEW_')) or key=='BILIBILI_LLM_GATEWAY_API_KEY'})
+            if not env.get('BILIBILI_LLM_GATEWAY_API_KEY'):
+                path=Path(os.getenv('XIAOBAI_VISION_API_KEY_FILE',str(DATA/'vision-api-key')))
+                if path.is_file():
+                    with path.open() as secret:credential=secret.read(8193).strip()
+                    if len(credential)>8192 or '\n' in credential:raise ValueError('Invalid private vision credential file')
+                    env['BILIBILI_LLM_GATEWAY_API_KEY']=credential
+        if obs.context.get().get('root_turn_id'):env['XIAOBAI_ROOT_TURN_ID']=obs.context.get()['root_turn_id']
         if job.get("recovery_only"):
             env["XIAOBAI_MEDIA_RECOVERY_ONLY"] = "1"
         if obs.trace_id():
@@ -52,15 +81,23 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     obs.event("cli.start", operation=operation)
     obs.capture("cli", "input", arguments, fields={"operation": operation})
     clock = perf_counter()
-    completed = None
+    completed=None;streamed_lines=0;forward_errors=0
+    def forward(line):
+        nonlocal streamed_lines,forward_errors
+        streamed_lines+=1
+        try:_forward_child_line(line,operation)
+        except Exception:forward_errors+=1  # Diagnostics cannot interrupt work.
     try:
-        completed = process.run(launch, cwd=BUSINESS, env=env, timeout=timeout, check=check)
+        completed=process.run(launch,cwd=BUSINESS,env=env,timeout=timeout,check=check,on_stderr=forward,output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
+    except process.OutputLimitExceeded as error:
+        raise OperationError(Failure('cli_output_too_large',f'{label}返回内容超过读取上限','result_validation',
+                                     '使用原任务编号核对结果，避免重复提交生成',False,'unknown')) from error
     except subprocess.TimeoutExpired as error:
         raise OperationError(Failure("cli_timeout", f"{label}执行超时", "execution",
                                      "使用排查编号确认任务状态")) from error
     finally:
         obs.event("cli.end", operation=operation, exit_code=completed.returncode if completed else None,
-                  duration_ms=round((perf_counter() - clock) * 1000))
+                  duration_ms=round((perf_counter()-clock)*1000),diagnostic_forward_errors=forward_errors)
     try:
         value = json.loads(completed.stdout)
     except (UnicodeError, ValueError):
@@ -71,20 +108,8 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         raise OperationError(Failure("cli_invalid_response", f"{label}程序未返回有效结果", "result_validation",
                                      "使用排查编号检查程序输出"))
     stderr = completed.stderr.decode(errors="replace")
-    for line in stderr.splitlines():
-        if not line.startswith("{"):
-            continue
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(entry, dict) or entry.get("service") != "edit-cli":
-            continue
-        if "direction" in entry:
-            obs.capture("cli.child", "output", entry, fields={"operation": operation})
-        elif isinstance(entry.get("event"), str) and entry["event"].startswith(("provider.", "sandbox.")):
-            allowed = {"item_id", "media_kind", "provider_job_id", "sandbox_id", "status", "error_code"}
-            obs.event(entry["event"], **{k: v for k, v in entry.items() if k in allowed})
+    if not streamed_lines:
+        for line in stderr.splitlines():_forward_child_line(line,operation)
     obs.capture("cli", "output", {"result": value, "stderr": stderr[-16384:]}, fields={"operation": operation})
     if not value["ok"]:
         error = record(value.get("error"))

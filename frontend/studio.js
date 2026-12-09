@@ -1311,6 +1311,7 @@ function renderMediaCardHtml(it) {
     ? `<small>${exec.verified_files.length} 个文件已校验</small>` : "";
   return `<article class="gate-card" ${it.jobId ? `data-job-card="${esc(it.jobId)}"` : ""}>
     <div class="card-head"><span class="eyebrow">${I("film")}${esc(it.jobStatus || "步骤产出")}</span><h2>${esc(it.title || "媒体产出")}</h2></div>
+    ${(it.queueWaitMs!=null || it.processingElapsedMs!=null) ? `<p class="micro">${it.queueWaitMs!=null?'系统排队 '+(it.queueWaitMs<1000?'不到1秒':fmtClock(it.queueWaitMs/1000)):''}${it.queueWaitMs!=null&&it.processingElapsedMs!=null?' · ':''}${it.processingElapsedMs!=null?'处理用时 '+fmtClock(it.processingElapsedMs/1000):''}</p>` : ''}
     ${it.error ? `<p role="alert">${esc(it.error)}</p>` : ""}
     ${it.note ? `<p>${esc(it.note)}</p>` : ""}
     ${it.text ? `<div class="chat-markdown">${renderMd(it.text)}</div>` : ""}
@@ -1367,7 +1368,7 @@ function renderReceiptHtml(rcp) {
 }
 
 function renderProgressCardsHtml(tab, jobs) {
-  const running = jobs.filter((job) => job.status === "running");
+  const running = jobs.filter((job) => ["queued","running"].includes(job.status));
   if (!running.length) return "";
   const cover = resolveImgSrc(tab.view?.artifacts?.find?.((a) => a.local_path || a.url), 320) || HOME_ART.gold || "";
   return running
@@ -1382,9 +1383,9 @@ function renderProgressCardsHtml(tab, jobs) {
         ${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ""}
         <div class="progress-meta-row">
           <span class="eyebrow"><i class="spin"></i>${esc(mediaLabel(job.kind))}${esc(prog)}</span>
-          <span class="progress-clock">已等待 <span data-progress-since="${esc(job.started_at || "")}">${fmtClock(elapsed)}</span></span>
+          <span class="progress-clock">${taskClock({queued_at:job.queued_at || job.started_at,processing_started_at:job.processing_started_at,queue_wait_ms:job.queue_wait_ms})}</span>
         </div>
-        <h3>${esc(job.phase || "正在处理任务")}${esc(shotsTag)}</h3>
+        <h3>${esc(job.status==='queued'?'系统排队中':job.phase || "正在处理任务")}${esc(shotsTag)}</h3>
         <p>${esc(job.latest_message || "任务已进入队列")}${job.stageAt
           ? `<small> · 本步骤 <span data-progress-since="${esc(job.stageAt)}">${fmtClock((Date.now() - job.stageAt) / 1000)}</span></small>` : ""}</p>
         ${job.generationSummary ? `<p class="micro">${esc(job.generationSummary)}</p>` : ''}
@@ -1417,6 +1418,13 @@ function startGenerationSubmission(tab, gate, message) {
   return submission;
 }
 
+function taskClock(data) {
+  const started=data.processing_started_at;
+  if(started) return `${data.queue_wait_ms!=null ? '系统排队 '+(data.queue_wait_ms<1000?'不到1秒':fmtClock(data.queue_wait_ms/1000))+' · ' : ''}已处理 <span data-progress-since="${esc(started)}">${fmtClock(Math.max(0,(Date.now()-started)/1000))}</span>`;
+  const queued=data.queued_at;
+  return queued ? `系统排队 <span data-progress-since="${esc(queued)}">${fmtClock(Math.max(0,(Date.now()-queued)/1000))}</span>` : '';
+}
+
 function renderMessageStatus(item) {
   const delivery = item.delivery;
   if (!delivery || delivery === "done") return "";
@@ -1431,8 +1439,9 @@ function renderMessageStatus(item) {
     failed: item.sendError || "发送失败",
   }[delivery];
   const elapsed = Math.max(0, Math.floor((Date.now() - item.sentAt) / 1000));
-  const clock = !settled && item.sentAt
-    ? `<span class="message-status-clock">已等待 <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>
+  const timeData={queued_at:item.queuedAt || item.sentAt,processing_started_at:item.processingStartedAt,queue_wait_ms:item.queueWaitMs};
+  const timing=delivery==='running'||delivery==='queued' ? taskClock(timeData) : `${delivery==='waiting'?'等待提交':'发送中'} <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>`;
+  const clock = !settled && item.sentAt ? `<span class="message-status-clock">${timing}
        ${delivery === "running" && item.stageAt && !item.stageDone ? `<span> · 本步骤已用 <span data-progress-since="${esc(item.stageAt)}">${fmtClock((Date.now() - item.stageAt) / 1000)}</span></span>` : ""}</span>` : "";
   const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) :
     delivery === "waiting" ? B("cancelWaiting", "取消等待", "message-retry", item.requestId) : "";
@@ -1553,7 +1562,7 @@ function renderChatStream() {
 
   if (tab.runningTurn && !hasRunningMessage) {
     const clock=tab.turnStageAt && !tab.turnStageDone ? `<small> · 本步骤已用 <span data-progress-since="${esc(tab.turnStageAt)}">${fmtClock((Date.now()-tab.turnStageAt)/1000)}</span></small>` : '';
-    liveStatuses.push(`<div class="message-status" role="status"><i class="spin" aria-hidden="true"></i><span>${esc(tab.turnStage || "正在处理你的要求")}${clock}</span></div>`);
+    liveStatuses.push(`<div class="message-status" role="status"><i class="spin" aria-hidden="true"></i><span>${esc(tab.turnStage || "正在处理你的要求")}<small> · ${taskClock({processing_started_at:tab.processingStartedAt,queue_wait_ms:tab.queueWaitMs})}</small>${clock}</span></div>`);
   }
   for (const submission of tab.generationSubmissions.values()) {
     if (!submission.finished) liveStatuses.push(renderGenerationSubmission(submission));
@@ -2277,6 +2286,7 @@ async function recentHistoryPage(tab,batch) {
     tab.runningTurn=page.state.turns.find(turn=>turn.status==='running')?.id || null;
     const jobs=new Set(page.state.jobs.map(job=>job.id));
     for(const id of tab.jobs.keys())if(!jobs.has(id))tab.jobs.delete(id);
+    for(const saved of page.state.jobs){const job=tab.jobs.get(saved.id);if(job)Object.assign(job,{status:saved.status,queued_at:saved.queued_at,processing_started_at:saved.processing_started_at,queue_wait_ms:saved.queue_wait_ms});}
     tab.pendingGates=tab.pendingGates.filter(gate=>page.state.approvals.includes(gate.id));
     tab.busy=tab.pendingTurns.size>0;
   }
@@ -2493,17 +2503,16 @@ function applyStudioEvent(tab, event, batch = null) {
         const item = tab.history.find((entry) => entry.id === event.turn_id ||
           (row.request_id && entry.requestId === row.request_id));
         if (item) {
-          Object.assign(item, {id: event.turn_id, delivery: "queued", queued: true, acknowledged: true});
+          Object.assign(item, {id: event.turn_id, delivery: "queued", queued: true, acknowledged: true,queuedAt:row.queued_at});
         } else {
           tab.history.push({kind: "user", id: event.turn_id, text: row.text, queued: true,
-                            delivery: "queued", sentAt: row.queued_at || Date.now(),
+                            delivery: "queued",queuedAt:row.queued_at,sentAt:row.queued_at || Date.now(),
                             attachments: (row.attachments || []).map(asset => attachmentView(asset, tab.id))});
         }
         if(terminal){const user=tab.history.find(item=>item.id===event.turn_id);if(user)Object.assign(user,{delivery:'done',queued:false});}
         else if(row._turn_status==='running'){const user=tab.history.find(item=>item.id===event.turn_id);if(user)Object.assign(user,{delivery:'running',queued:false,activeTurnId:event.turn_id});tab.runningTurn=event.turn_id;}
       } else {
-        const parent = row.source === "approval" ? tab.approvalOrigins.get(row.id)
-          : row.origin_turn_id || tab.jobOrigins.get(row.job_id);
+        const parent = row.origin_turn_id || (row.source==='approval' ? tab.approvalOrigins.get(row.id) : tab.jobOrigins.get(row.job_id));
         if (parent) tab.turnOrigins.set(event.turn_id, originMessageId(tab, parent));
         if (row.source === "media" && row.kind === "video_read") {
           const review = tab.completedReviews.get(row.job_id);
@@ -2521,15 +2530,16 @@ function applyStudioEvent(tab, event, batch = null) {
     case "turn.started": {
       if(terminal)break;
       tab.pendingTurns.add(event.turn_id);
+      tab.processingStartedAt=row.processing_started_at || row.at;tab.queueWaitMs=row.queue_wait_ms;
       tab.runningTurn = event.turn_id;
-      tab.turnStageAt=row.at;
+      tab.turnStageAt=row.at;tab.turnStageKey=null;
       tab.turnStageDone=false;
       const submission = tab.generationReceipts.get(event.turn_id);
       if (submission && tab.generationSubmissions.has(submission.id)) submission.message = "正在提交生成任务…";
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
       if (item && row.source !== "media") {
         Object.assign(item, {queued: false, delivery: "running", stage: "", stageAt: row.at,
-                             replied: false, activeTurnId: event.turn_id});
+                             replied:false,stageKey:null,processingStartedAt:row.processing_started_at || row.at,queueWaitMs:row.queue_wait_ms,queuedAt:row.queued_at || item.queuedAt,activeTurnId:event.turn_id});
       }
       break;
     }
@@ -2537,15 +2547,17 @@ function applyStudioEvent(tab, event, batch = null) {
       if(terminal)break;
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
       const stage = row.message || (row.stage ? progressText(row.stage) : "");
+      const phaseKey=row.file_read_id ? row.file_read_id+':'+(row.display_phase || row.phase || row.stage) : stage;
+      const phaseAt=row.display_phase_elapsed_ms!=null ? row.at-row.display_phase_elapsed_ms : row.phase_started_at || row.at;
       if (stage) {
-        if (item?.activeTurnId === event.turn_id && item.stage !== stage) {
-          item.stage = stage;
-          item.stageAt = row.at;
+        if (item?.activeTurnId === event.turn_id && item.stageKey !== phaseKey) {
+          item.stageKey=phaseKey;item.stage = stage;
+          item.stageAt = phaseAt;
         }
         if (item?.activeTurnId === event.turn_id) item.stageDone=row.stage_status==='completed' || row.stage_status==='failed';
         if (tab.runningTurn === event.turn_id) {
-          if (tab.turnStage!==stage) tab.turnStageAt=row.at;
-          tab.turnStage=stage;
+          if (tab.turnStageKey!==phaseKey) tab.turnStageAt=phaseAt;
+          tab.turnStageKey=phaseKey;tab.turnStage=stage;
           tab.turnStageDone=row.stage_status==='completed' || row.stage_status==='failed';
         }
       }
@@ -2564,7 +2576,7 @@ function applyStudioEvent(tab, event, batch = null) {
         submission.message = event.kind === "turn.completed" ? "尚未创建生成任务" : "生成任务未能提交";
       }
       if (tab.runningTurn === event.turn_id) tab.runningTurn = null;
-      if (!tab.runningTurn) { tab.turnStage=null; tab.turnStageAt=null; tab.turnStageDone=false; }
+      if (!tab.runningTurn) { tab.turnStage=null; tab.turnStageAt=null; tab.turnStageKey=null; tab.turnStageDone=false; }
       if (tab.stoppingTurn === event.turn_id) tab.stoppingTurn = null;
       const origin = originMessageId(tab, event.turn_id);
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === origin);
@@ -2640,11 +2652,15 @@ function applyStudioEvent(tab, event, batch = null) {
       const submission = row.kind === "run_generation" && tab.generationReceipts.get(event.turn_id);
       if (submission) tab.generationSubmissions.delete(submission.id);
       tab.jobOrigins.set(row.job_id, originMessageId(tab, event.turn_id));
-      tab.jobs.set(row.job_id, {job_id: row.job_id, status: "running", phase: submission?.title === "生成参考图"
+      tab.jobs.set(row.job_id, {job_id: row.job_id, status: "queued",queued_at:row.queued_at, phase: submission?.title === "生成参考图"
                                 ? submission.title : row.title || mediaLabel(row.kind),
                                 displayAnchor: submission?.receiptId,
                                 kind: row.kind, harness: row.harness, latest_message: "任务已进入队列", turnId: event.turn_id,
                                 started_at: row.queued_at || Date.now()});
+      break;
+    }
+    case "job.started": {
+      const job=tab.jobs.get(row.job_id);if(job)Object.assign(job,{status:'running',queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms,latest_message:'已接手，正在准备处理'});
       break;
     }
     case "job.cancel_requested": {
@@ -2682,13 +2698,15 @@ function applyStudioEvent(tab, event, batch = null) {
     case "job.progress": {
       const job = tab.jobs.get(row.job_id);
       if (job && !job.cancelling) {
+        job.status='running';
+        if(row.processing_started_at)Object.assign(job,{queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms});
         if (job.pendingRevision && (row.revision ?? -1) < job.pendingRevision) break;
         if (row.revision === job.pendingRevision) job.pendingRevision = null;
         if (["provider_waiting", "provider_status_unavailable"].includes(job.stage) &&
-            ["workspace_preparing", "processing_inputs", "publishing"].includes(row.stage)) break;
-        const phase=row.stage.startsWith('provider_') ? 'generating' : row.stage;
+            ["workspace_preparing", "processing_inputs"].includes(row.stage)) break;
+        const phase=row.display_phase || (row.stage==='provider_capacity_wait' ? 'waiting_capacity' : row.stage.startsWith('provider_') ? 'generating' : row.stage);
         job.phaseTimes ||= {};
-        if (!(phase in job.phaseTimes)) job.phaseTimes[phase]=row.at;
+        if (!(phase in job.phaseTimes)) job.phaseTimes[phase]=row.phase_started_at || row.at;
         if (job.progressPhase!==phase) job.stageAt=job.phaseTimes[phase];
         job.progressPhase=phase;
         job.stage = row.stage;
@@ -2726,7 +2744,7 @@ function applyStudioEvent(tab, event, batch = null) {
         const trial = row.kind === "run_generation" && row.result?.phase === "smoke";
         const status = failure ? "任务失败" : event.kind === "job.cancelled" ? "已取消" : "已完成";
         tab.history.push({kind: "media", id, jobId: row.job_id,
-                          jobStatus: status,
+                          jobStatus:status,queueWaitMs:row.queue_wait_ms,processingElapsedMs:row.processing_elapsed_ms,rootTurnId:row.root_turn_id,
                           title: trial ? "试拍结果" : row.result?.title || liveJob?.phase || mediaLabel(row.kind), items,
                           text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure, note: event.kind === "job.cancelled" ? row.result?.message : null,
                           report: row.result?.execution_report, execution: row.result?.execution});
@@ -2803,6 +2821,7 @@ function progressText(stage) {
     edit_checking: "正在检查处理结果",
     sandbox_collecting: "正在检查和整理交付文件",
     provider_accepted: "已开始生成，正在等待画面",
+    provider_capacity_wait:"正在等待生成名额",
     provider_waiting: "正在生成画面",
     provider_status_unavailable: "暂时没能查到最新进展，正在继续确认",
     artifact_downloading: "正在准备可预览的结果",

@@ -2,6 +2,15 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+VISION_STREAM_ENABLED|图片与视频识别是否请求流式返回，默认 1；根据实际推理／结果片段切换阶段。0 时仅显示识别处理中直到完整结果返回；不把等待响应称为系统排队，不采集或推断外部队列。
+VISION_MAX_OUTPUT_TOKENS|单次图片识别的输出额度，默认 2048 token；部分模型把推理消耗也算入该额度。达到上限且结果未完成会明确失败，不自动重复调用，也不把残缺答案当成功。
+VISION_MAX_RESPONSE_BYTES|单次 VLM 响应流累计字节上限，默认 2 MiB；包括协议元信息与推理片段，逐块计数，推理内容仅统计长度不保存。也约束非流式返回，避免异常上游无限占内存。
+VISION_MAX_EVENT_BYTES|单条 VLM 流式事件／未结束行的字节上限，默认 64 KiB；防止单行无限增长。
+VISION_PROGRESS_LOG_SECONDS|持续识别时的日志采样间隔秒数，默认 30；阶段切换立即记录，重复片段只周期打印统计；不为每个 token 查库或写进度。
+VISION_REVIEW_BATCH_LIMIT|首次 read_file 可声明的图片清单最大数量，默认 16；每项需属于本对话且为图片，同内容别名不重复计数。总数已验证才显示第几／共几张，未知时仅显示本轮读取序号。每张仍独立调用，不合并成超长工具请求。
+VIDEO_REVIEW_TIMEOUT_SECONDS|视频画面识别的单次请求总时限秒数，默认 120；不含前面的 FFmpeg 技术检查和视频压缩。流式持续输出也受总时限控制；图片仍用 VISION_TIMEOUT_SECONDS。
+VIDEO_REVIEW_MAX_OUTPUT_TOKENS|视频检查结构化报告的输出额度，默认 8192 token；可能包含模型推理用量，与单图默认 2048 分开配置。响应仍受 VISION_MAX_RESPONSE_BYTES 的内存预算限制。
+CLI_MAX_OUTPUT_BYTES|可信任务 CLI 子进程 stdout 与 stderr 合计捕获上限，默认 16 MiB；日志边运行边转发，JSON 结果仍保留到完整解析。超限终止本次子进程并标明结果未完整读取，要求按原任务编号核对，避免盲目重复生成。
 LIBRARY_TOTAL_CACHE_MAX_BYTES|本机素材缓存父目录的合计构建预算，默认 200 GiB；包含全部进程的独立目录及因任务引用仍保留的已退出进程目录，防止反复部署使这些副本无预算累积。超限拒绝新构建，绝不删在用版本；不共享素材内容。它是并发前的空间预检查，不是原子文件系统配额，多个同时开始的构建可能短暂超出一个批次。
 BROWSER_BOOTSTRAP_RETRY_MS|页面首次初始化遇 429／503 或网络错误时的退避基准毫秒数，默认 30000；已有成功读取的公共配置会缓存，重试不重复获取。保留首页输入，后台或离线暂停，不重复注册界面事件。首次配置本身不可读时使用代码默认值。
 BROWSER_BOOTSTRAP_RETRY_MAX_MS|首次进入连续失败时的最大退避基准毫秒数，默认 120000，随后加 0–100% 随机抖动；实际等待不短于服务端 Retry-After。
@@ -136,7 +145,7 @@ CLUSTER_INGRESS_BURST|兼容旧配置保留；Nginx 限流已回退，不再生�
 INGRESS_IP_RPS|兼容旧配置保留；Nginx 的单 IP 写入限流已回退，不再生效；API 通过分类速率及 MySQL 账号任务额度保护提交。
 ADMISSION_CACHE_SECONDS|可选 Nginx 缓存旧等待客户端的 API 内存可用提示的秒数；提示不查 MySQL 或 Redis，不保证提交成功。新客户端直接重试受保护的提交接口，不查询此提示。
 SANDBOX_CAPACITY|集群 Agent/脚本剪辑沙箱占用上限；运行和尚未完成清理的占用均计入。
-VISION_TIMEOUT_SECONDS|宿主机图片识别接口的连接／读取等待秒数，默认 600 秒；用于 read_file 图片验收，不改变生图或视频生成任务时限。
+VISION_TIMEOUT_SECONDS|宿主机单次图片识别请求总时限秒数，默认 600；连接、上传、流式读取共用此预算，持续心跳不能无限延长。外层工具还须覆盖预处理和回传；不改变生图、生视频任务时限。
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
 SANDBOX_ALLOCATION_GRACE_SECONDS|沙箱分配状态不确定时，额外等待核对的秒数。

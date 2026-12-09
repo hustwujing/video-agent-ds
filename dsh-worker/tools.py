@@ -2,10 +2,12 @@ import codecs
 import json
 import re
 import tempfile
+from time import monotonic,time
 from threading import Lock
 from pathlib import Path
 
-from shared import db, edit_runtime, sandbox_agents, turns
+from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
+from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError
 from shared.documents import DOCUMENT_TYPES, parse
@@ -70,8 +72,9 @@ SCHEMAS = [
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
     schema("asset_list", "列出本对话原始上传、编辑产物及下载地址。", {}),
-    schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。",
-           {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER}),
+    schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
+           {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER,
+            "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
     schema("edit_context", "读取远程剪辑素材元数据、已验证的沙箱能力和 edit_kit 约定。", RUN),
@@ -109,7 +112,7 @@ def validate(name, args):
             raise ValueError(f"{key} 类型无效")
         if "enum" in definition and value not in definition["enum"]:
             raise ValueError(f"{key} 选项无效")
-        if expected == "array" and "items" in definition and any(type(item) is not str for item in value):
+        if expected == "array" and "items" in definition and any(type(item) is not types[definition["items"].get("type","string")] for item in value):
             raise ValueError(f"{key} 元素类型无效")
 
 
@@ -120,6 +123,8 @@ class Tools:
         self.lease = conversation["lease"]
         self.turn = turn["id"]
         self.trace_id = turn.get("trace_id") or self.turn
+        self.root_turn_id=turn.get("root_turn_id") or self.turn
+        self.root_queued_at=turn.get("root_queued_at")
         self.root = root
         self.store = store or ObjectStore()
         self.manifest = None
@@ -129,6 +134,8 @@ class Tools:
         self.background_job = None
         self.request = {}
         self.documents = {}
+        self.image_read_count = 0
+        self.image_batch = None
 
     def cli(self, command, root):
         return run_cli(command, root, check=self.check)
@@ -176,6 +183,20 @@ class Tools:
             current = db.fence(cur, self.cid, self.lease)
             if name == "read_file":
                 source = self.resolve_text_file(cur, current, args)
+                if 'image_batch' in args:
+                    entries=args['image_batch']
+                    if not isinstance(entries,list) or not 1<=len(entries)<=configured('VISION_REVIEW_BATCH_LIMIT'):
+                        raise ValueError('图片清单数量无效或超过识别分组上限')
+                    refs=[]
+                    for entry in entries:
+                        if not isinstance(entry,dict) or set(entry)-{'asset_id','path'} or any(not isinstance(value,str) for value in entry.values()):raise ValueError('图片清单只能包含附件 ID 或工作区路径')
+                        _,media_type,ref=self.resolve_text_file(cur,current,entry)
+                        if not media_type.startswith('image/'):raise ValueError('图片清单中包含非图片文件')
+                        identity=ref.get('object_id') or ref['sha256']
+                        if identity not in refs:refs.append(identity)
+                    self.declare_image_batch(refs)
+                if source[1].startswith('image/') and self.image_batch and (source[2].get('object_id') or source[2]['sha256']) not in self.image_batch['refs']:
+                    self.image_batch=None
             if name in TOOL_STAGES:
                 db.event(cur, self.cid, "turn.progress", {"status": "working", "message": TOOL_STAGES[name]}, self.turn)
                 self.progress_stage = None
@@ -249,23 +270,60 @@ class Tools:
             raise ValueError("当前对话工作区没有该文件")
         return key, file_info(key, ref)["media_type"], ref
 
+    def declare_image_batch(self,refs):
+        refs=tuple(refs)
+        if not self.image_batch or self.image_batch['refs']!=refs or len(self.image_batch['completed'])==len(refs):
+            self.image_batch={'id':db.ident(),'refs':refs,'order':[],'completed':set()}
+
+    def image_position(self,ref):
+        identity=ref.get('object_id') or ref['sha256']
+        self.image_read_count+=1
+        batch=self.image_batch
+        if batch and len(batch['completed'])==len(batch['refs']):self.image_batch=None;batch=None
+        if batch and identity in batch['refs']:
+            if identity not in batch['order']:batch['order'].append(identity)
+            return {'image_index':batch['order'].index(identity)+1,'image_total':len(batch['refs']),
+                    'image_batch_id':batch['id'],'images_completed':len(batch['completed'])}
+        return {'image_index':self.image_read_count,'image_total':None,'image_batch_id':None}
+
     def read_attachment(self, name, media_type, ref, offset, question=None, page=None):
         kind = Path(name).suffix.lower()
         image = media_type.startswith("image/")
-        matched=re.search(r'(?:vread|qc_sheet)_shot_(\d+)',name)
-        subject=(('第'+str(int(matched.group(1)))+'镜画面') if matched else '图片') if image else '文档'
-        def progress(stage):
-            labels={'opening':'正在打开'+subject, 'preparing':'正在准备'+subject+'检查',
-                    'checking':'正在检查'+subject+'中的角色和细节', 'reviewing':'正在整理'+subject+'检查结果',
-                    'completed':subject+'检查完成', 'failed':'暂时没能完成'+subject+'检查'}
-            if image and not matched: labels['checking']='正在查看图片内容和细节'
+        shots=re.findall(r'shot_(\d+)',name) if re.search(r'(?:vread|qc_sheet)_shot_',name) else []
+        if shots:
+            subject='第'+'、'.join(str(int(number)) for number in dict.fromkeys(shots))+'镜画面'
+        elif re.search(r'ref_img_(\d+)',name):subject='参考图'+str(int(re.search(r'ref_img_(\d+)',name).group(1)))
+        else:subject='图片' if image else '文档'
+        read_id=db.ident();started=monotonic();last_phase=None;phase_start=started;ui_phase=None;ui_start=started
+        position=self.image_position(ref) if image else {}
+        prefix=('第'+str(position['image_index'])+('/'+str(position['image_total']) if position.get('image_total') else '')+'张 · ') if image else ''
+        def progress(stage,**details):
+            nonlocal last_phase,phase_start,ui_phase,ui_start
+            if last_phase==stage:return
+            if stage=='completed' and image and self.image_batch and self.image_batch['id']==position.get('image_batch_id'):
+                self.image_batch['completed'].add(ref.get('object_id') or ref['sha256']);position['images_completed']=len(self.image_batch['completed'])
+            now=monotonic();previous=last_phase;previous_ms=round((now-phase_start)*1000)
+            phase_start=now;last_phase=stage
+            labels={'opening':'正在打开'+subject,'preparing':'正在准备'+subject+'检查',
+                    'connecting':'正在准备'+subject+'检查','uploading':'正在准备'+subject+'检查',
+                    'waiting_response':'正在识别'+subject+'，等待结果',
+                    'inference':'推理中，正在分析'+subject+'的内容和细节',
+                    'responding':'正在整理'+subject+'识别结果','checking':'正在检查'+subject+'中的角色和细节',
+                    'reviewing':'正在整理'+subject+'检查结果','completed':subject+'检查完成',
+                    'failed':'暂时没能完成'+subject+'检查'}
             if not image:
-                labels.update(preparing='正在整理文档内容',checking='正在查看文档中的画面',
-                              reviewing='正在整理文档识别结果',completed='文档内容已读取',failed='暂时没能完成文档读取')
+                labels.update(preparing='正在整理文档内容',reviewing='正在整理文档识别结果',completed='文档内容已读取',failed='暂时没能完成文档读取')
+            display_phase='preparing' if stage in {'opening','preparing','connecting','uploading'} else 'reviewing' if stage in {'responding','reviewing'} else stage
+            if ui_phase!=display_phase:ui_phase=display_phase;ui_start=now
+            payload={**details,**position,'display_phase':display_phase,'display_phase_elapsed_ms':round((now-ui_start)*1000),'file_read_id':read_id,'file_name':name,'image_label':subject,
+                     'status':'working','phase':stage,'stage':('image_' if image else 'document_')+stage,
+                     'message':prefix+labels[stage],
+                     'elapsed_ms':round((now-started)*1000),'phase_started_at':details.get('phase_started_at',int(time()*1000)),
+                     'stage_status':'completed' if stage=='completed' else 'failed' if stage=='failed' else 'running'}
+            obs.event('file.read.phase',object_sha256=ref.get('sha256'),previous_phase=previous,previous_phase_ms=previous_ms,**payload)
             with db.tx() as cur:
                 turns.assert_running(cur,self.cid,self.turn,self.lease)
-                db.event(cur,self.cid,'turn.progress',{'status':'working','stage':('image_' if image else 'document_')+stage,
-                          'message':labels[stage],'stage_status':'completed' if stage=='completed' else 'failed' if stage=='failed' else 'running'},self.turn)
+                db.event(cur,self.cid,'turn.progress',payload,self.turn)
         if page is not None and (kind != ".pdf" or not 1 <= page <= 100000):
             raise ValueError("页码必须为 PDF 的有效正整数")
         if kind in DOCUMENT_TYPES or image:
@@ -285,7 +343,10 @@ class Tools:
                     parsed = parse(source, "image" if image else kind, page=page, check=self.check)
                     if image:
                         try:
-                            content=recognize(parsed,question,progress=progress)
+                            with obs.bind(file_read_id=read_id,image_label=subject,object_sha256=ref.get('sha256'),**position):
+                                content=recognize(parsed,question,progress=progress,request_id=read_id)
+                            if self.image_batch and (ref.get('object_id') or ref['sha256']) in self.image_batch['refs']:
+                                self.image_batch['completed'].add(ref.get('object_id') or ref['sha256'])
                         except OperationError:
                             progress('failed')
                             raise
@@ -295,7 +356,7 @@ class Tools:
                             has_text = any(chunk.strip() for chunk in iter(lambda: stream.read(READ_BYTES), b""))
                         if not has_text:
                             preview = parse(source, "pdf-image", page=page or 1, check=self.check)
-                            return {"name": name, "content": recognize(preview, question,progress=progress), "kind": "scanned_pdf_page",
+                            return {"name": name, "content": recognize(preview, question,progress=progress,request_id=read_id), "kind": "scanned_pdf_page",
                                     "page": page or 1, "size_bytes": ref["size"], "next_offset": None}
                     output = self.root.parent / (identity + kind + "-" + str(page or 0) + ".txt")
                     parsed.replace(output)

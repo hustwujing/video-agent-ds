@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 import logging
+import re
 import socket
 import socketserver
 import sys
@@ -47,7 +48,7 @@ class Handler(socketserver.StreamRequestHandler):
                         current = self.server.routes.get(sid) if sid else self.server.active
                     if current is not tools:
                         raise ValueError("当前会话工具已经结束")
-                    with obs.bind(trace_id=tools.trace_id, conversation_id=tools.cid, turn_id=tools.turn):
+                    with obs.bind(trace_id=tools.trace_id, conversation_id=tools.cid, turn_id=tools.turn,root_turn_id=tools.root_turn_id,root_queued_at=tools.root_queued_at):
                         value = call_tool(tools, params)
             except Exception as exc:
                 failure = from_exception(exc)
@@ -81,14 +82,17 @@ def call_tool(tools, params):
 
     name = params["name"]
     clock = perf_counter()
-    obs.event("mcp.start", operation=name)
+    arguments=params.get('arguments') or {}
+    if not isinstance(arguments,dict):arguments={}
+    selectors={f'target_{key}':value for key,value in arguments.items() if key in {'job_id','run_id','approval_id','asset_id'} and isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}',value)}
+    obs.event("mcp.start",operation=name,**selectors)
     obs.capture("mcp", "input", params, fields={"operation": name})
     try:
         value = tools.call(name, params.get("arguments", {}))
     except Exception as error:
         failure = from_exception(error)
         obs.capture("mcp", "output", {"detail": str(error), "error": failure.public()})
-        obs.event("mcp.end", operation=name, error_code=failure.code, error_phase=failure.phase,
+        obs.event("mcp.end",operation=name,error_code=failure.code,error_phase=failure.phase,**selectors,
                   error_type=type(error).__name__, error_site=exception_site(error),
                   duration_ms=round((perf_counter() - clock) * 1000))
         # Freeze the reference before leaving the worker's trace context.
@@ -107,7 +111,7 @@ def call_tool(tools, params):
                     fields={"operation": name})
     else:
         obs.capture("mcp", "output", value, fields={"operation": name})
-    obs.event("mcp.end", operation=name, duration_ms=round((perf_counter() - clock) * 1000))
+    obs.event("mcp.end",operation=name,duration_ms=round((perf_counter()-clock)*1000),**selectors)
     return value
 
 
