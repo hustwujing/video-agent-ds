@@ -1,4 +1,4 @@
-"""Validate real Nginx SSE lifetime limits against a disposable local upstream."""
+"""Nginx rollback leaves SSE/ordinary traffic forwarded; API owns admission."""
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -60,9 +60,7 @@ def main():
                 one=client.stream('GET',base+'api/conversations/one/events')
                 assert streams.enter_context(one).status_code==200
                 assert streams.enter_context(client.stream('GET',base+'api/conversations/two/events')).status_code==200
-                rejected=client.get(base+'api/conversations/three/events')
-                assert rejected.status_code==503,rejected.status_code
-                assert int(rejected.headers['Retry-After'])==45
+                assert streams.enter_context(client.stream('GET',base+'api/conversations/three/events')).status_code==200
                 assert client.get(base+'healthz').status_code==200
                 assert client.post(base+'api/conversations/one/turns/task/cancel').status_code==200
                 one.__exit__(None,None,None)
@@ -75,7 +73,7 @@ def main():
                     candidate.__exit__(None,None,None)
                     time.sleep(.05)
                 else: raise AssertionError('Nginx did not release the disconnected SSE slot')
-            print('PASS: real Nginx rejects third SSE, preserves ordinary/cancel endpoints and releases disconnected slots')
+            print('PASS: rolled-back Nginx forwards three SSE streams and ordinary/cancel requests without local admission rules')
     finally:
         if process:
             process.terminate()

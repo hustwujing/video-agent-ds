@@ -8,7 +8,7 @@ import os
 GROUPS = {
     "Deployment": (
         ("API_INSTANCE_COUNT", 1, 1, 1024, "API processes in the cluster"),
-        ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Nginx ingress instances in the cluster"),
+        ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Legacy ingress deployment count; API admission uses API_INSTANCE_COUNT"),
         ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
         ("EDIT_WORKER_COUNT", 2, 0, 64, "Editing worker processes"),
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
@@ -20,8 +20,8 @@ GROUPS = {
         ("SSE_LEASE_SECONDS", 45, 3, 300, "SSE connection lease lifetime"),
         ("SSE_RENEW_SECONDS", 10, 1, 60, "SSE connection lease renewal interval"),
         ("SSE_RETRY_SECONDS", 30, 5, 300, "Retry-After for SSE admission rejection"),
-        ("CLUSTER_SSE_CONNECT_RPS", 10, 1, 10000, "SSE handshake requests per second across ingress instances"),
-        ("SSE_CONNECT_IP_RPS", 2, 1, 100, "SSE handshake requests per IP per ingress"),
+        ("CLUSTER_SSE_CONNECT_RPS", 10, 1, 10000, "Cluster SSE handshake RPS, divided across API processes"),
+        ("SSE_CONNECT_IP_RPS", 2, 1, 100, "Legacy ingress per-IP SSE setting; no longer enforced"),
         ("BROWSER_SSE_RETRY_MS", 30000, 1000, 300000, "SSE reconnect backoff base milliseconds"),
         ("BROWSER_SSE_RETRY_MAX_MS", 120000, 1000, 600000, "Maximum SSE reconnect backoff before jitter"),
         ("BROWSER_SSE_RECONNECT_MS", 1000, 500, 10000, "Normal SSE rotation reconnect delay before jitter"),
@@ -30,8 +30,10 @@ GROUPS = {
         ("LIVE_CACHE_LOCK_SECONDS", 15, 1, 120, "Distributed activity snapshot lock lifetime"),
         ("BROWSER_QUEUE_POLL_MS", 15000, 1000, 120000, "Queued conversation activity check interval"),
         ("BROWSER_IDLE_POLL_MS", 60000, 5000, 300000, "Idle conversation activity check interval"),
-        ("CLUSTER_API_REQUEST_LIMIT", 64, 1, 10000, "API requests in progress across the cluster"),
+        ("CLUSTER_API_REQUEST_LIMIT", 0, 0, 10000, "API cluster request budget; 0 derives from submit RPS times target seconds plus reserved slots"),
         ("CLUSTER_API_RESERVED_REQUESTS", 16, 0, 10000, "API slots reserved for accepted task operations"),
+        ("API_TARGET_SECONDS", 2., .05, 60., "Tolerated request duration used to derive concurrency; not an execution timeout"),
+        ("CLUSTER_API_RATE_BURST", 0, 0, 100000, "Extra immediate requests per API rate class across the cluster; 0 smooths requests"),
         ("MAX_INPUT_FILES", 8, 1, 100, "Attachments per message or edit request"),
         ("MAX_UPLOAD_BYTES", 1024**3, 1, 5 * 1024**3, "Bytes per uploaded file"),
         ("MAX_MESSAGE_CHARS", 24000, 1, 100000, "Characters per user message"),
@@ -85,13 +87,13 @@ GROUPS = {
         ("SANDBOX_CLEANUP_POLL_SECONDS", 1, 1, 120, "Cleanup queue poll interval"),
         ("SANDBOX_CLEANUP_RETRY_SECONDS", 30, 1, 600, "Sandbox deletion retry interval"),
     ),
-    "Ingress": (
-        ("CLUSTER_ENTRY_RPS", 20, 1, 100000, "Cluster homepage requests per second"),
-        ("CLUSTER_LOGIN_RPS", 10, 1, 100000, "Cluster login requests per second"),
-        ("CLUSTER_REGISTER_RPS", 2, 1, 100000, "Cluster registration requests per second"),
-        ("CLUSTER_SUBMIT_RPS", 10, 1, 100000, "Cluster task submission requests per second"),
-        ("CLUSTER_INGRESS_BURST", 20, 1, 100000, "Cluster burst allowance per route class"),
-        ("INGRESS_IP_RPS", 2, 1, 1000, "Write requests per source IP on an ingress"),
+    "API rates and legacy ingress": (
+        ("CLUSTER_ENTRY_RPS", 20, 1, 100000, "Legacy homepage ingress rate; no longer enforced"),
+        ("CLUSTER_LOGIN_RPS", 10, 1, 100000, "Cluster login RPS, divided across API processes"),
+        ("CLUSTER_REGISTER_RPS", 2, 1, 100000, "Cluster registration RPS, divided across API processes"),
+        ("CLUSTER_SUBMIT_RPS", 10, 1, 100000, "Cluster task submission RPS, divided across API processes"),
+        ("CLUSTER_INGRESS_BURST", 20, 1, 100000, "Legacy Nginx burst setting; no longer enforced"),
+        ("INGRESS_IP_RPS", 2, 1, 1000, "Legacy ingress per-IP write rate; no longer enforced"),
         ("ADMISSION_CACHE_SECONDS", 5, 1, 60, "Public capacity cache lifetime"),
     ),
     "Sandbox and model gateway": (
@@ -185,13 +187,22 @@ def media_slots(role):
         "CLUSTER_MEDIA_ADMISSION_SLOTS", "CLUSTER_MEDIA_POLL_SLOTS"))
 
 
+def api_capacity():
+    total = value('CLUSTER_API_REQUEST_LIMIT')
+    if not total:
+        total = math.ceil(value('CLUSTER_SUBMIT_RPS') * value('API_TARGET_SECONDS')) + value('CLUSTER_API_RESERVED_REQUESTS')
+    return share(total, value('API_INSTANCE_COUNT'))
+
+
 def validate():
     for name in OPTIONS:
         value(name)
     lease_settings("media_jobs")
     lease_settings("conversations")
-    if value("CLUSTER_API_RESERVED_REQUESTS") > value("CLUSTER_API_REQUEST_LIMIT"):
-        raise ValueError("Reserved API capacity must not exceed cluster request capacity")
+    if value("CLUSTER_API_REQUEST_LIMIT") and value("CLUSTER_API_RESERVED_REQUESTS") >= value("CLUSTER_API_REQUEST_LIMIT"):
+        raise ValueError("Reserved API capacity must be smaller than cluster request capacity")
+    if api_capacity() <= allocation('CLUSTER_API_RESERVED_REQUESTS', 'API_INSTANCE_COUNT'):
+        raise ValueError('API budget must provide at least one ordinary slot per process')
     if value('DSH_WORKER_COUNT') > value('CLUSTER_DSH_HARNESS_COUNT'):
         raise ValueError('Cluster Harness count must be at least the director worker deployment count')
     if value('SSE_RENEW_SECONDS')*2>=value('SSE_LEASE_SECONDS'):
@@ -200,8 +211,8 @@ def validate():
         raise ValueError('SSE retry maximum must cover its base interval')
     if value('BROWSER_SSE_RETRY_MS')<value('SSE_RETRY_SECONDS')*1000:
         raise ValueError('Browser SSE backoff must cover server Retry-After')
-    if value('CLUSTER_SSE_CONNECTION_LIMIT')<max(value('API_INSTANCE_COUNT'),value('INGRESS_INSTANCE_COUNT')):
-        raise ValueError('SSE connection budget must cover API and ingress deployment counts')
+    if value('CLUSTER_SSE_CONNECTION_LIMIT')<value('API_INSTANCE_COUNT'):
+        raise ValueError('SSE connection budget must cover API process count')
     if value('DSH_TOOL_TIMEOUT_SECONDS')<=value('VISION_TIMEOUT_SECONDS')+value('DOCUMENT_TIMEOUT_SECONDS'):
         raise ValueError('Director tool timeout must cover document preprocessing and vision timeout')
 

@@ -9,13 +9,13 @@ from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
-from api.main import app
+from api.main import app, request_gate
 from scripts.publish_frontend import publish
 from scripts.render_ingress import render
 
 
 def main():
-    with TestClient(app) as client, patch('api.main.api_inflight',1000000):
+    with TestClient(app) as client, patch.object(request_gate,'inflight',1000000):
         for asset in ('','studio.css','studio.js','backend.js','login.html','login.js','vendor/markdown-it.min.js'):
             assert client.get('/'+asset).status_code==200,asset
         assert client.get('/api/conversations').status_code==503

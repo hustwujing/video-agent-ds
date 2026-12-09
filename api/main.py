@@ -30,16 +30,14 @@ from shared.documents import parse
 from shared.errors import Failure
 from shared.objects import ObjectStore, UPLOAD_URL_TTL, boss_public_origin
 from shared.runtime_config import validate, value as configured, allocation
+from shared.api_gate import Gate
 from shared.settings import DATA, MAX_INPUT_FILES, ROOT
 
 validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 WEB = ROOT / "frontend"
 MAX_UPLOAD = configured("MAX_UPLOAD_BYTES")
-API_CAPACITY = allocation("CLUSTER_API_REQUEST_LIMIT", "API_INSTANCE_COUNT")
-API_RESERVED = allocation("CLUSTER_API_RESERVED_REQUESTS", "API_INSTANCE_COUNT")
-api_inflight = 0
-api_ordinary = 0
+request_gate = Gate()
 sse_limiter = SSELimiter()
 
 
@@ -74,24 +72,19 @@ class SSEStream(StreamingResponse):
 
 @app.middleware("http")
 async def request_capacity(request, call_next):
-    global api_inflight, api_ordinary
     path = request.url.path
     # Frontend files must remain available while API requests are overloaded.
     # /healthz performs SQL and therefore retains the ordinary request budget.
     if not path.startswith('/api/') and path != '/healthz':
         return await call_next(request)
-    priority = ("/cancel" in path or "/turns/" in path or "/events" in path
-                or (request.method in {"GET", "HEAD"} and any(part in path for part in ("/assets/", "/files", "/runs/"))))
-    if api_inflight >= API_CAPACITY or (not priority and api_ordinary >= API_CAPACITY - API_RESERVED):
+    accepted, retry = request_gate.acquire(request.method, path)
+    if not accepted:
         return JSONResponse({"detail": "访问较多，请稍后重试", "waiting": True}, status_code=503,
-                            headers={"Retry-After": str(configured("QUEUE_RETRY_SECONDS"))})
-    api_inflight += 1
-    api_ordinary += int(not priority)
+                            headers={"Retry-After": str(retry)})
     try:
         return await call_next(request)
     finally:
-        api_inflight -= 1
-        api_ordinary -= int(not priority)
+        request_gate.release(request.method, path)
 
 
 class Credentials(BaseModel):
@@ -195,6 +188,10 @@ def health():
 def limits():
     return {"max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
             "capacity": {"api_instances": configured("API_INSTANCE_COUNT"),
+                         "local_api_request_limit": request_gate.capacity,
+                         "local_api_ordinary_limit": request_gate.ordinary_limit,
+                         "local_submit_rps": request_gate.rates['submit'],
+                         "local_api_rate_burst": request_gate.burst,
                          "cluster_dialogue_limit": configured("QUEUE_DIALOGUE_LIMIT"),
                          "local_dialogue_target": allocation("QUEUE_DIALOGUE_LIMIT", "API_INSTANCE_COUNT")},
             "browser": {key: configured("BROWSER_" + key.upper())

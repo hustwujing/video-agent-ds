@@ -2,7 +2,23 @@
 
 统一参数见 `deploy/runtime.env.example`，部署时由 `shared/configure.sh` 加载 `.data/runtime.env`。
 全部 API、导演、生成和剪辑进程必须访问同一 MySQL、同一 Redis，并使用一致的集群总量配置。
-Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL 保证。
+任务队列、幂等和执行租约由 MySQL 保证；Redis 负责事件通知、状态缓存及 SSE 连接租约。
+
+## API 自带的准入保护
+
+API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。消息、创建对话、工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
+
+CLUSTER_API_RATE_BURST 默认 0，表示每进程每类只保留一个即时令牌；速率 10 时约每 100ms 放行一次，空闲不会积攒额外突发。正值是集群额外突发额度，先均分再加基础令牌。超限立即返回 503 和 Retry-After，不在 API 内等待，也不进入鉴权和数据库。
+
+CLUSTER_API_REQUEST_LIMIT 默认 0，自动计算总并发为 ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS，再均分至各 API。默认值 10 × 2 + 16 = 36；普通请求最多 20 个，16 个名额预留给取消、查任务、事件和下载。正整数覆盖总并发，兼容旧的 64；API_TARGET_SECONDS 仅用于计算，不是强制中断事务的超时。并发统计到响应头产生为止，SSE 完整连接另用 Redis 租约限制。
+
+Nginx 限流、SSE 连接限制和过载拦截已回退，API 响应按原状态码直接转发；首页和静态文件保持独立托管。此后调整保护参数只需重启 API，无需配置 Nginx。旧的入口速率、IP 限制和突发参数仅兼容解析，不再生效。
+
+## 多 API 的状态与 SSE
+
+SSE 连接建立后持续由同一个 API 进程服务；独立 activity/history 请求及断线后的新连接可以落到其他 API，不要求粘性会话。所有 API、Worker 必须共享 MySQL、Redis URL、Redis prefix 及认证配置。B 提交事件并完成 MySQL 事务后，通过 Redis Pub/Sub 广播，A 的订阅收到通知并读取 MySQL，推送到 A 持有的 SSE。通知遗漏时由定时补查恢复；重连根据 after 或 Last-Event-ID 从共享 MySQL 补历史，前端按 seq 去重。
+
+SSE 连接上限使用共享 Redis 原子租约。A 的连接尚未释放时，在 B 建立同对话第二条连接会被拒绝；正常断开释放，进程崩溃后按租约到期回收。两 API 实机验证见 tests/check_multi_api.py：B 提交、A 在 3 秒内收到推送（兜底间隔 30 秒），断开 A 后到 B 按游标恢复。
 
 ## 集群总量和实例数
 
@@ -23,14 +39,15 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 | QUEUE_MAX_WAIT_SECONDS | 对话排队最长时间 |
 | QUEUE_GENERATION_MAX_WAIT_SECONDS / QUEUE_EDITING_MAX_WAIT_SECONDS | 生成、剪辑排队最长时间 |
 | QUEUE_RETRY_SECONDS | 过载 Retry-After；浏览器再加 0–100% 抖动 |
-| CLUSTER_API_REQUEST_LIMIT / CLUSTER_API_RESERVED_REQUESTS | 按 API 进程数分摊；后者留给查任务、取消、事件和下载请求；不计响应后的流传输时间 |
+| CLUSTER_API_REQUEST_LIMIT / CLUSTER_API_RESERVED_REQUESTS | 总并发 0 为自动推导，正整数覆盖；均分至 API，后者预留给任务操作；不计响应后的流传输时间 |
+| API_TARGET_SECONDS / CLUSTER_API_RATE_BURST | 自动推导采用的请求处理秒数／API 额外突发额度；默认 2 秒／0 |
 | CLUSTER_DIRECTOR_CONCURRENCY | MySQL 保证的集群运行对话数；每个 Python Worker 按总量除以部署数计算并发，再分配给本地原生 Harness 池 |
 | CLUSTER_DSH_HARNESS_COUNT | 集群原生 Harness 总数；每 Worker 按总数除以 DSH_WORKER_COUNT 向下取整，内部自动分配会话，无实例编号 |
 | CLUSTER_MEDIA_ADMISSION_SLOTS / CLUSTER_MEDIA_POLL_SLOTS | 按相应媒体角色进程数分摊本地领取、观察线程；两个角色各自使用一份总量 |
 | SANDBOX_CAPACITY | 集群沙箱上限，保留现有 MySQL 占用计数 |
 | PROVIDER_INFLIGHT_LIMIT / PROVIDER_REQUESTS_PER_MINUTE | 集群上游在途总数、每分钟提交数；事务串行检查；未知受理意图保守占位 |
-| CLUSTER_ENTRY_RPS / CLUSTER_LOGIN_RPS / CLUSTER_REGISTER_RPS / CLUSTER_SUBMIT_RPS | 按入口实例数分摊 Nginx 速率 |
-| CLUSTER_INGRESS_BURST / INGRESS_IP_RPS | 分摊全局突发额度、每入口每 IP 限速；取消不消耗提交入口额度 |
+| CLUSTER_LOGIN_RPS / CLUSTER_REGISTER_RPS / CLUSTER_SUBMIT_RPS / CLUSTER_SSE_CONNECT_RPS | API 自带限速，按 API 进程数分摊 |
+| CLUSTER_ENTRY_RPS / CLUSTER_INGRESS_BURST / INGRESS_IP_RPS / SSE_CONNECT_IP_RPS / INGRESS_INSTANCE_COUNT | 兼容旧入口配置，限流已回退，不再参与准入保护 |
 | ADMISSION_CACHE_SECONDS | Nginx 轻量准入状态缓存时间 |
 | EVENT_POLL_SECONDS / EVENT_HEARTBEAT_SECONDS / EVENT_RECONNECT_SECONDS | SSE 丢通知补查、心跳、重新认证的间隔 |
 | BROWSER_ACTIVITY_POLL_MS | 会话列表刷新间隔；后台标签页停止刷新，前台加随机抖动 |
@@ -41,13 +58,13 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 
 ## SSE 独立限额
 
-`CLUSTER_SSE_CONNECTION_LIMIT` 默认 32，是所有 API 实例共用的 Redis 原子连接预算；每个 API 进程还按 API_INSTANCE_COUNT 均分本地额度，每个 Nginx 按 INGRESS_INSTANCE_COUNT 均分整个 SSE 请求生命周期的额度。这组名额独立于短 API 请求的 64 个处理额度，普通查询、取消和下载不占 SSE 名额。
+`CLUSTER_SSE_CONNECTION_LIMIT` 默认 32，是所有 API 实例共用的 Redis 原子连接预算；每个 API 进程还按 API_INSTANCE_COUNT 均分本地额度。Nginx 连接限制已回退。这组名额独立于短 API 请求的自动或手工并发额度，普通查询、取消和下载不占 SSE 名额。
 
 `SSE_OWNER_CONNECTION_LIMIT=2`、`SSE_CONVERSATION_CONNECTION_LIMIT=1` 分别限制账号和对话的跨实例连接数。先验证身份及对话归属，再领取名额。个人／对话满返回 429，集群／本地满或状态服务不可用返回 503，均带 SSE_RETRY_SECONDS（默认 30 秒）控制的 Retry-After。
 
 连接使用 Redis 服务端时间计时，SSE_LEASE_SECONDS（默认 45 秒）后过期，SSE_RENEW_SECONDS（默认 10 秒）独立续租。正常关闭、客户端断开或初始化失败都释放名额；实例退出或 Redis 通信失败时，遗留名额在最后续租后最多一个租约周期回收。续租失败的流停止继续查询与推送，旧租约不能续活，也不能释放替代连接。Redis 不可用时拒绝建立新 SSE。
 
-入口另设 CLUSTER_SSE_CONNECT_RPS（默认 10 次/秒）和 SSE_CONNECT_IP_RPS（默认每入口每 IP 2 次/秒），使用入口公共突发额度。速率保护的是鉴权和初始查询，连接数保护的是长连接生命周期。Nginx 独立限额测试已验证 SSE 满额不占普通／取消接口的额度，但这不代表所有接口已有足够的流量保护。
+API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权和初始查询，通过 Redis 连接租约保护完整生命周期；SSE_CONNECT_IP_RPS 是不再生效的旧入口配置。SSE 建连速率与消息提交速率分别计数。
 
 异常重连从 BROWSER_SSE_RETRY_MS（默认 30 秒）指数退避，基准最大 BROWSER_SSE_RETRY_MAX_MS（默认 120 秒），最后加 0–100% 抖动；原生 EventSource 自动重连会被关闭。正常到期轮换使用 BROWSER_SSE_RECONNECT_MS（默认 1 秒）短延迟重新验证登录。完整响应在 EVENT_RECONNECT_SECONDS 加 EVENT_HEARTBEAT_SECONDS 内结束，覆盖慢接收方阻塞发送的情况。
 
@@ -65,7 +82,7 @@ Redis 仅负责通知；队列、幂等、租约、集群执行上限由 MySQL �
 
 1. 加载服务数据库配置后运行 `PYTHONPATH=. .venv/bin/python scripts/migrate_controls.py`，增加排队时间和公平调度表。
 2. 为同类型服务发布完全相同的总量及部署数配置。旧 EVENT_POLL_SECONDS=0.5、BROWSER_ACTIVITY_POLL_MS=5000 需显式改为 30 和 60000，旧覆盖值会继续生效。
-3. 运行 `PYTHONPATH=. .venv/bin/python scripts/render_ingress.py --output .data/ingress`，为所有入口发布相同的 nginx-http.conf（http 块）和 nginx.conf（server 块）。速率按每分钟请求数均分，支持小于每秒一次的本地配额。等待页复制至 `/var/lib/nginx/xiaobai-static/waiting.html`，供 Nginx 用户读取。
+3. API 保护随服务代码和统一配置发布；现有普通反向代理无需新增限流规则。本次迁移在 API 保护启用后撤回旧 Nginx limit_req、limit_conn 和 503 拦截。仓库中的 render_ingress.py 仅生成本站静态托管、转发和可选准入提示缓存。
 4. 执行 `nginx -t`，协调更新部署数并重启服务、重载入口。本地阈值依赖真实部署数准确；扩容前先向所有实例发布新的统一配置，避免新旧副本数长期混用，MySQL 的任务及上游硬上限独立兜底。
 5. 用 `tests/test_capacity_config.py` 验证分摊，用 `tests/check_admission.py` 验证真实 Redis/MySQL。测试不调用付费生成服务。
 

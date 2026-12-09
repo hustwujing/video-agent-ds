@@ -3,18 +3,18 @@ from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
 API_INSTANCE_COUNT|集群 API 进程总数；用于均分 API 请求额度，按进程计，不按主机计。
-CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 Redis 原子租约统一计数；API 和 Nginx 还按各自部署数均分本地连接上限。
+CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 Redis 原子租约统一计数；API 还按进程数均分本地连接上限，不依赖 Nginx。
 SSE_OWNER_CONNECTION_LIMIT|同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。
 SSE_CONVERSATION_CONNECTION_LIMIT|同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。
 SSE_LEASE_SECONDS|SSE 连接租约秒数；实例崩溃后最迟等到最后一次续租的此期限回收名额。
 SSE_RENEW_SECONDS|每条 SSE 独立续租间隔秒数；必须小于租约的一半；续租失败结束流，不无配额继续推送。
 SSE_RETRY_SECONDS|SSE 配额不足或不可用时的 Retry-After 秒数；与普通提交的 QUEUE_RETRY_SECONDS 分开。
-CLUSTER_SSE_CONNECT_RPS|集群 SSE 新建连接的每秒速率预算，按 Nginx 入口数均分，保护握手鉴权和初始查询。
-SSE_CONNECT_IP_RPS|每个 Nginx 入口上单来源 IP 建立 SSE 的每秒速率，允许入口公共突发额度。
+CLUSTER_SSE_CONNECT_RPS|集群 SSE 新建连接的每秒速率预算；API 按 API_INSTANCE_COUNT 向下均分，在登录查库前检查。
+SSE_CONNECT_IP_RPS|兼容旧配置保留；Nginx 限流已回退，此参数不再生效；API 不信任未经验证的客户端 IP 请求头。
 BROWSER_SSE_RETRY_MS|SSE 异常或拒绝后的首次退避基准毫秒数；连续失败翻倍，最后再加 0–100% 抖动。
 BROWSER_SSE_RETRY_MAX_MS|SSE 异常退避基准的最大毫秒数；抖动后实际间隔最多为此值的两倍；连接成功后重置失败计数。
 BROWSER_SSE_RECONNECT_MS|正常连接到期轮换时的短重连基准毫秒数；与异常退避区分，避免正常轮换丢失长时间进度。
-INGRESS_INSTANCE_COUNT|集群 Nginx 入口实例总数；用于均分入口速率和突发额度。
+INGRESS_INSTANCE_COUNT|兼容旧入口配置保留；不参与 API 限速、并发或 SSE 连接份额计算。
 DSH_WORKER_COUNT|集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。
 EDIT_WORKER_COUNT|集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。
 GENERATION_WORKER_COUNT|集群生成 Worker 总数；用于计算每进程领取和观察线程数。
@@ -23,8 +23,10 @@ LIVE_AUTH_CACHE_SECONDS|轻量状态接口的登录缓存秒数；不超过真�
 LIVE_CACHE_LOCK_SECONDS|冷状态快照的 Redis 分布式锁秒数；并发请求遇锁退避，不同时回查 MySQL。
 BROWSER_QUEUE_POLL_MS|已受理、排队中会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍，主要读 Redis。
 BROWSER_IDLE_POLL_MS|空闲会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍；不建立 SSE。
-CLUSTER_API_REQUEST_LIMIT|集群 API 正在处理的请求预算；每 API 进程向下均分；不包含响应头返回后的流传输时长。
+CLUSTER_API_REQUEST_LIMIT|集群 API 请求并发预算；0 为自动：ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS；正整数直接覆盖总量。每 API 进程向下均分，不包含响应头返回后的流传输时长。
 CLUSTER_API_RESERVED_REQUESTS|API 总预算中预留给查任务、取消、事件和下载的份额；普通请求额度为总额度减预留额度。
+API_TARGET_SECONDS|自动推导 API 并发额度时采用的可容忍请求处理时长，单位秒，默认 2 秒。仅用于容量计算，不强制取消数据库事务；显式配置并发总量后不参与计算。
+CLUSTER_API_RATE_BURST|API 每类限速额外立即放行的集群突发量；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
 MAX_INPUT_FILES|每条消息或剪辑请求最多附带的文件数。
 MAX_UPLOAD_BYTES|单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。
 MAX_MESSAGE_CHARS|单条用户消息允许的最大字符数。
@@ -75,12 +77,12 @@ MEDIA_COLLECTION_RETRY_SECONDS|结果回收失败后的重试间隔秒数。
 MEDIA_COLLECTION_RETRIES|单个媒体任务结果回收允许的重试次数；不会重新生成一个新上游任务。
 SANDBOX_CLEANUP_POLL_SECONDS|剪辑 Worker 检查沙箱回收队列的间隔秒数。
 SANDBOX_CLEANUP_RETRY_SECONDS|删除或回收沙箱失败后的重试间隔秒数。
-CLUSTER_ENTRY_RPS|集群首页入口每秒请求预算；生成 Nginx 配置时转为每分钟速率并按入口数均分。
-CLUSTER_LOGIN_RPS|集群登录入口每秒请求预算；不是每个入口各自允许此速率。
-CLUSTER_REGISTER_RPS|集群注册入口每秒请求预算。
-CLUSTER_SUBMIT_RPS|集群消息、工作台操作及创建对话入口的每秒请求预算。
-CLUSTER_INGRESS_BURST|每类入口的集群突发额度，按入口数向下均分；突发额度不改变长期速率。
-INGRESS_IP_RPS|每个入口上同一来源 IP 的写入请求每秒速率；作用于登录、注册和新任务提交，不用于取消请求。
+CLUSTER_ENTRY_RPS|兼容旧配置保留；首页 Nginx 限流已回退，不再生效；首页与静态文件不占 API 业务额度。
+CLUSTER_LOGIN_RPS|集群登录每秒请求预算；API 按进程数向下均分，在鉴权前用本地内存计数。
+CLUSTER_REGISTER_RPS|集群注册每秒请求预算；API 按进程数向下均分，与登录和提交分别计数。某类速率小于进程数而分得 0 时，该类请求返回 503。
+CLUSTER_SUBMIT_RPS|集群消息、工作台操作及创建对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。
+CLUSTER_INGRESS_BURST|兼容旧配置保留；Nginx 限流已回退，不再生效；API 突发额度改用 CLUSTER_API_RATE_BURST。
+INGRESS_IP_RPS|兼容旧配置保留；Nginx 的单 IP 写入限流已回退，不再生效；API 通过分类速率及 MySQL 账号任务额度保护提交。
 ADMISSION_CACHE_SECONDS|Nginx 缓存公开准入状态的秒数；提示可用不保证提交成功，实际提交仍检查数据库容量。
 SANDBOX_CAPACITY|集群 Agent/脚本剪辑沙箱占用上限；运行和尚未完成清理的占用均计入。
 VISION_TIMEOUT_SECONDS|宿主机图片识别接口的连接／读取等待秒数，默认 600 秒；用于 read_file 图片验收，不改变生图或视频生成任务时限。
@@ -130,6 +132,8 @@ DESCRIPTIONS=dict(line.split('|',1) for line in TEXT.strip().splitlines())
 
 
 def scope(name, group):
+    if name in {'INGRESS_INSTANCE_COUNT','CLUSTER_ENTRY_RPS','CLUSTER_INGRESS_BURST','INGRESS_IP_RPS','SSE_CONNECT_IP_RPS'}:
+        return '兼容解析，不再限流'
     specific={
         'SSE_OWNER_CONNECTION_LIMIT':'跨实例账号额度',
         'SSE_CONVERSATION_CONNECTION_LIMIT':'跨实例对话额度',
@@ -182,7 +186,7 @@ def render():
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
     titles={'Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
-            'Ingress':'入口限流','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
+            'API rates and legacy ingress':'API 速率与旧入口兼容项','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
         out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']
         for name,default,minimum,maximum,_ in entries:
@@ -195,7 +199,7 @@ def render():
             '.venv/bin/python -m shared.runtime_config --get DSH_WORKER_COUNT CLUSTER_DSH_HARNESS_COUNT CLUSTER_DIRECTOR_CONCURRENCY',
             '```','',
             '租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数不能小于启用的导演 Worker 数。所有配置的合法范围都在启动时校验。',
-            '', 'SSE 租约须大于两倍续租间隔；浏览器异常退避基准须覆盖 SSE Retry-After，最大退避须覆盖基准；SSE 连接预算不能小于 API 或入口部署数。SSE 名额与 API 请求处理额度独立。',
+            '', 'SSE 租约须大于两倍续租间隔；浏览器异常退避基准须覆盖 SSE Retry-After，最大退避须覆盖基准；SSE 连接预算不能小于 API 进程数。SSE 名额与 API 请求处理额度独立。',
             '', '本文由 `PYTHONPATH=. .venv/bin/python scripts/render_config_reference.py` 输出。服务地址、模型选择及凭证等非数值配置见 [SERVICE_CONFIGURATION.md](SERVICE_CONFIGURATION.md)。', '']
     return '\n'.join(out)
 

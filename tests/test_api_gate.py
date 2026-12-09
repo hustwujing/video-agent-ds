@@ -1,0 +1,94 @@
+"""Verify pre-auth rate/concurrency protection without Nginx or external systems."""
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+from shared.api_gate import Gate
+from shared.runtime_config import api_capacity, validate
+
+
+ENV = {'XIAOBAI_API_INSTANCE_COUNT':'1', 'XIAOBAI_CLUSTER_SUBMIT_RPS':'10',
+       'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'0', 'XIAOBAI_CLUSTER_API_RESERVED_REQUESTS':'16',
+       'XIAOBAI_API_TARGET_SECONDS':'2', 'XIAOBAI_CLUSTER_API_RATE_BURST':'0'}
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict('os.environ', ENV)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.now = 0.
+        self.gate = Gate(clock=lambda:self.now)
+
+    def test_smooth_rate_even_when_requests_finish_in_50ms(self):
+        accepted = []
+        for index in range(100):
+            self.now = index / 100
+            ok, _ = self.gate.acquire('POST','/api/conversations/c/messages')
+            if ok:
+                accepted.append(self.now)
+                self.gate.release('POST','/api/conversations/c/messages')
+        self.assertEqual(len(accepted),10)
+        self.assertEqual(self.gate.inflight,0)
+        self.now = 100
+        self.assertTrue(self.gate.acquire('POST','/api/conversations/c/messages')[0])
+        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/messages')[0], 'idle time accumulated a burst')
+
+    def test_slow_requests_preserve_reserved_slots(self):
+        for _ in range(20): self.assertTrue(self.gate.acquire('GET','/api/conversations')[0])
+        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/messages')[0])
+        for _ in range(16): self.assertTrue(self.gate.acquire('POST','/api/conversations/c/jobs/j/cancel')[0])
+        self.assertFalse(self.gate.acquire('GET','/api/conversations/c/turns/t')[0])
+        self.gate.release('GET','/api/conversations')
+        self.assertTrue(self.gate.acquire('POST','/api/conversations/c/messages')[0], 'capacity rejection consumed rate token')
+
+    def test_concurrent_acquisition_is_atomic(self):
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            results=list(pool.map(lambda _:self.gate.acquire('POST','/api/conversations/c/messages')[0],range(100)))
+        self.assertEqual(sum(results),1)
+
+    def test_independent_classes_and_shared_submission_budget(self):
+        for path in ('/api/conversations','/api/login','/api/register'):
+            self.assertTrue(self.gate.acquire('POST',path)[0])
+        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/studio-actions')[0])
+        self.assertTrue(self.gate.acquire('GET','/api/conversations/c/events')[0])
+
+    def test_cluster_shares_and_override(self):
+        with patch.dict('os.environ',{'XIAOBAI_API_INSTANCE_COUNT':'3'}):
+            gates=[Gate() for _ in range(3)]
+            self.assertEqual([g.capacity for g in gates],[12]*3)
+            self.assertEqual([g.rates['submit'] for g in gates],[3]*3)
+        with patch.dict('os.environ',{'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'64'}):
+            self.assertEqual(api_capacity(),64)
+            validate()
+        with patch.dict('os.environ',{'XIAOBAI_CLUSTER_API_RATE_BURST':'2'}):
+            gate=Gate()
+            self.assertEqual(sum(gate.acquire('POST','/api/login')[0] for _ in range(5)),3)
+
+    def test_direct_api_rejects_before_database_and_releases_errors(self):
+        from api.main import app
+        async def run():
+            transport=httpx.ASGITransport(app=app,raise_app_exceptions=False)
+            async with httpx.AsyncClient(transport=transport,base_url='http://test') as client:
+                with patch('api.main.request_gate',self.gate),patch('shared.db.connect',side_effect=AssertionError('database reached')) as connect:
+                    limits=(await client.get('/api/limits')).raise_for_status().json()['capacity']
+                    self.assertEqual(limits['local_api_request_limit'],36)
+                    self.assertEqual(limits['local_submit_rps'],10)
+                    # First invalid unauthenticated request uses its token and releases the slot.
+                    self.assertEqual((await client.post('/api/conversations/c/messages',json={})).status_code,401)
+                    denied=await client.post('/api/conversations/c/messages',headers={'cookie':'xiaobai_session=bad'},json={})
+                    self.assertEqual(denied.status_code,503)
+                    self.assertIn('retry-after',denied.headers)
+                    self.assertEqual(self.gate.inflight,0)
+                    # Exhaust ordinary capacity; reserved operations still reach authentication.
+                    for _ in range(20):self.gate.acquire('GET','/api/conversations')
+                    self.assertEqual((await client.get('/api/conversations')).status_code,503)
+                    self.assertEqual((await client.post('/api/conversations/c/jobs/j/cancel')).status_code,401)
+                    connect.assert_not_called()
+        asyncio.run(run())
+
+
+if __name__=='__main__':unittest.main()

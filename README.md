@@ -10,6 +10,10 @@ BOSS 公网签名地址 `XIAOBAI_BOS_PUBLIC_ENDPOINT` 未设置时使用 `https:
 
 任务卡不展示内部脚本的重试和报错历史。处理中正常展示进度，成功后展示结果，最终失败时只展示终态失败原因；原始过程保留在后台诊断事件中。
 
+API 自带统一的速率／并发准入，在登录查库前用本地内存完成，不依赖 Nginx 配置。提交、登录、注册和 SSE 建连分别按集群速率除以 API 进程数向下取整。默认不积攒突发；`CLUSTER_API_REQUEST_LIMIT=0` 时，总并发自动按 `ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS` 推导，再均分；正整数兼容原手工上限。默认 10 次/秒、2 秒处理目标、16 个预留额度，对应单 API 总并发 36、普通请求 20。完整参数见 [CAPACITY.md](deploy/CAPACITY.md)。
+
+多个 API 共享 MySQL、Redis、Redis prefix 和认证配置，SSE 不要求粘性会话：B 提交后通过 Redis 广播唤醒持有连接的 A，重连落到 B 时按共享事件游标补历史；连接配额仍使用跨实例 Redis 租约。两 API 实机验证见 `tests/check_multi_api.py`。
+
 等待室、有界队列及集群容量配置见 [deploy/CAPACITY.md](deploy/CAPACITY.md)。同类型服务使用完全相同的配置，根据集群总量和部署数自动计算相同本地阈值。
 
 全部数值控制项的含义、默认值、单位、合法范围和作用域见 [完整配置参考](deploy/CONFIGURATION.md)；服务地址、模型、凭证及配置加载顺序见 [服务配置](deploy/SERVICE_CONFIGURATION.md)。表中是代码默认值，线上环境文件可覆盖，修改后须重启相应服务；入口配置需重新生成并重载 Nginx。
@@ -34,7 +38,7 @@ Harness 常驻，不随一轮对话结束而退出。每轮从已提交检查点
 
 ## 一条消息如何处理
 
-1. 浏览器先保留待提交内容和 request_id，再提交消息。Nginx 按入口总速率和单 IP 限制，API 按请求处理额度保护服务，并预留查状态、取消和下载通道。
+1. 浏览器先保留待提交内容和 request_id，再提交消息。普通入口转发到 API，在登录查库前统一检查速率和并发，并预留查状态、取消和下载通道。Nginx 的限流、连接限制和 503 拦截已回退。
 2. API 校验登录、对话和附件归属；相同 request_id 和相同内容返回原任务编号。MySQL 事务检查账号额度、集群队列数量与最老等待时间，通过后持久化消息及 queued 事件，返回 202 和 turn_id。
 3. 个人额度不足返回 429，系统容量不足返回 503，均带 Retry-After。未受理内容保留在浏览器；按 Retry-After 加随机抖动查询轻量准入状态，再用同一 request_id 重试。等待室尚无严格 FIFO 放行票据。
 4. 排队中的已受理任务每 15–30 秒检查 Redis 活动状态，空闲会话每 60–120 秒检查；打开对话时用普通历史接口恢复记录，未运行时不建立 SSE。Redis 缓存失效时受分布式锁保护回查 MySQL，不可用时返回 503 退避。

@@ -38,9 +38,10 @@ class CapacityConfigTests(unittest.TestCase):
                                       "XIAOBAI_QUEUE_RETRY_SECONDS": "45"}):
             first, server = render()
             second, _ = render()
-            self.assertIn("zone=xiaobai_login:1m rate=330r/m", first)
+            self.assertNotIn('limit_req',first+server)
+            self.assertNotIn('limit_conn',first+server)
             self.assertEqual(first, second)
-            self.assertIn("Retry-After 45", server)
+            self.assertIn('proxy_pass http://127.0.0.1:3458/',server)
 
 
 if __name__ == "__main__":
