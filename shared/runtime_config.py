@@ -23,7 +23,7 @@ GROUPS = {
         ("LIBRARY_ZIP_DIRECTORY_BYTES", 8*1024**2, 1024, 64*1024**2, "ZIP central directory bytes checked before parsing entries"),
         ("LIBRARY_MAX_FILES", 10000, 1, 100000, "Maximum ZIP entries per package"),
         ("LIBRARY_ITEM_JSON_BYTES", 8*1024**2, 1024, 64*1024**2, "Total JSON file bytes per material package before parsing"),
-        ("LIBRARY_JSON_TOTAL_BYTES", 32*1024**2, 1024, 256*1024**2, "Total JSON file bytes per complete material tree before catalog building"),
+        ("LIBRARY_JSON_TOTAL_BYTES", 64*1024**2, 1024, 256*1024**2, "Total JSON file bytes per complete material tree before catalog building"),
         ("LIBRARY_METADATA_BYTES", 2*1024**2, 1024, 16*1024**2, "Maximum manifest JSON bytes per item"),
         ("LIBRARY_PREVIEW_BYTES", 8*1024**2, 1024, 64*1024**2, "Maximum preview image bytes"),
     ),

@@ -16,7 +16,7 @@ BROWSER_WAITING_MESSAGE_LIMIT|当前浏览器页面同时自动提交或等待�
 SSE_RESERVATION_GRACE_SECONDS|SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。
 REDIS_CLUSTER_MODE|Redis 客户端路由方式：0（默认）连接独立 Redis 或提供单入口的托管代理；1 使用 RedisCluster 处理原生集群 MOVED 路由，需 TCP／TLS 地址和可达的节点地址，不能使用 Unix socket。应用脚本相关键使用同一 hash slot，不做跨 slot MULTI；Pub/Sub 仍为普通全局通知。修改后重启服务，不修改托管 Redis 的部署、内存或淘汰策略。
 LIBRARY_ITEM_JSON_BYTES|每个素材包中所有 JSON 文件的合计字节上限，默认 8 MiB；在批量解析前检查，防止很多小 JSON 累加。共享系统资源会作为一份元信息加载，其合计另受 LIBRARY_METADATA_BYTES 限制。
-LIBRARY_JSON_TOTAL_BYTES|整棵素材库中 JSON 文件合计字节上限，默认 32 MiB；在解析和构建索引前检查，覆盖时间轴等不直接放入 SQL 元信息的辅助 JSON，避免索引构建累积数 GiB 内存。
+LIBRARY_JSON_TOTAL_BYTES|整棵素材库中 JSON 文件合计字节上限，默认 64 MiB；在解析和构建索引前检查，覆盖时间轴等不直接放入 SQL 元信息的辅助 JSON，避免索引构建累积数 GiB 内存。
 CLUSTER_RESOURCE_CONNECTION_LIMIT|集群同时进行的资源响应上限，默认 16，按 API 进程数向下均分；文件、下载、运行方案读取从请求开始直到响应体完成／断线才释放，避免慢下载在返回响应头后继续无限积累。满时 503 加 Retry-After；不能占用取消专用额度。份额为 0 会关闭此类读取。
 INGRESS_LOG_ROTATE_SECONDS|API 日志监督进程检查项目 Nginx 错误日志大小的间隔秒数，默认 5。超过 LOG_MAX_BYTES 时保留末尾一个文件长度并轮转 LOG_BACKUP_COUNT 份，再截断原文件；两次检查之间可能短暂超限，截断窗口可能丢少量并发日志；API 停机期间不轮转。
 CLUSTER_HTTP_CONNECTION_LIMIT|集群 API HTTP 传输层并发上限，按 API 进程数向下均分，包含 SSE 和保持连接；默认 256。Uvicorn 超限直接返回 503（可能为纯文本、无 Retry-After），浏览器按默认 30 秒退避。必须覆盖 API 并发预算加 SSE 份额；传输层饱和时无法保证取消请求立即到达 API。
