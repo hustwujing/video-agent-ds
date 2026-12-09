@@ -200,13 +200,9 @@ def limits():
 
 @app.get("/api/admission")
 def admission_status(response: Response):
-    # Public aggregate only; Nginx caches this for all waiting browsers.
+    # Compatibility for older waiting clients; hint only, never query MySQL.
     response.headers["Cache-Control"] = "public, max-age=5"
-    with db.tx() as cur:
-        cur.execute("SELECT COUNT(*) AS n FROM turns WHERE status IN ('queued','running') "
-                    "AND source IN ('user','studio','copy')")
-        available = cur.fetchone()["n"] < configured("QUEUE_DIALOGUE_LIMIT")
-    return {"available": available, "retry_after": configured("QUEUE_RETRY_SECONDS")}
+    return {"available": request_gate.available(), "retry_after": configured("QUEUE_RETRY_SECONDS")}
 
 
 def set_session_cookie(response, token):

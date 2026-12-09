@@ -73,3 +73,14 @@ class Gate:
         with self.lock:
             self.inflight -= 1
             self.ordinary -= int(not self.priority(method, path))
+
+    def available(self):
+        """Legacy waiting hint only; actual submission must acquire a token."""
+        with self.lock:
+            if self.inflight >= self.capacity or self.ordinary >= self.ordinary_limit:
+                return False
+            rate = self.rates['submit']
+            if not rate:
+                return False
+            bucket = self.buckets.get('submit')
+            return bucket is None or bucket.tokens + max(0, self.clock() - bucket.updated) * rate + 1e-9 >= 1

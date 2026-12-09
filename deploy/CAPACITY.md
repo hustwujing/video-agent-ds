@@ -14,6 +14,8 @@ CLUSTER_API_REQUEST_LIMIT 默认 0，自动计算总并发为 ceil(CLUSTER_SUBMI
 
 Nginx 限流、SSE 连接限制和过载拦截已回退，API 响应按原状态码直接转发；首页和静态文件保持独立托管。此后调整保护参数只需重启 API，无需配置 Nginx。旧的入口速率、IP 限制和突发参数仅兼容解析，不再生效。
 
+客户端收到 429／503 后保留正文、附件和 request_id，显示等待提示；按 Retry-After 等待并增加 0–100% 随机抖动，最少等 5 秒，再直接重试原提交接口。页面隐藏或网络离线时暂停重试，取消等待后不再提交。客户端不再先查 /api/admission；该旧兼容接口也已改为纯内存提示，不查 MySQL／Redis。收到 202 才清除待提交记录，随后按任务编号查询状态。
+
 ## 多 API 的状态与 SSE
 
 SSE 连接建立后持续由同一个 API 进程服务；独立 activity/history 请求及断线后的新连接可以落到其他 API，不要求粘性会话。所有 API、Worker 必须共享 MySQL、Redis URL、Redis prefix 及认证配置。B 提交事件并完成 MySQL 事务后，通过 Redis Pub/Sub 广播，A 的订阅收到通知并读取 MySQL，推送到 A 持有的 SSE。通知遗漏时由定时补查恢复；重连根据 after 或 Last-Event-ID 从共享 MySQL 补历史，前端按 seq 去重。

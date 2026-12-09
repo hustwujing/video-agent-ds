@@ -108,7 +108,7 @@
 | `CLUSTER_SUBMIT_RPS` | 10 | 1～100000 | 集群配置／按部署数计算 | 集群消息、工作台操作及创建对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。 |
 | `CLUSTER_INGRESS_BURST` | 20 | 1～100000 | 兼容解析，不再限流 | 兼容旧配置保留；Nginx 限流已回退，不再生效；API 突发额度改用 CLUSTER_API_RATE_BURST。 |
 | `INGRESS_IP_RPS` | 2 | 1～1000 | 兼容解析，不再限流 | 兼容旧配置保留；Nginx 的单 IP 写入限流已回退，不再生效；API 通过分类速率及 MySQL 账号任务额度保护提交。 |
-| `ADMISSION_CACHE_SECONDS` | 5 | 1～60 | 单任务／单进程调度 | Nginx 缓存公开准入状态的秒数；提示可用不保证提交成功，实际提交仍检查数据库容量。 |
+| `ADMISSION_CACHE_SECONDS` | 5 | 1～60 | 单任务／单进程调度 | 可选 Nginx 缓存旧等待客户端的 API 内存可用提示的秒数；提示不查 MySQL 或 Redis，不保证提交成功。新客户端直接重试受保护的提交接口，不查询此提示。 |
 
 ## 沙箱与模型网关
 

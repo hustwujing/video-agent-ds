@@ -87,13 +87,10 @@ const BackendAdapter = {
       }); } catch (error) {
         if (![429, 503].includes(error.status)) throw error;
         waiting();
-        let ready = false;
         do {
           await new Promise(resolve => setTimeout(resolve, (error.retryAfter || 30) * 1000 * (1 + Math.random())));
           if (!shouldContinue()) return {waiting_cancelled: true};
-          if (document.hidden) continue;
-          try { ready = (await this.json("admission")).available; } catch { /* keep draft while offline */ }
-        } while (!ready);
+        } while (document.hidden || navigator.onLine === false);
       }
     }
   },

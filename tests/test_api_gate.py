@@ -77,12 +77,14 @@ class GateTests(unittest.TestCase):
                     limits=(await client.get('/api/limits')).raise_for_status().json()['capacity']
                     self.assertEqual(limits['local_api_request_limit'],36)
                     self.assertEqual(limits['local_submit_rps'],10)
+                    self.assertTrue((await client.get('/api/admission')).json()['available'])
                     # First invalid unauthenticated request uses its token and releases the slot.
                     self.assertEqual((await client.post('/api/conversations/c/messages',json={})).status_code,401)
                     denied=await client.post('/api/conversations/c/messages',headers={'cookie':'xiaobai_session=bad'},json={})
                     self.assertEqual(denied.status_code,503)
                     self.assertIn('retry-after',denied.headers)
                     self.assertEqual(self.gate.inflight,0)
+                    self.assertFalse((await client.get('/api/admission')).json()['available'])
                     # Exhaust ordinary capacity; reserved operations still reach authentication.
                     for _ in range(20):self.gate.acquire('GET','/api/conversations')
                     self.assertEqual((await client.get('/api/conversations')).status_code,503)

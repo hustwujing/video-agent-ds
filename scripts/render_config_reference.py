@@ -83,7 +83,7 @@ CLUSTER_REGISTER_RPS|集群注册每秒请求预算；API 按进程数向下均�
 CLUSTER_SUBMIT_RPS|集群消息、工作台操作及创建对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。
 CLUSTER_INGRESS_BURST|兼容旧配置保留；Nginx 限流已回退，不再生效；API 突发额度改用 CLUSTER_API_RATE_BURST。
 INGRESS_IP_RPS|兼容旧配置保留；Nginx 的单 IP 写入限流已回退，不再生效；API 通过分类速率及 MySQL 账号任务额度保护提交。
-ADMISSION_CACHE_SECONDS|Nginx 缓存公开准入状态的秒数；提示可用不保证提交成功，实际提交仍检查数据库容量。
+ADMISSION_CACHE_SECONDS|可选 Nginx 缓存旧等待客户端的 API 内存可用提示的秒数；提示不查 MySQL 或 Redis，不保证提交成功。新客户端直接重试受保护的提交接口，不查询此提示。
 SANDBOX_CAPACITY|集群 Agent/脚本剪辑沙箱占用上限；运行和尚未完成清理的占用均计入。
 VISION_TIMEOUT_SECONDS|宿主机图片识别接口的连接／读取等待秒数，默认 600 秒；用于 read_file 图片验收，不改变生图或视频生成任务时限。
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。

@@ -10,6 +10,8 @@ BOSS 公网签名地址 `XIAOBAI_BOS_PUBLIC_ENDPOINT` 未设置时使用 `https:
 
 任务卡不展示内部脚本的重试和报错历史。处理中正常展示进度，成功后展示结果，最终失败时只展示终态失败原因；原始过程保留在后台诊断事件中。
 
+提交超限时浏览器保留内容、附件和 request_id，显示等待提示，按 Retry-After（至少 5 秒）加随机抖动直接重试原提交接口；隐藏页面或离线时暂停，取消等待后停止提交。重试不再查询 /api/admission；旧兼容接口仅返回 API 内存提示，不查询数据库或 Redis。收到 202 后才清除待提交记录。
+
 API 自带统一的速率／并发准入，在登录查库前用本地内存完成，不依赖 Nginx 配置。提交、登录、注册和 SSE 建连分别按集群速率除以 API 进程数向下取整。默认不积攒突发；`CLUSTER_API_REQUEST_LIMIT=0` 时，总并发自动按 `ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS` 推导，再均分；正整数兼容原手工上限。默认 10 次/秒、2 秒处理目标、16 个预留额度，对应单 API 总并发 36、普通请求 20。完整参数见 [CAPACITY.md](deploy/CAPACITY.md)。
 
 多个 API 共享 MySQL、Redis、Redis prefix 和认证配置，SSE 不要求粘性会话：B 提交后通过 Redis 广播唤醒持有连接的 A，重连落到 B 时按共享事件游标补历史；连接配额仍使用跨实例 Redis 租约。两 API 实机验证见 `tests/check_multi_api.py`。
@@ -40,7 +42,7 @@ Harness 常驻，不随一轮对话结束而退出。每轮从已提交检查点
 
 1. 浏览器先保留待提交内容和 request_id，再提交消息。普通入口转发到 API，在登录查库前统一检查速率和并发，并预留查状态、取消和下载通道。Nginx 的限流、连接限制和 503 拦截已回退。
 2. API 校验登录、对话和附件归属；相同 request_id 和相同内容返回原任务编号。MySQL 事务检查账号额度、集群队列数量与最老等待时间，通过后持久化消息及 queued 事件，返回 202 和 turn_id。
-3. 个人额度不足返回 429，系统容量不足返回 503，均带 Retry-After。未受理内容保留在浏览器；按 Retry-After 加随机抖动查询轻量准入状态，再用同一 request_id 重试。等待室尚无严格 FIFO 放行票据。
+3. 个人额度不足返回 429，系统容量不足返回 503，均带 Retry-After。未受理内容保留在浏览器；按 Retry-After（至少 5 秒）加随机抖动，直接用同一 request_id 重试受保护的提交接口。等待室尚无严格 FIFO 放行票据。
 4. 排队中的已受理任务每 15–30 秒检查 Redis 活动状态，空闲会话每 60–120 秒检查；打开对话时用普通历史接口恢复记录，未运行时不建立 SSE。Redis 缓存失效时受分布式锁保护回查 MySQL，不可用时返回 503 退避。
 5. 导演 Worker 被 Redis 唤醒或兜底领取任务。MySQL 租约保证同对话串行，账号间公平领取；集群并发预算、本地线程和 Harness 池共同决定何时开始执行。
 6. Worker 恢复历史并在独立工具上下文中执行。事件先写 MySQL，再通过 Redis 通知唤醒 API。运行中的浏览器建立 SSE 接收推送；SSE 定时补查用于补漏，建连首批事件只读取一次。
