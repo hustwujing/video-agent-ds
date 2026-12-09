@@ -16,7 +16,7 @@ import uuid
 import atexit
 
 from . import db,materials,telemetry as obs
-from .library_paths import cache_root,cache_base,revision
+from .library_paths import cache_root,cache_base,revision,same_lease_file
 from .objects import digest
 from .runtime_config import value
 from .settings import ROOT
@@ -170,7 +170,7 @@ def cleanup(current_version):
             # Serialize new task references against the final deletion decision.
             with db.tx() as cur:
                 materials.lock_state(cur)
-                if materials.active_references(cur).get(version,0):continue
+                if not same_lease_file(path,fd) or materials.has_active_reference(cur,version):continue
                 shutil.rmtree(path);removed.append(version)
         finally:os.close(fd)
     return removed
@@ -265,9 +265,10 @@ def collect_abandoned():
             versions=[]
             for directory in (root/'releases').glob('v*'):
                 versions.append(revision(directory));fd=os.open(directory/'.lease',os.O_RDONLY);handles.append(fd);fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                if not same_lease_file(directory,fd):raise FileNotFoundError('Material lease was replaced')
             with db.tx() as cur:
-                materials.lock_state(cur);refs=materials.active_references(cur)
-                if any(refs.get(v,0) for v in versions):continue
+                materials.lock_state(cur)
+                if any(materials.has_active_reference(cur,v) for v in versions):continue
                 shutil.rmtree(root)
         except (OSError,ValueError,KeyError):continue
         finally:

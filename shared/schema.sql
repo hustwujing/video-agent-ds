@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS conversation_events (
 CREATE TABLE IF NOT EXISTS approvals (
   id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,
   phase VARCHAR(20) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,
-  scope JSON NOT NULL, KEY ix_approval_conv (conversation_id, status)
+  scope JSON NOT NULL, KEY ix_approval_conv (conversation_id, status), KEY ix_approval_status (status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS media_jobs (

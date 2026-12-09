@@ -75,6 +75,7 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         ('provider_attempts','ix_provider_created','created_at'),
         ('media_jobs','ix_media_cleanup','phase,kind'),
         ('media_jobs','ix_media_owner_status','owner_id,status'),
+        ('approvals','ix_approval_status','status'),
     ):
         cur.execute('SHOW INDEX FROM '+table+' WHERE Key_name=%s',(name,))
         if not cur.fetchone():

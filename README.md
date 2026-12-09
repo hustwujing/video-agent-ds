@@ -154,3 +154,5 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 导演账号与集群占用统计使用 `(lease_until,owner_id)` 索引读取有效租约范围，统计口径和事务锁保持原有实现。性能、额外续租写入开销及迁移顺序见 [占用统计说明](deploy/DIRECTOR_LEASE_INDEX.md)。
 
 媒体任务由服务端保存创建时的 owner_id，并使用 `(owner_id,status)` 索引；领取、账号占用和媒体准入计数直接读取任务表。等待上游的 running 任务仍占用账号名额。数据补齐、非空约束、并发验证与部署顺序见 [媒体任务归属说明](deploy/MEDIA_TASK_OWNERSHIP.md)。
+
+素材引用通过单条分支 SQL 汇总，清理前只复查目标版本；共享读锁和清理排他锁均校验当前锁文件身份，避免目录重建后保护错对象。引用口径和锁内删除顺序保留，验证与配置说明见 [素材版本清理](deploy/MATERIAL_REFERENCE_GC.md)。

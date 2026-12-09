@@ -298,11 +298,29 @@ def inherit(cur,source_type,source_id,target_type,target_id):
                 (target_type,target_id,source_type,source_id))
 
 
+def _reference_branches(*,version=False):
+    # Keep the three kinds in ONE statement/read view. Separate SELECTs under
+    # READ COMMITTED can miss both ends of an atomic media -> turn handoff.
+    # Do not force a driver: active tasks can greatly outnumber references too.
+    sources=(('turn','turns',"'queued','running'"),
+             ('media','media_jobs',"'queued','running'"),
+             ('approval','approvals',"'pending','approved'"))
+    return ["SELECT r.revision FROM "+table+" task JOIN material_task_refs r "
+            "ON r.ref_type='"+kind+"' AND r.task_id=task.id WHERE task.status IN ("+statuses+")"
+            +(" AND r.revision=%s" if version else "") for kind,table,statuses in sources]
+
+
 def active_references(cur,*,limit=None,offset=0):
-    sql=("SELECT r.revision,COUNT(*) AS n FROM material_task_refs r LEFT JOIN turns t ON r.ref_type='turn' AND t.id=r.task_id "
-                "LEFT JOIN media_jobs m ON r.ref_type='media' AND m.id=r.task_id "
-                "LEFT JOIN approvals a ON r.ref_type='approval' AND a.id=r.task_id "
-                "WHERE (t.status IN ('queued','running') OR m.status IN ('queued','running') OR a.status IN ('pending','approved')) GROUP BY r.revision ORDER BY r.revision DESC")
+    sql=('SELECT revision,COUNT(*) AS n FROM ('+' UNION ALL '.join(_reference_branches())
+         +') refs GROUP BY revision ORDER BY revision DESC')
     if limit is None:cur.execute(sql)
     else:cur.execute(sql+' LIMIT %s OFFSET %s',(limit,offset))
     return {row['revision']:row['n'] for row in cur.fetchall()}
+
+
+def has_active_reference(cur,version):
+    """Targeted final GC check, called while holding the material-state lock."""
+    branches=['(SELECT 1 FROM ('+sql+') matched LIMIT 1)' for sql in _reference_branches(version=True)]
+    cur.execute('SELECT EXISTS(SELECT 1 FROM ('+' UNION ALL '.join(branches)
+                +') matches_version LIMIT 1) AS active',(version,version,version))
+    return bool(cur.fetchone()['active'])

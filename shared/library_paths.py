@@ -46,6 +46,14 @@ class Pin:
     def __del__(self):self.close()
 
 
+def same_lease_file(root,fd):
+    """A recreated directory must never inherit protection from an old FD."""
+    try:named=(root/'.lease').stat()
+    except (FileNotFoundError,NotADirectoryError):return False
+    held=os.fstat(fd)
+    return (held.st_dev,held.st_ino)==(named.st_dev,named.st_ino)
+
+
 def borrow(version=None):
     if not value('LIBRARY_SYNC_ENABLED'):return Pin(ROOT/'templates')
     from .material_sync import ensure_revision
@@ -53,9 +61,13 @@ def borrow(version=None):
         root=ensure_revision(version) if version is not None else current()
         try:fd=os.open(root/'.lease',os.O_RDONLY)
         except FileNotFoundError:continue
-        fcntl.flock(fd,fcntl.LOCK_SH)
-        if root.is_dir():return Pin(root,fd)
-        os.close(fd)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_SH)
+            if same_lease_file(root,fd):
+                handle=Pin(root,fd);fd=None
+                return handle
+        finally:
+            if fd is not None:os.close(fd)
     raise RuntimeError('素材版本暂不可用，请稍后重试')
 
 
