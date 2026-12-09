@@ -36,6 +36,7 @@ class Gate:
         if method == 'POST':
             if path == '/api/login': return 'login'
             if path == '/api/register': return 'register'
+            if path == '/api/library/uploads':return 'submit'
             if path == '/api/conversations' or re.fullmatch(r'/api/conversations/[^/]+/(messages|studio-actions)', path):
                 return 'submit'
         if method == 'GET' and re.fullmatch(r'/api/conversations/[^/]+/events', path):
@@ -44,6 +45,7 @@ class Gate:
 
     @staticmethod
     def priority(method, path):
+        if method in {'GET','HEAD'} and path.startswith('/api/library/items/') and path.endswith('/download'):return True
         return ('/cancel' in path or '/turns/' in path or '/events' in path
                 or (method in {'GET', 'HEAD'} and any(part in path for part in ('/assets/', '/files', '/runs/'))))
 

@@ -202,7 +202,7 @@ const mediaUrl = (ref, cid = activeTab()?.id) => {
   if (ref.startsWith("workspace:") && cid) {
     return "./api/" + BackendAdapter.conversation(cid) + "/workspace-media?path=" + encodeURIComponent(ref.slice(10));
   }
-  if (ref.startsWith("library:")) return "./api/studio/library?path=" + encodeURIComponent(ref.slice(8));
+  if (ref.startsWith("library:")) return "./api/studio/library?path=" + encodeURIComponent(ref.slice(8)) + (cid ? '&conversation_id='+encodeURIComponent(cid) : '');
   if (ref.startsWith("./api/")) return ref;
   return "";
 };
@@ -4103,6 +4103,7 @@ function bindEvents() {
 
 /* ─── Bootstrap ──────────────────────────────────────────────────────────── */
 async function init() {
+  const libraryLink=document.createElement('a');libraryLink.href='./library.html';libraryLink.className='header-model-btn';libraryLink.textContent='素材馆';document.querySelector('.studio-header-actions')?.prepend(libraryLink);
   harvestHomepageArt();
   bindEvents();
   try {

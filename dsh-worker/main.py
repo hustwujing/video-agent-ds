@@ -22,6 +22,8 @@ from shared.runtime_config import validate, value as configured, allocation
 from shared.turn_ready import Waiter
 from shared.objects import ObjectStore
 from shared.settings import DATA, setting
+from shared import library_paths
+from shared.material_sync import Synchronizer
 
 log = logging.getLogger("xiaobai.dsh")
 
@@ -120,7 +122,7 @@ def execute(runtime, bridge, conversation, turn):
 def execute_turn(runtime, bridge, conversation, turn):
     cid, sid = conversation["id"], conversation["session_id"]
     phase = "initialization"
-    with heartbeat("conversations", cid, conversation["lease"]):
+    with heartbeat("conversations", cid, conversation["lease"]), library_paths.pinned_task('turn',turn['id'],cid):
         try:
             with watch_stop(runtime, conversation, turn) as check, tempfile.TemporaryDirectory(dir=runtime.directory) as temp:
                 root = Path(temp) / cid
@@ -201,6 +203,7 @@ def main():
     validate()
     logging.basicConfig(level=logging.INFO)
     setting("DEEPSEEK_API_KEY")
+    library_sync=Synchronizer().start()
     runtime_root = scratch_root()
     runtime_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=runtime_root) as temp:
@@ -223,6 +226,9 @@ def main():
                                 active.remove(future)
                                 future.result()
                         if len(active) < capacity and runtime.available():
+                            if configured('LIBRARY_SYNC_ENABLED') and not (library_paths.cache_root()/'current/.release.json').is_file():
+                                stopping.wait(.5)
+                                continue
                             claim = turns.claim()
                             if claim:
                                 active.add(executor.submit(execute, runtime.turn(claim[0]), bridge, *claim))
@@ -234,6 +240,7 @@ def main():
                 wakeups.close()
                 executor.shutdown(wait=True)
                 runtime.close()
+                library_sync.close()
 
 
 if __name__ == "__main__":

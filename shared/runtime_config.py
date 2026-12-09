@@ -6,6 +6,16 @@ import os
 
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
+    "Material library": (
+        ("LIBRARY_SYNC_ENABLED", 0, 0, 1, "Use centralized material library; enable after initial import"),
+        ("LIBRARY_SYNC_SECONDS", 60, 5, 86400, "Material mirror check interval in seconds"),
+        ("LIBRARY_MAX_PACKAGE_BYTES", 512*1024**2, 1024, 5*1024**3, "Maximum uploaded ZIP bytes"),
+        ("LIBRARY_MAX_EXPANDED_BYTES", 2*1024**3, 1024, 20*1024**3, "Maximum uncompressed bytes per material package"),
+        ("LIBRARY_MAX_RELEASE_BYTES", 8*1024**3, 1024, 100*1024**3, "Maximum uncompressed bytes per full library revision"),
+        ("LIBRARY_MAX_FILES", 10000, 1, 100000, "Maximum ZIP entries per package"),
+        ("LIBRARY_METADATA_BYTES", 2*1024**2, 1024, 16*1024**2, "Maximum manifest JSON bytes per item"),
+        ("LIBRARY_PREVIEW_BYTES", 8*1024**2, 1024, 64*1024**2, "Maximum preview image bytes"),
+    ),
     "Deployment": (
         ("API_INSTANCE_COUNT", 1, 1, 1024, "API processes in the cluster"),
         ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Legacy ingress deployment count; API admission uses API_INSTANCE_COUNT"),

@@ -34,7 +34,7 @@ def file_progress(job,stage,label):
 
 
 def stage_workspace(job, args, workspace, store, manifest):
-    progress=file_progress(job,'workspace_preparing','正在准备本次需要的素材') if job['phase']=='queued' else None
+    progress=file_progress(job,'workspace_preparing','正在准备本次需要的素材') if job.get('phase')=='queued' else None
     if job["kind"] == "edit_script":
         names = list(args.get("workspace_paths", []))
         if job["run_id"]:
@@ -172,7 +172,12 @@ def execute(job):
 
 
 def execute_job(job):
-    with heartbeat("media_jobs", job["id"], job["lease"]) as heartbeat_check, tempfile.TemporaryDirectory(dir=DATA / "tmp") as d:
+    return execute_pinned_job(job)
+
+
+def execute_pinned_job(job):
+    from shared.library_paths import pinned_task
+    with heartbeat("media_jobs", job["id"], job["lease"]) as heartbeat_check, pinned_task('media',job['id'],job['conversation_id']), tempfile.TemporaryDirectory(dir=DATA / "tmp") as d:
         def check():
             heartbeat_check()
             if job["kind"] in {"edit_script", "run_generation"}:
@@ -341,6 +346,8 @@ def reap(active):
 
 
 def main():
+    from shared.material_sync import Synchronizer
+    library_sync=Synchronizer().start()
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     validate()

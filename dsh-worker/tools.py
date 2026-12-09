@@ -446,8 +446,9 @@ class Tools:
             current = db.fence(cur, self.cid, self.lease)
             if (db.decode(current["workspace"]) or {}) != self.manifest or active_media(cur, self.cid):
                 raise ValueError("工作区已更新，请重新读取计划后再修改")
-            cur.execute("UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s",
-                        (db.encode(manifest), selected, self.cid))
+            from shared.library_paths import revision
+            cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s",
+                        (db.encode(manifest), selected, revision(),self.cid))
             cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved')",
                         (self.cid,))
             for approval in cur.fetchall():
@@ -549,6 +550,8 @@ class Tools:
             approval_id = db.ident()
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,summary,scope) VALUES (%s,%s,%s,%s,%s,%s)",
                         (approval_id, self.cid, selected, args["phase"], summary, db.encode(scope)))
+            from shared.materials import inherit
+            inherit(cur,'turn',self.turn,'approval',approval_id)
             payload = {"id": approval_id, "phase": args["phase"], "run_id": selected, "summary": summary, "quote": quote}
             db.event(cur, self.cid, "approval.required", payload, self.turn)
         return {"approval_id": approval_id, "status": "pending", "quote": quote}

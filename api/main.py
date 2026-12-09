@@ -620,5 +620,20 @@ def image_preview(cid, asset_id, uid, ref):
             raise HTTPException(404, "素材不存在")
     return preview, "image/jpeg"
 
+from api.materials import router as material_router
+from shared.material_sync import Synchronizer
+
+
+@app.on_event('startup')
+def start_material_sync():
+    app.state.material_sync=Synchronizer().start()
+
+
+@app.on_event('shutdown')
+def stop_material_sync():
+    app.state.material_sync.close()
+
+
+app.include_router(material_router)
 app.include_router(studio_router)
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

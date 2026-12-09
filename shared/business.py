@@ -8,15 +8,21 @@ from time import perf_counter
 from .settings import BUSINESS, DATA, ROOT
 from . import process, telemetry as obs
 from .errors import Cancelled, Failure, OPERATIONS, OperationError, provider_failure, record, safe_reason
+from .library_paths import pinned,current
 
 IDENTIFIER = r"^[\w.-]{1,100}$"
 MEDIA = {"run_generation", "edit_script", "post_assemble", "extract_qc", "media_preprocess", "video_read"}
 
 
-def run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None):
+def run_cli(arguments, root, **options):
+    with pinned():
+        return _run_cli(arguments,root,**options)
+
+
+def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None):
     env = {key: value for key, value in os.environ.items()
            if key in {"PATH", "TZ", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-           or editing and (key.startswith("VIDEO_AGENT_EDIT_SANDBOX_") or key.startswith("UPDREAM_") or key == "XIAOBAI_VIDEO_REVIEW_ENDPOINT")}
+           or editing and (key.startswith("VIDEO_AGENT_EDIT_SANDBOX_") or key.startswith("UPDREAM_"))}
     env.update({
         "VIDEO_AGENT_OWNER_ID": root.name,
         "VIDEO_AGENT_WORKSPACES_DIR": str(root.parent),
@@ -26,6 +32,7 @@ def run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None)
         "PYTHONPATH": os.pathsep.join(map(str, (BUSINESS, ROOT, ROOT / "edit-worker"))),
         "HOME": str(root),
         "XIAOBAI_DATA": str(DATA),
+        "VIDEO_AGENT_TEMPLATES_ROOT": str(current()),
     })
     if job and job["kind"] in {"edit_script", "run_generation"}:
         env["XIAOBAI_SERVICE"] = "edit-cli"

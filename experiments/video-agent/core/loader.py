@@ -17,7 +17,7 @@ from shared.errors import Failure, OperationError
 
 EXPERIMENT_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = EXPERIMENT_ROOT.parents[1]
-TEMPLATES_ROOT = REPO_ROOT / "templates"
+TEMPLATES_ROOT = Path(os.environ.get('VIDEO_AGENT_TEMPLATES_ROOT',str(REPO_ROOT/'templates'))).resolve()
 LIBRARY_ROOT = EXPERIMENT_ROOT / "library"
 OVERLAYS_ROOT = EXPERIMENT_ROOT / "overlays"
 OWNER_ID = os.environ.get("VIDEO_AGENT_OWNER_ID", "")

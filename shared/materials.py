@@ -1,0 +1,251 @@
+"""MySQL metadata and immutable, content-addressed BOSS material packages."""
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import tempfile
+import zipfile
+
+from . import db
+from .objects import ObjectStore
+from .runtime_config import value
+from .settings import DATA
+
+KINDS={'blueprint':'视频模板','character':'角色','squad':'角色小队','shared':'共享资源'}
+FIELDS='id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision'
+JSON_FIELDS={'tags','metadata','package_ref','preview_ref','file_index'}
+
+
+class MaterialError(ValueError):pass
+
+
+def store():
+    result=ObjectStore('bos')
+    result.prefix=os.getenv('XIAOBAI_LIBRARY_BOS_PREFIX',result.prefix.rstrip('/')+'/library').strip('/')
+    return result
+
+
+def decode(row):
+    return {key:db.decode(val) if key in JSON_FIELDS else val for key,val in row.items()}
+
+
+def safe_name(name):
+    path=PurePosixPath(name)
+    if (not path.parts or path.is_absolute() or '..' in path.parts or path.as_posix()!=name
+            or '\\' in name or ':' in path.parts[0] or any(ord(c)<32 for c in name)):
+        raise MaterialError('素材包包含不安全的文件路径')
+    return name
+
+
+def identifier(name):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',str(name)):raise MaterialError('素材标识只能包含字母、数字、下划线和短横线')
+    return name
+
+
+def unpack(archive,destination):
+    total=0;seen=set();files=[]
+    try:
+        with zipfile.ZipFile(archive) as package:
+            if len(package.infolist())>value('LIBRARY_MAX_FILES'):raise MaterialError('素材包文件数量过多')
+            for entry in package.infolist():
+                name=entry.filename.rstrip('/')
+                safe_name(name)
+                mode=entry.external_attr>>16
+                if stat.S_ISLNK(mode) or entry.flag_bits&1:raise MaterialError('素材包不支持符号链接或加密文件')
+                if entry.is_dir():continue
+                if name in seen:raise MaterialError('素材包有重名文件')
+                seen.add(name);total+=entry.file_size
+                if total>value('LIBRARY_MAX_EXPANDED_BYTES'):raise MaterialError('素材包解压后超过大小上限')
+                path=destination/name;path.parent.mkdir(parents=True,exist_ok=True)
+                with package.open(entry) as source,path.open('wb') as target:
+                    count=0
+                    while chunk:=source.read(1024*1024):
+                        count+=len(chunk)
+                        if count>entry.file_size:raise MaterialError('素材文件大小不符')
+                        target.write(chunk)
+                files.append({'path':name,'size':entry.file_size})
+    except (zipfile.BadZipFile,RuntimeError) as error:
+        raise MaterialError('ZIP 素材包损坏或无法读取') from error
+    return files
+
+
+def describe(folder, *, kind=None,slug=None):
+    for data_file in folder.rglob('*.json'):
+        if data_file.stat().st_size>value('LIBRARY_METADATA_BYTES'):raise MaterialError('JSON 文件超过大小上限')
+        json.loads(data_file.read_text())
+    if kind=='shared':
+        if slug not in {'shared_assets','platform'}:raise MaterialError('共享资源目录必须是 shared_assets 或 platform')
+        metadata={p.relative_to(folder).as_posix():json.loads(p.read_text()) for p in folder.rglob('*.json')}
+        entity_id=slug;title={'shared_assets':'共享剪辑、画风与声音资源','platform':'模型适配规则'}[slug]
+    else:
+        path=folder/'manifest.json'
+        if not path.is_file() or path.stat().st_size>value('LIBRARY_METADATA_BYTES'):
+            raise MaterialError('素材包根目录需要有效的 manifest.json')
+        metadata=json.loads(path.read_text())
+        schema=metadata.get('schema_version')
+        if schema=='template.blueprint/v2':kind='blueprint';entity_id=metadata.get('blueprint_id');title=metadata.get('title')
+        elif schema=='template.character/v2':
+            kind='squad' if metadata.get('entry_type')=='多人小队' else 'character'
+            entity_id=metadata.get('pack_id');title=metadata.get('canonical_name')
+        else:raise MaterialError('只支持 v2 模板、角色或小队素材包')
+        identifier(entity_id)
+        required=('template_category','source_video_mode','sound_mode','base_visual_style','default_aspect_ratio','slots','variants') if kind=='blueprint' else ('entry_type','visual_domain')
+        if any(key not in metadata for key in required):raise MaterialError('素材元信息缺少必要字段')
+        if kind=='blueprint':
+            for slot in metadata.get('slots',[]):
+                if any(k not in slot for k in ('slot_id','slot_type','role_name','default_action')):raise MaterialError('模板角色槽位字段不完整')
+            for variant in metadata.get('variants',{}).values():
+                if any(k not in variant for k in ('title','hero_smoke_shot_id')):raise MaterialError('模板变体字段不完整')
+        for name in (metadata.get('files') or {}).values():
+            if isinstance(name,str):
+                safe_name(name)
+                if not (folder/name).is_file():raise MaterialError('素材包缺少文件：'+name)
+    slug=identifier(slug or entity_id)
+    if not isinstance(title,str) or not title.strip() or len(title)>200:raise MaterialError('素材名称需为 1–200 个字符')
+    retrieval=metadata.get('retrieval') or {}
+    tags=list(dict.fromkeys(str(t)[:80] for t in [*metadata.get('aliases',[]),*retrieval.get('tags',[])]))[:100]
+    description='；'.join(str(t) for t in retrieval.get('trigger_scenarios',[]))[:4000]
+    return {'kind':kind,'slug':slug,'entity_id':entity_id,'title':title,'description':description,
+            'tags':tags,'readiness':str(metadata.get('asset_readiness','ready'))[:32],'metadata':metadata}
+
+
+def package_folder(folder,output, *, kind=None,slug=None):
+    descriptor=describe(folder,kind=kind,slug=slug)
+    files=[]
+    with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as package:
+        package.writestr('library.json',json.dumps({'kind':descriptor['kind'],'slug':descriptor['slug']},ensure_ascii=False))
+        for path in sorted(folder.rglob('*')):
+            if path.is_symlink():raise MaterialError('素材目录不允许符号链接')
+            if not path.is_file() or any(p.startswith('.') or p=='__pycache__' for p in path.relative_to(folder).parts):continue
+            name=path.relative_to(folder).as_posix();safe_name(name)
+            package.write(path,'files/'+name);files.append({'path':name,'size':path.stat().st_size})
+    descriptor['file_index']=files
+    descriptor['file_count']=len(files);descriptor['size_bytes']=sum(f['size'] for f in files)
+    return descriptor
+
+
+def prepare_upload(source,work):
+    extracted=work/'unpacked';extracted.mkdir()
+    unpack(source,extracted)
+    envelope=extracted/'library.json'
+    if envelope.is_file():
+        if envelope.stat().st_size>4096:raise MaterialError('素材包描述过大')
+        config=json.loads(envelope.read_text());folder=extracted/'files'
+        if not folder.is_dir():raise MaterialError('素材包缺少 files 目录')
+        slug=config.get('slug');kind=config.get('kind')
+    else:
+        candidates=[p for p in extracted.rglob('manifest.json') if len(p.relative_to(extracted).parts)<=3]
+        if len(candidates)!=1:raise MaterialError('每个 ZIP 应包含一个模板或角色目录，且根目录含 manifest.json')
+        folder=candidates[0].parent;slug=folder.name if folder!=extracted else None;kind=None
+    packed=work/'package.zip';descriptor=package_folder(folder,packed,kind=kind,slug=slug)
+    return upload_files(descriptor,packed,folder)
+
+
+def upload_files(descriptor,archive,folder):
+    boss=store();descriptor['package_ref']=boss.put(archive);descriptor['preview_ref']=None
+    covers=sorted(p for p in folder.rglob('*') if p.is_file() and p.suffix.lower() in {'.jpg','.jpeg','.png','.webp'})
+    covers.sort(key=lambda p:('cover' not in p.name and 'three_view' not in p.name,len(p.parts)))
+    if covers and covers[0].stat().st_size<=value('LIBRARY_PREVIEW_BYTES'):
+        descriptor['preview_ref']={'ref':boss.put(covers[0]),'media_type':{'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'}[covers[0].suffix.lower()]}
+    return descriptor
+
+
+def lock_state(cur):
+    cur.execute('SELECT revision FROM material_state WHERE id=1 FOR UPDATE')
+    return cur.fetchone()['revision']
+
+
+def snapshot_rows(cur):
+    cur.execute('SELECT '+FIELDS+' FROM material_items WHERE deleted_at IS NULL ORDER BY kind,slug')
+    return [decode(row) for row in cur.fetchall()]
+
+
+def record_release(cur,revision):
+    rows=snapshot_rows(cur)
+    characters={r['entity_id'] for r in rows if r['kind'] in ('character','squad')}
+    for row in rows:
+        metadata=row['metadata']
+        refs=metadata.get('member_pack_ids',[])+metadata.get('referenced_character_ids',[])
+        for ref in refs:
+            if ref not in characters:raise MaterialError('素材引用了不存在的角色：'+ref)
+    cur.execute('INSERT INTO material_releases VALUES(%s,%s,NOW(6))',(revision,db.encode(rows)))
+    cur.execute('UPDATE material_state SET revision=%s WHERE id=1',(revision,))
+
+
+def is_admin(cur,uid):
+    names={v.strip() for v in os.getenv('XIAOBAI_LIBRARY_ADMIN_USERS','').split(',') if v.strip()}
+    if not names:return False
+    cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));row=cur.fetchone()
+    return bool(row and row['username'] in names)
+
+
+def can_manage(cur,row,uid):return row.get('owner_id')==uid or is_admin(cur,uid)
+
+
+def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
+    if cur is None:
+        with db.tx() as cursor:
+            version=lock_state(cursor)+1
+            result=publish_item(descriptor,uid,bootstrap=bootstrap,cur=cursor,revision=version)
+            record_release(cursor,version)
+            return result
+    cur.execute('SELECT * FROM material_items WHERE kind=%s AND (slug=%s OR entity_id=%s) FOR UPDATE',
+                (descriptor['kind'],descriptor['slug'],descriptor['entity_id']))
+    old=cur.fetchone()
+    if old:
+        if not bootstrap and not can_manage(cur,old,uid):raise PermissionError('只能替换自己上传的素材；管理员可管理全库')
+        if (old['kind'],old['slug'],old['entity_id'])!=(descriptor['kind'],descriptor['slug'],descriptor['entity_id']):
+            raise MaterialError('素材标识与已有目录冲突')
+        ident=old['id']
+    else:ident=db.ident()
+    if descriptor['kind']=='shared' and not bootstrap and not is_admin(cur,uid):raise PermissionError('共享系统资源由素材库管理员维护')
+    data={**descriptor,'id':ident,'owner_id':old['owner_id'] if old else uid,'revision':revision}
+    columns=FIELDS.split(',')
+    params=[db.encode(data.get(k)) if k in JSON_FIELDS and data.get(k) is not None else data.get(k) for k in columns]
+    updates=','.join(k+'=VALUES('+k+')' for k in columns if k not in {'id','owner_id'})
+    cur.execute('INSERT INTO material_items('+FIELDS+') VALUES('+','.join(['%s']*len(columns))+') ON DUPLICATE KEY UPDATE '+updates+',deleted_at=NULL',params)
+    return {'id':ident,'revision':revision,'kind':data['kind'],'title':data['title']}
+
+
+def remove(ident,uid):
+    with db.tx() as cur:
+        revision=lock_state(cur)+1
+        cur.execute('SELECT * FROM material_items WHERE id=%s AND deleted_at IS NULL FOR UPDATE',(ident,));row=cur.fetchone()
+        if not row:raise FileNotFoundError('素材不存在或已删除')
+        if not can_manage(cur,row,uid):raise PermissionError('只能删除自己上传的素材；管理员可管理全库')
+        if row['kind']=='shared':raise MaterialError('共享基础资源需要替换更新，不能直接删除')
+        # Current tasks retain the previous immutable release; new releases must
+        # not leave a squad pointing at a deleted character.
+        cur.execute("SELECT title,metadata FROM material_items WHERE kind='squad' AND deleted_at IS NULL AND id<>%s",(ident,))
+        for other in cur.fetchall():
+            if row['entity_id'] in db.decode(other['metadata']).get('member_pack_ids',[]):
+                raise MaterialError('请先修改或删除引用它的小队：'+other['title'])
+        cur.execute('UPDATE material_items SET deleted_at=NOW(6),revision=%s WHERE id=%s',(revision,ident))
+        record_release(cur,revision)
+    return {'deleted':True,'revision':revision}
+
+
+def snapshot(revision=None):
+    with db.tx() as cur:
+        if revision is None:
+            cur.execute('SELECT revision FROM material_state WHERE id=1');revision=cur.fetchone()['revision']
+        cur.execute('SELECT snapshot FROM material_releases WHERE revision=%s',(revision,));row=cur.fetchone()
+        if not row:raise MaterialError('素材版本尚未发布')
+    return revision,db.decode(row['snapshot'])
+
+
+def inherit(cur,source_type,source_id,target_type,target_id):
+    if not value('LIBRARY_SYNC_ENABLED'):return
+    lock_state(cur)
+    cur.execute('INSERT IGNORE INTO material_task_refs(ref_type,task_id,revision) '
+                'SELECT %s,%s,revision FROM material_task_refs WHERE ref_type=%s AND task_id=%s',
+                (target_type,target_id,source_type,source_id))
+
+
+def active_references(cur):
+    cur.execute("SELECT r.revision,COUNT(*) AS n FROM material_task_refs r LEFT JOIN turns t ON r.ref_type='turn' AND t.id=r.task_id "
+                "LEFT JOIN media_jobs m ON r.ref_type='media' AND m.id=r.task_id "
+                "LEFT JOIN approvals a ON r.ref_type='approval' AND a.id=r.task_id "
+                "WHERE (t.status IN ('queued','running') OR m.status IN ('queued','running') OR a.status IN ('pending','approved')) GROUP BY r.revision")
+    return {row['revision']:row['n'] for row in cur.fetchall()}

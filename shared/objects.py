@@ -306,7 +306,7 @@ class ObjectStore:
 
 
 def rewrite_file(source, target, workspace_src, workspace_dest, root_src, root_dest):
-    replacements = {workspace_src + "/": workspace_dest + "/", root_src + "/": root_dest + "/"}
+    replacements = path_replacements(workspace_src,workspace_dest,root_src,root_dest)
     pattern = re.compile("|".join(map(re.escape, replacements)))
     tail = max(map(len, replacements)) - 1
     pending = ""
@@ -329,7 +329,17 @@ def rewrite_file(source, target, workspace_src, workspace_dest, root_src, root_d
 
 
 def rewrite(text, workspace_src, workspace_dest, root_src, root_dest):
-    return text.replace(workspace_src + "/", workspace_dest + "/").replace(root_src + "/", root_dest + "/")
+    replacements=path_replacements(workspace_src,workspace_dest,root_src,root_dest)
+    return re.sub('|'.join(map(re.escape,replacements)),lambda match:replacements[match[0]],text)
+
+
+def path_replacements(workspace_src,workspace_dest,root_src,root_dest):
+    from .library_paths import current
+    template_root=str(current())
+    pairs={workspace_src+'/':workspace_dest+'/',root_src+'/':root_dest+'/'}
+    if root_src==REPOSITORY:pairs[REPOSITORY+'/templates/']=template_root+'/'
+    if root_dest==REPOSITORY:pairs[template_root+'/']=REPOSITORY+'/templates/'
+    return dict(sorted(pairs.items(),key=lambda item:-len(item[0])))
 
 
 def public(value, root):

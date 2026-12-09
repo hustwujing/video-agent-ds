@@ -175,6 +175,8 @@ def submit(cid, lease, turn, kind, selected, args):
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,requests_left,tokens_left) VALUES (%s,%s,%s)",
                         (jid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
+        from .materials import inherit
+        inherit(cur,'turn',turn,'media',jid)
         db.event(cur, cid, "job.queued", {"job_id": jid, "kind": kind, "run_id": selected, "title": args.get("title"),
                                         "queued_at": int(time.time() * 1000), "harness": args.get("harness")}, turn)
         return {"job_id": jid, "status": "queued"}

@@ -17,6 +17,7 @@ from shared.business import run_cli
 from shared.objects import ObjectStore, REPOSITORY, WORKSPACE, public
 from shared.settings import DATA, ROOT
 from shared.workspace import asset_filename, file_info, workspace_key
+from shared.library_paths import pinned,current,borrow
 
 router = APIRouter(prefix="/api")
 LIBRARY = ROOT / "templates"
@@ -36,6 +37,8 @@ def asset_paths(value):
     if isinstance(value, list):
         return [asset_paths(item) for item in value]
     if isinstance(value, str):
+        if value.startswith(str(current())+'/'):
+            return 'library:'+value[len(str(current()))+1:]
         if value.startswith(WORKSPACE + "/"):
             return "workspace:" + value[len(WORKSPACE) + 1:]
         if value.startswith(str(LIBRARY) + "/"):
@@ -55,6 +58,7 @@ def valid_key(path):
 
 
 @router.get("/studio/catalog")
+@pinned()
 def catalog(uid: str = Depends(owner)):
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
         workspace = Path(temp) / uid
@@ -64,6 +68,7 @@ def catalog(uid: str = Depends(owner)):
 
 
 @router.get("/studio/presets")
+@pinned()
 def presets(uid: str = Depends(owner)):
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
         workspace = Path(temp) / uid
@@ -82,6 +87,11 @@ def list_runs(cid: str, uid: str = Depends(owner)):
 def view(cid: str, rid: str, uid: str = Depends(owner)):
     with db.tx() as cur:
         row = conversation(cur, cid, uid)
+    with pinned(row.get('library_revision')):
+        return pinned_view(row,cid,rid)
+
+
+def pinned_view(row,cid,rid):
     manifest = db.decode(row["workspace"]) or {}
     if rid not in names(manifest):
         raise HTTPException(404, "当前对话没有该方案")
@@ -97,14 +107,20 @@ def view(cid: str, rid: str, uid: str = Depends(owner)):
 
 
 @router.api_route("/studio/library", methods=["GET", "HEAD"])
-def library(path: str, download: bool = False, uid: str = Depends(owner)):
-    media_path = (LIBRARY / valid_key(path)).resolve()
+def library(path: str, download: bool = False, conversation_id:str='', uid: str = Depends(owner)):
+    key=valid_key(path)
+    version=None
+    if conversation_id:
+        with db.tx() as cur:version=conversation(cur,conversation_id,uid).get('library_revision')
+    handle=borrow(version)
+    media_path = (handle.root / key).resolve()
     kind = mimetypes.guess_type(media_path.name)[0]
-    if not media_path.is_relative_to(LIBRARY.resolve()) or not media_path.is_file():
+    if not media_path.is_relative_to(handle.root.resolve()) or not media_path.is_file():
+        handle.close()
         raise HTTPException(404, "素材不存在")
     if download or kind not in INLINE:
-        return FileResponse(media_path, media_type="application/octet-stream", filename=Path(path).name)
-    return FileResponse(media_path, media_type=kind)
+        return FileResponse(media_path, media_type="application/octet-stream", filename=Path(path).name,background=BackgroundTask(handle.close))
+    return FileResponse(media_path, media_type=kind,background=BackgroundTask(handle.close))
 
 
 def media_response(request, name, media_type, ref, *, download=False):

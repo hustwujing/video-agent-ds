@@ -17,7 +17,7 @@ def render():
     server = server.replace('/var/lib/nginx/xiaobai-static', os.getenv('XIAOBAI_INGRESS_WAITING_ROOT', '/var/lib/nginx/xiaobai-static'))
     frontend=os.getenv('XIAOBAI_INGRESS_FRONTEND_ROOT','/var/lib/nginx/xiaobai-frontend')
     server=server.replace('/var/lib/nginx/xiaobai-frontend',frontend)
-    for asset in ('index.html','studio.css','studio.js','backend.js','login.html','login.css','login.js','vendor/markdown-it.min.js'):
+    for asset in ('index.html','studio.css','studio.js','backend.js','login.html','login.css','login.js','library.html','library.css','library.js','vendor/markdown-it.min.js'):
         server += (f'\nlocation = /updream-video-agent-ds/{asset} {{\n'
                    f'    alias {frontend}/{asset};\n'
                    '    add_header Cache-Control no-cache always;\n'

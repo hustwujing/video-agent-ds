@@ -27,7 +27,11 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def build_catalog() -> dict[str, Any]:
+def build_catalog(root=None) -> dict[str, Any]:
+    root=Path(root or ROOT)
+    BLUEPRINTS_DIR=root/'blueprints'
+    CHARS_DIR=root/'characters'
+    SHARED_DIR=root/'shared_assets'
     styles = _load_json(SHARED_DIR / "styles.json")["styles"]
     sfx_items = _load_json(SHARED_DIR / "audio_sfx.json")["items"]
     subtitles = _load_json(SHARED_DIR / "subtitles.json")["styles"]

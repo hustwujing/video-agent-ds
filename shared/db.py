@@ -96,6 +96,9 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         (turn_id, conversation_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
     )
     if changed:
+        from .materials import inherit
+        if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id)
+        if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id)
         queued = {"source": source, **payload, "queued_at": int(time.time() * 1000)}
         if source == "user" and dedupe_key.startswith("user:"):
             queued["request_id"] = dedupe_key.removeprefix("user:")

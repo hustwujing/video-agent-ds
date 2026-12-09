@@ -2,6 +2,14 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+LIBRARY_SYNC_ENABLED|集中素材库开关：0 使用原本机模板目录；初始导入并验证后设 1，API、导演和媒体服务从线上版本同步本机镜像。
+LIBRARY_SYNC_SECONDS|每个服务进程的素材库后台线程检查更新间隔秒数；同机通过文件锁避免重复下载，各实例配置相同。
+LIBRARY_MAX_PACKAGE_BYTES|上传 ZIP 包的最大字节数，默认 512 MiB；流式接收时检查，不将整个包载入内存。
+LIBRARY_MAX_EXPANDED_BYTES|单素材包解压后总字节上限，默认 2 GiB；解压前按 ZIP 文件表累计，并检查实际输出大小。
+LIBRARY_MAX_RELEASE_BYTES|一个完整素材版本的解压总字节上限，默认 8 GiB；超限保留现有版本，不激活新目录。
+LIBRARY_MAX_FILES|每个 ZIP 素材包允许的文件表条目总数，包含目录；默认 10000。
+LIBRARY_METADATA_BYTES|单素材 manifest／JSON 数据文件的最大字节数，默认 2 MiB；不限制自动生成的全库索引。
+LIBRARY_PREVIEW_BYTES|自动提取的预览图片最大字节数，默认 8 MiB；超过时仍可上传素材包，但不生成该预览。
 API_INSTANCE_COUNT|集群 API 进程总数；用于均分 API 请求额度，按进程计，不按主机计。
 CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 Redis 原子租约统一计数；API 还按进程数均分本地连接上限，不依赖 Nginx。
 SSE_OWNER_CONNECTION_LIMIT|同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。
@@ -185,7 +193,7 @@ def render():
          '', '同类型服务发布完全相同的配置。计数以集群进程或入口实例为单位；本地份额向下取整，余数不分配。新增参数必须同时补充本表解释，生成器会检查遗漏。',
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
-    titles={'Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
+    titles={'Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
             'API rates and legacy ingress':'API 速率与旧入口兼容项','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
         out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']

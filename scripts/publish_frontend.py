@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 
 ASSETS=('index.html','studio.css','studio.js','backend.js','login.html','login.css','login.js',
+        'library.html','library.css','library.js',
         'vendor/markdown-it.min.js','vendor/markdown-it.LICENSE')
 
 
