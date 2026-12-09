@@ -920,7 +920,7 @@ function renderPlanNotebook() {
     </div>`;
   }
 
-  panel.innerHTML = `
+  patchMarkup(panel, `
     <div class="plan-heading">
       <div class="plan-heading-main">
         <h3>导演手记</h3>
@@ -934,7 +934,7 @@ function renderPlanNotebook() {
       ${B("planSubTab", "后期 ✦0", tab.planSubTab === "post" ? "on" : "", "post")}
     </div>
     ${bodyHtml}
-  `;
+  `);
 }
 
 /* ─── Render: Top Archive Strip (#archive) ───────────────────────────────── */
@@ -1000,7 +1000,7 @@ function renderArchiveStrip() {
   const isRunningJob = S.activeJobs.some((j) => j.status === "running");
   const phasePct = { PLAN: 25, SMOKE: 50, BATCH: 75, POST: 100 }[tab.phase || "PLAN"] || 25;
 
-  host.innerHTML = `<div class="bar has-format ${prints.length ? "has-prints" : ""}" aria-label="拍片档案条">
+  patchMarkup(host, `<div class="bar has-format ${prints.length ? "has-prints" : ""}" aria-label="拍片档案条">
     <div class="tokens">${formatBtn}${printsHtml}${finalChip}</div>
     ${B(
       "openCloud",
@@ -1010,7 +1010,7 @@ function renderArchiveStrip() {
       "",
       `拍片档案（${artifacts.length} 项）`,
     )}
-  </div>`;
+  </div>`);
 
   const tokensEl = $(".tokens", host);
   if (tokensEl) tokensEl.scrollLeft = prevScroll;
@@ -1281,7 +1281,10 @@ function renderMediaCardHtml(it) {
       const src = resolveMediaSrc(m);
       if (!src) return "";
       const download = downloadLink(src, m.label);
-      const bust = src.includes("/api/media") ? `${src}&t=${it._ts || Date.now()}` : src;
+      let bust = src;
+      if (it.imageRetries?.[idx]?.src===src && fileEndpoint(src)) {
+        const retryUrl=new URL(src,location.href);retryUrl.searchParams.set('image_retry',it.imageRetries[idx].at);bust=retryUrl.href;
+      }
       const poster = m.poster ? ` poster="${esc(m.poster)}"` : "";
       const key = `${it.id}|${idx}`;
       if (m.type === "video") {
@@ -1291,7 +1294,10 @@ function renderMediaCardHtml(it) {
       if (m.type !== "image") {
         return renderChatAttachment({...m, url: src, kind: m.type, filename: m.label});
       }
-      return `<img class="media-card-img" loading="lazy" src="${esc(bust)}" alt="${esc(m.label || "参考图")}" data-a="previewChatMedia" data-v="${esc(key)}" referrerpolicy="no-referrer">
+      const picture=it.failedImages?.[idx]===src
+        ? `<div class="image-load-error" role="status"><span>图片暂时未能加载</span>${B('retryChatImage','重新加载','chip',key)}</div>`
+        : `<img class="media-card-img" loading="lazy" src="${esc(bust)}" alt="${esc(m.label || "参考图")}" data-image-entry="${esc(it.id)}" data-image-index="${idx}" data-image-source="${esc(src)}" data-a="previewChatMedia" data-v="${esc(key)}" referrerpolicy="no-referrer">`;
+      return `${picture}
         <div class="line"><b>${esc(m.label || "视觉参考图")}</b><span class="media-file-actions">${B("previewChatMedia", "大图" + I("right"), "detail-link", key)}${B("citeChatMedia", "引用", "chip", key)}${download}</span></div>`;
     })
     .join("");
@@ -1372,7 +1378,7 @@ function renderProgressCardsHtml(tab, jobs) {
       const logs = (job.progress_log || []).length
         ? `<details class="progress-logs"><summary>实时日志（${job.progress_log.length} 条）</summary><ul>${job.progress_log.map((p) => `<li>${esc(p.message)}</li>`).join("")}</ul></details>`
         : "";
-      return `<div class="entry"><article class="gate-card progress" data-live-job="${esc(job.job_id)}" data-job-card="${esc(job.job_id)}">
+      return `<div class="entry" data-render-key="job-${esc(job.job_id)}"><article class="gate-card progress" data-live-job="${esc(job.job_id)}" data-job-card="${esc(job.job_id)}">
         ${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ""}
         <div class="progress-meta-row">
           <span class="eyebrow"><i class="spin"></i>${esc(mediaLabel(job.kind))}${esc(prog)}</span>
@@ -1488,7 +1494,7 @@ function renderChatStream() {
   const displayedGates = new Set();
   const renderGate = (req) => {
     displayedGates.add(req.id);
-    parts.push(`<div class="entry">${renderGateCardHtml(req, tab)}</div>`);
+    parts.push(`<div class="entry" id="entry-gate-${esc(req.id)}">${renderGateCardHtml(req, tab)}</div>`);
   };
   tab.history.forEach((it, idx) => {
     if (it.kind === "user") {
@@ -1510,7 +1516,7 @@ function renderChatStream() {
         `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
       );
     } else if (it.kind === "system") {
-      parts.push(`<div class="entry"><div class="system-pill">${esc(it.text)}</div></div>`);
+      parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}"><div class="system-pill">${esc(it.text)}</div></div>`);
     } else if (it.kind === "tool") {
       const label = TOOL_LABELS[it.toolName] || it.toolName;
       const elapsed = it.status === "running" && it.startedAt ? ` · ${fmtClock((Date.now() - it.startedAt) / 1000)}` : it.durationMs != null ? ` · ${(it.durationMs / 1000).toFixed(1)}s` : "";
@@ -1523,16 +1529,16 @@ function renderChatStream() {
             ? JSON.stringify(it.result, null, 2).slice(0, 1200)
             : "";
       parts.push(
-        `<div class="entry"><details class="tool-line ${esc(it.status || "done")}" data-tool-id="${esc(it.toolCallId || "")}"><summary>${iconHtml}<span class="tool-sum">${esc(label + elapsed + prog)}</span></summary>${detailTxt ? `<pre>${esc(detailTxt)}</pre>` : ""}</details></div>`,
+        `<div class="entry" id="entry-tool-${esc(it.toolCallId || it.id || idx)}"><details class="tool-line ${esc(it.status || "done")}" data-tool-id="${esc(it.toolCallId || "")}"><summary>${iconHtml}<span class="tool-sum">${esc(label + elapsed + prog)}</span></summary>${detailTxt ? `<pre>${esc(detailTxt)}</pre>` : ""}</details></div>`,
       );
     } else if (it.kind === "plan_card") {
-      parts.push(`<div class="entry">${renderPlanCardHtml(it, tab)}</div>`);
+      parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}">${renderPlanCardHtml(it, tab)}</div>`);
     } else if (it.kind === "media") {
       parts.push(`<div class="entry" id="entry-${esc(it.id)}">${renderMediaCardHtml(it)}</div>`);
     } else if (it.kind === "qc_report") {
-      parts.push(`<div class="entry">${renderQcCardHtml(it)}</div>`);
+      parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}">${renderQcCardHtml(it)}</div>`);
     } else if (it.kind === "receipt") {
-      parts.push(`<div class="entry">${renderReceiptHtml(it)}</div>`);
+      parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}">${renderReceiptHtml(it)}</div>`);
       const submission = tab.generationSubmissions.get(it.approvalId);
       if (submission?.finished) parts.push(renderGenerationSubmission(submission));
     }
@@ -1571,33 +1577,56 @@ function renderChatStream() {
 }
 
 function patchChat(chat, markup) {
+  patchMarkup(chat,markup);
+}
+
+function renderNodeKey(node) {
+  if (node.nodeType!==Node.ELEMENT_NODE) return '';
+  if (node.id) return node.tagName+'#'+node.id;
+  if (node.matches('img,video,audio')) return node.tagName+':'+(node.getAttribute('src')||'');
+  for (const key of ['data-render-key','data-live-job','data-generation-submission','data-job-card','data-tool-id']) {
+    if (node.hasAttribute(key)) return node.tagName+':'+key+':'+node.getAttribute(key);
+  }
+  if (node.hasAttribute('data-a')) return node.tagName+':action:'+node.getAttribute('data-a')+':'+(node.getAttribute('data-v')||'');
+  return node.classList.length ? node.tagName+':class:'+node.classList[0] : '';
+}
+
+function patchMarkup(host, markup) {
   const desired = document.createElement("template");
   desired.innerHTML = markup;
-  const children = Array.from(desired.content.children);
-  const remaining = new Set(children.map(node => node.outerHTML));
-  let current = chat.firstElementChild;
-  for (const next of children) {
-    if (current && current.isEqualNode(next)) {
-      current = current.nextElementSibling;
-    } else if (current && current.nextElementSibling?.isEqualNode(next)) {
-      const following = current.nextElementSibling;
-      current.remove();
-      current = following.nextElementSibling;
+  patchRenderChildren(host,desired.content);
+}
+
+function patchRenderChildren(host, desired) {
+  const original=Array.from(host.childNodes),used=new Set();
+  let cursor=host.firstChild;
+  for (const next of Array.from(desired.childNodes)) {
+    const key=renderNodeKey(next);
+    const match=node=>!used.has(node)&&node.nodeType===next.nodeType&&node.nodeName===next.nodeName&&renderNodeKey(node)===key;
+    let current=cursor && match(cursor) ? cursor : original.find(match);
+    if (!current) {
+      current=next;host.insertBefore(current,cursor);
     } else {
-      chat.insertBefore(next, current);
-      if (current && !remaining.has(current.outerHTML)) {
-        const replaced = current;
-        current = current.nextElementSibling;
-        replaced.remove();
+      // Keep an existing image/decoder connected on ordinary state updates.
+      if (current!==cursor) host.insertBefore(current,cursor);
+      if (!current.isEqualNode(next)) {
+        if (current.nodeType===Node.TEXT_NODE || current.nodeType===Node.COMMENT_NODE) current.nodeValue=next.nodeValue;
+        else {
+          for (const attr of Array.from(current.attributes)) {
+            if (current.tagName==='DETAILS' && attr.name==='open') continue;
+            if (!next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+          }
+          for (const attr of Array.from(next.attributes)) {
+            if (current.tagName==='DETAILS' && attr.name==='open') continue;
+            if (current.getAttribute(attr.name)!==attr.value) current.setAttribute(attr.name,attr.value);
+          }
+          if (!current.matches('img,video,audio')) patchRenderChildren(current,next);
+        }
       }
     }
-    remaining.delete(next.outerHTML);
+    used.add(current);cursor=current.nextSibling;
   }
-  while (current) {
-    const following = current.nextElementSibling;
-    current.remove();
-    current = following;
-  }
+  for (const node of original) if (!used.has(node)) node.remove();
 }
 
 /* ─── Render: Bottom Composer (#compose) ─────────────────────────────────── */
@@ -1778,7 +1807,7 @@ function renderLayer() {
     const shownTake = takes[shownIdx] || null;
     const mediaObj = shownTake ? { local_path: shownTake.local_path, url: shownTake.result_url } : a;
     const src = resolveMediaSrc(mediaObj);
-    const bust = src.includes("/api/media") ? `${src}&t=${Date.now()}` : src;
+    const bust = src;
     const isShot = String(a.id || "").startsWith("shot:") || a.target_kind === "shot";
     const isDesign = String(a.id || "").startsWith("design:") || a.target_kind === "design";
     const isArchived = a.folder === "archive";
@@ -1791,7 +1820,7 @@ function renderLayer() {
             .join("")}${shownIdx !== activeIdx ? B("restoreTake", "恢复为当前", "mini-pill-btn solid", shownIdx) : ""}</div>`
         : "";
 
-    host.innerHTML = `<div class="fullpreview" role="dialog" aria-label="${esc(a.label || "素材预览")}">
+    patchMarkup(host, `<div class="fullpreview" role="dialog" aria-label="${esc(a.label || "素材预览")}">
       <header>
         ${B("openCloud", `${folderIcon(0)}档案`, "assist")}
         <b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center">${esc(a.label || "预览")}</b>
@@ -1822,7 +1851,7 @@ function renderLayer() {
         }
         ${a.visual || a.dialogue || a.prompt ? `<details><summary>画面与设定说明</summary><p>${esc([a.visual, a.dialogue ? `台词：「${a.dialogue}」` : "", a.prompt].filter(Boolean).join("\n\n"))}</p></details>` : ""}
       </div>
-    </div>`;
+    </div>`);
     return;
   }
 
@@ -2135,7 +2164,7 @@ function appendStreamingDelta(kind, delta) {
       const sum = $(".thinking-box summary", S.liveAssistantEl);
       if (sum && sum.textContent.includes("思考中")) sum.textContent = "思考过程（展开）";
       const p = $(".director-body .chat-markdown", S.liveAssistantEl);
-      if (p) p.innerHTML = renderMd(S.liveAssistantItem.text);
+      if (p) patchMarkup(p,renderMd(S.liveAssistantItem.text));
     }
   }
   if (chat && nearBottom) chat.scrollTop = chat.scrollHeight;
@@ -3132,6 +3161,15 @@ function prefillComposer(prefix) {
 async function performAction(a, v = "") {
   const tab = activeTab();
   switch (a) {
+    case 'retryChatImage': {
+      const [id,indexText]=v.split('|'),index=Number(indexText);
+      const item=tab?.history.find(row=>row.id===id);
+      if (!item || !item.items?.[index]) return;
+      if (item.failedImages) delete item.failedImages[index];
+      (item.imageRetries ||= {})[index]={src:resolveMediaSrc(item.items[index]),at:Date.now()};
+      renderChatStream();
+      return;
+    }
     case "showActiveTask": {
       const cards = $$("#chat [data-live-job], #chat [data-generation-submission]");
       const card = cards.reverse().find((item) => item.dataset.liveJob ||
@@ -3801,6 +3839,14 @@ case "newChat": {
 
 /* ─── Global Event Bindings ──────────────────────────────────────────────── */
 function bindEvents() {
+  document.addEventListener('error',event=>{
+    const image=event.target;
+    if (!(image instanceof HTMLImageElement) || !image.dataset.imageEntry || !image.isConnected) return;
+    const item=activeTab()?.history.find(row=>row.id===image.dataset.imageEntry);
+    if (!item || resolveMediaSrc(item.items?.[Number(image.dataset.imageIndex)])!==image.dataset.imageSource) return;
+    (item.failedImages ||= {})[image.dataset.imageIndex]=image.dataset.imageSource;
+    renderChatStream();
+  },true);
   const studioDialog = $("#studio");
   const opening = $("#opening");
   const openingQuery = $("#opening-query");

@@ -5485,3 +5485,4 @@ body {background: #171717}
 .chat-markdown th, .chat-markdown td { border: 1px solid #ffffff26; padding: 4px 7px; }
 .chat-markdown blockquote { border-left: 2px solid #b9f2e4; padding-left: .75em; margin-left: 0; }
 .chat-markdown img { max-width: 100%; height: auto; }
+.image-load-error{min-height:160px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;border:1px solid #ffffff16;border-radius:10px;background:#18181b;color:#c1bdcf;font-size:12px}
