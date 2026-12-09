@@ -45,7 +45,7 @@ def main():
                 assert all(r['service']=='dsh-worker' and r['state']=='ready' for r in rows)
             for process in children:process.communicate('\n',timeout=10);assert process.returncode==0
             with db.tx() as cur:
-                cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease,lease_until) VALUES(%s,%s,%s,'','video_read',%s,'{}','running','await_sandbox',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,db.ident(),db.ident(),db.fingerprint(jid),db.ident()))
+                cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease,lease_until) VALUES(%s,%s,%s,%s,'','video_read',%s,'{}','running','await_sandbox',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,db.ident(),db.ident(),db.ident(),db.fingerprint(jid),db.ident()))
                 cur.execute("INSERT INTO material_task_refs VALUES('media',%s,99887766,NOW(6))",(jid,))
             with patch.dict(os.environ,{'XIAOBAI_LIBRARY_CACHE_ROOT':str(Path(tmp).resolve())}):
                 material_sync.collect_abandoned();assert all(Path(r['root']).exists() for r in records),'dead process cache lost active task reference'

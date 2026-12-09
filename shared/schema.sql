@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS approvals (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS media_jobs (
-  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL,
+  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL,
   run_id VARCHAR(80) NOT NULL, kind VARCHAR(24) NOT NULL, dedupe_key CHAR(64) NOT NULL,
   payload JSON NOT NULL, result JSON, status VARCHAR(20) NOT NULL DEFAULT 'queued',
   phase VARCHAR(24) NOT NULL DEFAULT 'queued', sandbox_id VARCHAR(128),
@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   trace_id CHAR(32), cancel_requested DATETIME(6), collection_retries SMALLINT NOT NULL DEFAULT 0,
   created_at DATETIME(6), started_at DATETIME(6), finished_at DATETIME(6),
   UNIQUE KEY uk_media_dedupe (conversation_id, dedupe_key),
-  KEY ix_media_claim (status, next_at), KEY ix_media_conversation (conversation_id, run_id, status), KEY ix_media_cleanup (phase,kind)
+  KEY ix_media_claim (status, next_at), KEY ix_media_conversation (conversation_id, run_id, status), KEY ix_media_cleanup (phase,kind),
+  KEY ix_media_owner_status (owner_id,status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS assets (

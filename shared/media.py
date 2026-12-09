@@ -168,9 +168,9 @@ def submit(cid, lease, turn, kind, selected, args):
         from .admission import check
         check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
         jid = db.ident()
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,created_at) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6))",
-                    (jid, cid, turn, selected or "", kind, key, db.encode(args), row["workspace"],
+        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,created_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6))",
+                    (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
                      obs.trace_id() or db.ident()))
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,requests_left,tokens_left) VALUES (%s,%s,%s)",
@@ -195,12 +195,11 @@ def claim(role=None, *, admission=None):
     expired=("(j.status='queued' AND TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)) >= CASE WHEN j.kind='run_generation' THEN "
              +str(configured('QUEUE_GENERATION_MAX_WAIT_SECONDS'))+' ELSE '+str(configured('QUEUE_EDITING_MAX_WAIT_SECONDS'))+' END)')
     with db.tx() as cur:
-        cur.execute("SELECT j.*,c.owner_id FROM media_jobs j JOIN conversations c ON c.id=j.conversation_id "
+        cur.execute("SELECT j.* FROM media_jobs j "
                     "WHERE j.status IN ('queued','running') AND (j.next_at<=NOW(6) OR "+expired+") " + role_filter + phase_filter +
                     "AND (j.lease_until IS NULL OR j.lease_until<=NOW(6)) "
                     "AND ("+expired+" OR j.status='running' OR (SELECT COUNT(*) FROM media_jobs live "
-                    "JOIN conversations active ON active.id=live.conversation_id WHERE active.owner_id=c.owner_id "
-                    "AND live.status='running')<%s) "
+                    "FORCE INDEX (ix_media_owner_status) WHERE live.owner_id=j.owner_id AND live.status='running')<%s) "
                     "AND ("+expired+" OR j.status='running' OR j.kind NOT IN ('agent_edit','edit_script') OR "
                     "(SELECT COUNT(*) FROM media_jobs occupied WHERE occupied.kind IN ('agent_edit','edit_script') "
                     "AND (occupied.status='running' OR occupied.phase='cleanup'))<%s) "
@@ -221,8 +220,8 @@ def claim(role=None, *, admission=None):
             return None
         if job["status"] == "queued":
             cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (job["owner_id"],))
-            cur.execute("SELECT COUNT(*) AS n FROM media_jobs j JOIN conversations c ON c.id=j.conversation_id "
-                        "WHERE c.owner_id=%s AND j.status='running'", (job["owner_id"],))
+            cur.execute("SELECT COUNT(*) AS n FROM media_jobs FORCE INDEX (ix_media_owner_status) "
+                        "WHERE owner_id=%s AND status='running'", (job["owner_id"],))
             if cur.fetchone()["n"] >= owner_limit:
                 return None
             if job["kind"] in {"agent_edit", "edit_script"}:

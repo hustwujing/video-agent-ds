@@ -11,11 +11,12 @@ def main():
     with db.tx() as cur:
         cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'expiry-'+uid[:12]))
         cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'expiry fixture',%s)",(cid,uid,cid))
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease_until) VALUES(%s,%s,%s,'','run_generation',%s,'{}','running','await_provider',NOW(6)+INTERVAL 1 HOUR)",(running,cid,db.ident(),db.fingerprint(running)))
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,created_at,next_at) VALUES(%s,%s,%s,'','edit_script',%s,'{}',NOW(6)-INTERVAL 2 DAY,NOW(6)+INTERVAL 1 HOUR)",(expired,cid,db.ident(),db.fingerprint(expired)))
+        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease_until) VALUES(%s,%s,%s,%s,'','run_generation',%s,'{}','running','await_provider',NOW(6)+INTERVAL 1 HOUR)",(running,cid,uid,db.ident(),db.fingerprint(running)))
+        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at,next_at) VALUES(%s,%s,%s,%s,'','edit_script',%s,'{}',NOW(6)-INTERVAL 2 DAY,NOW(6)+INTERVAL 1 HOUR)",(expired,cid,uid,db.ident(),db.fingerprint(expired)))
         original=cur.execute
         def execute(sql,args=None):
-            if sql.startswith('SELECT j.*,c.owner_id FROM media_jobs'):
+            if sql.endswith('FOR UPDATE OF j SKIP LOCKED'):
+                assert 'WHERE j.status IN' in sql
                 sql=sql.replace("WHERE j.status IN",'WHERE j.conversation_id=%s AND j.status IN',1)
                 args=(cid,*args)
             return original(sql,args)

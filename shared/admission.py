@@ -19,10 +19,13 @@ def check(cur, category, owner):
     table = "turns" if category == "dialogue" else "media_jobs"
     condition = ("j.source IN ('user','studio','copy','approval')" if category == "dialogue" else
                  "j.kind='run_generation'" if category == "generation" else "j.kind<>'run_generation'")
-    cur.execute(f"SELECT COUNT(*) AS total,COALESCE(SUM(c.owner_id=%s),0) AS personal,"
+    # Media tasks keep their server-derived, immutable account ownership. Turns
+    # still resolve ownership through their conversation.
+    ownership = "c.owner_id" if category == "dialogue" else "j.owner_id"
+    scope = " JOIN conversations c ON c.id=j.conversation_id" if category == "dialogue" else ""
+    cur.execute(f"SELECT COUNT(*) AS total,COALESCE(SUM({ownership}=%s),0) AS personal,"
                 "MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) AS oldest "
-                f"FROM {table} j "
-                "JOIN conversations c ON c.id=j.conversation_id WHERE j.status IN ('queued','running') AND " + condition,
+                f"FROM {table} j{scope} WHERE j.status IN ('queued','running') AND " + condition,
                 (owner,))
     counts = cur.fetchone()
     if counts["personal"]>=value("QUEUE_OWNER_LIMIT"):

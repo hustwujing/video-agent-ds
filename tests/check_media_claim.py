@@ -1,0 +1,191 @@
+"""Real SQL ownership/claim regression; disposable xiaobai_claim_check_* DB only.
+
+No harness, model calls, generation, or sandbox execution.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import os
+import random
+from threading import Barrier
+import unittest
+from unittest.mock import patch
+
+from shared import admission,db,media
+
+
+def candidate(role=None,admit=None):
+    result=[]
+    class Captured(Exception):pass
+    class Capture:
+        def execute(self,sql,args):
+            result.extend((sql,args));raise Captured()
+    @contextmanager
+    def borrowed():yield Capture()
+    try:
+        with patch('shared.db.tx',borrowed):media.claim(role,admission=admit)
+    except Captured:pass
+    assert len(result)==2
+    return result
+
+
+def previous_candidate(sql):
+    # Frozen pre-owner-column fragments; other filters and ordering are shared.
+    old=sql.replace('SELECT j.* FROM media_jobs j ',
+                    'SELECT j.*,c.owner_id FROM media_jobs j JOIN conversations c ON c.id=j.conversation_id ',1)
+    old=old.replace('FORCE INDEX (ix_media_owner_status) WHERE live.owner_id=j.owner_id AND live.status=\'running\'',
+                    "JOIN conversations active ON active.id=live.conversation_id WHERE active.owner_id=c.owner_id AND live.status='running'",1)
+    assert old!=sql and 'JOIN conversations active' in old
+    return old
+
+
+class MediaClaim(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        name=os.environ.get('XIAOBAI_DB_NAME','')
+        if not name.startswith('xiaobai_claim_check_'):raise RuntimeError('Disposable database required')
+        with db.tx() as cur:
+            cur.execute('SELECT DATABASE() AS name');assert cur.fetchone()['name']==name
+
+    def setUp(self):
+        settings=patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'','XIAOBAI_MEDIA_OWNER_CONCURRENCY':'1','XIAOBAI_SANDBOX_CAPACITY':'2'})
+        settings.start();self.addCleanup(settings.stop)
+        with db.tx() as cur:
+            for table in ('material_task_refs','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs',
+                          'conversation_events','media_jobs','turns','conversations','owner_dispatch','accounts','media_admission'):
+                cur.execute('DELETE FROM '+table)
+            cur.execute("INSERT INTO media_admission VALUES('sandbox')")
+
+    def owner(self):
+        uid=db.ident()
+        with db.tx() as cur:cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'media-'+uid))
+        return uid
+
+    def conversation(self,owner):
+        cid,tid,lease=(db.ident() for _ in range(3))
+        with db.tx() as cur:
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until) VALUES(%s,%s,'media check',%s,'{}',%s,NOW(6)+INTERVAL 1 HOUR)",(cid,owner,cid,lease))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','running')",(tid,cid,tid))
+        return cid,tid,lease
+
+    def job(self,owner=None,kind='video_read',status='queued',phase='queued',expired=False,future=False,held=False):
+        owner=owner or self.owner();cid,tid,_=self.conversation(owner);jid=db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,created_at) VALUES(%s,%s,%s,%s,'run',%s,%s,'{}',%s,%s,NOW(6))",(jid,cid,owner,tid,kind,jid,status,phase))
+            if expired:cur.execute('UPDATE media_jobs SET created_at=NOW(6)-INTERVAL 2 DAY WHERE id=%s',(jid,))
+            if future:cur.execute('UPDATE media_jobs SET next_at=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(jid,))
+            if held:cur.execute('UPDATE media_jobs SET lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(db.ident(),jid))
+        return jid
+
+    def test_submit_derives_owner_and_deduplicates(self):
+        owner=self.owner();foreign=self.owner();cid,tid,lease=self.conversation(owner)
+        args={'asset_id':db.ident(),'owner_id':foreign}
+        first=media.submit(cid,lease,tid,'video_read','',args)
+        second=media.submit(cid,lease,tid,'video_read','',args)
+        self.assertEqual(first['job_id'],second['job_id'])
+        with db.tx() as cur:
+            cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(first['job_id'],))
+            self.assertEqual(cur.fetchone()['owner_id'],owner)
+
+    def test_generation_submit_uses_conversation_owner(self):
+        owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
+        scope={'workspace':db.fingerprint({}),'shot_ids':['shot_01']}
+        with db.tx() as cur:
+            cur.execute("INSERT INTO approvals VALUES(%s,%s,'run','design','approved','approved',%s)",(aid,cid,db.encode(scope)))
+        result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['shot_01']})
+        with db.tx() as cur:
+            cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(result['job_id'],))
+            self.assertEqual(cur.fetchone()['owner_id'],owner)
+
+    def test_candidate_order_matches_previous_for_every_role_and_phase(self):
+        rng=random.Random(2718)
+        for _ in range(12):
+            owner=self.owner()
+            for _ in range(5):
+                self.job(owner,kind=rng.choice(('run_generation','video_read','edit_script','agent_edit')),
+                         status=rng.choice(('queued','running','completed','failed')),phase=rng.choice(('queued','await_provider','cleanup')),
+                         expired=rng.choice((False,True)),future=rng.choice((False,True)),held=rng.choice((False,False,True)))
+        comparisons=0
+        for role in (None,'generation','editing'):
+            for phase in (None,True,False):
+                sql,args=candidate(role,phase);results=[]
+                with db.tx() as cur:
+                    for query in (previous_candidate(sql),sql):
+                        query=query.replace('SELECT j.*,c.owner_id','SELECT j.id',1).replace('SELECT j.*','SELECT j.id',1)
+                        query=query.replace('LIMIT 1 FOR UPDATE OF j SKIP LOCKED','')
+                        cur.execute(query,args);results.append([row['id'] for row in cur.fetchall()])
+                self.assertEqual(results[0],results[1],(role,phase));comparisons+=len(results[1])
+        self.assertGreater(comparisons,0)
+
+    def test_remote_running_without_worker_lease_still_uses_owner_slot(self):
+        owner=self.owner();running=self.job(owner,kind='run_generation',status='running',phase='await_provider',future=True)
+        queued=self.job(owner,kind='video_read')
+        self.assertIsNone(media.claim('editing',admission=True))
+        with db.tx() as cur:cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(running,))
+        self.assertEqual(media.claim('editing',admission=True)['id'],queued)
+
+    def test_sandbox_cleanup_and_expiry_rules_preserved(self):
+        self.job(kind='agent_edit',status='running',phase='await_sandbox',future=True)
+        self.job(kind='edit_script',status='failed',phase='cleanup',future=True)
+        queued=self.job(kind='edit_script')
+        self.assertIsNone(media.claim('editing',admission=True))
+        with db.tx() as cur:cur.execute('UPDATE media_jobs SET created_at=NOW(6)-INTERVAL 2 DAY,next_at=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(queued,))
+        self.assertIsNone(media.claim('editing',admission=True))
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM media_jobs WHERE id=%s',(queued,));self.assertEqual(cur.fetchone()['status'],'failed')
+
+    def test_resume_running_and_skip_locked(self):
+        running=self.job(status='running',phase='await_provider',held=True)
+        with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease_until=NOW(6)-INTERVAL 1 MINUTE WHERE id=%s',(running,))
+        resumed=media.claim('editing',admission=False);self.assertEqual(resumed['id'],running)
+        self.assertTrue(resumed['recovering'])
+        self.assertFalse(resumed['first_start'])
+        self.assertIsNone(media.claim('editing',admission=False))
+        with db.tx() as cur:cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(running,))
+        first=self.job();second=self.job()
+        with db.connect() as lock,lock.cursor() as cur:
+            cur.execute('SELECT id FROM media_jobs WHERE id=%s FOR UPDATE',(first,))
+            self.assertEqual(media.claim('editing',admission=True)['id'],second)
+            lock.rollback()
+        self.assertEqual(media.claim('editing',admission=True)['id'],first)
+
+    def test_counts_equal_joined_query_and_use_covering_index(self):
+        owner=self.owner()
+        for _ in range(4):self.job(owner,status='completed')
+        self.job(owner,status='running',phase='await_provider',future=True)
+        self.job(status='running',phase='await_provider',future=True)
+        with db.tx() as cur:
+            cur.execute("SELECT COUNT(*) AS n FROM media_jobs j JOIN conversations c ON c.id=j.conversation_id WHERE c.owner_id=%s AND j.status='running'",(owner,));old=cur.fetchone()['n']
+            sql="SELECT COUNT(*) AS n FROM media_jobs FORCE INDEX (ix_media_owner_status) WHERE owner_id=%s AND status='running'"
+            cur.execute(sql,(owner,));self.assertEqual(cur.fetchone()['n'],old)
+            cur.execute('EXPLAIN '+sql,(owner,));plan=cur.fetchone()
+            self.assertEqual(plan['key'],'ix_media_owner_status');self.assertIn('Using index',plan['Extra'])
+
+    def test_media_admission_uses_task_owner_without_join(self):
+        owner=self.owner();self.job(owner)
+        original_tx=db.tx
+        with original_tx() as cur:
+            execute=cur.execute;queries=[]
+            def record(sql,args=None):
+                if sql.startswith('SELECT COUNT(*) AS total'):queries.append(sql)
+                return execute(sql,args)
+            with patch.object(cur,'execute',record),patch.dict(os.environ,{'XIAOBAI_QUEUE_OWNER_LIMIT':'1'}):
+                with self.assertRaises(admission.Overloaded) as caught:admission.check(cur,'editing',owner)
+                self.assertEqual(caught.exception.status,429)
+            self.assertEqual(len(queries),1);self.assertNotIn('JOIN',queries[0]);self.assertIn('SUM(j.owner_id=',queries[0])
+
+    def test_independent_connections_preserve_owner_and_sandbox_limits(self):
+        for _ in range(5):
+            owner=self.owner();self.job(owner,kind='edit_script');self.job(owner,kind='edit_script')
+        barrier=Barrier(8)
+        def compete(_):
+            barrier.wait(timeout=10);return media.claim('editing',admission=True)
+        with ThreadPoolExecutor(max_workers=8) as pool:claimed=[job for job in pool.map(compete,range(8)) if job]
+        for _ in range(2):
+            job=media.claim('editing',admission=True)
+            if job:claimed.append(job)
+        self.assertEqual(len(claimed),2)
+        self.assertEqual(len({job['id'] for job in claimed}),2)
+        self.assertEqual(len({job['owner_id'] for job in claimed}),2)
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

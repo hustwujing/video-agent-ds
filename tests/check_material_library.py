@@ -95,7 +95,7 @@ def main():
                     assert old.root.exists(),'active local reader was deleted'
                     with db.tx() as cur:
                         cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'library retention',%s)",(cid,uid,cid))
-                        cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease,lease_until) VALUES(%s,%s,%s,'','run_generation',%s,'{}','running','await_provider',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,cid,db.ident(),db.fingerprint(jid),db.ident()))
+                        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease,lease_until) VALUES(%s,%s,%s,%s,'','run_generation',%s,'{}','running','await_provider',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,cid,uid,db.ident(),db.fingerprint(jid),db.ident()))
                         cur.execute("INSERT INTO material_task_refs VALUES('media',%s,1,NOW(6))",(jid,))
                         cur.execute('UPDATE media_jobs SET lease=NULL,lease_until=NULL WHERE id=%s',(jid,))
                         assert materials.active_references(cur).get(1)==1,'awaiting remote work lost its persistent reference'

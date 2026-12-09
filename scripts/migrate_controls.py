@@ -4,7 +4,7 @@ from shared.db import connect
 COLUMNS = {
     "turns": {"trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
               "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
-    "media_jobs": {"trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
+    "media_jobs": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
                    "collection_retries": "SMALLINT NOT NULL DEFAULT 0",
                    "created_at": "DATETIME(6) NULL DEFAULT NULL",
                    "started_at": "DATETIME(6) NULL",
@@ -52,6 +52,18 @@ with connect(autocommit=True) as db, db.cursor() as cur:
             if column not in names:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
 
+    # Pause director and media workers before migrating a deployment. Never
+    # silently assign an orphan or move a task to a different account.
+    cur.execute("UPDATE media_jobs j JOIN conversations c ON c.id=j.conversation_id "
+                "SET j.owner_id=c.owner_id WHERE j.owner_id IS NULL")
+    cur.execute("SELECT COUNT(*) AS n FROM media_jobs j LEFT JOIN conversations c ON c.id=j.conversation_id "
+                "WHERE j.owner_id IS NULL OR c.id IS NULL OR j.owner_id<>c.owner_id")
+    if cur.fetchone()['n']:
+        raise RuntimeError('Media task ownership is missing or inconsistent; inspect before deploying workers')
+    cur.execute("SHOW COLUMNS FROM media_jobs LIKE 'owner_id'")
+    if cur.fetchone()['Null']=='YES':
+        cur.execute('ALTER TABLE media_jobs MODIFY COLUMN owner_id CHAR(32) NOT NULL, ALGORITHM=INPLACE, LOCK=NONE')
+
     # Active-set lookups must not walk every historical turn/provider attempt.
     for table,name,columns in (
         ('conversation_events','ix_event_turn_kind','conversation_id,turn_id,kind'),
@@ -62,6 +74,7 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         ('provider_attempts','ix_provider_state','state'),
         ('provider_attempts','ix_provider_created','created_at'),
         ('media_jobs','ix_media_cleanup','phase,kind'),
+        ('media_jobs','ix_media_owner_status','owner_id,status'),
     ):
         cur.execute('SHOW INDEX FROM '+table+' WHERE Key_name=%s',(name,))
         if not cur.fetchone():

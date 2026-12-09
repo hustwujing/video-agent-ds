@@ -21,7 +21,8 @@ def main():
                 if sql.endswith('FOR UPDATE OF c SKIP LOCKED'):
                     assert 'WHERE (c.lease_until' in sql
                     sql=sql.replace('WHERE (c.lease_until','WHERE c.id=%s AND (c.lease_until',1);args=(cid,*(args or ()))
-                elif sql.startswith('SELECT j.*,c.owner_id FROM media_jobs'):
+                elif sql.endswith('FOR UPDATE OF j SKIP LOCKED'):
+                    assert 'WHERE j.status IN' in sql
                     sql=sql.replace('WHERE j.status IN','WHERE j.conversation_id=%s AND j.status IN',1);args=(cid,*(args or ()))
                 return execute(sql,args)
             @contextmanager
@@ -40,7 +41,7 @@ def main():
                 approved=db.enqueue(cur,cid,'approval:'+aid,'approval',{'id':aid,'status':'approved'})
                 conversation,turn=turns.claim();assert turn['id']==approved and turn['root_turn_id']==root
                 jid=db.ident()
-                cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,created_at) VALUES(%s,%s,%s,'run','run_generation',%s,'{}',NOW(6))",(jid,cid,approved,db.fingerprint(jid)))
+                cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at) VALUES(%s,%s,%s,%s,'run','run_generation',%s,'{}',NOW(6))",(jid,cid,uid,approved,db.fingerprint(jid)))
                 db.event(cur,cid,'job.queued',{'job_id':jid,'kind':'run_generation'},approved)
                 turns.finish(conversation,turn)
                 cur.execute('SELECT SLEEP(.025)');cur.fetchone()

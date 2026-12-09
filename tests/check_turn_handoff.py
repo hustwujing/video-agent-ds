@@ -28,7 +28,7 @@ def main():
             cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload) VALUES(%s,%s,%s,'user','{}')",(first,cid,first))
             a,turn_a=turns.claim()
             assert turn_a['id']==first
-            cur.execute("INSERT INTO media_jobs(id,conversation_id,turn_id,run_id,kind,dedupe_key,payload,status,lease,lease_until) VALUES(%s,%s,%s,'run','video_read',%s,'{}','running',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,cid,first,db.fingerprint(jid),lease))
+            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,lease,lease_until) VALUES(%s,%s,%s,%s,'run','video_read',%s,'{}','running',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,cid,uid,first,db.fingerprint(jid),lease))
             turns.finish(a,turn_a,checkpoint={'saved_by':'A'})
             cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload) VALUES(%s,%s,%s,'user','{}')",(second,cid,second))
             b,turn_b=turns.claim()
