@@ -16,6 +16,7 @@ from shared.objects import ObjectStore,WORKSPACE,REPOSITORY,public
 
 def main():
     uid=accounts.create('library-check-'+db.ident()[:12],db.ident());cid,jid=db.ident(),db.ident();ident=None
+    other_uid=accounts.create('library-other-'+jid[:12],db.ident())
     with tempfile.TemporaryDirectory(dir='.data/tmp') as tmp:
         root=Path(tmp);pack=root/'pack';shutil.copytree(Path('templates/characters/char_doubao'),pack)
         meta=json.loads(Path('templates/characters/char_doubao/manifest.json').read_text())
@@ -58,13 +59,28 @@ def main():
                 assert found['total']==1 and found['items'][0]['can_manage']
                 assert client.get(f'/api/library/items/{ident}').json()['metadata']['pack_id']==meta['pack_id']
                 assert client.get(f'/api/library/items/{ident}/download',follow_redirects=False).status_code==307
-                app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:'other-account'
-                with patch.dict(os.environ,{'XIAOBAI_LIBRARY_DEFAULT_ADMIN':'0','XIAOBAI_LIBRARY_ADMIN_USERS':''}):
-                    assert client.delete(f'/api/library/items/{ident}').status_code==403
-                assert client.get(f'/api/library/items/{ident}').json()['can_manage'],'default administrator cannot manage others uploads'
+                app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:other_uid
+                denied=client.delete(f'/api/library/items/{ident}')
+                assert denied.status_code==403 and '只能删除自己上传' in denied.json()['detail']
+                assert not client.get(f'/api/library/items/{ident}').json()['can_manage'],'default admin bypassed ownership'
+                assert not client.get('/api/library/items?q='+meta['pack_id']).json()['items'][0]['can_manage']
+                with patch('shared.materials.upload_files',side_effect=AssertionError('unauthorized BOSS upload')):
+                    denied=client.post('/api/library/uploads?filename=foreign.zip',content=archive.read_bytes())
+                    assert denied.status_code==403 and '只能修改自己上传' in denied.json()['detail']
+                failed=client.get('/api/library/uploads?page_size=1').json()['items'][0]
+                assert failed['status']=='failed' and '权限不足' in failed['error']
+                with db.tx() as cur:
+                    cur.execute('SELECT * FROM material_items WHERE id=%s',(ident,));descriptor=materials.decode(cur.fetchone())
+                try:materials.publish_item(descriptor,other_uid)
+                except PermissionError:pass
+                else:raise AssertionError('transactional ownership check bypassed')
+                app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:uid
                 history=client.get(f'/api/library/items/{ident}').json()['upload_history']
                 assert history and history[0]['actor_name'].startswith('library-check-')
-                app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:uid
+                own_update=client.post('/api/library/uploads?filename=own-update.zip',content=archive.read_bytes())
+                assert own_update.status_code==201 and own_update.json()['id']==ident,own_update.text
+                new_version=own_update.json()['revision']
+                assert len(client.get(f'/api/library/items/{ident}').json()['upload_history'])==2
                 original=library_paths.cache_root()
                 mirror_base=root/'mirror'
                 with patch.dict(os.environ,{'XIAOBAI_LIBRARY_CACHE_ROOT':str(mirror_base)}):mirror=library_paths.cache_root()
@@ -112,6 +128,7 @@ def main():
                 cur.execute("DELETE FROM material_task_refs WHERE ref_type='media' AND task_id=%s",(jid,))
                 cur.execute('DELETE FROM media_jobs WHERE id=%s',(jid,));cur.execute('DELETE FROM conversations WHERE id=%s',(cid,))
                 cur.execute('DELETE FROM material_items WHERE owner_id=%s',(uid,));cur.execute('DELETE FROM accounts WHERE id=%s',(uid,))
+                cur.execute('DELETE FROM accounts WHERE id=%s',(other_uid,))
 
 
 if __name__=='__main__':main()

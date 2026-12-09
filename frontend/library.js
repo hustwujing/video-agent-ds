@@ -45,7 +45,7 @@ async function detail(id){
   ${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p>
   <div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
   <dl class="upload-meta"><div><dt>首次上传者</dt><dd>${esc(r.created_by_name||'系统迁入')}</dd></div><div><dt>上传时间</dt><dd>${esc(date(r.created_at))}</dd></div><div><dt>最近更新者</dt><dd>${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</dd></div><div><dt>最近更新时间</dt><dd>${esc(date(r.updated_at))}</dd></div></dl>
-  <details class="upload-history"><summary>上传与更新记录（${(r.upload_history||[]).length}）</summary>${history}</details>
+  ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录（${(r.upload_history||[]).length}）</summary>${history}</details>
   <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div class="file-list">${r.file_index.map(f=>`<div><span>${esc(f.path)}</span><span>${bytes(f.size)}</span></div>`).join('')}</div>
   <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;
   $('#detail').showModal();

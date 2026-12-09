@@ -127,7 +127,7 @@ def package_folder(folder,output, *, kind=None,slug=None):
     return descriptor
 
 
-def prepare_upload(source,work):
+def prepare_upload(source,work,uid=None):
     extracted=work/'unpacked';extracted.mkdir()
     unpack(source,extracted)
     envelope=extracted/'library.json'
@@ -142,6 +142,7 @@ def prepare_upload(source,work):
         if len(candidates)>1:raise MaterialError(f'ZIP 内检测到 {len(candidates)} 个 manifest.json。每个包应只包含一个模板或角色，请分别压缩为多个 ZIP 后一起选择上传')
         folder=candidates[0].parent;slug=folder.name if folder!=extracted and re.fullmatch(r'[A-Za-z0-9_-]{1,100}',folder.name) else None;kind=None
     packed=work/'package.zip';descriptor=package_folder(folder,packed,kind=kind,slug=slug)
+    if uid is not None:authorize_update(descriptor,uid)
     return upload_files(descriptor,packed,folder)
 
 
@@ -184,7 +185,23 @@ def is_admin(cur,uid):
     return bool(row and row['username'] in names)
 
 
-def can_manage(cur,row,uid):return row.get('owner_id')==uid or is_admin(cur,uid)
+def can_manage(cur,row,uid):return bool(uid and row.get('owner_id')==uid)
+
+
+def permission_message(row,action):
+    if not row.get('owner_id'):return '权限不足：系统迁入素材没有个人上传者，当前为只读资源，不能'+action
+    who=row.get('created_by_name') or '其他用户'
+    message='权限不足：只能'+action+'自己上传的素材。原上传者：'+who+'。'
+    if action=='修改':message+='若要创建自己的副本，请修改 blueprint_id／pack_id 和 library.json.slug 后重新上传'
+    return message
+
+
+def authorize_update(descriptor,uid):
+    with db.tx() as cur:
+        cur.execute('SELECT owner_id,created_by_name FROM material_items WHERE kind=%s AND (slug=%s OR entity_id=%s)',
+                    (descriptor['kind'],descriptor['slug'],descriptor['entity_id']))
+        for row in cur.fetchall():
+            if not can_manage(cur,row,uid):raise PermissionError(permission_message(row,'修改'))
 
 
 def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
@@ -198,7 +215,7 @@ def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
                 (descriptor['kind'],descriptor['slug'],descriptor['entity_id']))
     old=cur.fetchone()
     if old:
-        if not bootstrap and not can_manage(cur,old,uid):raise PermissionError('只能替换自己上传的素材；管理员可管理全库')
+        if not bootstrap and not can_manage(cur,old,uid):raise PermissionError(permission_message(old,'修改'))
         if (old['kind'],old['slug'],old['entity_id'])!=(descriptor['kind'],descriptor['slug'],descriptor['entity_id']):
             raise MaterialError('素材标识与已有目录冲突')
         ident=old['id']
@@ -225,7 +242,7 @@ def remove(ident,uid):
         revision=lock_state(cur)+1
         cur.execute('SELECT * FROM material_items WHERE id=%s AND deleted_at IS NULL FOR UPDATE',(ident,));row=cur.fetchone()
         if not row:raise FileNotFoundError('素材不存在或已删除')
-        if not can_manage(cur,row,uid):raise PermissionError('只能删除自己上传的素材；管理员可管理全库')
+        if not can_manage(cur,row,uid):raise PermissionError(permission_message(row,'删除'))
         if row['kind']=='shared':raise MaterialError('共享基础资源需要替换更新，不能直接删除')
         # Current tasks retain the previous immutable release; new releases must
         # not leave a squad pointing at a deleted character.

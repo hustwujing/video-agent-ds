@@ -38,7 +38,7 @@ def listing(q:str='',kind:str='',readiness:str='',page:int=1,page_size:int=24,ui
         cur.execute("SELECT id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,created_at,updated_at,created_by_name,last_uploaded_by FROM material_items WHERE "+condition+" ORDER BY (preview_ref IS NULL),FIELD(kind,'blueprint','character','squad','shared'),updated_at DESC,id LIMIT %s OFFSET %s",(*args,page_size,(page-1)*page_size))
         rows=[]
         for raw in cur.fetchall():
-            row=materials.decode(raw);row['can_manage']=admin or row['owner_id']==uid
+            row=materials.decode(raw);row['can_manage']=materials.can_manage(cur,row,uid)
             row['preview_url']='./api/library/items/'+row['id']+'/preview' if row.pop('preview_ref') else None
             for key in ('created_at','updated_at'):row[key]=row[key].isoformat()+'Z'
             row.pop('owner_id');rows.append(row)
@@ -51,6 +51,7 @@ def listing(q:str='',kind:str='',readiness:str='',page:int=1,page_size:int=24,ui
 def detail(ident:str,uid:str=Depends(owner)):
     with db.tx() as cur:
         row=item(cur,ident);row['can_manage']=materials.can_manage(cur,row,uid)
+        row['permission_hint']='' if row['can_manage'] else ('该素材由系统迁入，没有个人上传者，当前为只读资源。' if not row['owner_id'] else '仅上传者“'+row['created_by_name']+'”可修改或删除这份素材。')
         cur.execute('SELECT actor_name,revision,action,created_at FROM material_upload_history WHERE item_id=%s ORDER BY created_at DESC,id DESC',(ident,))
         row['upload_history']=cur.fetchall()
         for history in row['upload_history']:history['created_at']=history['created_at'].isoformat()+'Z'
@@ -98,7 +99,7 @@ async def upload(request:Request,filename:str='',uid:str=Depends(owner)):
                     if count>value('LIBRARY_MAX_PACKAGE_BYTES'):raise HTTPException(413,'素材包超过上传大小上限，请拆分为多个包或压缩文件大小后重试')
                     target.write(chunk)
             await asyncio.to_thread(upload_result,ident,'validating',count)
-            descriptor=await asyncio.to_thread(materials.prepare_upload,source,root)
+            descriptor=await asyncio.to_thread(materials.prepare_upload,source,root,uid)
             from shared.material_sync import validate_candidate
             base_revision=await asyncio.to_thread(validate_candidate,descriptor)
             result=await asyncio.to_thread(publish_uploaded,descriptor,uid,ident,count,base_revision)

@@ -7,7 +7,7 @@ import os
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
     "Material library": (
-        ("LIBRARY_DEFAULT_ADMIN", 1, 0, 1, "All authenticated users manage the library by default; 0 uses owner and admin list"),
+        ("LIBRARY_DEFAULT_ADMIN", 1, 0, 1, "All authenticated users may view full upload records; never bypasses mutation ownership"),
         ("LIBRARY_UPLOAD_STALE_SECONDS", 900, 60, 86400, "Unfinished upload record is shown as interrupted after this many seconds"),
         ("LIBRARY_SYNC_ENABLED", 0, 0, 1, "Use centralized material library; enable after initial import"),
         ("LIBRARY_SYNC_SECONDS", 60, 5, 86400, "Material mirror check interval in seconds"),
