@@ -41,11 +41,15 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
     if base.get('protocol_version', 1) >= 2:
         from .task_contract import normalize_request, input_refs
         from .task_inputs import resolve
+        selected_refs = input_refs(base)
         cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s ORDER BY revision', (job_id,))
         for row in cur.fetchall():
-            base.update(db.decode(row['payload']))
-        candidate = {**base, **payload}
-        candidate['input_mode'] = 'selected' if input_refs(candidate) else 'none'
+            previous_update = db.decode(row['payload'])
+            selected_refs.extend(input_refs(previous_update))
+            base.update(previous_update)
+        selected_refs.extend(input_refs(payload))
+        candidate = {**base, **payload, 'input_refs': selected_refs, 'upload_ids': [], 'workspace_paths': []}
+        candidate['input_mode'] = 'selected' if selected_refs else 'none'
         effective = normalize_request(candidate)
         media.artifact_names(effective['expected_artifacts'])
         resolve(effective, cid, db.decode(job['draft_workspace']) or {})

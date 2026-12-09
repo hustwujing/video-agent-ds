@@ -56,6 +56,13 @@ def main():
             updated=sandbox_agents.update(cur,cid,tid,jid,'new output',[],['新结果.json'],extra={'input_refs':[refs[0]],'result_mode':'files'})
             replay=sandbox_agents.update(cur,cid,tid,jid,'new output',[],['新结果.json'],extra={'input_refs':[refs[0]],'result_mode':'files'})
             assert updated==replay and updated['revision']==1
+            # An update with no new selectors must retain all earlier inputs.
+            second_turn=db.ident()
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','running')",(second_turn,cid,second_turn))
+            retained=sandbox_agents.update(cur,cid,second_turn,jid,'keep existing inputs',[],extra={'input_refs':[]})
+            assert retained['revision']==2
+            cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND revision=2',(jid,))
+            assert db.decode(cur.fetchone()['payload'])['input_mode']=='selected'
             try:sandbox_agents.update(cur,cid,db.ident(),jid,'bad',[],[],extra={'result_mode':'files'})
             except ValueError:pass
             else:raise AssertionError('update removed required outputs')
@@ -67,7 +74,7 @@ def main():
             # A failed attempt still observes the pending revision fence.
             assert media.finish(job,result=result,failed=True,revision=0)=='revision_pending'
             cur.execute('UPDATE sandbox_agent_jobs SET execution_revision=revision WHERE job_id=%s',(jid,))
-            assert media.finish(job,result=result,failed=True,revision=1)=='failed'
+            assert media.finish(job,result=result,failed=True,revision=2)=='failed'
             cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.failed' ORDER BY seq DESC LIMIT 1",(cid,))
             assert db.decode(cur.fetchone()['payload'])['result']['task_status']=='blocked'
             cur.execute('DELETE FROM material_task_refs WHERE task_id IN (%s,%s)',(tid,jid))
