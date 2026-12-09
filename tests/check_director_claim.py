@@ -97,23 +97,83 @@ class DirectorClaim(unittest.TestCase):
             cur.execute('SELECT status FROM turns WHERE id=%s',(tid,))
             return cur.fetchone()['status']
 
+    def history(self,owner,count=512):
+        rows=[]
+        for _ in range(count):
+            cid=db.ident();rows.append((cid,owner,cid))
+        with db.tx() as cur:
+            cur.executemany("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'history',%s)",rows)
+
     def test_empty_and_completed_history(self):
         self.assertIsNone(turns.claim())
         self.turn(self.conversation(),status='completed')
         self.assertIsNone(turns.claim())
 
     def test_plan_drives_from_active_status_index(self):
-        self.turn(self.conversation())
+        owner=self.owner();self.history(owner)
+        self.turn(self.conversation(owner))
         query,args=candidate()
         with db.tx() as cur:
             cur.execute('EXPLAIN '+query,args)
             plan=cur.fetchall()
         active=next(row for row in plan if row['table']=='turns')
         conversation=next(row for row in plan if row['table']=='c')
+        busy=next(row for row in plan if row['table']=='busy')
         self.assertEqual(active['key'],'ix_turn_queue')
         self.assertIn(active['type'],('range','ref'))
         self.assertEqual(conversation['key'],'PRIMARY')
         self.assertEqual(conversation['type'],'eq_ref')
+        self.assertEqual(busy['key'],'ix_conversation_lease_owner')
+        self.assertEqual(busy['type'],'range')
+
+    def test_live_lease_counts_match_original_and_follow_deadline_updates(self):
+        owner,other=self.owner(),self.owner()
+        self.conversation(owner)
+        self.conversation(owner,lease=-3600)
+        valid=self.conversation(owner,lease=3600)
+        tokenless=self.conversation(owner,lease=7200)
+        self.conversation(other,lease=3600)
+        with db.tx() as cur:
+            # Original accounting uses the deadline, including an inconsistent
+            # row without a token or active turn. Do not weaken it.
+            cur.execute('UPDATE conversations SET lease=NULL WHERE id=%s',(tokenless,))
+            def counts(expected_owner,expected_global):
+                for hint in ('',' FORCE INDEX (ix_conversation_lease_owner)'):
+                    cur.execute('SELECT COUNT(*) AS n FROM conversations'+hint+' WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)',(owner,valid))
+                    self.assertEqual(cur.fetchone()['n'],expected_owner)
+                    cur.execute('SELECT COUNT(*) AS n FROM conversations'+hint+' WHERE lease_until>NOW(6)')
+                    self.assertEqual(cur.fetchone()['n'],expected_global)
+            counts(1,3)
+            cur.execute('UPDATE conversations SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE id=%s',(tokenless,))
+            counts(0,2)
+            cur.execute('UPDATE conversations SET lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(tokenless,))
+            counts(1,3)
+            cur.execute('UPDATE conversations SET lease_until=NULL WHERE id=%s',(tokenless,))
+            counts(0,2)
+
+    def test_transactional_count_queries_use_live_lease_index(self):
+        owner=self.owner();self.history(owner)
+        self.turn(self.conversation(owner))
+        original_tx=db.tx;queries=[]
+        @contextmanager
+        def captured():
+            with original_tx() as cur:
+                execute=cur.execute
+                def record(sql,args=None):
+                    if sql.startswith('SELECT COUNT(*) AS n FROM conversations'):
+                        queries.append((sql,args))
+                    return execute(sql,args)
+                with patch.object(cur,'execute',record):
+                    yield cur
+        with patch('shared.turns.tx',captured):
+            self.assertIsNotNone(turns.claim())
+        self.assertEqual(len(queries),2)
+        with db.tx() as cur:
+            for sql,args in queries:
+                cur.execute('EXPLAIN '+sql,args)
+                plan=cur.fetchone()
+                self.assertEqual(plan['key'],'ix_conversation_lease_owner')
+                self.assertEqual(plan['type'],'range')
 
     def test_candidate_order_matches_legacy(self):
         rng=random.Random(1729)

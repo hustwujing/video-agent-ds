@@ -150,3 +150,5 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 首页按事件类型查询最新媒体结果；状态和历史鉴权只读取必要的对话字段，减少普通进度扫描和工作区 JSON 传输。实测、回归及调度／配额／素材回收的待讨论风险见 [数据库读取优化说明](deploy/READ_QUERY_REVIEW.md)。
 
 导演 Worker 从活动任务索引汇总候选会话，保持最早轮次、账号公平、过期回收及数据库额度复核。执行计划、隔离并发测试、性能对比和剩余统计开销见 [导演候选查询](deploy/DIRECTOR_CLAIM.md)。
+
+导演账号与集群占用统计使用 `(lease_until,owner_id)` 索引读取有效租约范围，统计口径和事务锁保持原有实现。性能、额外续租写入开销及迁移顺序见 [占用统计说明](deploy/DIRECTOR_LEASE_INDEX.md)。

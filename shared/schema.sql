@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   active_run VARCHAR(80), project_id VARCHAR(80),
   next_seq BIGINT NOT NULL DEFAULT 1, lease CHAR(32), lease_until DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  KEY ix_owner_created (owner_id, created_at), KEY ix_conversation_owner_lease (owner_id, lease_until)
+  KEY ix_owner_created (owner_id, created_at), KEY ix_conversation_owner_lease (owner_id, lease_until),
+  KEY ix_conversation_lease_owner (lease_until, owner_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS turns (

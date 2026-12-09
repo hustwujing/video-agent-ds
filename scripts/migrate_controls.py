@@ -14,6 +14,9 @@ COLUMNS = {
 }
 
 with connect(autocommit=True) as db, db.cursor() as cur:
+    # Maintenance DDL must fail promptly rather than queue behind a held
+    # metadata lock. This session setting does not affect application queries.
+    cur.execute('SET SESSION lock_wait_timeout=5')
     cur.execute("""CREATE TABLE IF NOT EXISTS sse_connections (
         token CHAR(32) PRIMARY KEY,namespace VARCHAR(160) NOT NULL,
         owner_id CHAR(32) NOT NULL,conversation_id CHAR(32) NOT NULL,expires_at DATETIME(6) NOT NULL,
@@ -55,6 +58,7 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         ('conversation_events','ix_event_kind','conversation_id,kind,seq'),
         ('turns','ix_turn_active','conversation_id,status,sequence_id'),
         ('conversations','ix_conversation_owner_lease','owner_id,lease_until'),
+        ('conversations','ix_conversation_lease_owner','lease_until,owner_id'),
         ('provider_attempts','ix_provider_state','state'),
         ('provider_attempts','ix_provider_created','created_at'),
         ('media_jobs','ix_media_cleanup','phase,kind'),

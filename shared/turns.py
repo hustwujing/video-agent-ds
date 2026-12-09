@@ -90,7 +90,9 @@ def claim():
             "STRAIGHT_JOIN conversations c ON c.id=pending.conversation_id "
             "LEFT JOIN owner_dispatch fair ON fair.owner_id=c.owner_id "
             "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) AND t.status IN ('queued','running') "
-            "AND ((SELECT COUNT(*) FROM conversations busy WHERE busy.owner_id=c.owner_id "
+            # The correlated owner value otherwise encourages scanning all of
+            # that owner's history. Bound this read by globally live leases.
+            "AND ((SELECT COUNT(*) FROM conversations busy FORCE INDEX (ix_conversation_lease_owner) WHERE busy.owner_id=c.owner_id "
             "AND busy.id<>c.id AND busy.lease_until>NOW(6))<%s OR " + expired_sql + ") "
             "ORDER BY " + expired_sql + " DESC,COALESCE(fair.last_started,'1970-01-01'),t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
             ,(value('DIRECTOR_OWNER_CONCURRENCY'),value('QUEUE_MAX_WAIT_SECONDS'),value('QUEUE_MAX_WAIT_SECONDS'))
@@ -100,7 +102,7 @@ def claim():
             return None
         cid = row["id"]
         cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
-        cur.execute("SELECT COUNT(*) AS n FROM conversations WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",
+        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
         owner_busy = cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY')
         cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND status IN ('queued','running') "
@@ -137,7 +139,7 @@ def claim():
         row["lease"] = ident()
         cur.execute("INSERT INTO media_admission(resource) VALUES ('director-running') ON DUPLICATE KEY UPDATE resource=resource")
         cur.execute("SELECT resource FROM media_admission WHERE resource='director-running' FOR UPDATE")
-        cur.execute("SELECT COUNT(*) AS n FROM conversations WHERE lease_until>NOW(6)")
+        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE lease_until>NOW(6)")
         if cur.fetchone()["n"] >= value("CLUSTER_DIRECTOR_CONCURRENCY"):
             return None
         cur.execute("INSERT INTO owner_dispatch(owner_id,last_started) VALUES (%s,NOW(6)) "
