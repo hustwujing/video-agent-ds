@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import zipfile
+import errno
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -22,6 +23,9 @@ def main():
         (pack/'manifest.json').write_text(json.dumps(meta,ensure_ascii=False))
         archive=root/'test.zip';materials.package_folder(pack,archive,slug=meta['pack_id'])
         hostile=root/'hostile.zip'
+        with patch('shared.material_sync.os.link',side_effect=OSError(errno.EXDEV,'bind mount boundary')):
+            material_sync.link_or_copy(pack/'manifest.json',root/'copied.json')
+        assert (root/'copied.json').read_bytes()==(pack/'manifest.json').read_bytes()
         with zipfile.ZipFile(hostile,'w') as z:z.writestr('../escape','forbidden')
         try:materials.unpack(hostile,root/'hostile')
         except materials.MaterialError:pass

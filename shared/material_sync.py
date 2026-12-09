@@ -1,6 +1,7 @@
 """Validate immutable library releases, atomically activate and collect unused mirrors."""
 from contextlib import contextmanager
 import fcntl
+import errno
 import hashlib
 import importlib.util
 import json
@@ -66,6 +67,13 @@ def sync_lock(*,blocking=True):
 def release_path(version):return cache_root()/'releases'/f'v{int(version):020d}'
 
 
+def link_or_copy(source,target):
+    try:os.link(source,target)
+    except OSError as error:
+        if error.errno!=errno.EXDEV:raise
+        shutil.copyfile(source,target)
+
+
 def materialize(version,rows):
     destination=release_path(version)
     if (destination/'.release.json').is_file():return destination
@@ -75,6 +83,9 @@ def materialize(version,rows):
     with tempfile.TemporaryDirectory(prefix='.staging-',dir=releases) as temporary:
         stage=Path(temporary)/'library';stage.mkdir()
         current=(cache_root()/'current').resolve()
+        if (current/'.release.json').is_file():
+            local_alias=release_path(revision(current))
+            if local_alias.is_dir():current=local_alias
         old_rows={}
         if (current/'.release.json').is_file():
             old_rows=json.loads((current/'.release.json').read_text()).get('packages',{})
@@ -83,7 +94,7 @@ def materialize(version,rows):
             relative=Path(group)/item['slug'];target=stage/relative
             ref=item['package_ref'];key=item['kind']+'/'+item['slug']
             if old_rows.get(key)==ref['sha256'] and (current/relative).is_dir():
-                shutil.copytree(current/relative,target,copy_function=os.link)
+                shutil.copytree(current/relative,target,copy_function=link_or_copy)
             else:
                 archive=Path(temporary)/'package.zip';materials.store().get(ref,archive)
                 actual=digest(archive)
