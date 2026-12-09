@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from api.auth import COOKIE, conversation, owner, live_owner
+from api.conversation_reads import LATEST_MEDIA_SEQUENCE_SQL
 from api.pagination import bounds,pack,authorize
 from shared import live_state
 from redis.exceptions import RedisError
@@ -297,12 +298,9 @@ def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=No
     if cursor is not None:offset=0
     with db.tx() as cur:
         cur.execute(
-            "SELECT c.id,c.title,c.created_at,c.active_run AS active_run_id,COALESCE(("
-            "SELECT e.seq FROM conversation_events e "
-            "LEFT JOIN turns t ON t.id=e.turn_id AND t.conversation_id=c.id "
-            "WHERE e.conversation_id=c.id AND (e.kind IN ('job.completed','job.failed','job.cancelled') "
-            "OR (e.kind='assistant.message' AND t.source='media')) ORDER BY e.seq DESC LIMIT 1"
-            "),0) AS media_seq FROM conversations c WHERE "+condition+" ORDER BY c.created_at DESC,c.id DESC LIMIT %s OFFSET %s",
+            "SELECT c.id,c.title,c.created_at,c.active_run AS active_run_id,"
+            +LATEST_MEDIA_SEQUENCE_SQL+" AS media_seq FROM conversations c WHERE "+condition
+            +" ORDER BY c.created_at DESC,c.id DESC LIMIT %s OFFSET %s",
             (*args,size+1,offset),
         )
         rows=cur.fetchall()
@@ -370,7 +368,7 @@ def message(cid: str, body: Message, uid: str = Depends(owner)):
 
 def event_page(cid, uid, after):
     with db.tx() as cur:
-        conversation(cur, cid, uid)
+        conversation(cur, cid, uid, full=False)
         cur.execute(
             "SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND seq>%s "
             "ORDER BY seq LIMIT %s", (cid, after, configured("EVENT_BATCH_SIZE")),
@@ -381,7 +379,7 @@ def event_page(cid, uid, after):
 def activity_snapshot(cid, uid, min_cursor=0):
     def load():
         with db.tx() as cur:
-            row = conversation(cur, cid, uid, lock=True)
+            row = conversation(cur, cid, uid, lock=True, full=False)
             cur.execute("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND status='running') "
                         "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND status='running') AS running, "
                         "EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND status='queued') "

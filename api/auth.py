@@ -35,8 +35,10 @@ def live_owner(request: Request):
         raise HTTPException(503, '状态服务暂不可用，请稍后重试', headers={'Retry-After': '30'}) from None
 
 
-def conversation(cur, cid, uid, *, lock=False):
-    query = "SELECT * FROM conversations WHERE id=%s AND owner_id=%s"
+def conversation(cur, cid, uid, *, lock=False, full=True):
+    """Check ownership, retaining the same row lock for metadata-only callers."""
+    columns = "*" if full else "id,next_seq"
+    query = f"SELECT {columns} FROM conversations WHERE id=%s AND owner_id=%s"
     cur.execute(query + (" FOR UPDATE" if lock else ""), (cid, uid))
     row = cur.fetchone()
     if not row:
