@@ -1,13 +1,105 @@
-const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={blueprint:'视频模板',character:'角色设定',squad:'角色小队',shared:'共享资源'},colors={blueprint:'#c7c0e8',character:'#f0d9c5',squad:'#bcd7d0',shared:'#c8d6e9'},symbols={blueprint:'▤',character:'✳',squad:'♧',shared:'◫'};
-let state={kind:'',q:'',readiness:'',page:1},rows=[],generation=0,uploading=false;
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const labels={blueprint:'视频模板',character:'角色设定',squad:'角色小队',shared:'共享资源'};
+const colors={blueprint:'#c7c0e8',character:'#f0d9c5',squad:'#bcd7d0',shared:'#c8d6e9'};
+const symbols={blueprint:'▤',character:'✳',squad:'♧',shared:'◫'};
+const roles={api:'API 服务','dsh-worker':'导演 Worker','edit-worker':'剪辑 Worker','generation-worker':'生成 Worker'};
+let state={kind:'',q:'',readiness:'',page:1},rows=[],generation=0,uploading=false,uploadedItem=null,recordsQuery='',recordsMine=true;
 const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
-async function api(path,options={}){const r=await fetch('./api/library/'+path,{cache:'no-store',...options});if(r.status===401){location.href='./login.html';throw Error('请先登录')}if(!r.ok){let v;try{v=await r.json()}catch{}throw Error(v?.detail||'请求未完成，请稍后重试')}return r.json()}
-async function load(){const sequence=++generation;$('#notice').textContent='';try{const result=await api('items?'+new URLSearchParams({...state,page_size:24}));if(sequence!==generation)return;rows=result.items;const count=Object.values(result.counts).reduce((a,b)=>a+b,0);$('#total-nav').textContent=count;const stats=$('#stats').children;stats[0].querySelector('strong').textContent=count;stats[1].querySelector('strong').textContent=result.counts.blueprint||0;stats[2].querySelector('strong').textContent=(result.counts.character||0)+(result.counts.squad||0);$('#revision').textContent='版本 '+result.revision;$('#collection-title').innerHTML=esc(labels[state.kind]||'全部素材')+` <span>${result.total} 项收藏</span>`;$('#grid').innerHTML=rows.length?rows.map(card).join(''):'<div class="empty"><strong>这里还没有找到素材</strong>换个关键词，或上传你的第一份创作素材。</div>';$('#pagination').innerHTML=`<button ${state.page<=1?'disabled':''} data-page="${state.page-1}">← 上一页</button><span>${state.page} / ${Math.max(1,Math.ceil(result.total/24))}</span><button ${state.page*24>=result.total?'disabled':''} data-page="${state.page+1}">下一页 →</button>`}catch(e){$('#notice').textContent=e.message;$('#grid').innerHTML='<div class="empty"><strong>暂时无法载入素材</strong>请稍后点击刷新。</div>'}}
-function card(r){const ready=r.readiness==='ready',tags=r.tags.slice(0,3);return `<article class="card" data-item="${esc(r.id)}" tabindex="0" role="button" aria-label="查看${esc(r.title)}"><div class="cover" style="--wash:${colors[r.kind]}">${r.preview_url?`<img src="${esc(r.preview_url)}" alt="${esc(r.title)}" loading="lazy">`:`<div class="abstract"></div><span class="symbol">${symbols[r.kind]}</span>`}<span class="type-badge">${labels[r.kind]}</span><span class="readiness ${ready?'':'pending'}">${ready?'● 素材齐全':r.readiness==='inherited'?'● 组合素材':'◌ 待补素材'}</span></div><div class="card-content"><h3>${esc(r.title)}</h3><p class="description">${esc(r.description||'为下一次精彩创作，准备一份灵感。')}</p><div class="tags">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div><div class="card-foot"><span>${r.file_count} 个文件</span><span>·</span><span>${bytes(r.size_bytes)}</span><a href="./api/library/items/${r.id}/download" data-download>下载 ↗</a>${r.can_manage&&r.kind!=='shared'?`<button class="card-delete" data-delete="${r.id}" aria-label="删除${esc(r.title)}">删除</button>`:''}</div></div></article>`}
-async function detail(id){try{const r=await api('items/'+id),preview=rows.find(v=>v.id===id)?.preview_url;$('#detail-content').innerHTML=`<div class="dialog-heading"><div><small>${labels[r.kind]}</small><h2>${esc(r.title)}</h2></div><button data-close="detail" class="icon-button">×</button></div>${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p><div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div><h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div class="file-list">${r.file_index.map(f=>`<div><span>${esc(f.path)}</span><span>${bytes(f.size)}</span></div>`).join('')}</div><div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${r.can_manage&&r.kind!=='shared'?`<button class="secondary danger" data-delete="${r.id}">删除</button>`:''} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;$('#detail').showModal()}catch(e){toast(e.message)}}
-async function upload(files){if(uploading)return;const list=[...files].filter(f=>f.name.toLowerCase().endsWith('.zip'));if(!list.length){toast('请选择 ZIP 素材包');return}uploading=true;$('#upload-progress').textContent='准备上传…';$('#zip-file').disabled=true;for(let i=0;i<list.length;i++){const f=list[i];$('#upload-progress').textContent=`${i+1}/${list.length} · 正在上传并校验 ${f.name}（${bytes(f.size)}）`;try{await api('uploads',{method:'POST',headers:{'Content-Type':'application/zip'},body:f});toast(f.name+' 已入库')}catch(e){$('#upload-progress').textContent=f.name+'：'+e.message;uploading=false;$('#zip-file').disabled=false;await load();return}}$('#upload-progress').textContent=`已完成 ${list.length} 个素材包的上传。各服务将在同步后使用新版本。`;uploading=false;$('#zip-file').disabled=false;$('#zip-file').value='';await load()}
-document.addEventListener('click',async e=>{const close=e.target.closest('[data-close]');if(close){$('#'+close.dataset.close).close();return}const category=e.target.closest('[data-kind]');if(category){state.kind=category.dataset.kind;state.page=1;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b===category));load();return}if(e.target.closest('[data-download]'))return;const remove=e.target.closest('[data-delete]');if(remove){if(confirm('删除这份素材？新任务将不再使用它，正在运行的任务会继续使用原版本。')){try{await api('items/'+remove.dataset.delete,{method:'DELETE'});$('#detail').close();toast('素材已删除');load()}catch(error){toast(error.message)}}return}const card=e.target.closest('[data-item]');if(card){detail(card.dataset.item);return}const page=e.target.closest('[data-page]');if(page){state.page=Number(page.dataset.page);load();return}});
+async function api(path,options={}){
+ const r=await fetch('./api/library/'+path,{cache:'no-store',...options});
+ if(r.status===401){location.href='./login.html';throw Error('请先登录')}
+ if(!r.ok){let v;try{v=await r.json()}catch{}throw Error(v?.detail||'请求未完成，请稍后重试')}
+ return r.json();
+}
+async function load(){
+ const sequence=++generation;$('#notice').textContent='';
+ try{
+  const result=await api('items?'+new URLSearchParams({...state,page_size:24}));if(sequence!==generation)return;
+  rows=result.items;const count=Object.values(result.counts).reduce((a,b)=>a+b,0);$('#total-nav').textContent=count;
+  const stats=$('#stats').children;stats[0].querySelector('strong').textContent=count;stats[1].querySelector('strong').textContent=result.counts.blueprint||0;
+  stats[2].querySelector('strong').textContent=(result.counts.character||0)+(result.counts.squad||0);$('#revision').textContent='版本 '+result.revision;
+  $('#collection-title').innerHTML=esc(labels[state.kind]||'全部素材')+` <span>${result.total} 项收藏</span>`;
+  $('#grid').innerHTML=rows.length?rows.map(card).join(''):'<div class="empty"><strong>这里还没有找到素材</strong>换个关键词，或上传你的第一份创作素材。</div>';
+  $('#pagination').innerHTML=`<button ${state.page<=1?'disabled':''} data-page="${state.page-1}">← 上一页</button><span>${state.page} / ${Math.max(1,Math.ceil(result.total/24))}</span><button ${state.page*24>=result.total?'disabled':''} data-page="${state.page+1}">下一页 →</button>`;
+ }catch(e){$('#notice').textContent=e.message;$('#grid').innerHTML='<div class="empty"><strong>暂时无法载入素材</strong>请稍后点击刷新。</div>'}
+}
+function deleteButton(r,card=false){return r.can_manage&&r.kind!=='shared'?`<button class="${card?'card-delete':'secondary danger'}" data-delete="${r.id}" aria-label="删除${esc(r.title)}">删除</button>`:''}
+function card(r){
+ const ready=r.readiness==='ready';
+ return `<article class="card" data-item="${esc(r.id)}" tabindex="0" role="button" aria-label="查看${esc(r.title)}"><div class="cover" style="--wash:${colors[r.kind]}">
+ ${r.preview_url?`<img src="${esc(r.preview_url)}" alt="${esc(r.title)}" loading="lazy">`:`<div class="abstract"></div><span class="symbol">${symbols[r.kind]}</span>`}
+ <span class="type-badge">${labels[r.kind]}</span><span class="readiness ${ready?'':'pending'}">${ready?'● 素材齐全':r.readiness==='inherited'?'● 组合素材':'◌ 待补素材'}</span></div>
+ <div class="card-content"><h3>${esc(r.title)}</h3><p class="description">${esc(r.description||'为下一次精彩创作，准备一份灵感。')}</p>
+ <div class="tags">${r.tags.slice(0,3).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+ <div class="attribution"><span>上传：${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</span><time>${esc(date(r.updated_at||r.created_at))}</time></div>
+ <div class="card-foot"><span>${r.file_count} 个文件</span><span>·</span><span>${bytes(r.size_bytes)}</span><a href="./api/library/items/${r.id}/download" data-download>下载 ↗</a>${deleteButton(r,true)}</div></div></article>`;
+}
+async function detail(id){
+ try{
+  const r=await api('items/'+id),preview=rows.find(v=>v.id===id)?.preview_url;
+  const history=(r.upload_history||[]).map(h=>`<div class="history-row"><b>${esc(h.actor_name)}</b><span>${({import:'系统迁入',upload:'上传',update:'更新上传'})[h.action]||esc(h.action)} · 版本 ${h.revision}</span><time>${esc(date(h.created_at))}</time></div>`).join('');
+  $('#detail-content').innerHTML=`<div class="dialog-heading"><div><small>${labels[r.kind]}</small><h2>${esc(r.title)}</h2></div><button data-close="detail" class="icon-button">×</button></div>
+  ${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p>
+  <div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+  <dl class="upload-meta"><div><dt>首次上传者</dt><dd>${esc(r.created_by_name||'系统迁入')}</dd></div><div><dt>上传时间</dt><dd>${esc(date(r.created_at))}</dd></div><div><dt>最近更新者</dt><dd>${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</dd></div><div><dt>最近更新时间</dt><dd>${esc(date(r.updated_at))}</dd></div></dl>
+  <details class="upload-history"><summary>上传与更新记录（${(r.upload_history||[]).length}）</summary>${history}</details>
+  <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div class="file-list">${r.file_index.map(f=>`<div><span>${esc(f.path)}</span><span>${bytes(f.size)}</span></div>`).join('')}</div>
+  <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;
+  $('#detail').showModal();
+ }catch(e){toast(e.message)}
+}
+async function upload(files){
+ if(uploading)return;const all=[...files],list=all.filter(f=>f.name.toLowerCase().endsWith('.zip'));
+ if(!list.length||list.length!==all.length){$('#upload-progress').textContent='本次尚未上传：'+all.filter(f=>!f.name.toLowerCase().endsWith('.zip')).map(f=>f.name).join('、')+' 不是 ZIP 素材包。请参考下方示例组织素材后压缩上传；普通图片、视频和音频请在工作台直接上传。';toast('请选择 ZIP 素材包');return}
+ uploading=true;$('#upload-progress').textContent='准备上传…';$('#zip-file').disabled=true;
+ for(let i=0;i<list.length;i++){
+  const f=list[i];$('#upload-progress').textContent=`${i+1}/${list.length} · 正在上传并校验 ${f.name}（${bytes(f.size)}）`;
+  try{uploadedItem=await api('uploads?filename='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'application/zip'},body:f});toast(f.name+' 已入库')}
+  catch(e){$('#upload-progress').textContent=f.name+'：'+e.message+'。可下载下方对应示例修改后重试，并在上传记录中查看本次结果。';uploading=false;$('#zip-file').disabled=false;await load();return}
+ }
+ $('#upload-progress').textContent=`已完成 ${list.length} 个素材包的上传。列表已定位到刚上传的素材，清空搜索可查看全部。`;uploading=false;$('#zip-file').disabled=false;$('#zip-file').value='';
+ state={kind:'',q:uploadedItem.entity_id||uploadedItem.title,readiness:'',page:1};$('#search').value=state.q;$('#readiness').value='';document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b.dataset.kind===''));await load();
+}
+
+const exampleNames={blueprint:'视频模板示例',character:'角色示例',squad:'小队示例',shared:'共享素材示例',platform:'适配规则示例'};
+function exampleLinks(){return Object.entries(exampleNames).map(([kind,title])=>`<a href="./api/library/examples/${kind}/download" class="example-link">${title} ↓</a>`).join('')}
+async function showUploads(page=1){
+ try{
+  const r=await api('uploads?'+new URLSearchParams({page,page_size:10,q:recordsQuery,mine:recordsMine}));
+  $('#upload-records-content').innerHTML=`<div class="dialog-heading"><h2>上传记录 <small>${r.total} 次</small></h2><button data-close="upload-records" class="icon-button">×</button></div><p class="dialog-copy">校验结果会在上传时直接提示，并保留在这里。格式不符可下载对应示例包修改。</p><div class="record-tools"><input id="record-query" placeholder="查找文件名或上传者" value="${esc(recordsQuery)}"><select id="record-scope"><option value="mine" ${recordsMine?'selected':''}>我的上传</option><option value="all" ${!recordsMine?'selected':''}>全部上传</option></select><button class="secondary" data-record-search>查询</button></div><div class="example-links">${exampleLinks()}</div>`+
+   (r.items.length?r.items.map(record=>`<article class="upload-record"><header><b>${esc(record.filename)}</b><span>${({completed:'上传成功',failed:'上传失败',receiving:'正在接收',validating:'正在校验',interrupted:'上传中断'})[record.status]||esc(record.status)}</span></header><small>${esc(record.actor_name)} · ${esc(date(record.created_at))} · ${bytes(record.size_bytes)}</small>${record.error?`<p class="record-error">${esc(record.error)}</p><div class="example-links">${exampleLinks()}</div>`:''}<small class="record-id">记录编号 ${esc(record.id)}</small>${record.item_id?`<button class="secondary" data-upload-item="${esc(record.item_id)}">查看素材 ↗</button>`:''}</article>`).join(''):'<p class="dialog-copy">还没有上传记录。</p>')+
+   `<div class="record-pages"><button class="secondary" data-record-page="${page-1}" ${page<=1?'disabled':''}>上一页</button><span>${page} / ${Math.max(1,Math.ceil(r.total/10))}</span><button class="secondary" data-record-page="${page+1}" ${page*10>=r.total?'disabled':''}>下一页</button></div>`;
+  if(!$('#upload-records').open)$('#upload-records').showModal();
+ }catch(e){toast(e.message)}
+}
+async function showSync(){
+ try{
+  const r=await api('sync-status'),active=r.nodes.filter(n=>n.active===undefined||n.active);
+  const summary=Object.entries(r.expected||{}).map(([role,n])=>`<span>${roles[role]||esc(role)} <b>${active.filter(v=>v.service===role).length}/${n}</b></span>`).join('');
+  const render=n=>`<div class="sync-node" data-service="${esc(n.service||'')}"><b>${roles[n.service]||'服务进程'} · PID ${n.pid||'—'} <span class="process-state">${!n.active?'未在线':({ready:'检查正常',syncing:'正在检查／同步',skipped:'本轮顺延',error:'同步异常',stopped:'已停止'})[n.state]||'检查正常'}</span></b><small>${esc(n.node)}</small><br>独立素材版本 ${n.revision} · 最近检查 ${esc(date(n.checked_at||n.synced_at))}${n.error?'<p>'+esc(n.error)+'</p>':''}</div>`;
+  $('#sync-content').innerHTML=`<p class="dialog-copy">每个服务进程独立维护缓存，每 ${r.interval_seconds} 秒检查更新。上次同步未结束时顺延，仍有任务引用的旧版本会保留。</p><div class="process-summary">${summary}</div>`+(active.length?active.map(render).join(''):'<p class="dialog-copy">服务尚未上报同步结果。</p>')+(r.nodes.length>active.length?`<details><summary>历史进程（${r.nodes.length-active.length}）</summary>${r.nodes.filter(n=>!n.active).map(render).join('')}</details>`:'')+`<p class="dialog-copy">仍被任务引用的版本：${esc(Object.entries(r.task_references).map(([v,n])=>'版本 '+v+'（'+n+' 项）').join('、')||'无')}</p>`;
+  $('#sync').showModal();
+ }catch(e){toast(e.message)}
+}
+document.addEventListener('click',async e=>{
+ const close=e.target.closest('[data-close]');if(close){$('#'+close.dataset.close).close();return}
+ if(e.target.closest('[data-record-search]')){recordsQuery=$('#record-query').value;recordsMine=$('#record-scope').value==='mine';showUploads(1);return}
+ const recordPage=e.target.closest('[data-record-page]');if(recordPage){showUploads(Number(recordPage.dataset.recordPage));return}
+ const recordItem=e.target.closest('[data-upload-item]');if(recordItem){detail(recordItem.dataset.uploadItem);return}
+ const category=e.target.closest('[data-kind]');if(category){state.kind=category.dataset.kind;state.page=1;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b===category));load();return}
+ if(e.target.closest('[data-download]'))return;
+ const remove=e.target.closest('[data-delete]');if(remove){if(confirm('软删除这份素材？素材记录、文件和历史版本会保留，正在运行的任务不受影响。')){try{await api('items/'+remove.dataset.delete,{method:'DELETE'});$('#detail').close();toast('素材已软删除');load()}catch(error){toast(error.message)}}return}
+ const item=e.target.closest('[data-item]');if(item){detail(item.dataset.item);return}
+ const page=e.target.closest('[data-page]');if(page){state.page=Number(page.dataset.page);load()}
+});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-item]'))detail(e.target.dataset.item)});
-$('#open-upload').onclick=()=>$('#upload').showModal();$('#zip-file').onchange=e=>upload(e.target.files);$('#dropzone').ondragover=e=>e.preventDefault();$('#dropzone').ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files)};let debounce;$('#search').oninput=e=>{clearTimeout(debounce);state.q=e.target.value;state.page=1;debounce=setTimeout(load,250)};$('#readiness').onchange=e=>{state.readiness=e.target.value;state.page=1;load()};$('#refresh').onclick=load;$('#show-sync').onclick=async()=>{try{const r=await api('sync-status');$('#sync-content').innerHTML=`<p class="dialog-copy">每 ${r.interval_seconds} 秒检查更新。任务引用未释放的旧版本会继续保留。</p>`+(r.nodes.length?r.nodes.map(n=>`<div class="sync-node"><b>本机素材版本 ${n.revision}</b><small>${esc(n.node)}</small><br>${n.error?esc(n.error):'同步正常'} · ${esc(n.synced_at||'等待首次同步')}</div>`).join(''):'<p class="dialog-copy">各服务尚未上报同步结果。</p>')+`<p class="dialog-copy">仍被任务引用的版本：${esc(Object.entries(r.task_references).map(([v,n])=>'版本 '+v+'（'+n+' 项）').join('、')||'无')}</p>`;$('#sync').showModal()}catch(e){toast(e.message)}};load();
+const recordDialog=document.createElement('dialog');recordDialog.id='upload-records';recordDialog.innerHTML='<div id="upload-records-content"></div>';document.body.appendChild(recordDialog);
+const actions=document.createElement('div');actions.className='hero-actions';const recordButton=document.createElement('button');recordButton.className='secondary';recordButton.textContent='上传记录';recordButton.onclick=()=>showUploads();$('#open-upload').parentNode.appendChild(actions);actions.append(recordButton,$('#open-upload'));
+const exampleHelp=document.createElement('section');exampleHelp.className='example-help';exampleHelp.innerHTML='<strong>不知道怎么组织素材包？</strong><p>下载对应示例，按填写说明修改。普通图片、视频和音频请在创作工作台直接上传。</p><div class="example-links">'+exampleLinks()+'</div>';$('#upload-progress').after(exampleHelp);
+$('#open-upload').onclick=()=>$('#upload').showModal();$('#zip-file').onchange=e=>upload(e.target.files);
+$('#dropzone').ondragover=e=>e.preventDefault();$('#dropzone').ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files)};
+let debounce;$('#search').oninput=e=>{clearTimeout(debounce);state.q=e.target.value;state.page=1;debounce=setTimeout(load,250)};
+$('#readiness').onchange=e=>{state.readiness=e.target.value;state.page=1;load()};$('#refresh').onclick=load;$('#show-sync').onclick=showSync;load();

@@ -2,8 +2,10 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+LIBRARY_DEFAULT_ADMIN|素材库默认管理权限：1（默认）为所有已登录用户开启全库管理；0 时仅上传者及 LIBRARY_ADMIN_USERS 名单可管理。删除始终为软删除，保留数据库记录及 BOSS 历史文件。
+LIBRARY_UPLOAD_STALE_SECONDS|未结束的上传记录超过此秒数没有更新时，展示为上传中断并提示重新上传；默认 900 秒，用于识别连接或进程中断的记录，不是处理事务的强制超时。
 LIBRARY_SYNC_ENABLED|集中素材库开关：0 使用原本机模板目录；初始导入并验证后设 1，API、导演和媒体服务从线上版本同步本机镜像。
-LIBRARY_SYNC_SECONDS|每个服务进程的素材库后台线程检查更新间隔秒数；同机通过文件锁避免重复下载，各实例配置相同。
+LIBRARY_SYNC_SECONDS|每个服务进程独立缓存的同步检查间隔秒数；本进程上一轮未结束则跳过顺延，不与其他进程共享缓存；各实例配置相同。
 LIBRARY_MAX_PACKAGE_BYTES|上传 ZIP 包的最大字节数，默认 512 MiB；流式接收时检查，不将整个包载入内存。
 LIBRARY_MAX_EXPANDED_BYTES|单素材包解压后总字节上限，默认 2 GiB；解压前按 ZIP 文件表累计，并检查实际输出大小。
 LIBRARY_MAX_RELEASE_BYTES|一个完整素材版本的解压总字节上限，默认 8 GiB；超限保留现有版本，不激活新目录。

@@ -179,6 +179,9 @@ async def invalid_request(request, error):
 
 @app.get("/healthz")
 def health():
+    from shared.library_paths import cache_root
+    if configured('LIBRARY_SYNC_ENABLED') and not (cache_root()/'current/.release.json').is_file():
+        return JSONResponse({'status':'warming','detail':'素材库正在首次同步'},status_code=503)
     with db.tx() as cur:
         cur.execute("SELECT 1")
     return {"status": "ok"}

@@ -13,9 +13,10 @@ import socket
 import tempfile
 from threading import Event,Thread
 import uuid
+import atexit
 
 from . import db,materials,telemetry as obs
-from .library_paths import cache_root,revision
+from .library_paths import cache_root,cache_base,revision
 from .objects import digest
 from .runtime_config import value
 from .settings import ROOT
@@ -58,6 +59,8 @@ def validate_tree(root):
 @contextmanager
 def sync_lock(*,blocking=True):
     base=cache_root();base.mkdir(parents=True,exist_ok=True)
+    if not (base/'.owner.json').exists():
+        (base/'.owner.json').write_text(json.dumps({'pid':os.getpid(),'hostname':socket.gethostname(),'start':process_start(os.getpid())}))
     with (base/'.sync.lock').open('a') as handle:
         try:fcntl.flock(handle,fcntl.LOCK_EX|(0 if blocking else fcntl.LOCK_NB))
         except BlockingIOError:yield False;return
@@ -74,8 +77,8 @@ def link_or_copy(source,target):
         shutil.copyfile(source,target)
 
 
-def materialize(version,rows):
-    destination=release_path(version)
+def materialize(version,rows, *, destination=None):
+    destination=Path(destination) if destination is not None else release_path(version)
     if (destination/'.release.json').is_file():return destination
     if sum(row['size_bytes'] for row in rows)>value('LIBRARY_MAX_RELEASE_BYTES'):
         raise materials.MaterialError('完整素材库超过本机同步大小上限')
@@ -116,6 +119,19 @@ def materialize(version,rows):
         # Same filesystem rename publishes only a fully checked immutable tree.
         os.replace(stage,destination)
     return destination
+
+
+def validate_candidate(descriptor):
+    """Use the same full index validator before a new upload becomes visible."""
+    with sync_lock():
+        version,rows=materials.snapshot()
+        replacement={**descriptor,'id':db.ident(),'revision':version+1}
+        rows=[r for r in rows if not (r['kind']==descriptor['kind'] and (r['slug']==descriptor['slug'] or r['entity_id']==descriptor['entity_id']))]
+        rows.append(replacement)
+        with tempfile.TemporaryDirectory(prefix='.candidate-',dir=cache_root()) as temporary:
+            try:materialize(version+1,rows,destination=Path(temporary)/'checked')
+            except KeyError as error:raise materials.MaterialError('素材索引校验失败，缺少字段 '+str(error)+'。请参考对应示例包补全 manifest、时间轴和角色字段后重新上传') from None
+        return version
 
 
 def ensure_revision(version):
@@ -169,22 +185,41 @@ def sync_once():
 class Synchronizer:
     def __init__(self):
         self.stop=Event();self.thread=Thread(target=self.run,name='material-library-sync',daemon=True)
-        self.node=socket.gethostname()+':'+hashlib.sha256(str(cache_root()).encode()).hexdigest()[:16]
+        self.service=os.getenv('XIAOBAI_SERVICE','api')
+        if self.service=='edit-worker' and os.getenv('XIAOBAI_MEDIA_WORKER_ROLE')=='generation':self.service='generation-worker'
+        self.node=socket.gethostname()+':'+self.service+':'+str(os.getpid())+':'+hashlib.sha256(str(cache_root()).encode()).hexdigest()[:12]
     def start(self):
-        if value('LIBRARY_SYNC_ENABLED'):self.thread.start()
+        if value('LIBRARY_SYNC_ENABLED'):
+            cache_root().mkdir(parents=True,exist_ok=True)
+            (cache_root()/'.owner.json').write_text(json.dumps({'pid':os.getpid(),'hostname':socket.gethostname(),'start':process_start(os.getpid())}))
+            self.thread.start();atexit.register(self.close)
         return self
     def close(self):
+        if self.stop.is_set():return
         self.stop.set()
         if self.thread.is_alive():self.thread.join(timeout=1)
+        if value('LIBRARY_SYNC_ENABLED'):
+            try:self.report('stopped')
+            except Exception:pass
+    def report(self,state,error=None):
+        version=revision(cache_root()) if (cache_root()/'.release.json').is_file() else 0
+        if (cache_root()/'current/.release.json').is_file():version=revision(cache_root()/'current')
+        with db.tx() as cur:
+            cur.execute('INSERT INTO material_sync_status(node,revision,service,pid,state,error,synced_at) VALUES(%s,%s,%s,%s,%s,%s,IF(%s,NOW(6),NULL)) '
+                        'ON DUPLICATE KEY UPDATE revision=VALUES(revision),service=VALUES(service),pid=VALUES(pid),state=VALUES(state),error=VALUES(error),checked_at=NOW(6),synced_at=IF(%s,NOW(6),synced_at)',
+                        (self.node,version,self.service,os.getpid(),state,error,state=='ready',state=='ready'))
     def run(self):
         while not self.stop.is_set():
             try:
+                self.report('syncing')
                 result=sync_once()
                 if result:
                     with db.tx() as cur:
                         cur.execute('INSERT INTO material_sync_status(node,revision,synced_at,error) VALUES(%s,%s,NOW(6),NULL) '
                                     'ON DUPLICATE KEY UPDATE revision=VALUES(revision),checked_at=NOW(6),synced_at=NOW(6),error=NULL',(self.node,result['revision']))
                     obs.event('library.sync.ready',**result)
+                self.report('stopped' if self.stop.is_set() else 'ready' if result else 'skipped')
+                collect_abandoned()
             except Exception as error:
                 obs.event('library.sync.failed',level=logging.WARNING,error_type=type(error).__name__)
                 try:
@@ -192,4 +227,34 @@ class Synchronizer:
                         cur.execute('INSERT INTO material_sync_status(node,error) VALUES(%s,%s) ON DUPLICATE KEY UPDATE checked_at=NOW(6),error=VALUES(error)',
                                     (self.node,('同步未完成：'+(str(error) if isinstance(error,(materials.MaterialError,ValueError,KeyError)) else type(error).__name__))[:500]))
                 except Exception:pass
+                try:self.report('error',str(error)[:300] if isinstance(error,materials.MaterialError) else type(error).__name__)
+                except Exception:pass
             self.stop.wait(value('LIBRARY_SYNC_SECONDS'))
+
+
+def process_start(pid):
+    try:return Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()[19]
+    except FileNotFoundError:return None
+
+
+def collect_abandoned():
+    """Only dead local processes, no persistent task references, and no readers."""
+    for root in cache_base().glob('process-*'):
+        if root==cache_root() or root.is_symlink():continue
+        handles=[]
+        try:
+            owner=json.loads((root/'.owner.json').read_text())
+            if owner['hostname']!=socket.gethostname():continue
+            if process_start(owner['pid'])==owner['start']:continue
+            lock=os.open(root/'.sync.lock',os.O_CREAT|os.O_RDWR,0o600);handles.append(lock)
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            versions=[]
+            for directory in (root/'releases').glob('v*'):
+                versions.append(revision(directory));fd=os.open(directory/'.lease',os.O_RDONLY);handles.append(fd);fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with db.tx() as cur:
+                materials.lock_state(cur);refs=materials.active_references(cur)
+                if any(refs.get(v,0) for v in versions):continue
+                shutil.rmtree(root)
+        except (OSError,ValueError,KeyError):continue
+        finally:
+            for fd in handles:os.close(fd)

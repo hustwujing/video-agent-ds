@@ -2,6 +2,7 @@
 import asyncio
 from pathlib import Path
 import tempfile
+import json
 
 from fastapi import APIRouter,Depends,HTTPException,Request
 from .auth import owner
@@ -25,7 +26,7 @@ def listing(q:str='',kind:str='',readiness:str='',page:int=1,page_size:int=24,ui
     if len(q)>200 or not 1<=page_size<=100 or page<1:raise HTTPException(422,'筛选参数无效')
     where=['deleted_at IS NULL'];args=[]
     if q:
-        where.append('(title LIKE %s OR description LIKE %s OR entity_id LIKE %s OR CAST(tags AS CHAR) LIKE %s)');args.extend(['%'+q+'%']*4)
+        where.append('(title LIKE %s OR description LIKE %s OR entity_id LIKE %s OR CAST(tags AS CHAR) LIKE %s OR created_by_name LIKE %s OR last_uploaded_by LIKE %s)');args.extend(['%'+q+'%']*6)
     if kind:
         if kind not in materials.KINDS:raise HTTPException(422,'素材分类无效')
         where.append('kind=%s');args.append(kind)
@@ -34,12 +35,13 @@ def listing(q:str='',kind:str='',readiness:str='',page:int=1,page_size:int=24,ui
     with db.tx() as cur:
         admin=materials.is_admin(cur,uid)
         cur.execute('SELECT COUNT(*) AS n FROM material_items WHERE '+condition,args);total=cur.fetchone()['n']
-        cur.execute("SELECT id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,updated_at FROM material_items WHERE "+condition+" ORDER BY (preview_ref IS NULL),FIELD(kind,'blueprint','character','squad','shared'),updated_at DESC,id LIMIT %s OFFSET %s",(*args,page_size,(page-1)*page_size))
+        cur.execute("SELECT id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,created_at,updated_at,created_by_name,last_uploaded_by FROM material_items WHERE "+condition+" ORDER BY (preview_ref IS NULL),FIELD(kind,'blueprint','character','squad','shared'),updated_at DESC,id LIMIT %s OFFSET %s",(*args,page_size,(page-1)*page_size))
         rows=[]
         for raw in cur.fetchall():
             row=materials.decode(raw);row['can_manage']=admin or row['owner_id']==uid
             row['preview_url']='./api/library/items/'+row['id']+'/preview' if row.pop('preview_ref') else None
-            row['updated_at']=row['updated_at'].isoformat();row.pop('owner_id');rows.append(row)
+            for key in ('created_at','updated_at'):row[key]=row[key].isoformat()+'Z'
+            row.pop('owner_id');rows.append(row)
         cur.execute('SELECT kind,COUNT(*) AS n FROM material_items WHERE deleted_at IS NULL GROUP BY kind');counts={r['kind']:r['n'] for r in cur.fetchall()}
         cur.execute('SELECT revision FROM material_state WHERE id=1');revision=cur.fetchone()['revision']
     return {'items':rows,'total':total,'page':page,'page_size':page_size,'counts':counts,'revision':revision,'admin':admin}
@@ -49,33 +51,117 @@ def listing(q:str='',kind:str='',readiness:str='',page:int=1,page_size:int=24,ui
 def detail(ident:str,uid:str=Depends(owner)):
     with db.tx() as cur:
         row=item(cur,ident);row['can_manage']=materials.can_manage(cur,row,uid)
+        cur.execute('SELECT actor_name,revision,action,created_at FROM material_upload_history WHERE item_id=%s ORDER BY created_at DESC,id DESC',(ident,))
+        row['upload_history']=cur.fetchall()
+        for history in row['upload_history']:history['created_at']=history['created_at'].isoformat()+'Z'
     for key in ('package_ref','preview_ref','owner_id'):row.pop(key,None)
     for key in ('created_at','updated_at','deleted_at'):
-        if row.get(key):row[key]=row[key].isoformat()
+        if row.get(key):row[key]=row[key].isoformat()+'Z'
     return row
 
 
+def upload_record(uid,filename):
+    ident=db.ident()
+    with db.tx() as cur:
+        cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));row=cur.fetchone()
+        cur.execute("INSERT INTO material_upload_attempts(id,actor_id,actor_name,filename,status) VALUES(%s,%s,%s,%s,'receiving')",(ident,uid,row['username'] if row else '未知用户',filename))
+    return ident
+
+
+def upload_result(ident,status,size,item_id=None,error=None):
+    with db.tx() as cur:
+        cur.execute('UPDATE material_upload_attempts SET status=%s,size_bytes=%s,item_id=%s,error=%s WHERE id=%s',(status,size,item_id,error,ident))
+
+
+def publish_uploaded(descriptor,uid,ident,size,base_revision):
+    with db.tx() as cur:
+        revision=materials.lock_state(cur)+1
+        if revision!=base_revision+1:raise HTTPException(409,'校验期间素材库发生更新，本次素材尚未入库。请重新上传，系统会按最新素材库重新校验')
+        result=materials.publish_item(descriptor,uid,cur=cur,revision=revision)
+        materials.record_release(cur,revision)
+        cur.execute("UPDATE material_upload_attempts SET status='completed',size_bytes=%s,item_id=%s,error=NULL WHERE id=%s",(size,result['id'],ident))
+    return result
+
+
 @router.post('/uploads',status_code=201)
-async def upload(request:Request,uid:str=Depends(owner)):
-    limit=value('LIBRARY_MAX_PACKAGE_BYTES')
-    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as temporary:
-        root=Path(temporary);source=root/'upload.zip';count=0
-        with source.open('wb') as target:
-            async for chunk in request.stream():
-                count+=len(chunk)
-                if count>limit:raise HTTPException(413,'素材包超过上传大小上限')
-                target.write(chunk)
-        try:
+async def upload(request:Request,filename:str='',uid:str=Depends(owner)):
+    filename=Path(filename.replace('\\','/')).name[:255] or '未命名 ZIP'
+    ident=await asyncio.to_thread(upload_record,uid,filename);count=0
+    try:
+        if filename!='未命名 ZIP' and not filename.lower().endswith('.zip'):
+            raise HTTPException(422,'请上传 ZIP 素材包；普通图片或视频请在工作台上传。请将包含 manifest.json 的素材文件夹压缩为 ZIP 后重试')
+        with tempfile.TemporaryDirectory(dir=DATA/'tmp') as temporary:
+            root=Path(temporary);source=root/'upload.zip'
+            with source.open('wb') as target:
+                async for chunk in request.stream():
+                    count+=len(chunk)
+                    if count>value('LIBRARY_MAX_PACKAGE_BYTES'):raise HTTPException(413,'素材包超过上传大小上限，请拆分为多个包或压缩文件大小后重试')
+                    target.write(chunk)
+            await asyncio.to_thread(upload_result,ident,'validating',count)
             descriptor=await asyncio.to_thread(materials.prepare_upload,source,root)
-            return await asyncio.to_thread(materials.publish_item,descriptor,uid)
-        except PermissionError as error:raise HTTPException(403,str(error)) from None
-        except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error)[:300]) from None
+            from shared.material_sync import validate_candidate
+            base_revision=await asyncio.to_thread(validate_candidate,descriptor)
+            result=await asyncio.to_thread(publish_uploaded,descriptor,uid,ident,count,base_revision)
+            return {**result,'upload_id':ident}
+    except Exception as error:
+        if isinstance(error,HTTPException):status,reason=error.status_code,str(error.detail)
+        elif isinstance(error,PermissionError):status,reason=403,str(error)
+        elif isinstance(error,json.JSONDecodeError):status,reason=422,f'JSON 格式错误：第 {error.lineno} 行、第 {error.colno} 列，{error.msg}。请检查引号、逗号和括号后重新压缩上传'
+        elif isinstance(error,materials.MaterialError):status,reason=422,str(error)
+        elif isinstance(error,(ValueError,KeyError,TypeError,AttributeError)):status,reason=422,'素材元信息格式错误：'+str(error)+'。请按对应示例包检查字段名称、对象／数组类型和引用文件后重试'
+        else:status,reason=503,'上传处理暂时失败，素材尚未完成入库。请稍后重试，仍失败时提供上传记录编号排查'
+        reason=reason[:4000]
+        await asyncio.to_thread(upload_result,ident,'failed',count,error=reason)
+        raise HTTPException(status,reason,headers={'X-Upload-Id':ident}) from None
+
+
+@router.get('/uploads')
+def upload_records(page:int=1,page_size:int=10,q:str='',status:str='',mine:bool=True,uid:str=Depends(owner)):
+    if page<1 or not 1<=page_size<=100 or len(q)>200:raise HTTPException(422,'上传记录分页参数无效')
+    where=['1=1'];args=[]
+    with db.tx() as cur:
+        if mine or not materials.is_admin(cur,uid):where.append('actor_id=%s');args.append(uid)
+        if q:where.append('(filename LIKE %s OR actor_name LIKE %s)');args.extend(['%'+q+'%']*2)
+        if status:
+            if status=='interrupted':
+                where.append("status IN ('receiving','validating') AND updated_at<NOW(6)-INTERVAL %s SECOND");args.append(value('LIBRARY_UPLOAD_STALE_SECONDS'))
+            elif status in {'receiving','validating','completed','failed'}:
+                where.append('status=%s');args.append(status)
+                if status in {'receiving','validating'}:where.append('updated_at>=NOW(6)-INTERVAL %s SECOND');args.append(value('LIBRARY_UPLOAD_STALE_SECONDS'))
+            else:raise HTTPException(422,'上传记录状态筛选无效')
+        condition=' AND '.join(where)
+        cur.execute('SELECT COUNT(*) AS n FROM material_upload_attempts WHERE '+condition,args);total=cur.fetchone()['n']
+        cur.execute("SELECT id,actor_name,filename,size_bytes,item_id,error,created_at,updated_at, "
+                    "IF(status IN ('receiving','validating') AND updated_at<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status "
+                    'FROM material_upload_attempts WHERE '+condition+' ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s',
+                    (value('LIBRARY_UPLOAD_STALE_SECONDS'),*args,page_size,(page-1)*page_size))
+        rows=cur.fetchall()
+    for row in rows:
+        for key in ('created_at','updated_at'):row[key]=row[key].isoformat()+'Z'
+        if row['status']=='interrupted':row['error']='上传连接或处理进程已中断。请确认网络正常后重新上传；原文件无需重新制作'
+    return {'items':rows,'total':total,'page':page,'page_size':page_size}
 
 
 @router.get('/items/{ident}/download')
 def download(ident:str,request:Request,uid:str=Depends(owner)):
     with db.tx() as cur:row=item(cur,ident)
     return media_response(request,row['slug']+'.zip','application/zip',row['package_ref'],download=True)
+
+
+@router.get('/examples')
+def examples(uid:str=Depends(owner)):
+    with db.tx() as cur:
+        cur.execute('SELECT kind,title,description,filename FROM material_examples ORDER BY kind');rows=cur.fetchall()
+    for row in rows:row['download_url']='./api/library/examples/'+row['kind']+'/download'
+    return {'items':rows}
+
+
+@router.get('/examples/{kind}/download')
+def example_download(kind:str,request:Request,uid:str=Depends(owner)):
+    with db.tx() as cur:
+        cur.execute('SELECT filename,object_ref FROM material_examples WHERE kind=%s',(kind,));row=cur.fetchone()
+    if not row:raise HTTPException(404,'该类示例包尚未发布')
+    return media_response(request,row['filename'],'application/zip',db.decode(row['object_ref']),download=True)
 
 
 @router.get('/items/{ident}/preview')
@@ -97,9 +183,12 @@ def delete(ident:str,uid:str=Depends(owner)):
 @router.get('/sync-status')
 def sync_status(uid:str=Depends(owner)):
     with db.tx() as cur:
-        cur.execute('SELECT node,revision,checked_at,synced_at,error FROM material_sync_status ORDER BY node')
+        cur.execute("SELECT node,revision,checked_at,synced_at,error,service,pid,state, "
+                    "(state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND) AS active "
+                    "FROM material_sync_status WHERE service<>'' ORDER BY active DESC,service,node",(value('LIBRARY_SYNC_SECONDS')*3,))
         rows=cur.fetchall();refs=materials.active_references(cur)
     for row in rows:
         for key in ('checked_at','synced_at'):
-            if row[key]:row[key]=row[key].isoformat()
-    return {'nodes':rows,'task_references':refs,'interval_seconds':value('LIBRARY_SYNC_SECONDS')}
+            if row[key]:row[key]=row[key].isoformat()+'Z'
+    expected={role:value(option) for role,option in (('api','API_INSTANCE_COUNT'),('dsh-worker','DSH_WORKER_COUNT'),('edit-worker','EDIT_WORKER_COUNT'),('generation-worker','GENERATION_WORKER_COUNT'))}
+    return {'nodes':rows,'expected':expected,'task_references':refs,'interval_seconds':value('LIBRARY_SYNC_SECONDS')}

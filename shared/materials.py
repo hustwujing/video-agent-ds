@@ -34,12 +34,12 @@ def safe_name(name):
     path=PurePosixPath(name)
     if (not path.parts or path.is_absolute() or '..' in path.parts or path.as_posix()!=name
             or '\\' in name or ':' in path.parts[0] or any(ord(c)<32 for c in name)):
-        raise MaterialError('素材包包含不安全的文件路径')
+        raise MaterialError('素材包包含不安全的文件路径。请使用包内相对路径，不要使用绝对路径、反斜线或 .. 上级目录')
     return name
 
 
 def identifier(name):
-    if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',str(name)):raise MaterialError('素材标识只能包含字母、数字、下划线和短横线')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',str(name)):raise MaterialError('素材标识只能包含字母、数字、下划线和短横线。请修改 blueprint_id／pack_id 和 library.json 的 slug；中文名称写在 title 或 canonical_name')
     return name
 
 
@@ -83,15 +83,17 @@ def describe(folder, *, kind=None,slug=None):
         if not path.is_file() or path.stat().st_size>value('LIBRARY_METADATA_BYTES'):
             raise MaterialError('素材包根目录需要有效的 manifest.json')
         metadata=json.loads(path.read_text())
+        if not isinstance(metadata,dict):raise MaterialError('manifest.json 必须是 JSON 对象，不能是数组或字符串。请参考同类素材下载包的元信息格式')
         schema=metadata.get('schema_version')
         if schema=='template.blueprint/v2':kind='blueprint';entity_id=metadata.get('blueprint_id');title=metadata.get('title')
         elif schema=='template.character/v2':
             kind='squad' if metadata.get('entry_type')=='多人小队' else 'character'
             entity_id=metadata.get('pack_id');title=metadata.get('canonical_name')
-        else:raise MaterialError('只支持 v2 模板、角色或小队素材包')
+        else:raise MaterialError('manifest.json 的 schema_version 无效：'+str(schema)+'。支持 template.blueprint/v2 或 template.character/v2；请参考素材馆下载包中的 manifest.json 补全字段')
         identifier(entity_id)
         required=('template_category','source_video_mode','sound_mode','base_visual_style','default_aspect_ratio','slots','variants') if kind=='blueprint' else ('entry_type','visual_domain')
-        if any(key not in metadata for key in required):raise MaterialError('素材元信息缺少必要字段')
+        missing=[key for key in required if key not in metadata]
+        if missing:raise MaterialError('manifest.json 缺少字段：'+', '.join(missing)+'。请参考同类素材的下载包补全后重新压缩上传')
         if kind=='blueprint':
             for slot in metadata.get('slots',[]):
                 if any(k not in slot for k in ('slot_id','slot_type','role_name','default_action')):raise MaterialError('模板角色槽位字段不完整')
@@ -100,7 +102,7 @@ def describe(folder, *, kind=None,slug=None):
         for name in (metadata.get('files') or {}).values():
             if isinstance(name,str):
                 safe_name(name)
-                if not (folder/name).is_file():raise MaterialError('素材包缺少文件：'+name)
+                if not (folder/name).is_file():raise MaterialError('素材包缺少文件：'+name+'。请将该文件放到包内对应位置，或修正 manifest.json 中 files 的相对路径')
     slug=identifier(slug or entity_id)
     if not isinstance(title,str) or not title.strip() or len(title)>200:raise MaterialError('素材名称需为 1–200 个字符')
     retrieval=metadata.get('retrieval') or {}
@@ -135,9 +137,10 @@ def prepare_upload(source,work):
         if not folder.is_dir():raise MaterialError('素材包缺少 files 目录')
         slug=config.get('slug');kind=config.get('kind')
     else:
-        candidates=[p for p in extracted.rglob('manifest.json') if len(p.relative_to(extracted).parts)<=3]
-        if len(candidates)!=1:raise MaterialError('每个 ZIP 应包含一个模板或角色目录，且根目录含 manifest.json')
-        folder=candidates[0].parent;slug=folder.name if folder!=extracted else None;kind=None
+        candidates=list(extracted.rglob('manifest.json'))
+        if not candidates:raise MaterialError('ZIP 内没有 manifest.json。请将一个完整的模板或角色文件夹压缩上传，包含元信息与配套文件；普通图片或视频请在工作台上传。可先下载一个同类素材包参考结构')
+        if len(candidates)>1:raise MaterialError(f'ZIP 内检测到 {len(candidates)} 个 manifest.json。每个包应只包含一个模板或角色，请分别压缩为多个 ZIP 后一起选择上传')
+        folder=candidates[0].parent;slug=folder.name if folder!=extracted and re.fullmatch(r'[A-Za-z0-9_-]{1,100}',folder.name) else None;kind=None
     packed=work/'package.zip';descriptor=package_folder(folder,packed,kind=kind,slug=slug)
     return upload_files(descriptor,packed,folder)
 
@@ -174,6 +177,7 @@ def record_release(cur,revision):
 
 
 def is_admin(cur,uid):
+    if value('LIBRARY_DEFAULT_ADMIN'):return True
     names={v.strip() for v in os.getenv('XIAOBAI_LIBRARY_ADMIN_USERS','').split(',') if v.strip()}
     if not names:return False
     cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));row=cur.fetchone()
@@ -205,7 +209,15 @@ def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
     params=[db.encode(data.get(k)) if k in JSON_FIELDS and data.get(k) is not None else data.get(k) for k in columns]
     updates=','.join(k+'=VALUES('+k+')' for k in columns if k not in {'id','owner_id'})
     cur.execute('INSERT INTO material_items('+FIELDS+') VALUES('+','.join(['%s']*len(columns))+') ON DUPLICATE KEY UPDATE '+updates+',deleted_at=NULL',params)
-    return {'id':ident,'revision':revision,'kind':data['kind'],'title':data['title']}
+    actor='系统迁入'
+    if uid:
+        cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));user=cur.fetchone()
+        actor=user['username'] if user else '未知用户'
+    if not old:cur.execute('UPDATE material_items SET created_by_name=%s WHERE id=%s',(actor,ident))
+    cur.execute('UPDATE material_items SET last_uploaded_by=%s WHERE id=%s',(actor,ident))
+    cur.execute('INSERT INTO material_upload_history(id,item_id,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)',
+                (db.ident(),ident,uid,actor,revision,'update' if old else 'import' if bootstrap else 'upload',db.encode(data['package_ref'])))
+    return {'id':ident,'revision':revision,'kind':data['kind'],'title':data['title'],'entity_id':data['entity_id']}
 
 
 def remove(ident,uid):

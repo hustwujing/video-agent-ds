@@ -33,21 +33,45 @@ def main():
         try:
             app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:uid
             with TestClient(app) as client:
+                bad=root/'missing.zip'
+                with zipfile.ZipFile(bad,'w') as z:z.writestr('notes.txt','not a material manifest')
+                invalid=client.post('/api/library/uploads?filename=missing.zip',content=bad.read_bytes())
+                assert invalid.status_code==422 and 'manifest.json' in invalid.json()['detail']
+                records=client.get('/api/library/uploads?page=1&page_size=1').json()
+                assert records['items'][0]['status']=='failed' and records['items'][0]['filename']=='missing.zip'
+                assert '示例' in records['items'][0]['error'] or '参考' in records['items'][0]['error']
+                samples=client.get('/api/library/examples').json()['items'];assert len(samples)>=4
+                for sample in samples:assert client.get('/api/library/examples/'+sample['kind']+'/download',follow_redirects=False).status_code==307
+                nested=root/'nested.zip'
+                with zipfile.ZipFile(nested,'w') as z:
+                    for path in pack.rglob('*'):
+                        if path.is_file():z.write(path,'外层/多层/目录/角色素材/'+path.relative_to(pack).as_posix())
+                work=root/'deep';work.mkdir()
+                assert materials.prepare_upload(nested,work)['slug']==meta['pack_id'],'valid deep/Chinese wrapper rejected'
                 response=client.post('/api/library/uploads',content=archive.read_bytes(),headers={'Content-Type':'application/zip'})
                 assert response.status_code==201,response.text
                 ident=response.json()['id'];new_version=response.json()['revision']
+                records=client.get('/api/library/uploads?page=1&page_size=1').json()
+                assert records['items'][0]['status']=='completed' and records['total']>=2
+                assert client.get('/api/library/uploads?page=2&page_size=1').json()['items'][0]['status']=='failed'
                 found=client.get('/api/library/items?q=素材库回归角色&kind=character').json()
                 assert found['total']==1 and found['items'][0]['can_manage']
                 assert client.get(f'/api/library/items/{ident}').json()['metadata']['pack_id']==meta['pack_id']
                 assert client.get(f'/api/library/items/{ident}/download',follow_redirects=False).status_code==307
                 app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:'other-account'
-                assert client.delete(f'/api/library/items/{ident}').status_code==403
+                with patch.dict(os.environ,{'XIAOBAI_LIBRARY_DEFAULT_ADMIN':'0','XIAOBAI_LIBRARY_ADMIN_USERS':''}):
+                    assert client.delete(f'/api/library/items/{ident}').status_code==403
+                assert client.get(f'/api/library/items/{ident}').json()['can_manage'],'default administrator cannot manage others uploads'
+                history=client.get(f'/api/library/items/{ident}').json()['upload_history']
+                assert history and history[0]['actor_name'].startswith('library-check-')
                 app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:uid
                 original=library_paths.cache_root()
-                mirror=root/'mirror';(mirror/'releases').mkdir(parents=True)
+                mirror_base=root/'mirror'
+                with patch.dict(os.environ,{'XIAOBAI_LIBRARY_CACHE_ROOT':str(mirror_base)}):mirror=library_paths.cache_root()
+                (mirror/'releases').mkdir(parents=True)
                 shutil.copytree(material_sync.ensure_revision(1),mirror/'releases'/f'v{1:020d}',copy_function=os.link)
                 (mirror/'current').symlink_to(mirror/'releases'/f'v{1:020d}')
-                with patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'1','XIAOBAI_LIBRARY_CACHE_ROOT':str(mirror)}):
+                with patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'1','XIAOBAI_LIBRARY_CACHE_ROOT':str(mirror_base)}):
                     with material_sync.sync_lock(),patch('shared.materials.snapshot',side_effect=AssertionError('overlapping refresh')):
                         assert material_sync.sync_once() is None,'overlapping refresh did not skip'
                     old=library_paths.borrow(1)
@@ -76,6 +100,9 @@ def main():
                         else:raise AssertionError('invalid release accepted')
                         assert (mirror/'current').resolve()==before
                 assert client.delete(f'/api/library/items/{ident}').status_code==200
+                with db.tx() as cur:
+                    cur.execute('SELECT deleted_at,package_ref FROM material_items WHERE id=%s',(ident,));deleted=cur.fetchone()
+                    assert deleted and deleted['deleted_at'] and db.decode(deleted['package_ref'])['sha256'],'delete was not soft'
                 ident=None
             print('PASS: real library upload/search/filter/download authorization, atomic switch, reader pin, persisted media reference, cleanup, historical recovery, failed validation preserves current')
         finally:

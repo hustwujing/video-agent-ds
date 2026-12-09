@@ -4,15 +4,20 @@ from contextvars import ContextVar
 import fcntl
 import json
 import os
+import uuid
 from pathlib import Path
 
 from .settings import DATA,ROOT
 from .runtime_config import value
 
 _pinned=ContextVar('material_revision_root',default=None)
+_process_nonce=uuid.uuid4().hex[:12]
 
 
-def cache_root():return Path(os.getenv('XIAOBAI_LIBRARY_CACHE_ROOT',str(DATA/'material-library'))).resolve()
+def cache_base():return Path(os.getenv('XIAOBAI_LIBRARY_CACHE_ROOT',str(DATA/'material-library'))).resolve()
+
+
+def cache_root():return cache_base()/f'process-{os.getpid()}-{_process_nonce}'
 
 
 def current():

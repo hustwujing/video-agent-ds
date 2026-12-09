@@ -1,35 +1,58 @@
 # 集中素材库
 
-管理入口为 `library.html`，复用现有登录。支持分类卡片、名称／场景／标签检索、状态筛选、分页、文件清单、ZIP 上传与下载、删除和同步状态。登录用户可浏览下载；上传者可替换、删除自己的素材；`XIAOBAI_LIBRARY_ADMIN_USERS` 中的用户名可管理全库。系统共享资源只允许管理员替换，不允许直接删除。
+管理入口 library.html 复用现有登录，提供分类浏览、关键词／状态筛选、分页、详情、ZIP 上传下载、软删除、上传记录及逐进程同步状态。
 
-元信息在 MySQL 的 material_items；每个素材包及预览图以内容哈希写入 BOSS。material_releases 保存不可变完整版本清单，material_state 记录当前发布版本。删除是从新版本下架；旧 BOSS 包与发布清单保留，支持正在运行和历史方案恢复。素材包更新、发布版本及删除在同一数据库事务提交。
+## 权限与软删除
 
-## 初始化与发布
+LIBRARY_DEFAULT_ADMIN 默认 1：所有已登录用户默认获得素材库全库管理权限。设 0 时退回上传者与 XIAOBAI_LIBRARY_ADMIN_USERS 名单管理模式。共享基础配置只允许整体替换，不直接删除。
+
+删除仅设置 material_items.deleted_at，不物理删除素材行、BOSS 素材包、预览或历史版本。新版本不再展示被删除素材，正在运行的任务仍使用原版本。本机无引用旧缓存的物理回收与素材库软删除是两个不同操作。
+
+## 存储与溯源
+
+MySQL material_items 保存完整元信息、标签、文件清单、包引用、首次上传者、最近更新者、创建和更新时间。material_upload_history 记录每次成功上传／替换的操作者姓名快照、版本和时间；账户删除后姓名仍保留。迁入的旧素材标为“系统迁入”。API 时间使用 UTC 标记，浏览器按本地时间显示。
+
+BOSS 保存内容哈希命名的 ZIP 和预览；material_releases 保存不可变完整版本清单，material_state 指向最新发布版本。元信息、版本发布、成功上传记录在同一个事务提交。
+
+## 上传校验、记录与示例
+
+上传采用同步校验，校验完才返回成功。文件名、操作者、大小、处理状态、错误原因和时间保存在 material_upload_attempts；失败也有记录。GET /api/library/uploads 支持 page、page_size（1–100）、q（文件名／上传者）、status、mine 参数；默认查看自己的记录，管理员可查看全部。超过 LIBRARY_UPLOAD_STALE_SECONDS 未结束的记录显示中断及重传指引。
+
+manifest 缺失、多个 manifest、字段缺失、JSON 行列错误、文件引用不存在、路径不安全、文件过大等会即时返回具体原因与修改方法。普通图片、视频、音频应在创作工作台直接上传。ZIP 的中文或多层外包装目录可接受，只要其中恰好有一个有效 manifest。
+
+上传成功后前端清除旧分类／状态／分页筛选，定位到新素材，避免已入库却仍不可见。多个 ZIP 依次处理；失败保留错误信息。
+
+material_examples 中保存视频模板、角色、小队、共享素材、适配规则五类示例的 BOSS 包引用。GET /api/library/examples 返回清单，GET /api/library/examples/{kind}/download 下载。示例包含填写说明和有效的目录结构；上传窗口、错误提示旁和失败记录均提供链接。修改示例时同时修改 manifest 的 blueprint_id／pack_id 与 library.json.slug，避免覆盖已有素材。
+
+## 每进程独立镜像
+
+每个 API、DSH Worker 和媒体 Worker 使用独立目录：XIAOBAI_LIBRARY_CACHE_ROOT/process-进程PID-随机标识。身份自动生成，不手工配置实例编号；所有同类型服务仍用完全相同配置。一机单进程、多进程及多机部署的缓存均互相独立。
+
+每进程启动一个后台线程，完成一轮后等待 LIBRARY_SYNC_SECONDS。上一轮／本进程历史版本恢复仍持有同步锁时，本轮跳过顺延，不堆积刷新任务。不同进程的缓存与锁独立，不会互相挡住同步。
+
+流程：读取发布版本 → 下载到本进程临时目录 → 校验 ZIP 路径／大小／CRC 与完整包 SHA-256 → 按 SQL 元信息恢复目录 → 生成 catalog_index.json → 检查 JSON、目录和实体引用 → 目录 rename → 本进程 current 链接原子替换。失败不切换。未变化的版本只做轻量检查；上传包不会作为代码执行。API 首次同步完成前健康检查返回 warming；Worker 首次镜像就绪前不领取任务。
+
+同步状态逐进程记录服务类型、自动 PID、素材版本、最近检查、状态与错误，页面按集群部署数展示在线数量。正常停止上报 stopped；超出三倍检查周期没有心跳则展示离线。旧主机聚合记录不参与新进程列表。
+
+## 任务引用与旧缓存清理
+
+material_task_refs 持久保存 turn／media／approval 的版本绑定。后台任务继承导演版本，结果接续继续继承；等待上游时即使没有 Worker 租约，queued/running 任务仍计为占用。待确认审批也保留版本。已有方案通过 conversations.library_revision 恢复原版本；本机缺少时从历史 SQL 清单及 BOSS 重新拉取。
+
+清理本进程旧版本同时要求：非 current；SQL 没有活动任务／审批引用；本机没有读取锁。新增引用与最终删除检查通过 material_state 行锁串行。进程退出后的独立目录只有在原进程已不存在、所有版本均无持久任务引用且没有读取锁时才回收；不因 Worker 租约为空而误删。BOSS 历史文件不随本机缓存回收删除。
+
+## 配置与初始化
+
+数值参数完整含义见 CONFIGURATION.md。主要参数：LIBRARY_DEFAULT_ADMIN=1、LIBRARY_SYNC_ENABLED=0（首次导入前）、LIBRARY_SYNC_SECONDS=60、LIBRARY_UPLOAD_STALE_SECONDS=900。包／解压／完整版本大小上限分别为 512 MiB／2 GiB／8 GiB；文件数 10000、单 JSON 2 MiB、预览 8 MiB。
+
+字符串参数：XIAOBAI_LIBRARY_CACHE_ROOT 为独立缓存的父目录，默认 .data/material-library；XIAOBAI_LIBRARY_BOS_PREFIX 默认在现有 BOSS 前缀后加 /library；XIAOBAI_LIBRARY_ADMIN_USERS 是关闭默认管理员模式后的额外管理员用户名。凭证复用现有 BOSS 配置，不提交 Git。
 
 ```bash
 service=api source shared/configure.sh
 .venv/bin/python scripts/migrate_materials.py
 .venv/bin/python scripts/import_materials.py --source templates
+.venv/bin/python scripts/build_material_examples.py
 ```
 
-初始导入以一个原子版本发布 7 个视频模板、133 个角色／小队和 2 份共享资源。再次运行导入会拒绝覆盖已有库。上传支持下载得到的 `library.json + files/` 包，也支持包含一个 manifest.json 及其配套文件的旧版目录 ZIP。SQL 保存元信息与文件清单，BOSS 保存完整 ZIP。上传者需保持实体 ID 与目录标识稳定；同标识上传是版本更新。
+首次导入为一个原子版本，重复执行拒绝覆盖。迁移后启用同步并重启相应服务；每进程独立预热完成后才就绪。初始导入 7 个视频模板、131 个角色、2 个小队和 2 份共享资源。
 
-先运行一次 `shared.material_sync.sync_once()` 验证完整镜像，再设 `XIAOBAI_LIBRARY_SYNC_ENABLED=1`，重启 API、DSH 和媒体服务。API／媒体服务也同步镜像，以支持它们的模板预览、编译与素材处理。所有同类型进程配置相同，不配置实例编号。
-
-## 同步、任务引用和清理
-
-每个进程启动一个后台线程，完成一轮后等待 LIBRARY_SYNC_SECONDS 再检查。一个线程不重入；同机所有进程共用非阻塞文件锁，发现上轮或其他进程正在同步则跳过，下一周期再试。不同机器同步各自镜像。
-
-下载到临时目录 → 检查 ZIP 大小、路径、CRC 与完整包 SHA-256 → 按数据库元信息恢复目录 → 生成 catalog_index.json → 检查 JSON、目录和实体引用 → 目录 rename → current 符号链接原子替换。任一步失败都不切换当前版本。上传包不会作为 Python 代码执行。
-
-material_task_refs 持久保存 turn、media 和 approval 的版本绑定；后台任务继承导演轮次的版本，媒体完成后的接续轮次继续继承。等待上游的媒体任务即使没有 Worker 租约，仍按 status=queued/running 计为占用。审批等待确认也保留版本。已有方案通过 conversations.library_revision 恢复原版本；缓存已清理时可根据历史发布清单重新拉取。
-
-清理旧目录同时要求：非 current；MySQL 中没有排队／运行任务或待确认审批引用；本机没有进程持有该目录的共享文件锁。最终删除决策与新增任务引用通过 material_state 行锁串行；本机读取者通过 flock 保护。Worker 崩溃后本地锁自动释放，但 SQL 中尚未结束的后台任务仍会保留版本，不按进程存活或租约是否为空误删。BOSS 历史包不会随本机缓存清理删除。
-
-## 配置
-
-全部数值参数的默认值、范围和含义见 CONFIGURATION.md 的“集中素材库”。常用值：LIBRARY_SYNC_ENABLED=0（初始导入前）、LIBRARY_SYNC_SECONDS=60、LIBRARY_MAX_PACKAGE_BYTES=512 MiB、LIBRARY_MAX_EXPANDED_BYTES=2 GiB、LIBRARY_MAX_RELEASE_BYTES=8 GiB、LIBRARY_MAX_FILES=10000、LIBRARY_METADATA_BYTES=2 MiB、LIBRARY_PREVIEW_BYTES=8 MiB。
-
-额外字符串参数：XIAOBAI_LIBRARY_CACHE_ROOT 默认 `.data/material-library`，必须为同一文件系统中的可写目录以支持原子替换；XIAOBAI_LIBRARY_BOS_PREFIX 默认在现有 BOSS 前缀后加 `/library`；XIAOBAI_LIBRARY_ADMIN_USERS 是逗号分隔的管理员用户名。BOSS 桶与凭证复用现有存储配置，不写入 Git。
-
-tests/check_material_library.py 验证真实数据库／BOSS 的上传、检索、权限、下载、原子切换、非重入跳过、无租约后台任务引用、进程读取锁、旧版回收与恢复、校验失败不切换；不调用付费生成。浏览器回归覆盖桌面／移动布局与上传删除全链路。
+验证覆盖真实 MySQL／BOSS 上传记录与示例、权限模式、软删除、原子切换、无租约任务引用、历史恢复、校验失败保留当前、两进程相同配置下的独立缓存／锁／心跳，以及桌面和手机浏览器操作。

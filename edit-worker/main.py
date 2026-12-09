@@ -366,6 +366,10 @@ def main():
         starting, observing, cleaning = set(), set(), set()
         next_cleanup = 0.0
         while not stopping.is_set():
+            from shared.library_paths import cache_root
+            if configured('LIBRARY_SYNC_ENABLED') and not (cache_root()/'current/.release.json').is_file():
+                stopping.wait(.5)
+                continue
             reap(starting)
             reap(observing)
             reap(cleaning)
