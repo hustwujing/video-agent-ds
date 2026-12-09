@@ -30,6 +30,13 @@ def metadata(manifest):
     return {name: ref for name, ref in manifest.items() if portable_json(name)}
 
 
+def generation_inputs(value):
+    """Archived output versions remain persisted but are not generation inputs."""
+    if isinstance(value,dict):return {k:generation_inputs(v) for k,v in value.items() if k not in {'takes','receipt_replays'}}
+    if isinstance(value,list):return [generation_inputs(v) for v in value]
+    return value
+
+
 def references(value, root, manifest):
     """Yield workspace names referenced by already-compiled run metadata."""
     if isinstance(value, dict):

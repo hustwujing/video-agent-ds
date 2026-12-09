@@ -657,6 +657,7 @@ def estimate_plan_credits(state: dict[str, Any], policy: dict[str, Any] | None =
         "total_estimated_credits": total_est,
         "saved_zero_cost_credits": saved_by_zero_cost,
         "spent_credits": int(state.get("credits_spent", 0)),
+        "spent_credits_basis": "local_estimate",
         "budget_cap": int(state.get("budget_cap", ce.get("default_experiment_budget_cap", 5000))),
         "exceeds_budget_cap": (int(state.get("credits_spent", 0)) + total_est) > int(
             state.get("budget_cap", ce.get("default_experiment_budget_cap", 5000))

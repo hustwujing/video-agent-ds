@@ -16,7 +16,7 @@ def main():
         def fixture_execute(query,args=None):
             if query.startswith('SELECT c.* FROM conversations c'):
                 query=query.replace('WHERE (c.lease_until','WHERE c.id=%s AND (c.lease_until',1)
-                args=(cid,)
+                args=(cid,*(args or ()))
             return execute(query,args)
         @contextmanager
         def borrowed():yield cur

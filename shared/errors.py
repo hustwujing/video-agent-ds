@@ -81,6 +81,10 @@ def safe_reason(value):
 
 
 def from_exception(error, phase="execution"):
+    from .admission import Overloaded
+    if isinstance(error,Overloaded):
+        return Failure('queue_owner_full' if error.status==429 else 'queue_busy',error.message,'admission',
+                       '任务尚未提交。本轮停止重复提交，等待已有任务处理或过期退队后再试',True)
     if isinstance(error, Cancelled):
         return Failure("turn_cancelled", "操作已停止", "cancellation", "需要时可以重新发起")
     if isinstance(error, OperationError):

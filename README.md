@@ -1,5 +1,7 @@
 # Video Agent DS
 
+队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
+
 集中素材馆入口为 `library.html`：元信息存 MySQL，素材包与预览存 BOSS。每个服务进程使用独立缓存和同步线程，自动识别 PID、逐进程展示同步状态；同机多个 Worker 也不共用目录。支持浏览、搜索、筛选、上传、下载、软删除及上传者／时间／更新历史展示。任务引用未释放的版本不清理。上传即时校验并保存分页记录，错误附修改指引，五类示例包可一键下载；成功后自动定位新素材。详见 [MATERIAL_LIBRARY.md](deploy/MATERIAL_LIBRARY.md)。
 
 登录用户可浏览、下载和上传新素材；修改／替换和软删除只能由原上传者执行，管理员也不能越权。系统迁入素材为只读；越权明确返回 403 和原上传者／只读原因，并保存在上传记录中。LIBRARY_DEFAULT_ADMIN 仅控制全部上传记录的查询能力，不绕过归属校验。删除保留记录、BOSS 文件和历史版本。

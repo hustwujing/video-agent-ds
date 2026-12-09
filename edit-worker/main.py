@@ -74,7 +74,8 @@ def stage_workspace(job, args, workspace, store, manifest):
                          if shot["shot_state"] != "skip")
         names = set(references([clips, state.get("post_assembly")], workspace, manifest))
     else:
-        names = set(references(state, workspace, manifest))
+        from shared.workspace import generation_inputs
+        names = set(references(generation_inputs(state) if job['kind']=='run_generation' else state, workspace, manifest))
     hydrate_named(store, manifest, workspace, names,progress=progress)
 
 

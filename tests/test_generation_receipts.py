@@ -1,0 +1,72 @@
+import copy
+from contextlib import nullcontext,contextmanager
+from pathlib import Path
+import os
+import sys
+import threading
+import unittest
+from unittest.mock import patch,Mock
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
+from core import executor
+from shared.generation_receipts import reconcile_receipts,committed_result
+from shared.workspace import generation_inputs
+
+
+class ReceiptTests(unittest.TestCase):
+    def test_legacy_duplicate_estimate_preserves_active_and_archives_history(self):
+        state={'resolution':'720p','credits_spent':13000,'video_shots':[
+            {'shot_id':'shot_01','duration_sec':5,'takes':[{'task_id':'a'}]},
+            {'shot_id':'shot_02','duration_sec':6,'takes':[{'task_id':'b'}]},
+            {'shot_id':'shot_03','duration_sec':6,'active_take_index':26,'takes':[{'task_id':'c','local_path':f'v{i}.mp4','version':i} for i in range(1,28)]}],
+            'design_image_stage':[{'design_id':'ref','takes':[{'task_id':'image'}]}]}
+        result=reconcile_receipts(state,{})
+        self.assertEqual(result['duplicate_receipts'],26);self.assertEqual(state['credits_spent'],1300)
+        self.assertEqual(state['video_shots'][2]['takes'][0]['local_path'],'v27.mp4')
+        self.assertEqual(len(state['receipt_replays']),26)
+        inputs=generation_inputs(state)
+        self.assertNotIn('receipt_replays',inputs);self.assertNotIn('takes',inputs['video_shots'][2]);self.assertEqual(len(state['receipt_replays']),26)
+        self.assertEqual(reconcile_receipts(state,{})['duplicate_receipts'],0)
+        state['video_shots'].append({'shot_id':'unknown','duration_sec':1,'takes':[{},{}]})
+        self.assertEqual(reconcile_receipts(state,{})['duplicate_receipts'],0)
+
+    def test_committed_job_never_calls_upstream_again(self):
+        runner=Mock(side_effect=AssertionError('upstream called'))
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'same-job'}):
+            item={'shot_id':'s','takes':[{'media_job_id':'same-job','task_id':'receipt','version':1,'local_path':'v1.mp4'}]}
+            result=executor._execute_single_video_shot('run',Path('.'),item,{},None,False,runner)
+            self.assertTrue(result['reused']);runner.assert_not_called()
+        class Cursor:
+            def execute(self,*args):pass
+            def fetchall(self):return []
+        @contextmanager
+        def tx():yield Cursor()
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'different-job'}),patch('shared.db.tx',tx):
+            self.assertIsNone(committed_result(item,'video'))
+
+    def test_polling_one_pending_shot_does_not_recommit_completed_sibling(self):
+        state={'resolution':'720p','aspect_ratio':'16:9','phase':'PLAN','updream_project_id':'fixture','credits_spent':0,
+               'video_shots':[{'shot_id':sid,'shot_state':'generate','duration_sec':6,'status':'pending','ref_images':[]} for sid in ('a','b')],
+               'design_image_stage':[],'summary':{'hero_smoke_shot_id':'a'},'budget':{}}
+        round_number=[1];lock=threading.RLock()
+        def load(_):return copy.deepcopy(state)
+        def save(data):state.clear();state.update(copy.deepcopy(data))
+        def summary(data):data['budget']={'spent_credits':data['credits_spent']}
+        def result(run,root,shot,*args):
+            sid=shot['shot_id']
+            if sid=='b' and round_number[0]==1:return {'shot_id':sid,'status':'failed','error':{'code':'PROVIDER_PENDING'}}
+            tid='new-task' if round_number[0]==4 and sid=='a' else 'task-'+sid
+            return {'shot_id':sid,'status':'completed','task_id':tid,'version':round_number[0],'local_path':sid+str(round_number[0])+'.mp4','result_url':'https://example/'+tid,'attempts':[]}
+        with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
+                load_adapter_policy=lambda:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
+                _recompute_summary=summary,_execute_single_video_shot=result,_emit_progress=lambda *a,**k:None):
+            for n in (1,2,3):
+                round_number[0]=n;executor.run_generation('run',phase='batch',shot_ids=['a','b'],runner=lambda _:None)
+            self.assertEqual(state['credits_spent'],900)
+            self.assertEqual([len(s['takes']) for s in state['video_shots']],[1,1])
+            self.assertEqual(state['video_shots'][0]['generated_local_path'],'a1.mp4')
+            round_number[0]=4;executor.run_generation('run',phase='repair',shot_ids=['a'],runner=lambda _:None)
+            self.assertEqual(state['credits_spent'],1350);self.assertEqual(len(state['video_shots'][0]['takes']),2)
+
+
+if __name__=='__main__':unittest.main()

@@ -78,18 +78,19 @@ def claim():
             "JOIN turns t ON t.sequence_id=("
             "SELECT MIN(sequence_id) FROM turns WHERE conversation_id=c.id AND status IN ('queued','running')) "
             "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) "
-            "AND NOT EXISTS (SELECT 1 FROM conversations busy WHERE busy.owner_id=c.owner_id "
-            "AND busy.id<>c.id AND busy.lease_until>NOW(6)) "
+            "AND (SELECT COUNT(*) FROM conversations busy WHERE busy.owner_id=c.owner_id "
+            "AND busy.id<>c.id AND busy.lease_until>NOW(6))<%s "
             "ORDER BY COALESCE(fair.last_started,'1970-01-01'),t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
+            ,(value('DIRECTOR_OWNER_CONCURRENCY'),)
         )
         row = cur.fetchone()
         if not row:
             return None
         cid = row["id"]
         cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
-        cur.execute("SELECT id FROM conversations WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6) LIMIT 1",
+        cur.execute("SELECT COUNT(*) AS n FROM conversations WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
-        if cur.fetchone():
+        if cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY'):
             return None
         cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND status IN ('queued','running') "
                     "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))

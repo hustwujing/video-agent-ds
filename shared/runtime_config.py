@@ -68,6 +68,7 @@ GROUPS = {
         ("CLUSTER_MEDIA_ADMISSION_SLOTS", 4, 0, 8192, "Admission threads per media role across the cluster"),
         ("CLUSTER_MEDIA_POLL_SLOTS", 8, 0, 8192, "Observation threads per media role across the cluster"),
         ("CLUSTER_DIRECTOR_CONCURRENCY", 3, 1, 1024, "Global running director conversations"),
+        ("DIRECTOR_OWNER_CONCURRENCY", 2, 1, 128, "Running director turns per account across conversations; conversation remains serial"),
         ("QUEUE_DIALOGUE_LIMIT", 90, 1, 100000, "Admitted director turns including running work"),
         ("QUEUE_GENERATION_LIMIT", 20, 1, 100000, "Admitted generation jobs"),
         ("QUEUE_EDITING_LIMIT", 20, 1, 100000, "Admitted editing jobs"),

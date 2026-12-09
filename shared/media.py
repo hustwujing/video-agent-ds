@@ -190,17 +190,19 @@ def claim(role=None, *, admission=None):
     role_filter = {"generation": "AND j.kind='run_generation' ",
                    "editing": "AND j.kind<>'run_generation' "}.get(role, "")
     phase_filter = {True: "AND j.phase='queued' ", False: "AND j.phase<>'queued' "}.get(admission, "")
+    expired=("(j.status='queued' AND TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)) >= CASE WHEN j.kind='run_generation' THEN "
+             +str(configured('QUEUE_GENERATION_MAX_WAIT_SECONDS'))+' ELSE '+str(configured('QUEUE_EDITING_MAX_WAIT_SECONDS'))+' END)')
     with db.tx() as cur:
         cur.execute("SELECT j.*,c.owner_id FROM media_jobs j JOIN conversations c ON c.id=j.conversation_id "
-                    "WHERE j.status IN ('queued','running') AND j.next_at<=NOW(6) " + role_filter + phase_filter +
+                    "WHERE j.status IN ('queued','running') AND (j.next_at<=NOW(6) OR "+expired+") " + role_filter + phase_filter +
                     "AND (j.lease_until IS NULL OR j.lease_until<=NOW(6)) "
-                    "AND (j.status='running' OR (SELECT COUNT(*) FROM media_jobs live "
+                    "AND ("+expired+" OR j.status='running' OR (SELECT COUNT(*) FROM media_jobs live "
                     "JOIN conversations active ON active.id=live.conversation_id WHERE active.owner_id=c.owner_id "
                     "AND live.status='running')<%s) "
-                    "AND (j.status='running' OR j.kind NOT IN ('agent_edit','edit_script') OR "
+                    "AND ("+expired+" OR j.status='running' OR j.kind NOT IN ('agent_edit','edit_script') OR "
                     "(SELECT COUNT(*) FROM media_jobs occupied WHERE occupied.kind IN ('agent_edit','edit_script') "
                     "AND (occupied.status='running' OR occupied.phase='cleanup'))<%s) "
-                    "ORDER BY j.next_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED", (owner_limit, sandbox_limit))
+                    "ORDER BY "+expired+" DESC,j.next_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED", (owner_limit, sandbox_limit))
         job = cur.fetchone()
         if not job:
             return None

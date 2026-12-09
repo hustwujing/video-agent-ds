@@ -57,6 +57,7 @@ DSH_TOOL_TIMEOUT_SECONDS|导演工具执行及桥接等待秒数；须覆盖文�
 CLUSTER_MEDIA_ADMISSION_SLOTS|每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。
 CLUSTER_MEDIA_POLL_SLOTS|每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。
 CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。
+DIRECTOR_OWNER_CONCURRENCY|同账号跨不同对话的导演轮次并发上限，默认 2，由 MySQL 账号锁复核；同一对话仍串行，且仍受集群导演总并发限制。1 可恢复旧的跨对话串行行为。
 QUEUE_DIALOGUE_LIMIT|集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。
 QUEUE_GENERATION_LIMIT|集群已受理的生成任务总上限，包含排队和运行。
 QUEUE_EDITING_LIMIT|集群已受理的非生成媒体任务总上限，包含排队和运行。

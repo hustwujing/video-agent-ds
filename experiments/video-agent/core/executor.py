@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .loader import load_adapter_policy
+from shared.generation_receipts import committed_result,reuse_completion,reconcile_receipts
 from .media_ops import preprocess_run_media, probe_media
 from .orchestrator import (
     _BINDING_HEADER,
@@ -607,6 +608,9 @@ def _execute_single_design_image(
     is_repair: bool = False,
 ) -> dict[str, Any]:
     did = design["design_id"]
+    if not dry_run:
+        committed=committed_result(design,'image')
+        if committed:return committed
     img_aliases = policy.get("image_model_frontend_aliases", {})
     ver = _next_take_version(design.get("takes"), run_dir / "generated" / f"{did}.png")
     if dry_run:
@@ -851,6 +855,9 @@ def _execute_single_video_shot(
     is_repair: bool = False,
 ) -> dict[str, Any]:
     sid = shot["shot_id"]
+    if not dry_run:
+        committed=committed_result(shot,'video')
+        if committed:return committed
     routes = shot.get("adapter_routes", {})
     tier_order = ["primary", "fallback_1", "fallback_2"]
     if shot.get("prefer_route") in routes:
@@ -1209,6 +1216,12 @@ def run_generation(
     state = load_run_state(run_id)
     policy = load_adapter_policy()
     rdir = run_dir_of(run_id)
+    if not dry_run:
+        with _run_state_lock(run_id):
+            state=load_run_state(run_id)
+            old_basis=state.get('credits_spent_basis')
+            reconciliation=reconcile_receipts(state,policy)
+            if reconciliation['duplicate_receipts'] or old_basis!='local_estimate':save_run_state(state)
 
     # Resolve isolated UpDream project for this conversation/run (never silently pile onto global default project!)
     effective_project_id: str | None = (
@@ -1363,6 +1376,7 @@ def run_generation(
                 live = load_run_state(run_id)
                 d_live = next((x for x in live.get("design_image_stage", []) if x["design_id"] == dres["design_id"]), None)
                 if d_live is not None:
+                    if dres['status']=='completed':reuse_completion(d_live,dres)
                     d_live["status"] = dres["status"]
                     d_live.setdefault("attempts", []).extend(dres.get("attempts", []))
                     if dres.get("node_id"):
@@ -1373,7 +1387,7 @@ def run_generation(
                         d_live["local_path"] = dres.get("local_path")
                         d_live.pop("repair_note", None)
                         d_live.pop("active_task_id", None)
-                        if not dry_run:
+                        if not dry_run and not dres.get('reused'):
                             takes = list(d_live.get("takes") or [])
                             ver_num = int(dres.get("version") or (len(takes) + 1))
                             takes.append(
@@ -1384,6 +1398,8 @@ def run_generation(
                                     "result_url": dres.get("result_url"),
                                     "model": dres.get("model"),
                                     "task_id": dres.get("task_id"),
+                                    "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+                                    "estimated_credits": img_cost,
                                     "created_at": _now_iso(),
                                 }
                             )
@@ -1444,6 +1460,7 @@ def run_generation(
                     live = load_run_state(run_id)
                     sh = next((x for x in live.get("video_shots", []) if x["shot_id"] == vres["shot_id"]), None)
                     if sh is not None:
+                        if vres['status']=='completed':reuse_completion(sh,vres)
                         sh.setdefault("attempts", []).extend(vres.get("attempts", []))
                         sh["status"] = vres["status"]
                         if vres.get("node_id"):
@@ -1460,7 +1477,7 @@ def run_generation(
                                 sh["duration_actual_sec"] = vres["duration_actual_sec"]
                             if vres.get("local_path"):
                                 sh["generated_local_path"] = vres["local_path"]
-                            if not dry_run:
+                            if not dry_run and not vres.get('reused'):
                                 takes = list(sh.get("takes") or [])
                                 ver_num = int(vres.get("version") or (len(takes) + 1))
                                 takes.append(
@@ -1473,6 +1490,8 @@ def run_generation(
                                         "model": vres.get("model"),
                                         "route_used": vres.get("route_used"),
                                         "task_id": vres.get("task_id"),
+                                        "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+                                        "estimated_credits": int(round(float(sh['duration_sec'])*rate)),
                                         "duration_actual_sec": vres.get("duration_actual_sec"),
                                         "created_at": _now_iso(),
                                     }
