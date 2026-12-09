@@ -4,9 +4,13 @@ After=network-online.target docker.service updream-video-ds-objects.service
 Wants=network-online.target
 
 [Service]
+Environment=XIAOBAI_SERVICE_UNIT=%N
+StandardOutput=null
+StandardError=null
+KillMode=mixed
 Type=simple
-WorkingDirectory=/opt/video-agent-ds
-ExecStart=/opt/video-agent-ds/api/start
+WorkingDirectory=/data/wujing02/updream-video-agent-ds
+ExecStart=/data/wujing02/updream-video-agent-ds/api/start
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=45

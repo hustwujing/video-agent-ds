@@ -4,8 +4,12 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-WorkingDirectory=/opt/video-agent-ds
-ExecStart=/opt/video-agent-ds/model-gateway/start
+Environment=XIAOBAI_SERVICE_UNIT=%N
+StandardOutput=null
+StandardError=null
+KillMode=mixed
+WorkingDirectory=/data/wujing02/updream-video-agent-ds
+ExecStart=/data/wujing02/updream-video-agent-ds/model-gateway/start
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

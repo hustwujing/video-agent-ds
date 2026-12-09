@@ -1,0 +1,95 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();const calls=[];
+  const result=(items,p=1,more=true)=>({items,page:p,page_size:1,has_more:more,next_page:more?p+1:null});
+  const event=(seq,kind,turn,text)=>({seq,kind,turn_id:turn,payload:kind==='turn.queued'?{source:'user',text,_turn_status:'completed'}:{text,_turn_status:'completed'}});
+  await page.route('**/api/**',route=>{
+   const url=new URL(route.request().url()),path=url.pathname,p=Number(url.searchParams.get('page')||1);calls.push(path+url.search);
+   let json=[];
+   if(path.endsWith('/limits'))json={browser:{history_max_items:50,history_catchup_pages:3,idle_poll_ms:60000},sandbox_harnesses:[]};
+   else if(path.endsWith('/conversations'))json=result([{id:'page-'+p,title:'会话第'+p+'页'}],p,p<2);
+   else if(path.endsWith('/conversations/old-link'))json={id:'old-link',title:'深处的旧会话'};
+   else if(path.endsWith('/history')) {
+    if(url.searchParams.has('before'))json={events:[event(400,'assistant.message','old','较早回答'),event(401,'turn.completed','old','')],context:[event(350,'turn.queued','old','较早问题')],first_seq:400,last_seq:401,cursor:505,more_before:true};
+    else json={events:[event(501,'turn.queued','recent','最新问题'),event(502,'assistant.message','recent','最新回答'),event(505,'turn.completed','recent','')],first_seq:501,last_seq:505,cursor:505,more_before:true,more:false,state:{turns:[],jobs:[],approvals:[]}};
+   }else if(path.endsWith('/activity'))json={running:false,queued:false,cursor:505};
+   else if(path.endsWith('/files'))json={assets:[{id:'a'+p,name:'附件'+p,size_bytes:5,media_type:'text/plain'}],workspace:[{path:'文件'+p+'.txt',size_bytes:7}],page:p,page_size:1,has_more:p<2};
+   else if(path.endsWith('/runs'))json=result([{run_id:'run-'+p}],p,p<2);
+   else if(path.endsWith('/studio/catalog'))json={...result([],p,p<2),results:[{entity_type:'character',title:'角色'+p,entity_id:'char'+p,has_audio:true}]};
+   else if(path.endsWith('/studio/presets'))json=result([{preset_id:'preset'+p,name:'预设'+p}],p,p<2);
+   return route.fulfill({json});
+  });
+  await page.goto((process.env.TEST_BASE||'http://127.0.0.1:3460/')+'?conversation=old-link');
+  await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
+  assert.equal(await page.evaluate(()=>activeTab().id),'old-link');
+  assert(calls.some(url=>url.endsWith('/conversations/old-link')),'deep link walked pages instead of direct lookup');
+  assert(!calls.some(url=>url.includes('page=2')),'initial loading prefetched another list page');
+  assert(calls.some(url=>url.includes('history?tail=1')),'initial history replayed from its beginning');
+  assert.match(await page.locator('#chat').innerText(),/最新回答/);
+  assert.equal(await page.evaluate(()=>activeTab().busy),false);
+  await page.evaluate(()=>browseHistory('older'));
+  assert.match(await page.locator('#chat').innerText(),/较早回答/);
+  assert.equal(await page.evaluate(()=>activeTab().cursor),505,'reading old page rewound live cursor');
+  await page.evaluate(()=>browseHistory('newer'));
+  assert.match(await page.locator('#chat').innerText(),/最新回答/);
+  assert.doesNotMatch(await page.locator('#chat').innerText(),/较早回答/);
+  await page.evaluate(()=>performAction('openProjects'));
+  await page.evaluate(()=>performAction('conversationListPage','2'));
+  assert.deepEqual(await page.evaluate(()=>S.conversationPageIds),['page-2']);
+  assert.equal(await page.evaluate(()=>activeTab().id),'old-link','paging lost the opened conversation');
+  await page.evaluate(()=>performAction('runListPage','2'));
+  assert.deepEqual(await page.evaluate(()=>S.runs.map(item=>item.run_id)),['run-2']);
+  await page.evaluate(()=>performAction('openConversationFiles'));
+  await page.evaluate(()=>performAction('fileListPage','2'));
+  assert.equal(await page.evaluate(()=>S.modal.files.workspace[0].path),'文件2.txt');
+  await page.evaluate(()=>openCatalogSheet());
+  await page.evaluate(()=>performAction('catalogListPage','2'));
+  assert.deepEqual(await page.evaluate(()=>S.catalogCharacters.map(item=>item.title)),['角色2']);
+  await page.evaluate(async()=>{S.catalogQuery='全库关键词';await performAction('setCatFilter','character')});
+  assert(calls.some(url=>url.includes('kind=character')&&url.includes('page=1')&&url.includes('q=')));
+  await page.evaluate(()=>loadPresetPage(2));
+  assert.deepEqual(await page.evaluate(()=>S.presets.map(item=>item.preset_id)),['preset2']);
+  const size=await page.evaluate(()=>{
+   const tab=activeTab();for(let i=0;i<500;i++)applyStudioEvent(tab,{seq:600+i,kind:'assistant.message',payload:{text:'有限缓存'+i}},{runs:new Set()});
+   pruneConversationMemory(tab);return tab.history.length;
+  });
+  assert(size<=50,'event stream retained unlimited history');
+  console.log('PASS: direct old conversation, one initial page, history windows preserve live cursor, conversation/run/file/catalog/preset pages replace prior rows, search resets page, bounded history cache');
+
+  const library=await browser.newPage();
+  await library.route('**/api/library/**',route=>{
+   const url=new URL(route.request().url()),path=url.pathname,p=Number(url.searchParams.get('page')||1),ref=Number(url.searchParams.get('references_page')||1);
+   let json={};
+   if(path.endsWith('/items'))json={items:[{id:'material',kind:'character',title:'分页角色',tags:[],file_count:2,size_bytes:4,readiness:'ready'}],counts:{character:1},total:1,page:1,page_size:24,revision:1};
+   else if(path.endsWith('/items/material'))json={id:'material',kind:'character',title:'分页角色',entity_id:'char',tags:[],file_count:2,size_bytes:4,revision:1,file_index:[{path:'首个文件',size:1}],upload_history:[{actor_name:'首位上传者',revision:1,action:'upload'}],file_pagination:{page:1,has_more:true},history_pagination:{page:1,has_more:true}};
+   else if(path.endsWith('/items/material/files'))json=result([{path:'第二个文件',size:2}],p,false);
+   else if(path.endsWith('/items/material/history'))json=result([{actor_name:'下一页上传者',revision:2,action:'update'}],p,false);
+   else if(path.endsWith('/uploads'))json={...result([{id:'record'+p,filename:'记录'+p+'.zip',status:'completed',actor_name:'用户'}],p,p<2),total:11};
+   else if(path.endsWith('/sync-status'))json={nodes:[{service:'dsh-worker',node:'node'+p,pid:p,active:true,state:'ready'}],active_counts:{'dsh-worker':3},expected:{'dsh-worker':3},task_references:{[ref]:1},interval_seconds:60,pagination:{page:p,has_more:p<2},references_pagination:{page:ref,has_more:ref<2}};
+   return route.fulfill({json});
+  });
+  await library.goto((process.env.TEST_BASE||'http://127.0.0.1:3460/')+'library.html');
+  await library.waitForSelector('#grid [data-item]');
+  await library.locator('#grid [data-item]').click();
+  await library.locator('[data-detail-part="files"][data-detail-page="2"]').click();
+  await library.waitForFunction(()=>document.querySelector('#detail-files').textContent.includes('第二个文件'));
+  assert.doesNotMatch(await library.locator('#detail-files').innerText(),/首个文件/);
+  await library.locator('.upload-history summary').click();
+  await library.locator('[data-detail-part="history"][data-detail-page="2"]').click();
+  await library.waitForFunction(()=>document.querySelector('#detail-history').textContent.includes('下一页上传者'));
+  await library.locator('[data-close="detail"]').click();
+  await library.evaluate(()=>showUploads(2));
+  assert.match(await library.locator('#upload-records-content').innerText(),/记录2.zip/);
+  await library.locator('[data-close="upload-records"]').click();
+  await library.evaluate(()=>showSync());
+  assert.match(await library.locator('.process-summary').innerText(),/3\/3/,'sync count used only visible page');
+  await library.locator('[data-sync-part="nodes"][data-sync-page="2"]').click();
+  await library.waitForFunction(()=>document.querySelector('#sync-content').textContent.includes('node2'));
+  await library.locator('[data-sync-part="references"][data-sync-page="2"]').click();
+  await library.waitForFunction(()=>document.querySelector('#sync-content').textContent.includes('版本 2（1 项）'));
+  console.log('PASS: material files/history and upload records page independently; sync nodes and revision references page without changing cluster totals');
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1});

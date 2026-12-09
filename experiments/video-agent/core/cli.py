@@ -63,6 +63,7 @@ def main() -> None:
     p_search.add_argument("--types", default="blueprint,character")
     p_search.add_argument("--filters-json", default="{}")
     p_search.add_argument("--top-k", type=int, default=5)
+    p_search.add_argument("--offset",type=int,default=0)
     p_search.add_argument("--include-distractors", action="store_true")
 
     p_get = sub.add_parser("catalog-get")
@@ -71,6 +72,8 @@ def main() -> None:
 
     p_presets = sub.add_parser("editing-presets")
     p_presets.add_argument("--category", default="")
+    p_presets.add_argument("--offset",type=int,default=0)
+    p_presets.add_argument("--limit",type=int,default=0)
 
     p_auth = sub.add_parser("auth-status")
     _ = p_auth
@@ -213,12 +216,14 @@ def main() -> None:
                     filters=_load_json_arg(args.filters_json),
                     top_k=args.top_k,
                     include_distractors=args.include_distractors,
+                    offset=args.offset,
                 )
             )
         elif args.cmd == "catalog-get":
             _emit(cat.get(args.type, args.id))
         elif args.cmd == "editing-presets":
-            _emit(cat.list_editing_presets(args.category or None))
+            rows=cat.list_editing_presets(args.category or None)
+            _emit(rows[args.offset:args.offset+args.limit] if args.limit else rows[args.offset:])
         elif args.cmd == "auth-status":
             _emit(check_updream_auth())
         elif args.cmd == "project-init":

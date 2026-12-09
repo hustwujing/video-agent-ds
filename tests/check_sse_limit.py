@@ -1,4 +1,4 @@
-"""Real Redis admission races and SSE response cleanup; no model/provider calls."""
+"""SQL fixed reservation races and SSE response cleanup; no model/provider calls."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -7,7 +7,7 @@ import uuid
 from unittest.mock import patch
 
 from redis.exceptions import RedisError
-from shared import sse_limit
+from shared import sse_limit,db
 from shared.live_state import client
 
 
@@ -37,7 +37,8 @@ async def check_response_cleanup(limiter):
     response=SSEStream(content(),lease,'response-conversation',wake,asyncio.Event())
     await response({'type':'http','asgi':{'spec_version':'2.0'}},receive,send)
     assert not limiter.active,'client disconnect leaked local connection'
-    assert client().zcard(limiter.keys('response-owner','response-conversation')[0])==0
+    with db.tx() as cur:
+        cur.execute('SELECT COUNT(*) n FROM sse_connections WHERE namespace=%s',(limiter.namespace,));assert cur.fetchone()['n']==0
     blocked=limiter.acquire('blocked-owner','blocked-conversation')
     blocked_wake=broker.subscribe('blocked-conversation')
     async def blocked_send(message):
@@ -55,8 +56,8 @@ async def check_response_cleanup(limiter):
     with patch('api.main.activity_snapshot',return_value={'cursor':0,'running':True,'queued':False}), \
          patch('api.main.event_page',return_value=[]), \
          patch('api.main.sse_limiter',limiter), \
-         patch('shared.sse_limit.Lease.renew',return_value=False), \
-         patch.dict(os.environ,{'XIAOBAI_SSE_RENEW_SECONDS':'1'}):
+         patch('shared.sse_limit.Reservation.valid',return_value=False), \
+         patch.dict(os.environ,{'XIAOBAI_EVENT_HEARTBEAT_SECONDS':'1'}):
         app.dependency_overrides[owner]=lambda:'renewal-owner'
         try:
             # Run a fresh test event loop outside this coroutine's loop.
@@ -67,7 +68,7 @@ async def check_response_cleanup(limiter):
                     assert 'event: retry_later' in response.text
             await asyncio.to_thread(request)
         finally: app.dependency_overrides.pop(owner,None)
-    assert not limiter.active,'renewal failure leaked local connection'
+    assert not limiter.active,'reservation validity failure leaked local connection'
     from fastapi import HTTPException
     app.dependency_overrides[owner]=lambda:'permission-owner'
     try:
@@ -88,7 +89,8 @@ async def check_response_cleanup(limiter):
 
 def main():
     namespace='sse-test-'+uuid.uuid4().hex+':'
-    with patch.dict(os.environ,{'XIAOBAI_REDIS_PREFIX':namespace}):
+    # This suite isolates lease/cleanup behavior; rate smoothing has its own suite.
+    with patch.dict(os.environ,{'XIAOBAI_REDIS_PREFIX':namespace,'XIAOBAI_CLUSTER_API_RATE_BURST':'32'}):
         try:
             first=sse_limit.Limiter(cluster=4,owner=10,conversation=10,local=4)
             second=sse_limit.Limiter(cluster=4,owner=10,conversation=10,local=4)
@@ -97,7 +99,7 @@ def main():
                 except sse_limit.Rejected as error: return error
             with ThreadPoolExecutor(max_workers=12) as pool:
                 results=list(pool.map(acquire,range(12)))
-            leases=[result for result in results if isinstance(result,sse_limit.Lease)]
+            leases=[result for result in results if isinstance(result,sse_limit.Reservation)]
             assert len(leases)==4,len(leases)
             for lease in leases: lease.close(); lease.close()
             assert not first.active and not second.active
@@ -113,20 +115,18 @@ def main():
             expiring=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=1,ttl=.15)
             abandoned=expiring.acquire('crashed-owner','crashed-conversation')
             time.sleep(.2)
-            replacement=expiring.acquire('crashed-owner','crashed-conversation')
-            assert not abandoned.renew(),'expired lease resurrected'
+            replacement=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=1,ttl=1).acquire('crashed-owner','crashed-conversation')
+            assert not abandoned.valid(),'expired lease resurrected'
             abandoned.close()
-            assert replacement.renew(),'old release deleted replacement'
+            assert replacement.valid(),'old release deleted replacement'
             replacement.close()
-            with patch('shared.sse_limit.client',side_effect=RedisError('offline')):
-                expect_rejected(first,'offline-owner','offline-conversation','redis')
-            assert not first.active,'Redis failure leaked local quota'
+            with patch('shared.sse_limit.db.tx',side_effect=RuntimeError('offline')):
+                expect_rejected(first,'offline-owner','offline-conversation','database')
+            assert not first.active,'SQL failure leaked local quota'
             asyncio.run(check_response_cleanup(first))
-            print('PASS: cross-instance cluster/account/conversation/local caps, expiry, no resurrection, idempotent release, Redis fail-closed, disconnect cleanup and renewal loss')
+            print('PASS: cross-instance cluster/account/conversation/local caps, expiry, no resurrection, idempotent release, SQL fail-closed without Redis, disconnect cleanup and renewal loss')
         finally:
-            redis=client()
-            keys=list(redis.scan_iter(match=namespace+'*'))
-            if keys: redis.delete(*keys)
+            with db.tx() as cur:cur.execute('DELETE FROM sse_connections WHERE namespace=%s',(namespace,))
 
 
 if __name__=='__main__': main()

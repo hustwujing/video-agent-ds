@@ -4,19 +4,22 @@ After=network-online.target docker.service updream-video-ds-objects.service
 Wants=network-online.target
 
 [Service]
+Environment=XIAOBAI_SERVICE_UNIT=%N
+StandardOutput=null
+StandardError=null
+KillMode=mixed
 Type=simple
-WorkingDirectory=/opt/video-agent-ds
-ExecStartPre=/opt/video-agent-ds/dsh-worker/start --clear-local
-ExecStart=/opt/video-agent-ds/dsh-worker/start
-ExecStopPost=/opt/video-agent-ds/dsh-worker/start --clear-local
+WorkingDirectory=/data/wujing02/updream-video-agent-ds
+ExecStartPre=/data/wujing02/updream-video-agent-ds/dsh-worker/start --clear-local
+ExecStart=/data/wujing02/updream-video-agent-ds/dsh-worker/start
+ExecStopPost=/data/wujing02/updream-video-agent-ds/dsh-worker/start --clear-local
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=45
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
-RuntimeDirectory=%N
-RuntimeDirectoryMode=0700
+Environment=RUNTIME_DIRECTORY=/data/wujing02/updream-video-agent-ds/.data/runtime/%N
 
 [Install]
 WantedBy=multi-user.target

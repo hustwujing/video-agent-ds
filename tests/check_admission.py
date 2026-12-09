@@ -36,10 +36,10 @@ def main():
     with db.tx() as cur:
         cur.execute("INSERT INTO accounts VALUES (%s,%s,'unused')", (owner, 'admission-' + owner[:12]))
         for cid in cids:
-            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES (%s,%s,'admission test',%s)",
-                        (cid, owner, cid))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until) VALUES (%s,%s,'admission test',%s,%s,NOW(6)+INTERVAL 1 HOUR)",
+                        (cid, owner, cid, db.ident()))
         cur.execute("SELECT COUNT(*) AS n FROM turns WHERE status IN ('queued','running') "
-                    "AND source IN ('user','studio','copy')")
+                    "AND source IN ('user','studio','copy','approval')")
         limit = cur.fetchone()["n"] + 1
 
     def submit(index):

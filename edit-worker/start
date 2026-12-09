@@ -5,4 +5,7 @@ service=edit-worker
 source "$dir/../shared/configure.sh"
 cd -- "$root"
 export E2B_KEEPALIVE_EXPIRY="${E2B_KEEPALIVE_EXPIRY:-5}"
-exec "$root/.venv/bin/python" "$dir/main.py" "$@"
+if [[ "${1:-}" == --clear-local ]]; then
+    exec "$root/.venv/bin/python" "$dir/main.py" "$@"
+fi
+exec "$root/.venv/bin/python" "$root/scripts/service_runner.py" "$root/.venv/bin/python" "$dir/main.py" "$@"

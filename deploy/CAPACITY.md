@@ -2,15 +2,17 @@
 
 统一参数见 `deploy/runtime.env.example`，部署时由 `shared/configure.sh` 加载 `.data/runtime.env`。
 全部 API、导演、生成和剪辑进程必须访问同一 MySQL、同一 Redis，并使用一致的集群总量配置。
-任务队列、幂等和执行租约由 MySQL 保证；Redis 负责事件通知、状态缓存及 SSE 连接租约。
+任务队列、幂等和执行租约由 MySQL 保证；Redis 仅负责事件通知、状态缓存；SSE 使用 MySQL 固定期限预留。
+
+详细压力场景、验证证据和仍存在的容量边界见 [过载审查](OVERLOAD_REVIEW.md)。
 
 ## API 自带的准入保护
 
-API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。消息、创建对话、工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
+API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。消息、创建对话、审批确认、素材库导入和工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。普通查询、文件读取、取消／单任务状态和其他写入分别由 CLUSTER_READ_RPS、CLUSTER_RESOURCE_RPS、CLUSTER_CONTROL_RPS、CLUSTER_WRITE_RPS 控制；读类使用 CLUSTER_READ_RATE_BURST，写类使用 CLUSTER_API_RATE_BURST。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
 
 CLUSTER_API_RATE_BURST 默认 0，表示每进程每类只保留一个即时令牌；速率 10 时约每 100ms 放行一次，空闲不会积攒额外突发。正值是集群额外突发额度，先均分再加基础令牌。超限立即返回 503 和 Retry-After，不在 API 内等待，也不进入鉴权和数据库。
 
-CLUSTER_API_REQUEST_LIMIT 默认 0，自动计算总并发为 ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS，再均分至各 API。默认值 10 × 2 + 16 = 36；普通请求最多 20 个，16 个名额预留给取消、查任务、事件和下载。正整数覆盖总并发，兼容旧的 64；API_TARGET_SECONDS 仅用于计算，不是强制中断事务的超时。并发统计到响应头产生为止，SSE 完整连接另用 Redis 租约限制。
+CLUSTER_API_REQUEST_LIMIT 默认 0，自动计算总并发为 ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS，再均分至各 API。默认值 10 × 2 + 16 = 36；普通请求最多 20 个，16 个名额预留给取消、查任务、事件和下载。正整数覆盖总并发，兼容旧的 64；API_TARGET_SECONDS 仅用于计算，不是强制中断事务的超时。并发统计到响应头产生为止，SSE 完整连接另用本地上限＋MySQL 固定期限预留限制；文件／运行方案完整响应由 CLUSTER_RESOURCE_CONNECTION_LIMIT 限制到响应结束。其中 CLUSTER_API_CONTROL_RESERVED 默认 4 个槽位只能由取消／单任务状态占用。API SQL 连接另限 CLUSTER_API_DB_CONNECTION_LIMIT，控制操作预留 CLUSTER_API_DB_CONTROL_RESERVED。
 
 Nginx 限流、SSE 连接限制和过载拦截已回退，API 响应按原状态码直接转发；首页和静态文件保持独立托管。此后调整保护参数只需重启 API，无需配置 Nginx。旧的入口速率、IP 限制和突发参数仅兼容解析，不再生效。
 
@@ -20,7 +22,7 @@ Nginx 限流、SSE 连接限制和过载拦截已回退，API 响应按原状态
 
 SSE 连接建立后持续由同一个 API 进程服务；独立 activity/history 请求及断线后的新连接可以落到其他 API，不要求粘性会话。所有 API、Worker 必须共享 MySQL、Redis URL、Redis prefix 及认证配置。B 提交事件并完成 MySQL 事务后，通过 Redis Pub/Sub 广播，A 的订阅收到通知并读取 MySQL，推送到 A 持有的 SSE。通知遗漏时由定时补查恢复；重连根据 after 或 Last-Event-ID 从共享 MySQL 补历史，前端按 seq 去重。
 
-SSE 连接上限使用共享 Redis 原子租约。A 的连接尚未释放时，在 B 建立同对话第二条连接会被拒绝；正常断开释放，进程崩溃后按租约到期回收。两 API 实机验证见 tests/check_multi_api.py：B 提交、A 在 3 秒内收到推送（兜底间隔 30 秒），断开 A 后到 B 按游标恢复。
+SSE 连接上限使用共享 MySQL 固定期限预留，Redis 缓存淘汰不改变额度。A 的连接尚未释放时，在 B 建立同对话第二条连接会被拒绝；正常断开释放，进程崩溃后按租约到期回收。两 API 实机验证见 tests/check_multi_api.py：B 提交、A 在 3 秒内收到推送（兜底间隔 30 秒），断开 A 后到 B 按游标恢复。
 
 导演 Worker 同样不绑定对话：A 提交媒体任务并保存检查点后，B 可领取下一轮并恢复会话。媒体完成事务只更新结果、文件和完成事件，不写导演检查点；需接续时按 media:job_id 幂等入队。B 尚在运行则接续等待，下一 Worker 取得对话租约后恢复 B 最新检查点。agent_edit／edit_script 成功默认只交付结果卡，continue_after=true 才自动接续；失败会接续。tests/check_turn_handoff.py 使用真实 MySQL 验证交接顺序、最新检查点、重复回执及成功接续策略。
 
@@ -66,9 +68,9 @@ SSE 连接上限使用共享 Redis 原子租约。A 的连接尚未释放时，�
 
 `SSE_OWNER_CONNECTION_LIMIT=2`、`SSE_CONVERSATION_CONNECTION_LIMIT=1` 分别限制账号和对话的跨实例连接数。先验证身份及对话归属，再领取名额。个人／对话满返回 429，集群／本地满或状态服务不可用返回 503，均带 SSE_RETRY_SECONDS（默认 30 秒）控制的 Retry-After。
 
-连接使用 Redis 服务端时间计时，SSE_LEASE_SECONDS（默认 45 秒）后过期，SSE_RENEW_SECONDS（默认 10 秒）独立续租。正常关闭、客户端断开或初始化失败都释放名额；实例退出或 Redis 通信失败时，遗留名额在最后续租后最多一个租约周期回收。续租失败的流停止继续查询与推送，旧租约不能续活，也不能释放替代连接。Redis 不可用时拒绝建立新 SSE。
+连接建立时按 MySQL 时间写入一次绝对到期预留，期限为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + SSE_RESERVATION_GRACE_SECONDS，默认 75 秒；完整响应最多 70 秒，通常在 60 秒发送轮换通知。没有高频 SQL 续期或 Redis 配额写入。正常关闭、客户端断开和初始化失败各执行一次释放；API 异常退出后名额最多保留到固定到期。名额登记无法确认时返回 503，不超额放行。Redis 不可用会影响轻量状态与通知，但不会清空 SSE 配额。
 
-API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权和初始查询，通过 Redis 连接租约保护完整生命周期；SSE_CONNECT_IP_RPS 是不再生效的旧入口配置。SSE 建连速率与消息提交速率分别计数。
+API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权和初始查询，通过本地连接份额与 SQL 固定预留保护完整生命周期；SSE_CONNECT_IP_RPS 是不再生效的旧入口配置。SSE 建连速率与消息提交速率分别计数。
 
 异常重连从 BROWSER_SSE_RETRY_MS（默认 30 秒）指数退避，基准最大 BROWSER_SSE_RETRY_MAX_MS（默认 120 秒），最后加 0–100% 抖动；原生 EventSource 自动重连会被关闭。正常到期轮换使用 BROWSER_SSE_RECONNECT_MS（默认 1 秒）短延迟重新验证登录。完整响应在 EVENT_RECONNECT_SECONDS 加 EVENT_HEARTBEAT_SECONDS 内结束，覆盖慢接收方阻塞发送的情况。
 
@@ -93,5 +95,13 @@ API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权
 默认值是保守启动值，不代表已验证十万人承载量。需要在独立环境逐级压测，观察数据库连接数、API P95、队列最老年龄、每分钟完成数后再调整。
 当前等待室采用带抖动的竞争重试；已受理对话按账号最近调度时间公平领取，同一对话保持顺序。等待浏览器尚未持有严格 FIFO 放行票据。
 状态缓存仅提供提示，实际提交仍在事务内重新检查容量；Redis 故障时 SSE 按配置补查 MySQL。
-入口缓存和等待页默认位于 `/var/lib/nginx/`；可统一设置 `XIAOBAI_INGRESS_CACHE_ROOT`、`XIAOBAI_INGRESS_WAITING_ROOT` 后重新生成配置，将它们放在有可用空间的数据盘。缓存目录须允许 Nginx 用户写入，静态页目录须允许读取；缓存临时文件同盘写入。
+入口缓存和等待页默认位于项目同级的数据盘 `updream-video-ds-public` 目录；可统一设置 `XIAOBAI_INGRESS_CACHE_ROOT`、`XIAOBAI_INGRESS_WAITING_ROOT` 后重新生成配置，将它们放在有可用空间的数据盘。缓存目录须允许 Nginx 用户写入，静态页目录须允许读取；缓存临时文件同盘写入。
 部署记录位于本机 `.data/releases/`，不提交运行配置或凭证。
+
+## SSE 对数据库的增量
+
+32 条连接按 60 秒轮换，稳定状态约每秒 0.53 次新建；登记和释放各一个事务，约 1.1 次事务／秒。该数字只描述名额管理，不包含鉴权、首批历史、Redis 通知唤醒后的事件读取及 30 秒兜底补查。SSE 心跳与有效期检查只看内存，不进行周期 SQL 续期。
+
+新建请求仍先由 CLUSTER_SSE_CONNECT_RPS（默认 10/s）和总 API 并发保护。SQL 查询还受 API DB 连接预算保护；无空闲 SQL 名额或 DB 故障时拒绝建连。SSE 登记统计只读取小型 sse_connections 表，过期行在后续建连时分批清理，不扫描会话或事件历史。减少重连频率可调整 EVENT_RECONNECT_SECONDS，但故障占位窗口也会随之增大。
+
+本项目不部署或调参线上托管 Redis；原生 Cluster 用 REDIS_CLUSTER_MODE=1，代理入口用 0。状态／会话多键 Lua 的键有一致 hash tag，唤醒操作不使用跨 slot 事务。

@@ -4,6 +4,7 @@ import json
 import os
 import time
 import uuid
+from threading import Lock
 
 import pymysql
 
@@ -29,17 +30,46 @@ def fingerprint(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
+_api_budget = None
+
+
+class BudgetConnection(pymysql.connections.Connection):
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self._release_budget()
+
+
 def connect(*, autocommit=False):
-    return pymysql.connect(
-        host=os.getenv("XIAOBAI_DB_HOST", "127.0.0.1"),
-        port=int(os.getenv("XIAOBAI_DB_PORT", "13307")),
-        user=setting("XIAOBAI_DB_USER"), password=setting("XIAOBAI_DB_PASSWORD"),
-        database=os.getenv("XIAOBAI_DB_NAME", "xiaobai_ds"),
-        charset="utf8mb4", cursorclass=pymysql.cursors.DictCursor,
-        autocommit=autocommit, connect_timeout=value("DB_CONNECT_TIMEOUT"),
-        read_timeout=value("DB_READ_TIMEOUT"), write_timeout=value("DB_WRITE_TIMEOUT"),
-        init_command="SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
-    )
+    global _api_budget
+    release = lambda: None
+    if os.getenv('XIAOBAI_SERVICE') == 'api':
+        from .sql_budget import Budget
+        # Initialization is serialized; connection callers may run on several threads.
+        with _budget_lock:
+            if _api_budget is None: _api_budget = Budget()
+        release = _api_budget.acquire()
+    try:
+        connection = BudgetConnection.__new__(BudgetConnection)
+        connection._release_budget = release
+        BudgetConnection.__init__(connection,
+            host=os.getenv("XIAOBAI_DB_HOST", "127.0.0.1"),
+            port=int(os.getenv("XIAOBAI_DB_PORT", "13307")),
+            user=setting("XIAOBAI_DB_USER"), password=setting("XIAOBAI_DB_PASSWORD"),
+            database=os.getenv("XIAOBAI_DB_NAME", "xiaobai_ds"),
+            charset="utf8mb4", cursorclass=pymysql.cursors.DictCursor,
+            autocommit=autocommit, connect_timeout=value("DB_CONNECT_TIMEOUT"),
+            read_timeout=value("DB_READ_TIMEOUT"), write_timeout=value("DB_WRITE_TIMEOUT"),
+            init_command="SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        )
+        return connection
+    except BaseException:
+        release()
+        raise
+
+
+_budget_lock = Lock()
 
 
 @contextmanager
@@ -79,7 +109,7 @@ def event(cur, conversation, kind, payload, turn_id=None):
 
 
 def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
-    if source in {"user", "studio", "copy"}:
+    if source in {"user", "studio", "copy", "approval"}:
         cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",
                     (conversation_id, dedupe_key))
         existing = cur.fetchone()

@@ -211,7 +211,8 @@ def claim(role=None, *, admission=None):
                     (configured("QUEUE_GENERATION_MAX_WAIT_SECONDS" if job["kind"] == "run_generation" else
                                 "QUEUE_EDITING_MAX_WAIT_SECONDS"), job["id"]))
         if job["status"] == "queued" and cur.fetchone()["expired"]:
-            result = {"message": "任务排队超时，请重新提交"}
+            failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
+            result = {"message": failure.message,"error":failure.public(job['id'])}
             cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s",
                         (db.encode(result), job["id"]))
             publish(cur, job, "failed", result, [])

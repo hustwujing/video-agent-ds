@@ -16,7 +16,9 @@ def client():
 
 
 def key(kind, ident):
-    return os.getenv('XIAOBAI_REDIS_PREFIX', 'xiaobai:') + 'live:' + kind + ':' + ident
+    # Every multi-key script stays within one native Redis Cluster hash slot.
+    family='session' if kind in {'session','revoked'} else 'conversation'
+    return os.getenv('XIAOBAI_REDIS_PREFIX','xiaobai:')+'live:{'+family+':'+ident+'}:'+kind
 
 
 def activity(cid, uid, load):
@@ -58,7 +60,5 @@ def session(token_hash):
 
 
 def revoke(token_hash):
-    with client().pipeline(transaction=True) as pipe:
-        pipe.set(key('revoked', token_hash), '1', ex=value('LOGIN_SESSION_SECONDS'))
-        pipe.delete(key('session', token_hash))
-        pipe.execute()
+    client().eval("redis.call('SET',KEYS[1],'1','EX',ARGV[1]); redis.call('DEL',KEYS[2]); return 1",
+                  2,key('revoked',token_hash),key('session',token_hash),value('LOGIN_SESSION_SECONDS'))

@@ -1,0 +1,114 @@
+"""Real SQL, uncommitted fixtures: every browsable collection stays paginated."""
+from contextlib import contextmanager
+import json
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from api.main import app
+from api.auth import owner
+from shared import db
+from shared.api_gate import Gate
+
+
+class Rollback(Exception):pass
+
+
+def main():
+    uid,cid,tid,material=(db.ident() for _ in range(4))
+    gate=Gate();gate.rates={key:100000 for key in gate.rates};gate.read_burst=100000
+    checks=[]
+    try:
+        with db.tx() as cur:
+            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'pagination-'+uid[:10]))
+            conversation_ids=[]
+            for _ in range(67):
+                ident=db.ident();conversation_ids.append(ident)
+                cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,created_at) VALUES(%s,%s,'分页测试',%s,'2026-01-01')",(ident,uid,ident))
+            cid=conversation_ids[0]
+            workspace={f'runs/run{i:03d}/run_state.json':{'size':i,'sha256':str(i)} for i in range(67)}
+            workspace.update({f'文件夹/素材{i:03d}.txt':{'size':i,'sha256':str(i)} for i in range(67)})
+            cur.execute('UPDATE conversations SET workspace=%s,next_seq=452 WHERE id=%s',(db.encode(workspace),cid))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','completed')",(tid,cid,tid))
+            events=[(cid,1,tid,'turn.queued',db.encode({'source':'user','text':'长会话的原问题'}))]
+            events.extend((cid,seq,tid,'turn.progress',db.encode({'stage':'working','message':'进度'+str(seq)})) for seq in range(2,451))
+            events.append((cid,451,tid,'assistant.message',db.encode({'text':'最新回答'})))
+            cur.executemany('INSERT INTO conversation_events VALUES(%s,%s,%s,%s,%s)',events)
+            for number in range(67):
+                cur.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s)',(db.ident(),cid,f'asset{number:03d}','text/plain',db.encode({'size':number,'sha256':str(number)})))
+            cur.execute('INSERT INTO material_items(id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,owner_id,revision) VALUES(%s,\'character\',%s,%s,\'分页角色\',\'\',\'[]\',\'ready\',\'{}\',\'{}\',%s,67,67,%s,1)',
+                        (material,material,material,db.encode([{'path':f'file{i:03d}','size':i} for i in range(67)]),uid))
+            for number in range(67):
+                cur.execute("INSERT INTO material_upload_history(id,item_id,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,'分页用户',%s,'upload','{}')",(db.ident(),material,uid,number))
+                cur.execute("INSERT INTO material_upload_attempts(id,actor_id,actor_name,filename,status) VALUES(%s,%s,'分页用户',%s,'completed')",(db.ident(),uid,f'upload{number:03d}.zip'))
+                cur.execute("INSERT INTO material_sync_status(node,service,state,revision) VALUES(%s,'dsh-worker','ready',1)",(f'pagination-{uid}-{number:03d}',))
+            @contextmanager
+            def borrowed():yield cur
+            app.dependency_overrides[owner]=lambda:uid
+            try:
+                with patch('shared.db.tx',borrowed),patch('api.main.request_gate',gate),TestClient(app) as client:
+                    def get(path):
+                        response=client.get('/api/'+path);assert response.status_code==200,(path,response.status_code,response.text[:500]);return response.json()
+                    def collect(path,key='items'):
+                        items=[];page=1
+                        while True:
+                            result=get(path+('&' if '?' in path else '?')+f'page={page}&page_size=17')
+                            assert len(result[key])<=17
+                            items.extend(result[key]);info=result.get('pagination',result)
+                            if not info['has_more']:break
+                            page+=1;assert page<100
+                        return items
+                    conversations=collect('conversations?paged=1')
+                    assert [row['id'] for row in conversations]==sorted(conversation_ids,reverse=True)
+                    assert get('conversations/'+cid)['id']==cid
+                    first=get('conversations?paged=1&page_size=17&cursor=')
+                    removed=next(row['id'] for row in first['items'] if row['id']!=cid)
+                    new=db.ident()
+                    cur.execute('DELETE FROM conversations WHERE id=%s',(removed,))
+                    cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'新插入',%s)",(new,uid,new))
+                    next_page=get('conversations?paged=1&page=2&page_size=17&cursor='+first['next_cursor'])
+                    assert [row['id'] for row in next_page['items']]==sorted(conversation_ids,reverse=True)[17:34],'cursor shifted after an insertion/deletion on a preceding page'
+                    cur.execute('DELETE FROM conversations WHERE id=%s',(new,))
+                    cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,created_at) VALUES(%s,%s,'分页测试',%s,'2026-01-01')",(removed,uid,removed))
+                    checks.append('conversations with stable timestamp ties and direct old lookup')
+                    runs=collect(f'conversations/{cid}/runs?paged=1');assert len(runs)==67 and len({row['run_id'] for row in runs})==67
+                    assets=[];files=[];page=1
+                    while True:
+                        result=get(f'conversations/{cid}/files?paged=1&page={page}&page_size=17')
+                        assert len(result['assets'])<=17 and len(result['workspace'])<=17
+                        assets.extend(result['assets']);files.extend(result['workspace'])
+                        if not result['has_more']:break
+                        page+=1
+                    assert len(assets)==67 and len(files)==134
+                    checks.append('run IDs and JSON_TABLE workspace/files without full workspace transfer')
+                    latest=get(f'conversations/{cid}/history?tail=1');assert len(latest['events'])==200 and latest['last_seq']==451
+                    assert latest['context'][0]['seq']==1 and latest['context'][0]['payload']['_turn_status']=='completed'
+                    seen={row['seq'] for row in latest['events']};before=latest['first_seq']
+                    while latest['more_before']:
+                        latest=get(f'conversations/{cid}/history?before={before}');assert len(latest['events'])<=200
+                        values={row['seq'] for row in latest['events']};assert not seen.intersection(values)
+                        seen.update(values);before=latest['first_seq']
+                    assert seen==set(range(1,452))
+                    checks.append('latest and backwards event windows with terminal context, no omissions')
+                    detail=get('library/items/'+material+'?page_size=17');assert len(detail['file_index'])==17 and len(detail['upload_history'])==17
+                    assert len(collect(f'library/items/{material}/files'))==67
+                    history=collect(f'library/items/{material}/history');assert len(history)==67 and len({row['revision'] for row in history})==67
+                    assert len(collect('library/uploads?mine=true'))==67
+                    nodes=collect('library/sync-status',key='nodes');assert len([row for row in nodes if row['node'].startswith('pagination-'+uid)])==67
+                    assert len(get('library/examples?page_size=2')['items'])<=2
+                    checks.append('material file/history/upload/node/example pages')
+                    for path in ('conversations?paged=1&page=-1','conversations?paged=1&page_size=1001',f'conversations/{cid}/files?paged=1&page=0'):
+                        assert client.get('/api/'+path).status_code==422
+                    for path in (f'conversations/{db.ident()}/files?paged=1',f'conversations/{db.ident()}/runs?paged=1'):
+                        assert client.get('/api/'+path).status_code==404
+                    # Catalog and preset subprocesses use local static files; no model calls.
+                    a=get('studio/catalog?page_size=2&page=1');b=get('studio/catalog?page_size=2&page=2')
+                    assert len(a['results'])==2 and len(b['results'])==2 and a['results']!=b['results']
+                    a=get('studio/presets?paged=1&page_size=2&page=1');b=get('studio/presets?paged=1&page_size=2&page=2')
+                    assert len(a['items'])==2 and len(b['items'])==2 and a['items']!=b['items']
+                    checks.append('catalog/preset output bounded before subprocess transport; invalid and foreign pages rejected')
+            finally:app.dependency_overrides.pop(owner,None)
+            raise Rollback()
+    except Rollback:pass
+    print('PASS: '+ '; '.join(checks)+'; all fixtures rolled back')
+
+
+if __name__=='__main__':main()

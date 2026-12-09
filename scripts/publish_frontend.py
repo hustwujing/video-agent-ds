@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import shutil
+from shared.storage_budget import require_data_path
 
 ASSETS=('index.html','studio.css','studio.js','backend.js','login.html','login.css','login.js',
         'library.html','library.css','library.js',
@@ -11,6 +12,7 @@ ASSETS=('index.html','studio.css','studio.js','backend.js','login.html','login.c
 def publish(output):
     source=Path(__file__).resolve().parents[1]/'frontend'
     output=output.resolve()
+    require_data_path(output)
     output.mkdir(parents=True,exist_ok=False,mode=0o755)
     output.chmod(0o755)
     for asset in ASSETS:

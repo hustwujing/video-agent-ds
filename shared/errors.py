@@ -1,5 +1,8 @@
 """One bounded public error across API, tool and queue boundaries."""
 from dataclasses import asdict, dataclass, replace
+import errno
+import traceback
+from pathlib import Path
 import re
 
 from .telemetry import scrub, trace_id
@@ -80,6 +83,12 @@ def safe_reason(value):
     return re.sub(r"(?:/[^ /]+){2,}", "[路径省略]", compact)[:280]
 
 
+def exception_site(error):
+    # Stack locations without arguments, source lines, raw messages or secrets.
+    return [{'file':Path(frame.filename).name,'line':frame.lineno,'function':frame.name}
+            for frame in traceback.extract_tb(error.__traceback__)[-8:]]
+
+
 def from_exception(error, phase="execution"):
     from .admission import Overloaded
     if isinstance(error,Overloaded):
@@ -89,6 +98,17 @@ def from_exception(error, phase="execution"):
         return Failure("turn_cancelled", "操作已停止", "cancellation", "需要时可以重新发起")
     if isinstance(error, OperationError):
         return error.failure
+    from pymysql.err import OperationalError
+    from redis.exceptions import RedisError
+    if isinstance(error, OperationalError):
+        return Failure('database_unavailable','数据库暂时不可用，尚未确认本次操作结果','infrastructure',
+                       '稍后刷新原任务；发送消息时使用原请求编号重试', True)
+    if isinstance(error, RedisError):
+        return Failure('state_service_unavailable','状态服务暂时不可用','infrastructure',
+                       '已有任务会保留，稍后刷新查看状态', True)
+    if isinstance(error, OSError) and error.errno in {errno.ENOSPC,errno.EDQUOT}:
+        return Failure('storage_capacity','存储空间暂时不足','infrastructure',
+                       '已有任务和素材会保留，请稍后重试并提供排查编号', True)
     if isinstance(error, FileNotFoundError):
         return Failure("media_input_missing", "任务需要的文件不存在", phase, "检查素材是否已上传")
     if isinstance(error, TimeoutError):

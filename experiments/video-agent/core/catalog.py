@@ -95,6 +95,7 @@ class CatalogProvider(ABC):
         filters: dict[str, Any] | None = None,
         top_k: int = 5,
         include_distractors: bool = False,
+        offset: int = 0,
     ) -> dict[str, Any]:
         raise NotImplementedError
 
@@ -422,6 +423,7 @@ class LocalCatalogProvider(CatalogProvider):
         filters: dict[str, Any] | None = None,
         top_k: int = 5,
         include_distractors: bool = False,
+        offset: int = 0,
     ) -> dict[str, Any]:
         allowed_types = set(entity_types) if entity_types else {"blueprint", "character"}
         filters = filters or {}
@@ -499,7 +501,7 @@ class LocalCatalogProvider(CatalogProvider):
                     aux_chars.append({"id": doc["id"], "title": doc["title"], "score": res["score"]})
 
         scored.sort(key=lambda x: x["score"], reverse=True)
-        top = scored[:top_k]
+        top = scored[max(0,offset):max(0,offset)+top_k]
 
         # Confidence, disambiguation & multi-template blend decision for blueprints
         bp_hits = [x for x in top if x["entity_type"] == "blueprint"]
@@ -579,6 +581,7 @@ class LocalCatalogProvider(CatalogProvider):
             "character_hints": sorted(aux_chars, key=lambda x: x["score"], reverse=True)[:6],
             "style_hints": sorted(aux_styles, key=lambda x: x["score"], reverse=True)[:3],
             "editing_preset_hints": sorted(aux_presets, key=lambda x: x["score"], reverse=True)[:3],
+            "total": len(scored),
             "results": top,
         }
 

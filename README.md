@@ -22,11 +22,13 @@ BOSS 公网签名地址 `XIAOBAI_BOS_PUBLIC_ENDPOINT` 未设置时使用 `https:
 
 API 自带统一的速率／并发准入，在登录查库前用本地内存完成，不依赖 Nginx 配置。提交、登录、注册和 SSE 建连分别按集群速率除以 API 进程数向下取整。默认不积攒突发；`CLUSTER_API_REQUEST_LIMIT=0` 时，总并发自动按 `ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS` 推导，再均分；正整数兼容原手工上限。默认 10 次/秒、2 秒处理目标、16 个预留额度，对应单 API 总并发 36、普通请求 20。完整参数见 [CAPACITY.md](deploy/CAPACITY.md)。
 
-多个 API 共享 MySQL、Redis、Redis prefix 和认证配置，SSE 不要求粘性会话：B 提交后通过 Redis 广播唤醒持有连接的 A，重连落到 B 时按共享事件游标补历史；连接配额仍使用跨实例 Redis 租约。两 API 实机验证见 `tests/check_multi_api.py`。
+多个 API 共享 MySQL、Redis、Redis prefix 和认证配置，SSE 不要求粘性会话：B 提交后通过 Redis 广播唤醒持有连接的 A，重连落到 B 时按共享事件游标补历史；连接配额使用跨实例 MySQL 固定期限预留，不依赖 Redis 键的存活。两 API 实机验证见 `tests/check_multi_api.py`。
 
 等待室、有界队列及集群容量配置见 [deploy/CAPACITY.md](deploy/CAPACITY.md)。同类型服务使用完全相同的配置，根据集群总量和部署数自动计算相同本地阈值。
 
 全部数值控制项的含义、默认值、单位、合法范围和作用域见 [完整配置参考](deploy/CONFIGURATION.md)；服务地址、模型、凭证及配置加载顺序见 [服务配置](deploy/SERVICE_CONFIGURATION.md)。表中是代码默认值，线上环境文件可覆盖，修改后须重启相应服务；入口配置需重新生成并重载 Nginx。
+
+排队、超载、错误提示和资源边界的逐项检查见 [过载审查](deploy/OVERLOAD_REVIEW.md)。本轮增加读／文件／控制请求限速、慢文件响应额度、API SQL 保留额度、正文及素材内存／磁盘预算；所有新增数值都在完整配置表中解释。项目运行数据、临时文件、缓存和轮转日志必须放在数据盘，启动默认检查，禁止回退到系统盘。
 
 图片识别超时为 `XIAOBAI_VISION_TIMEOUT_SECONDS=600` 秒；外层导演工具／桥接使用 `XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS=720` 秒，须覆盖图片预处理与识别的总时间。
 
@@ -57,7 +59,7 @@ Harness 常驻，不随一轮对话结束而退出。每轮从已提交检查点
 7. 如需生成或剪辑，导演提交持久化媒体任务后结束本轮，释放导演额度。媒体任务另受生成／剪辑队列、账号执行并发、上游在途与速率、沙箱容量约束。当前同一对话最多挂一个排队或运行中的媒体任务，第二个独立任务会被拒绝；明确修改当前 Agent 沙箱任务可更新原任务。
 8. 媒体产物和最终结果仍通过原任务回执核对、保存与交付。浏览器收齐终态游标后关闭 SSE，刷新可恢复。Harness 故障不会自动重放任务；已受理上游任务按已有编号继续核对和回收。
 
-SSE 独立限制当前为集群 32 条、每账号 2 条、每对话 1 条，Redis 原子租约跨 API 实例计数，API 和 Nginx 再各自按部署数均分本地长连接额度。入口还限制 SSE 握手速率，普通接口不占 SSE 名额。断开即释放，实例异常退出后按租约回收；Redis 不可用时拒绝新建 SSE。异常重连从 30 秒基准退避并抖动，正常轮换使用短延迟重新鉴权。参数、作用域和生效方式见 [SSE 配置说明](deploy/CAPACITY.md)及[完整配置参考](deploy/CONFIGURATION.md)。
+SSE 独立限制当前为集群 32 条、每账号 2 条、每对话 1 条，MySQL 固定期限预留跨 API 实例计数，无周期数据库续期，API 再按部署数均分本地长连接额度（Nginx 连接限制已回退）。入口还限制 SSE 握手速率，普通接口不占 SSE 名额。断开即释放，实例异常退出后按租约回收；Redis 不可用时拒绝新建 SSE。异常重连从 30 秒基准退避并抖动，正常轮换使用短延迟重新鉴权。参数、作用域和生效方式见 [SSE 配置说明](deploy/CAPACITY.md)及[完整配置参考](deploy/CONFIGURATION.md)。
 
 Video Agent DS 是一个可自托管的视频创作工作台。用户在对话里提交创意、上传素材并确认生成方案。宿主机上的 DeepSeek Harness 负责沟通和调度，沙箱中的 DeepSeek、Claude Code 或 Codex 可以编写脚本、执行剪辑并交付文件。
 
@@ -136,3 +138,9 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 并发、轮询、租约、超时、预算和上传限制见 [deploy/runtime.env.example](deploy/runtime.env.example)。生产部署示例位于 [deploy/](deploy/)。沙箱和生成链路需要各自的服务凭证与资源模板。
 
 公开仓库包含应用代码、模板引擎、通用配置和模拟模型。模板与角色可按 [模板目录说明](templates/README.md) 添加自有素材。生产素材、运行记录和实际凭证保存在部署环境中。
+
+所有可浏览的资源列表按页读取：会话优先用游标；方案、文件、模板目录、预设、素材、上传／更新记录、素材文件、同步节点和版本引用均有单页上限及翻页入口。消息先加载最近一页，更早消息按需查看；实时游标独立，不因翻旧记录倒退。浏览器限制消息窗口、方案缓存和保留完整数据的会话数。默认 LIST_PAGE_SIZE=24、LIST_MAX_PAGE_SIZE=100，配置说明与验证矩阵见 [分页说明](deploy/PAGINATION.md)。
+
+线上 Redis 为托管集群，本项目不调整其部署、内存上限和淘汰策略。原生 Cluster 路由用 REDIS_CLUSTER_MODE=1，代理入口用 0。SSE 名额由本地份额和 SQL 固定预留保证，Redis 被淘汰或重启不会清空连接额度；应用事件通知和状态缓存仍使用 Redis。
+
+首次进入遇到 503／429 或网络暂不可用时，显示与主页一致的深色点阵入场页：胶片卷盘缓慢转动、画面逐帧亮起、倒计时自动重试。动画不产生额外请求，也不假装显示排队进度；系统减少动态效果偏好会停用动画。用户可先记下灵感，便签保存在浏览器，进入后带入空白输入框，不自动提交。入口退避参数见 BROWSER_BOOTSTRAP_RETRY_*。

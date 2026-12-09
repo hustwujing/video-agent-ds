@@ -92,6 +92,7 @@ def main():
             try:process.wait(timeout=10)
             except subprocess.TimeoutExpired:process.kill();process.wait()
         with db.tx() as cur:
+            cur.execute('DELETE FROM sse_connections WHERE namespace=%s',(namespace,))
             for table in ('conversation_events','turns'):cur.execute('DELETE FROM '+table+' WHERE conversation_id=%s',(cid,))
             cur.execute('DELETE FROM conversations WHERE id=%s',(cid,))
             cur.execute('DELETE FROM login_sessions WHERE owner_id=%s',(uid,))

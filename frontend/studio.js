@@ -753,18 +753,18 @@ function renderHeaderBar() {
   const status = $("#conversation-connection");
   if (status) {
     const tab = activeTab();
-    status.hidden = S.mode !== "live" || !tab || S.sseConnected || tab.liveStatusOk;
+    status.hidden = S.mode !== "live" || !tab || (!tab.viewSyncError && (S.sseConnected || tab.liveStatusOk));
     if (!status.hidden) {
       const time = tab.lastSyncedAt
         ? new Date(tab.lastSyncedAt).toLocaleTimeString("zh-CN", {hour12: false})
         : "尚未同步";
-      status.textContent = "连接已断开，正在重连 · 最后更新 " + time;
+      status.textContent = tab.viewSyncError ? "方案暂未刷新，已有内容已保留。" + tab.viewSyncError : "连接已断开，正在重连 · 最后更新 " + time;
     }
   }
   if (homeDot && homeTxt) {
     if (S.mode === "live") {
-      homeDot.className = S.updreamAuthOk ? "status-dot ok" : "status-dot busy";
-      homeTxt.textContent = S.updreamAuthOk ? "在线工作室" : "已连接服务";
+      homeDot.className = S.listSyncError ? "status-dot err" : S.updreamAuthOk ? "status-dot ok" : "status-dot busy";
+      homeTxt.textContent = S.listSyncError ? "列表暂未刷新，稍后重试" : S.updreamAuthOk ? "在线工作室" : "已连接服务";
     } else {
       homeDot.className = "status-dot demo";
       homeTxt.textContent = "视觉预览";
@@ -910,7 +910,7 @@ function renderPlanNotebook() {
       )
       .join("");
     bodyHtml = `<div class="post-presets-panel">
-      <div class="preset-grid">${presetsHtml}</div>
+      <div class="preset-grid">${presetsHtml}</div>${pageControls(S.presetPaging,"presetListPage")}
       ${S.selectedPresetId === "edit_douyin_hook_frame" ? `<input class="post-hook-input" id="plan-hook-input" value="${esc(S.hookTitle || ov.hook_title || ov.title || "")}" placeholder="竖屏顶部大字钩子标题…">` : ""}
       <div class="post-opts-row">
         <label><input type="checkbox" id="plan-fallback-chk" ${S.fallbackSource ? "checked" : ""}> 未拍镜用参考片占位</label>
@@ -1480,15 +1480,18 @@ function renderChatStream() {
   S.liveAssistantEl = null;
   S.liveAssistantItem = null;
 
+  const visibleHistory=tab.historyView?.history || tab.history;
   const historyStatus = tab.historyPending
     ? '<div class="message-status" role="status"><i class="spin" aria-hidden="true"></i>正在加载对话记录</div>'
     : "";
-  if (!tab.history.length && !tab.pendingGates.length && !S.activeJobs.some((j) => j.status === "running")) {
+  if (!visibleHistory.length && !tab.pendingGates.length && !S.activeJobs.some((j) => j.status === "running")) {
     chat.innerHTML = historyStatus || renderEmptyWelcome(tab);
     return;
   }
 
-  const parts = [];
+  const older=tab.historyView ? tab.historyView.more : tab.historyHasEarlier;
+  const parts = [(older || tab.historyView) ? `<div id="history-pagination" class="line list-pages">${older ? B("historyOlder",tab.historyPageLoading?"加载中…":"更早消息","chip","","",tab.historyPageLoading?"disabled":"") : ""}
+    ${tab.historyView ? B("historyNewer","稍后消息","chip")+B("historyLatest","回到最新消息","chip") : ""}</div>` : ""];
   const liveStatuses = historyStatus ? [historyStatus] : [];
   let hasRunningMessage = false;
   const displayedGates = new Set();
@@ -1496,7 +1499,7 @@ function renderChatStream() {
     displayedGates.add(req.id);
     parts.push(`<div class="entry" id="entry-gate-${esc(req.id)}">${renderGateCardHtml(req, tab)}</div>`);
   };
-  tab.history.forEach((it, idx) => {
+  visibleHistory.forEach((it, idx) => {
     if (it.kind === "user") {
       const atts = (it.attachments || []).map(renderChatAttachment).join("");
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}"><div class="user-bubble"><div class="chat-markdown">${renderMd(it.text)}</div>${atts}</div></div>`);
@@ -1508,9 +1511,9 @@ function renderChatStream() {
       const req = tab.pendingGates.find((gate) => gate.id === it.approvalId);
       if (req) renderGate(req);
     } else if (it.kind === "assistant") {
-      const continued = tab.history[idx - 1]?.kind === "assistant";
+      const continued = visibleHistory[idx - 1]?.kind === "assistant";
       const thinkHtml = it.thinking
-        ? `<details class="thinking-box"><summary>${tab.busy && idx === tab.history.length - 1 && !it.text ? "思考中…" : "思考过程（展开）"}</summary><div class="thinking-body">${esc(it.thinking)}</div></details>`
+        ? `<details class="thinking-box"><summary>${tab.busy && idx === visibleHistory.length - 1 && !it.text ? "思考中…" : "思考过程（展开）"}</summary><div class="thinking-body">${esc(it.thinking)}</div></details>`
         : "";
       parts.push(
         `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
@@ -1562,7 +1565,7 @@ function renderChatStream() {
   patchChat(chat, parts.join(""));
 
   // Rebind live assistant reference if currently streaming
-  if (tab.busy && tab.history.length && tab.history.at(-1)?.kind === "assistant") {
+  if (!tab.historyView && tab.busy && tab.history.length && tab.history.at(-1)?.kind === "assistant") {
     const lastIdx = tab.history.length - 1;
     S.liveAssistantItem = tab.history[lastIdx];
     S.liveAssistantEl = $(`[data-ast-idx="${lastIdx}"]`, chat);
@@ -1705,6 +1708,45 @@ function wrapSheet(title, body, tall = false) {
     </section>`;
 }
 
+function pageControls(info, action) {
+  if (!info || !(info.page > 1 || info.has_more)) return "";
+  return `<div class="line list-pages">${B(action, "上一页", "chip", info.page-1, "", info.page<=1 ? "disabled" : "")}
+    <span>第 ${Number(info.page)} 页</span>${B(action, "下一页", "chip", info.page+1, "", !info.has_more ? "disabled" : "")}</div>`;
+}
+
+function mergeConversationPage(result) {
+  const old = new Map(S.tabs.map(tab => [tab.id,tab])), current = activeTab();
+  S.conversationPaging = result;
+  if(result.page===1)S.conversationCursors={1:''};
+  if(result.next_cursor)S.conversationCursors={...S.conversationCursors,[result.page+1]:result.next_cursor};
+  S.conversationPageIds = result.items.map(row => row.id);
+  S.tabs = result.items.map(row => old.get(row.id) || createTab({id:row.id,title:row.title,runId:row.active_run_id,historyPending:true}));
+  for(const tab of old.values())if((tab===current || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))&&!S.tabs.some(value=>value.id===tab.id))S.tabs.push(tab);
+  for (const row of result.items) {
+    const tab = S.tabs.find(tab => tab.id===row.id);
+    tab.title=row.title;tab.readyDot=tab.id!==S.activeTabId && Number(row.media_seq)>tab.cursor;
+  }
+}
+
+async function loadConversationPage(page=1) {
+  const request=S.conversationRequest=Symbol();
+  try {
+    const result=await BackendAdapter.listConversations(page);
+    if (S.conversationRequest!==request) return;
+    mergeConversationPage(result);S.listSyncError=null;
+    hydrateHomepageProjects();renderTopTabs();renderHeaderBar();
+    if (S.modal?.type==='projects') renderLayer();
+  } catch(error) { S.listSyncError=error.message;showToast(error.message);renderHeaderBar(); }
+}
+
+async function loadPresetPage(page=1) {
+  try {
+    const result=await BackendAdapter.listPresets(page);
+    S.presetPaging=result;S.presets=result.items;
+    renderPlanNotebook();
+  } catch(error) {showToast(error.message);}
+}
+
 function renderLayer() {
   const host = $("#layer");
   if (!host) return;
@@ -1736,7 +1778,7 @@ function renderLayer() {
       : !files ? '<p role="status">正在读取文件清单…</p>'
       : `${B("openFileTransfer", "从链接导入", "chip")}
          <h3>附件与媒体产物</h3>${files.assets.map((file, i) => row(file.name, file.size_bytes, attachmentView(file, m.cid).url, "assets:" + i)).join("") || "<p class='micro'>暂无文件</p>"}
-         <h3>工作区文件</h3>${files.workspace.map((file, i) => row(file.path, file.size_bytes, mediaUrl("workspace:" + file.path, m.cid), "workspace:" + i)).join("") || "<p class='micro'>暂无文件</p>"}`;
+         <h3>工作区文件</h3>${files.workspace.map((file, i) => row(file.path, file.size_bytes, mediaUrl("workspace:" + file.path, m.cid), "workspace:" + i)).join("") || "<p class='micro'>暂无文件</p>"}${pageControls(files,"fileListPage")}`;
     host.innerHTML = wrapSheet("对话文件", content, true);
     return;
   }
@@ -1858,7 +1900,7 @@ function renderLayer() {
   if (m.type === "catalog") {
     const q = S.catalogQuery.trim().toLowerCase();
     const match = (it) =>
-      !q || [it.title, ...(it.aliases || []), it.summary || "", it.visual_domain || ""].join(" ").toLowerCase().includes(q);
+      S.mode === "live" || !q || [it.title, ...(it.aliases || []), it.summary || "", it.visual_domain || ""].join(" ").toLowerCase().includes(q);
     let chars = S.catalogCharacters.filter(match);
     let bps = S.catalogBlueprints.filter(match);
     if (S.catalogFilter === "with_audio") {
@@ -1870,7 +1912,6 @@ function renderLayer() {
 
     const renderList = (arr) =>
       arr
-        .slice(0, 80)
         .map((it) => {
           const shortN = String(it.title || "").replace(/[（(].*$/, "").trim() || it.title;
           const src = resolveImgSrc({ local_path: it.preview_local, url: it.preview_url }, 96);
@@ -1901,7 +1942,7 @@ function renderLayer() {
          ${B("setCatFilter", "参考方案", S.catalogFilter === "blueprint" ? "on" : "", "blueprint")}
          ${B("setCatFilter", "含干声", S.catalogFilter === "with_audio" ? "on" : "", "with_audio")}
        </div>
-       <div id="cat-results">${listBody}</div>`,
+       <div id="cat-results">${listBody}</div>${pageControls(S.catalogPaging,"catalogListPage")}`,
       true,
     );
     return;
@@ -1909,7 +1950,7 @@ function renderLayer() {
 
   if (m.type === "projects") {
     const deleteId = m.remove || null;
-    const tabsList = S.tabs
+    const tabsList = S.tabs.filter(t => !S.conversationPageIds || S.conversationPageIds.includes(t.id))
       .map((t) => {
         if (deleteId === t.id) {
           return `<div class="delete-line"><span>确认清空 / 移除「${esc(t.title)}」？</span>${B("cancelDeleteTab", "取消")}${B("confirmDeleteTab", "确认", "remove-chat", t.id)}</div>`;
@@ -1922,7 +1963,6 @@ function renderLayer() {
       S.runs.length > 0
         ? `<div class="model-group-label">历史创作方案（${S.runs.length}）</div>` +
           S.runs
-            .slice(0, 20)
             .map((r) =>
               B(
                 "loadHistoryRun",
@@ -1936,7 +1976,7 @@ function renderLayer() {
 
     host.innerHTML = wrapSheet(
       "对话与方案",
-      `${tabsList}${runsList}<div style="margin-top:12px">${B("newChat", I("plus") + " 新建对话", "primary wide")}</div>`,
+      `${tabsList}${pageControls(S.conversationPaging,"conversationListPage")}${runsList}${pageControls(S.runPaging,"runListPage")}<div style="margin-top:12px">${B("newChat", I("plus") + " 新建对话", "primary wide")}</div>`,
       true,
     );
     return;
@@ -2043,6 +2083,10 @@ function hydrateHomepageProjects() {
         }));
 
   if (!sourceCards.length) return;
+  if(!$('#browse-all-projects')) {
+    const button=document.createElement('button');button.id='browse-all-projects';button.textContent='浏览全部项目';button.className='header-model-btn';
+    button.onclick=()=>{openStudioDialog();void performAction('openProjects');};grid.after(button);
+  }
   grid.innerHTML = sourceCards
     .map((item, i) => {
       const cover = item.coverLocal ? thumbUrl(item.coverLocal, 360) : fallbackCovers[i % fallbackCovers.length] || "";
@@ -2079,11 +2123,11 @@ async function refreshHealth() {
   return true;
 }
 
-async function loadRuns(preferRunId = null) {
+async function loadRuns(preferRunId = null, page = 1) {
   if (S.mode !== "live") return;
   try {
-    const runs = await BackendAdapter.listRuns();
-    S.runs = Array.isArray(runs) ? runs : [];
+    const result = await BackendAdapter.listRuns(activeTab()?.id,page);
+    S.runPaging=result;S.runs=result.items;
     hydrateHomepageProjects();
     const tab = activeTab();
     const target = preferRunId || tab?.runId || null;
@@ -2108,6 +2152,8 @@ async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
   try {
     const view = await BackendAdapter.getRunView(runId, tab.id);
     if (tab.runViewRequests.get(runId) !== request) return;
+    tab.viewSyncError = null;
+    renderHeaderBar();
     tab.runViews.set(runId, view);
     if (!activate || tab.viewRequest !== request) {
       if (activeTab() === tab) renderChatStream();
@@ -2127,8 +2173,10 @@ async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
     renderPlanNotebook();
     renderArchiveStrip();
     renderChatStream();
-  } catch {
-    // ignore
+  } catch (error) {
+    if (tab.runViewRequests.get(runId) !== request) return;
+    tab.viewSyncError = error.message;
+    renderHeaderBar();
   }
 }
 
@@ -2178,30 +2226,107 @@ function closeLiveSse() {
   renderHeaderBar();
 }
 
+function releaseInactiveTabs() {
+  const loaded=S.tabs.filter(tab=>tab.id!==S.activeTabId && (tab.history.length || tab.view)).sort((a,b)=>(b.lastOpenedAt || 0)-(a.lastOpenedAt || 0));
+  const retain=Math.max(0,(S.browser.tab_cache_limit || 3)-1);
+  for(const tab of loaded.slice(retain)) {
+    if(tab.liveHistorySync || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))continue;
+    const fresh=createTab({id:tab.id});
+    for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','completedReviews','reviewFollowups','runViews','runViewRequests'])tab[field]=fresh[field];
+    tab.view=null;tab.historyView=null;tab.historyInitialized=false;tab.historyPending=true;tab.cursor=0;tab.busy=false;tab.runningTurn=null;tab.recentEventSeqs=[];
+  }
+}
+
+function pruneConversationMemory(tab) {
+  const limit=S.browser.history_max_items || 400;
+  if(tab.history.length>limit)tab.history=tab.history.slice(-limit);
+  if(tab.recentEventSeqs?.length>limit) {
+    tab.recentEventSeqs=tab.recentEventSeqs.slice(-limit);
+    tab.historyFirstSeq=Math.max(tab.historyFirstSeq || 1,tab.recentEventSeqs[0]);tab.historyHasEarlier=true;
+  }
+  for(const name of ['turnOrigins','jobOrigins','approvalOrigins','generationReceipts','completedReviews','reviewFollowups','generationSubmissions','runViews','runViewRequests']) {
+    const map=tab[name];if(!(map instanceof Map))continue;
+    const budget=name.startsWith('runView') ? (S.browser.run_cache_limit || 4) : limit;
+    for(const key of [...map.keys()]) {
+      if(map.size<=budget)break;
+      if((name.startsWith('runView')&&key===tab.runId)||tab.pendingTurns.has(key)||tab.jobs.has(key)||tab.pendingGates.some(gate=>gate.id===key))continue;
+      map.delete(key);
+    }
+  }
+}
+
+function reduceHistoryPage(tab,page,batch) {
+  const events=[...new Map([...(page.context || []),...page.events].map(event=>[event.seq,event])).values()].sort((a,b)=>a.seq-b.seq);
+  for(const event of events)applyStudioEvent(tab,event,batch);
+  return events;
+}
+
+async function recentHistoryPage(tab,batch) {
+  const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?tail=1');
+  const pending=tab.history.filter(item=>['sending','waiting','failed'].includes(item.delivery)&&!item.acknowledged);
+  const fresh=createTab({id:tab.id});
+  for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','completedReviews','reviewFollowups'])tab[field]=fresh[field];
+  tab.history=pending;tab.runningTurn=null;tab.recentEventSeqs=[];
+  const events=reduceHistoryPage(tab,page,batch);
+  tab.cursor=page.cursor ?? events.at(-1)?.seq ?? tab.cursor;
+  tab.historyFirstSeq=page.first_seq ?? events[0]?.seq ?? 1;
+  tab.historyHasEarlier=page.more_before || false;
+  tab.historyInitialized=true;
+  if(page.state) {
+    tab.pendingTurns=new Set(page.state.turns.map(turn=>turn.id));
+    tab.runningTurn=page.state.turns.find(turn=>turn.status==='running')?.id || null;
+    const jobs=new Set(page.state.jobs.map(job=>job.id));
+    for(const id of tab.jobs.keys())if(!jobs.has(id))tab.jobs.delete(id);
+    tab.pendingGates=tab.pendingGates.filter(gate=>page.state.approvals.includes(gate.id));
+    tab.busy=tab.pendingTurns.size>0;
+  }
+}
+
 async function syncLiveHistory(tab) {
-  if (tab.liveHistorySync) return tab.liveHistorySync;
-  tab.liveHistorySync = (async () => {
-    const batch = {runs: new Set(), changed: false, followSubmission: null};
-    let more;
-    do {
-      const page = await BackendAdapter.json(BackendAdapter.conversation(tab.id) + "/history?after=" + tab.cursor);
-      for (const event of page.events) {
-        if (event.seq <= tab.cursor) continue;
-        tab.cursor = event.seq;
-        applyStudioEvent(tab, event, batch);
+  if(tab.liveHistorySync)return tab.liveHistorySync;
+  tab.liveHistorySync=(async()=>{
+    const batch={runs:new Set(),changed:false,followSubmission:null};
+    if(!tab.historyInitialized)await recentHistoryPage(tab,batch);
+    else {
+      for(let index=0;index<(S.browser.history_catchup_pages || 3);index++) {
+        const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?after='+tab.cursor);
+        for(const event of page.events) {
+          if(event.seq<=tab.cursor)continue;
+          tab.cursor=event.seq;applyStudioEvent(tab,event,batch);
+        }
+        if(!page.more)break;
+        if(index===(S.browser.history_catchup_pages || 3)-1)await recentHistoryPage(tab,batch);
       }
-      more = page.more;
-    } while (more);
-    tab.historyPending = false;
-    for (const run of tab.replayRuns) batch.runs.add(run);
-    tab.replayRuns.clear();
-    const latest = [...batch.runs].pop();
-    for (const run of batch.runs) loadRunView(run, tab, {activate: run === latest});
-    if (tab.runId && !tab.view) loadRunView(tab.runId, tab);
-    tab.lastSyncedAt = Date.now();
-    renderStudioEvents(tab, batch.followSubmission);
+    }
+    tab.historyPending=false;
+    for(const run of tab.replayRuns)batch.runs.add(run);tab.replayRuns.clear();
+    const latest=[...batch.runs].pop();
+    if(latest)loadRunView(latest,tab);
+    else if(tab.runId&&!tab.view)loadRunView(tab.runId,tab);
+    pruneConversationMemory(tab);tab.lastSyncedAt=Date.now();renderStudioEvents(tab,batch.followSubmission);
   })();
-  try { await tab.liveHistorySync; } finally { tab.liveHistorySync = null; }
+  try{await tab.liveHistorySync;}finally{tab.liveHistorySync=null;releaseInactiveTabs();}
+}
+
+async function browseHistory(direction) {
+  const tab=activeTab();if(!tab||tab.historyPageLoading)return;
+  if(direction==='latest'){tab.historyView=null;renderChatStream();return;}
+  const first=tab.historyView?.first || tab.historyFirstSeq || 1;
+  const last=tab.historyView?.last || tab.cursor;
+  if(direction==='newer'&&last>=tab.cursor){tab.historyView=null;renderChatStream();return;}
+  tab.historyPageLoading=true;renderChatStream();
+  try {
+    const query=direction==='older'?'before='+first:'after='+last+'&window=1';
+    const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?'+query);
+    if(direction==='newer'&&page.last_seq>=tab.cursor){tab.historyView=null;return;}
+    const historical=createTab({id:tab.id});reduceHistoryPage(historical,page,{runs:new Set(),changed:false});
+    const history=historical.history.map(item=>item.kind==='approval_gate'?
+      {kind:'receipt',id:item.id,title:'当时的开拍确认',summary:'请回到最新消息查看当前确认状态'}:
+      item.kind==='user'?{...item,queued:false,delivery:'done'}:
+      item.kind==='tool'&&item.status==='running'?{...item,status:'done'}:item);
+    tab.historyView={history,first:page.first_seq,last:page.last_seq,more:page.more_before};
+  } catch(error){showToast(error.message);}
+  finally{tab.historyPageLoading=false;renderChatStream();}
 }
 
 async function refreshForeground() {
@@ -2349,6 +2474,10 @@ function openLiveSse() {
 
 function applyStudioEvent(tab, event, batch = null) {
   const row = event.payload;
+  const historyLength=tab.history.length;
+  tab.recentEventSeqs ||= [];
+  if(event.seq>(tab.recentEventSeqs.at(-1) || 0))tab.recentEventSeqs.push(event.seq);
+  const terminal=row._turn_status && !['queued','running'].includes(row._turn_status);
   const id = tab.id + "-" + event.seq;
   let followSubmission;
   const refreshRun = (runId) => {
@@ -2359,7 +2488,7 @@ function applyStudioEvent(tab, event, batch = null) {
   };
   switch (event.kind) {
     case "turn.queued":
-      tab.pendingTurns.add(event.turn_id);
+      if(!terminal)tab.pendingTurns.add(event.turn_id);
       if (row.source === "user") {
         const item = tab.history.find((entry) => entry.id === event.turn_id ||
           (row.request_id && entry.requestId === row.request_id));
@@ -2370,6 +2499,8 @@ function applyStudioEvent(tab, event, batch = null) {
                             delivery: "queued", sentAt: row.queued_at || Date.now(),
                             attachments: (row.attachments || []).map(asset => attachmentView(asset, tab.id))});
         }
+        if(terminal){const user=tab.history.find(item=>item.id===event.turn_id);if(user)Object.assign(user,{delivery:'done',queued:false});}
+        else if(row._turn_status==='running'){const user=tab.history.find(item=>item.id===event.turn_id);if(user)Object.assign(user,{delivery:'running',queued:false,activeTurnId:event.turn_id});tab.runningTurn=event.turn_id;}
       } else {
         const parent = row.source === "approval" ? tab.approvalOrigins.get(row.id)
           : row.origin_turn_id || tab.jobOrigins.get(row.job_id);
@@ -2388,6 +2519,7 @@ function applyStudioEvent(tab, event, batch = null) {
       }
       break;
     case "turn.started": {
+      if(terminal)break;
       tab.pendingTurns.add(event.turn_id);
       tab.runningTurn = event.turn_id;
       tab.turnStageAt=row.at;
@@ -2402,6 +2534,7 @@ function applyStudioEvent(tab, event, batch = null) {
       break;
     }
     case "turn.progress": {
+      if(terminal)break;
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
       const stage = row.message || (row.stage ? progressText(row.stage) : "");
       if (stage) {
@@ -2468,6 +2601,9 @@ function applyStudioEvent(tab, event, batch = null) {
       refreshRun(row.run_id);
       break;
     case "approval.required":
+      if(row._approval_status && row._approval_status!=='pending') {
+        tab.history.push({kind:'receipt',id,title:row.summary,confirmed:['approved','consumed'].includes(row._approval_status),summary:['invalidated','declined'].includes(row._approval_status)?'这份确认已结束':'这份确认已处理'});break;
+      }
       if (tab.pendingGates.some((gate) => gate.id === row.id)) break;
       tab.approvalOrigins.set(row.id, originMessageId(tab, event.turn_id));
       tab.pendingGates.push({id: row.id, turnId: event.turn_id, method: "confirm", message: row.summary, quote: row.quote,
@@ -2602,6 +2738,7 @@ function applyStudioEvent(tab, event, batch = null) {
     default:
       return;
   }
+  for(const entry of tab.history.slice(historyLength))entry.eventSeq=event.seq;
   tab.busy = tab.pendingTurns.size > 0;
   if (batch) {
     batch.changed = true;
@@ -2612,6 +2749,7 @@ function applyStudioEvent(tab, event, batch = null) {
 }
 
 function renderStudioEvents(tab, followSubmission) {
+  pruneConversationMemory(tab);
   if (activeTab() === tab) {
     S.activeJobs = [...tab.jobs.values()];
     renderHeaderBar();
@@ -2690,21 +2828,19 @@ async function createLiveTab(payload = {}) {
   S.tabs.unshift(tab);
   hydrateHomepageProjects();
   await BackendAdapter.switchConversation(tab.id);
+  S.tabs=S.tabs.filter((value,index)=>index<(S.conversationPaging?.page_size || 24)||value.id===S.activeTabId||value.history.some(item=>['sending','waiting'].includes(item.delivery)));
   return tab;
 }
 
 async function refreshConversationActivity() {
   if (document.hidden) return;
+  const page=S.conversationPaging?.page || 1;
   try {
-    const rows = await BackendAdapter.listConversations();
-    for (const row of rows) {
-      const tab = S.tabs.find(item => item.id === row.id);
-      if (tab) tab.readyDot = tab.id !== S.activeTabId && Number(row.media_seq) > tab.cursor;
-    }
-    renderTopTabs();
-  } catch {
-    // A failed refresh leaves the current tabs intact.
-  }
+    const result=await BackendAdapter.listConversations(page);
+    if (page!==(S.conversationPaging?.page || 1)) return;
+    mergeConversationPage(result);S.listSyncError=null;
+    renderTopTabs();renderHeaderBar();
+  } catch (error) {S.listSyncError=error.message;renderHeaderBar();}
 }
 
 
@@ -3004,6 +3140,11 @@ async function sendMessage(rawText, tab = activeTab()) {
 }
 
 async function deliverMessage(tab, item) {
+  const waiting=S.tabs.flatMap(value=>value.history).filter(value=>value!==item&&['sending','waiting'].includes(value.delivery)).length;
+  if(waiting>=(S.browser.waiting_message_limit || 3)) {
+    item.delivery='failed';item.sendError='等待提交的内容较多，请先处理已有等待，再点击重试';
+    if(activeTab()===tab)renderChatStream();return;
+  }
   const generation = item.sendGeneration = (item.sendGeneration || 0) + 1;
   item.waitCancelled = false;
   try { localStorage.setItem("xiaobai:pending:" + tab.id, JSON.stringify(item)); } catch { /* existing draft remains */ }
@@ -3015,6 +3156,7 @@ async function deliverMessage(tab, item) {
       if (activeTab() === tab) renderChatStream();
     }, () => !item.waitCancelled && item.sendGeneration === generation);
     if (result.waiting_cancelled) return;
+    try{if(localStorage.getItem("xiaobai:entry-draft")===item.text)localStorage.removeItem("xiaobai:entry-draft");}catch{}
     const key = "xiaobai:pending:" + tab.id;
     if (JSON.parse(localStorage.getItem(key) || "null")?.requestId === item.requestId) localStorage.removeItem(key);
     if (!item.acknowledged) {
@@ -3099,33 +3241,25 @@ async function handleSelectedFiles(fileList) {
   }
 }
 
+async function loadCatalogPage(page=1) {
+  const request=S.catalogRequest=Symbol();
+  try {
+    const data=await BackendAdapter.listCatalog(page,S.catalogQuery,S.catalogFilter);
+    if(S.catalogRequest!==request)return;
+    const items=data.results || data.items || [];
+    S.catalogCharacters=items.filter(x=>x.entity_type==='character');
+    S.catalogBlueprints=items.filter(x=>x.entity_type==='blueprint');
+    S.catalogPaging={...data,page:data.page || page};S.catalogLoaded=true;
+    if(S.modal?.type==='catalog')renderLayer();
+  } catch(error){showToast(error.message);}
+}
+
 async function openCatalogSheet() {
-  S.modal = { type: "catalog" };
-  renderLayer();
-  if (!S.catalogLoaded) {
-    if (S.mode === "live") {
-      try {
-        const data = await BackendAdapter.listCatalog();
-        const items = data.results || [];
-        S.catalogCharacters = items.filter((x) => x.entity_type === "character");
-        S.catalogBlueprints = items.filter((x) => x.entity_type === "blueprint");
-        S.catalogLoaded = true;
-      } catch {
-        showToast("素材库暂时无法读取");
-        return;
-      }
-    } else {
-      S.catalogCharacters = MOCK_CATALOG_ITEMS.filter((x) => x.entity_type === "character").map((x, i) => ({
-        ...x,
-        preview_local: [HOME_ART.gold, HOME_ART.rail, HOME_ART.sky, HOME_ART.forest][i % 4],
-      }));
-      S.catalogBlueprints = MOCK_CATALOG_ITEMS.filter((x) => x.entity_type === "blueprint").map((x, i) => ({
-        ...x,
-        preview_local: [HOME_ART.skill1, HOME_ART.skill2, HOME_ART.skill3][i % 3],
-      }));
-      S.catalogLoaded = true;
-    }
-    if (S.modal?.type === "catalog") renderLayer();
+  S.modal={type:'catalog'};renderLayer();
+  if(S.mode==='live')await loadCatalogPage();
+  else {
+    S.catalogCharacters=MOCK_CATALOG_ITEMS.filter(x=>x.entity_type==='character');
+    S.catalogBlueprints=MOCK_CATALOG_ITEMS.filter(x=>x.entity_type==='blueprint');S.catalogLoaded=true;renderLayer();
   }
 }
 
@@ -3223,6 +3357,9 @@ async function performAction(a, v = "") {
       if (item) await deliverMessage(tab, item);
       return;
     }
+    case "historyOlder": await browseHistory("older");return;
+    case "historyNewer": await browseHistory("newer");return;
+    case "historyLatest": await browseHistory("latest");return;
     case "closeLayer":
       S.modal = null;
       renderLayer();
@@ -3291,9 +3428,18 @@ async function performAction(a, v = "") {
       return;
 
     case "openProjects":
-      S.modal = { type: "projects" };
-      renderLayer();
+      S.modal = { type: "projects" };renderLayer();
+      await Promise.all([loadConversationPage(S.conversationPaging?.page || 1),loadRuns()]);
+      if (S.modal?.type==='projects') renderLayer();
       return;
+    case "conversationListPage": await loadConversationPage(Number(v));return;
+    case "runListPage": await loadRuns(null,Number(v));renderLayer();return;
+    case "presetListPage": await loadPresetPage(Number(v));return;
+    case "fileListPage": {
+      const panel=S.modal;if(panel?.type!=='conversationFiles')return;
+      try {const files=await BackendAdapter.listFiles(panel.cid,Number(v));if(S.modal===panel){panel.files=files;panel.error=null;renderLayer();}}
+      catch(error){showToast(error.message);}return;
+    }
 
     case "togglePlan": {
       const targetTab = S.tabs.find((t) => t.id === v) || tab;
@@ -3777,9 +3923,10 @@ case "newChat": {
       renderComposer();
       return;
 
+    case "catalogListPage": await loadCatalogPage(Number(v));return;
     case "setCatFilter":
       S.catalogFilter = v;
-      renderLayer();
+      if(S.mode==='live')await loadCatalogPage();else renderLayer();
       return;
 
     case "useCatalogItem": {
@@ -3916,6 +4063,7 @@ function bindEvents() {
     openingStatus.textContent = "正在新建会话…";
     try {
       await studioReady;
+      if(!S.bootstrapReady){openingStatus.textContent="正在等待进入，输入内容会保留，请稍后再发送";return;}
       const tab = await createLiveTab();
       if (openingQuery.value.trim() === q) openingQuery.value = "";
       openingStatus.textContent = "";
@@ -4050,6 +4198,7 @@ function bindEvents() {
       }
     } else if (e.target.id === "cat-search-input") {
       S.catalogQuery = e.target.value || "";
+      if(S.mode==='live'){clearTimeout(S.catalogSearchTimer);S.catalogSearchTimer=setTimeout(()=>loadCatalogPage(),250);return;}
       const pos = e.target.selectionStart;
       renderLayer();
       const next = $("#cat-search-input");
@@ -4147,19 +4296,99 @@ function bindEvents() {
   }, 1000);
 }
 
+function ensureEntryWait() {
+  let page=$('#entry-wait');if(page)return page;
+  page=document.createElement('section');page.id='entry-wait';page.className='entry-wait';page.hidden=true;page.setAttribute('role','dialog');page.setAttribute('aria-modal','true');page.setAttribute('aria-labelledby','entry-wait-title');
+  page.innerHTML=`<div class="entry-wait__shell">
+    <header class="entry-wait__header"><div class="entry-wait__brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="20" rx="5"/><path d="M3 13h26M10 7v6m12-6v6M11 20h10"/><path d="m7 3 4 4m8-4 4 4"/></svg><span>小白 · 视频工作室</span></div><span class="entry-wait__tag"><i></i>让每一个想法，都有好开场</span></header>
+    <main class="entry-wait__main"><div class="entry-wait__copy"><p class="entry-wait__eyebrow">给灵感一点点时间</p>
+      <h1 id="entry-wait-title" tabindex="-1">工作室有点热闹，<br><span>灵感先坐一会儿。</span></h1>
+      <p class="entry-wait__intro">现在来创作的伙伴有点多。我们会自动帮你重试，你也可以先把想拍的故事记下来。</p>
+      <div class="entry-wait__status" role="status"><span class="entry-wait__bars" aria-hidden="true"><i></i><i></i><i></i></span><span id="entry-wait-countdown" aria-live="off">正在等待进入…</span></div>
+      <div class="entry-wait__buttons"><button id="entry-wait-write" class="entry-wait__primary" type="button">先记下我的灵感 ↗</button><button id="entry-wait-retry" class="entry-wait__retry" type="button">重新试试</button></div>
+      <div class="entry-wait__note" id="entry-wait-note" hidden><label for="entry-wait-draft">灵感便签</label><textarea id="entry-wait-draft" maxlength="24000" rows="3" placeholder="想拍什么？先记下来，进入后接着创作…"></textarea><small id="entry-wait-saved">写在这里的想法会保存在当前浏览器</small></div>
+    </div>
+    <div class="entry-wait__visual" aria-hidden="true"><svg viewBox="0 0 440 385" fill="none">
+      <defs><linearGradient id="entry-beam" x1="124" y1="255" x2="390" y2="138" gradientUnits="userSpaceOnUse"><stop stop-color="#c5e7d0" stop-opacity=".03"/><stop offset="1" stop-color="#c5e7d0" stop-opacity=".12"/></linearGradient><linearGradient id="entry-metal" x1="38" y1="185" x2="152" y2="294" gradientUnits="userSpaceOnUse"><stop stop-color="#414a40"/><stop offset="1" stop-color="#202720"/></linearGradient><linearGradient id="entry-frame-one" x1="245" y1="82" x2="370" y2="187" gradientUnits="userSpaceOnUse"><stop stop-color="#7d8068"/><stop offset="1" stop-color="#293b31"/></linearGradient><linearGradient id="entry-frame-two" x1="243" y1="151" x2="384" y2="257" gradientUnits="userSpaceOnUse"><stop stop-color="#59746b"/><stop offset="1" stop-color="#243f3e"/></linearGradient><linearGradient id="entry-frame-three" x1="236" y1="223" x2="364" y2="310" gradientUnits="userSpaceOnUse"><stop stop-color="#7b7777"/><stop offset="1" stop-color="#3d4049"/></linearGradient></defs>
+      <ellipse cx="213" cy="327" rx="150" ry="15" fill="#000" opacity=".13"/><path d="M39 327h358" stroke="#768575" stroke-opacity=".16"/>
+      <path class="entry-wait__beam" d="m125 252 265-181v244L125 267Z" fill="url(#entry-beam)"/>
+      <path d="M110 290v36m-25 0h52" stroke="#788773" stroke-width="5" stroke-linecap="round"/>
+      <rect x="48" y="226" width="105" height="64" rx="12" fill="url(#entry-metal)" stroke="#717f69" stroke-opacity=".45"/>
+      <path d="m153 246 18-8v37l-18-7" fill="#58624f" stroke="#839079" stroke-opacity=".45"/>
+      <rect x="60" y="239" width="58" height="3" rx="1.5" fill="#88967d" opacity=".5"/><path d="M61 251h31m-31 8h25m-25 8h31" stroke="#71806a" stroke-width="2" stroke-linecap="round" opacity=".5"/>
+      <circle cx="134" cy="276" r="3" fill="#c9e3bc"/>
+      <g class="entry-wait__reel"><circle cx="85" cy="193" r="35" fill="#293128" stroke="#85917a" stroke-opacity=".6"/><circle cx="85" cy="193" r="7" fill="#b3c0a3"/><circle cx="85" cy="173" r="8" fill="#171c17"/><circle cx="103" cy="202" r="8" fill="#171c17"/><circle cx="68" cy="203" r="8" fill="#171c17"/><circle cx="85" cy="193" r="29" stroke="#94a484" stroke-opacity=".15"/></g>
+      <g class="entry-wait__reel" style="animation-direction:reverse"><circle cx="143" cy="210" r="24" fill="#293128" stroke="#85917a" stroke-opacity=".5"/><circle cx="143" cy="210" r="4" fill="#a0b18e"/><circle cx="143" cy="196" r="5" fill="#171c17"/><circle cx="155" cy="217" r="5" fill="#171c17"/><circle cx="131" cy="217" r="5" fill="#171c17"/></g>
+      <g transform="rotate(-9 307 132)"><g class="entry-wait__film-one"><rect x="227" y="67" width="164" height="112" rx="10" fill="#292d27" stroke="#9da88b" stroke-opacity=".35"/><rect x="237" y="77" width="144" height="82" rx="5" fill="url(#entry-frame-one)"/><circle cx="341" cy="97" r="12" fill="#d7c69b" opacity=".6"/><path d="m237 150 36-34 27 22 31-30 50 42v9H237Z" fill="#192c26" opacity=".65"/><path d="M239 168h24m5 0h9m73 0h27" stroke="#b7bfa5" stroke-opacity=".5" stroke-linecap="round"/></g></g>
+      <g transform="rotate(4 305 204)"><g class="entry-wait__film-two"><rect x="217" y="143" width="174" height="115" rx="10" fill="#29312c" stroke="#a5c6ad" stroke-opacity=".45"/><rect x="227" y="153" width="154" height="85" rx="5" fill="url(#entry-frame-two)"/><path d="m227 218 26-43 30 52 29-34 22 32 31-49 16 62H227Z" fill="#1d3830"/><path d="m241 226 46-8 46 8 48-10v22H227Z" fill="#6d9680" opacity=".25"/><path d="M229 247h24m6 0h9m79 0h28" stroke="#c0d8bd" stroke-opacity=".6" stroke-linecap="round"/></g></g>
+      <g transform="rotate(10 310 281)"><g class="entry-wait__film-three"><rect x="237" y="223" width="152" height="105" rx="10" fill="#2c2f30" stroke="#b3b0ba" stroke-opacity=".35"/><rect x="247" y="233" width="132" height="75" rx="5" fill="url(#entry-frame-three)"/><path d="M247 281h132v27H247Z" fill="#333940"/><path d="M264 274h4m5 0h4m29 0h4m5 0h4m26 0h4" stroke="#c2bcaf" stroke-width="3" stroke-linecap="round" opacity=".55"/><path d="M249 317h22m6 0h8m69 0h20" stroke="#c0bfc5" stroke-opacity=".5" stroke-linecap="round"/></g></g>
+      <path d="m211 66 2-7 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z" fill="#b9c4ad" opacity=".65"/><circle cx="405" cy="207" r="2" fill="#899c87"/><circle cx="197" cy="298" r="2" fill="#899c87" opacity=".5"/>
+    </svg><p class="entry-wait__visual-caption">每一个好故事，都从一点灵感开始</p></div></main>
+    <footer class="entry-wait__footer"><span>不用反复刷新，我们会自动尝试带你进入。</span><span>灵感在这里，好故事也会在这里。</span></footer>
+  </div>`;
+  document.body.append(page);
+  const draft=$('#entry-wait-draft'),home=$('#homepage textarea');
+  try{draft.value=home?.value || localStorage.getItem('xiaobai:entry-draft') || '';}catch{draft.value=home?.value || '';}
+  const save=()=>{if(home)home.value=draft.value;try{localStorage.setItem('xiaobai:entry-draft',draft.value);$('#entry-wait-saved').textContent='已为你保存在当前浏览器';}catch{$('#entry-wait-saved').textContent='暂时无法保存，请保留这个页面或先复制你的想法';}};
+  draft.addEventListener('input',save);
+  $('#entry-wait-write').onclick=()=>{$('#entry-wait-note').hidden=false;draft.focus();};
+  $('#entry-wait-retry').onclick=()=>{if(Date.now()<(S.bootstrapManualAt || 0))return;clearTimeout(S.bootstrapRetryTimer);void init();};
+  return page;
+}
+
+function showEntryWait() {
+  const page=ensureEntryWait(),first=page.hidden;
+  clearTimeout(S.entryWaitHideTimer);page.hidden=false;page.classList.remove('entry-wait--leaving');
+  const home=$('#homepage');if(home)home.inert=true;
+  if($('#studio')?.open)$('#studio').close();
+  if(first)$('#entry-wait-title').focus({preventScroll:true});
+  const update=()=>{
+    const remaining=Math.max(0,Math.ceil(((S.bootstrapRetryAt || Date.now())-Date.now())/1000));
+    $('#entry-wait-countdown').textContent=S.bootstrapChecking?'正在为你打开工作室…':navigator.onLine===false?'联网后，我们会继续为你尝试':remaining?remaining+' 秒后自动再试':'正在准备下一次尝试…';
+    $('#entry-wait-retry').disabled=S.bootstrapChecking || Date.now()<(S.bootstrapManualAt || 0);
+  };
+  update();clearInterval(S.entryWaitTimer);S.entryWaitTimer=setInterval(update,1000);
+}
+
+function hideEntryWait() {
+  const page=$('#entry-wait');clearInterval(S.entryWaitTimer);
+  const home=$('#homepage');if(home)home.inert=false;
+  let draft=$('#entry-wait-draft')?.value;
+  if(draft===undefined){try{draft=localStorage.getItem('xiaobai:entry-draft') || '';}catch{draft='';}}
+  const field=$('#homepage textarea');if(field&&draft&&!field.value)field.value=draft;
+  if(draft && !S.inputText.trim()) {
+    S.inputText=draft;if(activeTab())activeTab().inputText=draft;
+    try{if(activeTab())localStorage.setItem('xiaobai:draft:'+activeTab().id,draft);}catch{}
+    renderComposer();
+  }
+  if(!page||page.hidden)return;
+  page.classList.add('entry-wait--leaving');S.entryWaitHideTimer=setTimeout(()=>{page.hidden=true;},240);
+}
+
 /* ─── Bootstrap ──────────────────────────────────────────────────────────── */
 async function init() {
+  clearTimeout(S.bootstrapRetryTimer);S.bootstrapChecking=true;
+  if($('#entry-wait')&&!$('#entry-wait').hidden)showEntryWait();
+  if(!S.uiBound){S.uiBound=true;
   const libraryLink=document.createElement('a');libraryLink.href='./library.html';libraryLink.className='header-model-btn';libraryLink.textContent='素材馆';document.querySelector('.studio-header-actions')?.prepend(libraryLink);
   harvestHomepageArt();
   bindEvents();
+  }
   try {
-    const [rows, limits] = await Promise.all([BackendAdapter.listConversations(), BackendAdapter.limits()]);
+    const limits=S.bootstrapLimits || await BackendAdapter.limits();
+    S.bootstrapLimits=limits;Object.assign(S.browser,limits.browser || {});
+    const collection=await BackendAdapter.listConversations();
+    const rows=[...collection.items];S.conversationPaging=collection;S.conversationCursors={1:'',...(collection.next_cursor?{2:collection.next_cursor}:{})};S.conversationPageIds=rows.map(row=>row.id);
     S.maxInputFiles = limits.max_input_files;
     Object.assign(S.browser, limits.browser || {});
     S.sandboxHarnesses = limits.sandbox_harnesses || [];
     S.sandboxHarness = S.sandboxHarnesses[0]?.id || null;
     S.directUpload = limits.direct_upload === true;
     const requested = new URLSearchParams(location.search).get("conversation");
+    if (requested && !rows.some(row=>row.id===requested)) {
+      try {const row=await BackendAdapter.json('conversations/'+encodeURIComponent(requested));if(row?.id)rows.push(row);}
+      catch(error){showToast(error.message);}
+    }
     S.tabs = rows.map(row => createTab({id: row.id, title: row.title, runId: row.active_run_id,
                                        historyPending: true, readyDot: Number(row.media_seq) > 0}));
     for (const tab of S.tabs) {
@@ -4174,16 +4403,26 @@ async function init() {
       S.tabs.find(tab => tab.id === requested)?.id || S.tabs[0].id);
     else await createLiveTab();
     openStudioDialog();
-    BackendAdapter.listPresets().then(list => {
-      if (Array.isArray(list) && list.length) S.presets = list;
-    }).catch(() => {});
+    S.bootstrapReady=true;S.bootstrapFailures=0;S.bootstrapChecking=false;hideEntryWait();
+    const waiting=$(".opening-status");if(waiting)waiting.textContent="";
+    void loadPresetPage();
     const refresh = async () => {
       await refreshConversationActivity();
       window.setTimeout(refresh, S.browser.activity_poll_ms * (1 + Math.random()));
     };
-    window.setTimeout(refresh, S.browser.activity_poll_ms * (1 + Math.random()));
+    if(!S.listRefreshStarted){S.listRefreshStarted=true;window.setTimeout(refresh, S.browser.activity_poll_ms * (1 + Math.random()));}
   } catch (error) {
-    showToast(error.message);
+    S.bootstrapReady=false;S.bootstrapChecking=false;
+    const transient=[429,503].includes(error.status)||!error.status;
+    if(transient) {
+      S.bootstrapFailures=Math.min(10,(S.bootstrapFailures || 0)+1);
+      const base=S.browser.bootstrap_retry_ms || 30000,maximum=S.browser.bootstrap_retry_max_ms || 120000;
+      const delay=Math.max((error.retryAfter || 0)*1000,Math.min(maximum,base*2**(S.bootstrapFailures-1)));
+      const waiting=$('.opening-status');if(waiting)waiting.textContent='访问较多或连接暂不可用，正在等待进入。输入内容会保留。';
+      const schedule=()=>{const wait=delay*(1+Math.random());S.bootstrapRetryAt=Date.now()+wait;S.bootstrapRetryTimer=setTimeout(retry,wait);};
+      const retry=()=>{if(document.hidden||navigator.onLine===false){schedule();return;}void init();};
+      S.bootstrapManualAt=Date.now()+Math.max(5,error.retryAfter || 30)*1000;schedule();showEntryWait();
+    } else showToast(error.message);
   }
 }
 

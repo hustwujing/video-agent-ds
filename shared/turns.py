@@ -72,16 +72,17 @@ def claim():
     from .runtime_config import allocation
     if allocation("CLUSTER_DIRECTOR_CONCURRENCY", "DSH_WORKER_COUNT") == 0:
         return None
+    expired_sql = "(t.status='queued' AND t.source IN ('user','studio','copy','approval') AND t.created_at<NOW(6)-INTERVAL %s SECOND)"
     with tx() as cur:
         cur.execute(
             "SELECT c.* FROM conversations c LEFT JOIN owner_dispatch fair ON fair.owner_id=c.owner_id "
             "JOIN turns t ON t.sequence_id=("
             "SELECT MIN(sequence_id) FROM turns WHERE conversation_id=c.id AND status IN ('queued','running')) "
-            "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) "
-            "AND (SELECT COUNT(*) FROM conversations busy WHERE busy.owner_id=c.owner_id "
-            "AND busy.id<>c.id AND busy.lease_until>NOW(6))<%s "
-            "ORDER BY COALESCE(fair.last_started,'1970-01-01'),t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
-            ,(value('DIRECTOR_OWNER_CONCURRENCY'),)
+            "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) AND t.status IN ('queued','running') "
+            "AND ((SELECT COUNT(*) FROM conversations busy WHERE busy.owner_id=c.owner_id "
+            "AND busy.id<>c.id AND busy.lease_until>NOW(6))<%s OR " + expired_sql + ") "
+            "ORDER BY " + expired_sql + " DESC,COALESCE(fair.last_started,'1970-01-01'),t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
+            ,(value('DIRECTOR_OWNER_CONCURRENCY'),value('QUEUE_MAX_WAIT_SECONDS'),value('QUEUE_MAX_WAIT_SECONDS'))
         )
         row = cur.fetchone()
         if not row:
@@ -90,18 +91,20 @@ def claim():
         cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
         cur.execute("SELECT COUNT(*) AS n FROM conversations WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
-        if cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY'):
-            return None
+        owner_busy = cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY')
         cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND status IN ('queued','running') "
                     "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
         turn = cur.fetchone()
         cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s",
                     (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
         expired = cur.fetchone()["expired"]
-        if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy"} and expired:
+        if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval"} and expired:
             cur.execute("UPDATE turns SET status='failed' WHERE id=%s", (turn["id"],))
-            event(cur, cid, "turn.failed", {"text": "任务排队超时，请重新提交"}, turn["id"])
+            failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
+            event(cur, cid, "turn.failed", {"text": failure.message,"error":failure.public(turn['id'])}, turn["id"])
             wake_next(cur, cid)
+            return None
+        if owner_busy:
             return None
         if turn["status"] == "running":
             state = "cancelled" if turn["cancel_requested"] else "interrupted"

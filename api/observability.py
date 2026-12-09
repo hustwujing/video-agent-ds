@@ -7,12 +7,15 @@ from uuid import uuid4
 from starlette.responses import JSONResponse
 from pymysql.err import OperationalError
 from shared import telemetry as obs
-from shared.errors import Failure, from_exception
+from shared.errors import Failure, from_exception, exception_site
+from shared.runtime_config import value
 
 
 class TraceMiddleware:
     def __init__(self, app):
         self.app = app
+        self.rejected = {}
+        self.rejected_at = perf_counter()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -64,8 +67,6 @@ class TraceMiddleware:
             await send(message)
 
         with obs.bind(trace_id=trace, request_id=request):
-            if api:
-                obs.event("http.server.start", method=method, boundary="api")
             try:
                 await self.app(scope, receive_body, send_body)
             except Exception as error:
@@ -75,18 +76,18 @@ class TraceMiddleware:
                 else:
                     failure = from_exception(error, "internal")
                 obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__,
-                          error_code=failure.code, error_phase=failure.phase)
+                          error_code=failure.code, error_phase=failure.phase, error_site=exception_site(error))
                 obs.capture("http.server.error", "output", {"error": str(error)})
                 if response_started:
                     raise
-                status = {"database_unavailable": 503, "bos_unconfigured": 503, "uploaded_object_mismatch": 422,
+                status = {"state_service_unavailable": 503, "database_busy": 503, "storage_capacity": 503, "database_unavailable": 503, "bos_unconfigured": 503, "uploaded_object_mismatch": 422,
                           "stored_file_missing": 404, "storage_access_denied": 503, "storage_read_failed": 503,
                           "storage_write_failed": 503, "stored_file_corrupt": 502,
                           "invalid_transfer_url": 400, "transfer_address_denied": 400,
                           "transfer_too_large": 413, "transfer_timeout": 504}.get(
                               failure.code, 502 if failure.phase == "file_transfer" else 500)
                 await JSONResponse({"detail": failure.message, "error": failure.public()},
-                                   status_code=status)(scope, receive, send_body)
+                                   status_code=status, headers={"Retry-After": str(value("QUEUE_RETRY_SECONDS"))} if status==503 else None)(scope, receive, send_body)
             finally:
                 if api:
                     capture_request()
@@ -94,5 +95,12 @@ class TraceMiddleware:
                     if outbound is not None:
                         obs.capture("http.server", "output", outbound.sample(response_type),
                                     fields={"status": status, "route": route})
-                    obs.event("http.server.end", method=method, route=route, status=status,
-                              duration_ms=round((perf_counter() - clock) * 1000))
+                    if scope.get('xiaobai_admitted'):
+                        obs.event("http.server.end", method=method, route=route, status=status,
+                                  duration_ms=round((perf_counter() - clock) * 1000))
+                    else:
+                        self.rejected[status] = self.rejected.get(status,0)+1
+                        if perf_counter()-self.rejected_at >= value('API_REJECTION_LOG_SECONDS'):
+                            obs.event('http.admission.rejected',status_counts=dict(self.rejected),
+                                      window_seconds=round(perf_counter()-self.rejected_at,3))
+                            self.rejected.clear();self.rejected_at=perf_counter()

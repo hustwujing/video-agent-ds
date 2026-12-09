@@ -1,0 +1,61 @@
+"""Bounded event windows with enough context to render a recent conversation."""
+from fastapi import HTTPException
+from shared import db
+from shared.runtime_config import value
+
+
+SELECT = ("SELECT e.seq,e.kind,e.payload,e.turn_id,t.status AS turn_status,a.status AS approval_status "
+          "FROM conversation_events e LEFT JOIN turns t ON t.id=e.turn_id "
+          "LEFT JOIN approvals a ON a.id=JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.id')) ")
+
+
+def decode(row):
+    payload=db.decode(row['payload'])
+    return {k:row[k] for k in ('seq','kind','turn_id')}|{'payload':{**payload,'_turn_status':row['turn_status'],'_approval_status':row['approval_status']}}
+
+
+def window(cid,uid,*,after=0,before=0,tail=False):
+    if after<0 or before<0 or (before and after):raise HTTPException(422,'消息分页游标无效')
+    size=value('EVENT_BATCH_SIZE');context=[];state=None
+    with db.tx() as cur:
+        cur.execute('SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s FOR UPDATE',(cid,uid));conversation=cur.fetchone()
+        if not conversation:raise HTTPException(404,'对话不存在')
+        cursor=conversation['next_seq']-1
+        condition='e.conversation_id=%s AND e.seq<=%s';args=[cid,cursor]
+        descending=tail or bool(before)
+        if before:condition+=' AND e.seq<%s';args.append(before)
+        elif not tail:condition+=' AND e.seq>%s';args.append(after)
+        cur.execute(SELECT+'WHERE '+condition+' ORDER BY e.seq '+('DESC' if descending else 'ASC')+' LIMIT %s',(*args,size+1))
+        fetched=cur.fetchall();more=len(fetched)>size;rows=fetched[:size]
+        if descending:rows.reverse()
+        ids={row['turn_id'] for row in rows if row['turn_id']}
+        if tail:
+            # Control state is bounded by admitted account work, independently of
+            # event history. There is no full-history replay on initial loading.
+            cap=value('QUEUE_OWNER_LIMIT')+3
+            cur.execute("SELECT id,status FROM turns WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",(cid,cap))
+            active_turns=cur.fetchall();ids.update(row['id'] for row in active_turns)
+            cur.execute("SELECT id,status FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
+            state={'turns':active_turns,'jobs':jobs,'approvals':approvals}
+            for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
+                if values:
+                    marks=','.join(['%s']*len(values))
+                    cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind=%s AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.{field}')) IN ({marks}) ORDER BY e.seq DESC LIMIT %s",(cid,kind,*values,cap))
+                    context.extend(cur.fetchall())
+        if tail and jobs:
+            for job in jobs:
+                cur.execute(SELECT+"WHERE e.conversation_id=%s AND e.kind='job.progress' AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.job_id'))=%s ORDER BY e.seq DESC LIMIT 1",(cid,job['id']))
+                context.extend(cur.fetchall())
+        if ids:
+            marks=','.join(['%s']*len(ids))
+            cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind IN ('turn.queued','turn.started') AND e.turn_id IN ({marks}) ORDER BY e.seq LIMIT %s",(cid,*ids,2*(size+value('QUEUE_OWNER_LIMIT')+3)))
+            context.extend(cur.fetchall())
+    first=rows[0]['seq'] if rows else before or cursor+1
+    last=rows[-1]['seq'] if rows else after
+    row_ids={row['seq'] for row in rows}
+    return {'events':[decode(row) for row in rows],
+            'context':[decode(row) for row in sorted({row['seq']:row for row in context if row['seq'] not in row_ids}.values(),key=lambda row:row['seq'])],
+            'first_seq':first,'last_seq':last,'cursor':cursor,
+            'more_before':(more if descending else first>1),'more':(last<cursor),
+            **({'state':state} if state is not None else {})}

@@ -18,13 +18,10 @@ def publish(conversations):
     if url and conversations:
         try:
             from .live_state import key
-            with writer(url).pipeline(transaction=True) as pipe:
-                for cid in conversations:
-                    pipe.incr(key('version', cid))
-                    pipe.expire(key('version', cid), 86400)
-                    pipe.delete(key('state', cid))
-                    pipe.publish(channel(), cid)
-                pipe.execute()
+            for cid in conversations:
+                writer(url).eval("redis.call('INCR',KEYS[1]); redis.call('EXPIRE',KEYS[1],ARGV[1]); "
+                                 "redis.call('DEL',KEYS[2]); redis.call('PUBLISH',ARGV[2],ARGV[3]); return 1",2,
+                                 key('version',cid),key('state',cid),86400,channel(),cid)
         except (RedisError, ValueError) as error:
             warning("event_publish_failed", error)
 

@@ -20,6 +20,7 @@ from .library_paths import cache_root,cache_base,revision
 from .objects import digest
 from .runtime_config import value
 from .settings import ROOT
+from .storage_budget import require_space, tree_bytes
 
 
 def build_index(root):
@@ -33,7 +34,10 @@ def build_index(root):
 def validate_tree(root):
     # Data only: never import or execute code from uploaded packages.
     for folder in ('blueprints','characters'): (root/folder).mkdir(exist_ok=True)
-    for path in root.rglob('*.json'):
+    json_files=list(root.rglob('*.json'))
+    if sum(path.stat().st_size for path in json_files)>value('LIBRARY_JSON_TOTAL_BYTES'):
+        raise materials.MaterialError('完整素材库内 JSON 文件总量超过配置上限，保留当前版本')
+    for path in json_files:
         if path.stat().st_size>value('LIBRARY_METADATA_BYTES') and path.name!='catalog_index.json':
             raise materials.MaterialError('JSON 文件超过大小上限：'+path.name)
         json.loads(path.read_text())
@@ -83,6 +87,15 @@ def materialize(version,rows, *, destination=None):
     if sum(row['size_bytes'] for row in rows)>value('LIBRARY_MAX_RELEASE_BYTES'):
         raise materials.MaterialError('完整素材库超过本机同步大小上限')
     releases=destination.parent;releases.mkdir(parents=True,exist_ok=True)
+    if len(rows)>value('LIBRARY_MAX_ITEMS') or len(json.dumps(rows,ensure_ascii=False).encode())>value('LIBRARY_CATALOG_MAX_BYTES'):
+        raise materials.MaterialError('素材库索引超过配置容量，保留当前版本')
+    # Conservative peak: old immutable trees + complete new tree + one ZIP.
+    needed=sum(row['size_bytes'] for row in rows)+max((row['package_ref'].get('size',0) for row in rows),default=0)
+    if tree_bytes(cache_root())+needed>value('LIBRARY_CACHE_MAX_BYTES'):
+        raise materials.MaterialError('本进程素材缓存空间达到上限；保留当前版本及任务引用的旧版本，请等待旧任务完成或联系管理员调整容量')
+    if tree_bytes(cache_base())+needed>value('LIBRARY_TOTAL_CACHE_MAX_BYTES'):
+        raise materials.MaterialError('本机素材缓存总量达到上限（包含仍被任务引用的旧进程缓存），本轮不构建新副本；请等待旧任务完成或联系管理员调整容量')
+    require_space(releases,needed)
     with tempfile.TemporaryDirectory(prefix='.staging-',dir=releases) as temporary:
         stage=Path(temporary)/'library';stage.mkdir()
         current=(cache_root()/'current').resolve()
@@ -173,6 +186,7 @@ def sync_once():
         link_path=cache_root()/'current'
         if (link_path/'.release.json').is_file() and revision(link_path)==version:
             return {'revision':version,'removed':cleanup(version)}
+        if (link_path/'.release.json').is_file():cleanup(revision(link_path))
         version,rows=materials.snapshot(version)
         destination=materialize(version,rows)
         link=cache_root()/('.current-'+uuid.uuid4().hex)

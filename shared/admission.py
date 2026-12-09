@@ -16,7 +16,7 @@ def check(cur, category, owner):
                 ("queue:" + category,))
     cur.execute("SELECT resource FROM media_admission WHERE resource=%s FOR UPDATE", ("queue:" + category,))
     table = "turns" if category == "dialogue" else "media_jobs"
-    condition = ("j.source IN ('user','studio','copy')" if category == "dialogue" else
+    condition = ("j.source IN ('user','studio','copy','approval')" if category == "dialogue" else
                  "j.kind='run_generation'" if category == "generation" else "j.kind<>'run_generation'")
     cur.execute(f"SELECT COUNT(*) AS total,COALESCE(SUM(c.owner_id=%s),0) AS personal,"
                 "MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) AS oldest "

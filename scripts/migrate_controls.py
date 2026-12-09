@@ -14,6 +14,12 @@ COLUMNS = {
 }
 
 with connect(autocommit=True) as db, db.cursor() as cur:
+    cur.execute("""CREATE TABLE IF NOT EXISTS sse_connections (
+        token CHAR(32) PRIMARY KEY,namespace VARCHAR(160) NOT NULL,
+        owner_id CHAR(32) NOT NULL,conversation_id CHAR(32) NOT NULL,expires_at DATETIME(6) NOT NULL,
+        KEY ix_sse_expiry(expires_at),KEY ix_sse_scope(namespace,expires_at),
+        KEY ix_sse_owner(namespace,owner_id,expires_at),KEY ix_sse_conversation(namespace,conversation_id,expires_at)
+    ) ENGINE=InnoDB""")
     cur.execute("""CREATE TABLE IF NOT EXISTS asset_uploads (
         id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL,
         name VARCHAR(180) NOT NULL, media_type VARCHAR(96) NOT NULL, object_ref JSON NOT NULL,
@@ -42,3 +48,17 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         for column, spec in additions.items():
             if column not in names:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
+
+    # Active-set lookups must not walk every historical turn/provider attempt.
+    for table,name,columns in (
+        ('conversation_events','ix_event_turn_kind','conversation_id,turn_id,kind'),
+        ('conversation_events','ix_event_kind','conversation_id,kind,seq'),
+        ('turns','ix_turn_active','conversation_id,status,sequence_id'),
+        ('conversations','ix_conversation_owner_lease','owner_id,lease_until'),
+        ('provider_attempts','ix_provider_state','state'),
+        ('provider_attempts','ix_provider_created','created_at'),
+        ('media_jobs','ix_media_cleanup','phase,kind'),
+    ):
+        cur.execute('SHOW INDEX FROM '+table+' WHERE Key_name=%s',(name,))
+        if not cur.fetchone():
+            cur.execute('ALTER TABLE '+table+' ADD INDEX '+name+' ('+columns+'), ALGORITHM=INPLACE, LOCK=NONE')

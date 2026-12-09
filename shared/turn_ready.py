@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from time import monotonic, sleep
 
-from redis import Redis
+from redis import Redis,RedisCluster
 from redis.exceptions import RedisError
 
 from . import telemetry as obs
@@ -22,7 +22,8 @@ def warning(operation, error):
 
 
 def client(url, timeout):
-    return Redis.from_url(url, decode_responses=True, socket_timeout=timeout,
+    factory=RedisCluster if value("REDIS_CLUSTER_MODE") else Redis
+    return factory.from_url(url, decode_responses=True, socket_timeout=timeout,
                           socket_connect_timeout=value("REDIS_WAKE_IO_SECONDS"), retry_on_timeout=False)
 
 
@@ -42,11 +43,8 @@ def publish(turn_ids):
     try:
         key = stream_key()
         size = value("REDIS_WAKE_STREAM_MAX")
-        with writer(url).pipeline(transaction=True) as pipe:
-            for turn_id in turn_ids:
-                pipe.xadd(key, {"turn_id": turn_id}, maxlen=size, approximate=True)
-            pipe.expire(key, value("REDIS_WAKE_STREAM_TTL_SECONDS"))
-            pipe.execute()
+        writer(url).eval("for i=3,#ARGV do redis.call('XADD',KEYS[1],'MAXLEN','~',ARGV[1],'*','turn_id',ARGV[i]) end; "
+                         "redis.call('EXPIRE',KEYS[1],ARGV[2]); return 1",1,key,size,value('REDIS_WAKE_STREAM_TTL_SECONDS'),*turn_ids)
     except (RedisError, ValueError) as error:
         warning("publish_failed", error)
 

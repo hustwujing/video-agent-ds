@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   active_run VARCHAR(80), project_id VARCHAR(80),
   next_seq BIGINT NOT NULL DEFAULT 1, lease CHAR(32), lease_until DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  KEY ix_owner_created (owner_id, created_at)
+  KEY ix_owner_created (owner_id, created_at), KEY ix_conversation_owner_lease (owner_id, lease_until)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -20,12 +20,12 @@ CREATE TABLE IF NOT EXISTS turns (
   trace_id CHAR(32), cancel_requested DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
-  KEY ix_turn_queue (status, sequence_id), KEY ix_turn_conversation (conversation_id, sequence_id)
+  KEY ix_turn_queue (status, sequence_id), KEY ix_turn_conversation (conversation_id, sequence_id), KEY ix_turn_active (conversation_id,status,sequence_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS conversation_events (
   conversation_id CHAR(32) NOT NULL, seq BIGINT NOT NULL, turn_id CHAR(32),
-  kind VARCHAR(32) NOT NULL, payload JSON NOT NULL, PRIMARY KEY (conversation_id, seq)
+  kind VARCHAR(32) NOT NULL, payload JSON NOT NULL, PRIMARY KEY (conversation_id, seq), KEY ix_event_turn_kind(conversation_id,turn_id,kind), KEY ix_event_kind(conversation_id,kind,seq)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS approvals (
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   trace_id CHAR(32), cancel_requested DATETIME(6), collection_retries SMALLINT NOT NULL DEFAULT 0,
   created_at DATETIME(6), started_at DATETIME(6), finished_at DATETIME(6),
   UNIQUE KEY uk_media_dedupe (conversation_id, dedupe_key),
-  KEY ix_media_claim (status, next_at), KEY ix_media_conversation (conversation_id, run_id, status)
+  KEY ix_media_claim (status, next_at), KEY ix_media_conversation (conversation_id, run_id, status), KEY ix_media_cleanup (phase,kind)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS assets (
@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
             ON UPDATE CURRENT_TIMESTAMP(6),
         receipt JSON,
         created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-        PRIMARY KEY (job_id, request_key)
+        PRIMARY KEY (job_id, request_key), KEY ix_provider_state (state), KEY ix_provider_created (created_at)
     ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
@@ -113,4 +113,12 @@ INSERT IGNORE INTO media_admission(resource) VALUES ('sandbox');
 
 CREATE TABLE IF NOT EXISTS owner_dispatch (
   owner_id CHAR(32) PRIMARY KEY, last_started DATETIME(6) NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS sse_connections (
+ token CHAR(32) PRIMARY KEY, namespace VARCHAR(160) NOT NULL,
+ owner_id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL,
+ expires_at DATETIME(6) NOT NULL,
+ KEY ix_sse_expiry(expires_at), KEY ix_sse_scope(namespace,expires_at),
+ KEY ix_sse_owner(namespace,owner_id,expires_at), KEY ix_sse_conversation(namespace,conversation_id,expires_at)
 ) ENGINE=InnoDB;

@@ -4,6 +4,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import struct
 import tempfile
 import zipfile
 
@@ -32,6 +33,8 @@ def decode(row):
 
 def safe_name(name):
     path=PurePosixPath(name)
+    if len(name.encode('utf-8'))>value('LIBRARY_PATH_MAX_BYTES'):
+        raise MaterialError('素材包内文件路径过长，请缩短文件名和目录层级后重试')
     if (not path.parts or path.is_absolute() or '..' in path.parts or path.as_posix()!=name
             or '\\' in name or ':' in path.parts[0] or any(ord(c)<32 for c in name)):
         raise MaterialError('素材包包含不安全的文件路径。请使用包内相对路径，不要使用绝对路径、反斜线或 .. 上级目录')
@@ -46,6 +49,16 @@ def identifier(name):
 def unpack(archive,destination):
     total=0;seen=set();files=[]
     try:
+        with open(archive,'rb') as source:
+            source.seek(0,2);length=source.tell()
+            source.seek(max(0,length-65557));tail=source.read(65557)
+        end=tail.rfind(b'PK\x05\x06')
+        if end<0 or len(tail)-end<22:raise MaterialError('ZIP 文件表缺失，请重新压缩上传')
+        _,disk,central_disk,on_disk,entries,directory_bytes,offset,comment=struct.unpack_from('<4s4H2IH',tail,end)
+        if disk or central_disk or on_disk!=entries or entries==65535 or offset==0xffffffff:
+            raise MaterialError('不支持多卷或 ZIP64 素材包，请拆分为较小 ZIP 后上传')
+        if entries>value('LIBRARY_MAX_FILES') or directory_bytes>value('LIBRARY_ZIP_DIRECTORY_BYTES'):
+            raise MaterialError('素材包文件表过大，请减少文件数或缩短文件路径后重新压缩')
         with zipfile.ZipFile(archive) as package:
             if len(package.infolist())>value('LIBRARY_MAX_FILES'):raise MaterialError('素材包文件数量过多')
             for entry in package.infolist():
@@ -71,7 +84,11 @@ def unpack(archive,destination):
 
 
 def describe(folder, *, kind=None,slug=None):
-    for data_file in folder.rglob('*.json'):
+    json_files=list(folder.rglob('*.json'))
+    json_bytes=sum(p.stat().st_size for p in json_files)
+    if json_bytes>value('LIBRARY_ITEM_JSON_BYTES') or (kind=='shared' and json_bytes>value('LIBRARY_METADATA_BYTES')):
+        raise MaterialError('素材包内 JSON 总量超过配置上限，请减少元信息或拆分素材包后重试')
+    for data_file in json_files:
         if data_file.stat().st_size>value('LIBRARY_METADATA_BYTES'):raise MaterialError('JSON 文件超过大小上限')
         json.loads(data_file.read_text())
     if kind=='shared':
@@ -161,6 +178,11 @@ def lock_state(cur):
 
 
 def snapshot_rows(cur):
+    # Reject before fetchall/JSON decoding can multiply metadata memory.
+    cur.execute("SELECT COUNT(*) AS n,COALESCE(SUM(OCTET_LENGTH(metadata)+OCTET_LENGTH(file_index)+OCTET_LENGTH(tags)+OCTET_LENGTH(package_ref)+COALESCE(OCTET_LENGTH(preview_ref),0)+4096),0) AS bytes FROM material_items WHERE deleted_at IS NULL")
+    size=cur.fetchone()
+    if size['n']>value('LIBRARY_MAX_ITEMS') or size['bytes']>value('LIBRARY_CATALOG_MAX_BYTES'):
+        raise MaterialError('素材库元信息超过配置容量，本次更新未发布；请联系管理员调整容量')
     cur.execute('SELECT '+FIELDS+' FROM material_items WHERE deleted_at IS NULL ORDER BY kind,slug')
     return [decode(row) for row in cur.fetchall()]
 
@@ -173,7 +195,9 @@ def record_release(cur,revision):
         refs=metadata.get('member_pack_ids',[])+metadata.get('referenced_character_ids',[])
         for ref in refs:
             if ref not in characters:raise MaterialError('素材引用了不存在的角色：'+ref)
-    cur.execute('INSERT INTO material_releases VALUES(%s,%s,NOW(6))',(revision,db.encode(rows)))
+    serialized=db.encode(rows)
+    if len(serialized.encode())>value('LIBRARY_CATALOG_MAX_BYTES'):raise MaterialError('素材库索引超过元信息大小上限，本次更新未发布')
+    cur.execute('INSERT INTO material_releases VALUES(%s,%s,NOW(6))',(revision,serialized))
     cur.execute('UPDATE material_state SET revision=%s WHERE id=1',(revision,))
 
 
@@ -259,6 +283,8 @@ def snapshot(revision=None):
     with db.tx() as cur:
         if revision is None:
             cur.execute('SELECT revision FROM material_state WHERE id=1');revision=cur.fetchone()['revision']
+        cur.execute('SELECT OCTET_LENGTH(snapshot) AS bytes FROM material_releases WHERE revision=%s',(revision,));size=cur.fetchone()
+        if size and size['bytes']>value('LIBRARY_CATALOG_MAX_BYTES'):raise MaterialError('素材版本元信息超过读取大小上限')
         cur.execute('SELECT snapshot FROM material_releases WHERE revision=%s',(revision,));row=cur.fetchone()
         if not row:raise MaterialError('素材版本尚未发布')
     return revision,db.decode(row['snapshot'])
@@ -272,9 +298,11 @@ def inherit(cur,source_type,source_id,target_type,target_id):
                 (target_type,target_id,source_type,source_id))
 
 
-def active_references(cur):
-    cur.execute("SELECT r.revision,COUNT(*) AS n FROM material_task_refs r LEFT JOIN turns t ON r.ref_type='turn' AND t.id=r.task_id "
+def active_references(cur,*,limit=None,offset=0):
+    sql=("SELECT r.revision,COUNT(*) AS n FROM material_task_refs r LEFT JOIN turns t ON r.ref_type='turn' AND t.id=r.task_id "
                 "LEFT JOIN media_jobs m ON r.ref_type='media' AND m.id=r.task_id "
                 "LEFT JOIN approvals a ON r.ref_type='approval' AND a.id=r.task_id "
-                "WHERE (t.status IN ('queued','running') OR m.status IN ('queued','running') OR a.status IN ('pending','approved')) GROUP BY r.revision")
+                "WHERE (t.status IN ('queued','running') OR m.status IN ('queued','running') OR a.status IN ('pending','approved')) GROUP BY r.revision ORDER BY r.revision DESC")
+    if limit is None:cur.execute(sql)
+    else:cur.execute(sql+' LIMIT %s OFFSET %s',(limit,offset))
     return {row['revision']:row['n'] for row in cur.fetchall()}

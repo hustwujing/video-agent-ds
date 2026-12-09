@@ -7,6 +7,12 @@ import os
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
     "Material library": (
+        ("CLUSTER_LIBRARY_UPLOAD_CONCURRENCY", 2, 0, 1024, "Concurrent material imports across API processes; equal floor shares"),
+        ("LIBRARY_TOTAL_CACHE_MAX_BYTES", 200*1024**3, 1024**2, 10*1024**4, "All process material caches under this local parent, including retained dead processes; preflight budget"),
+        ("LIBRARY_CACHE_MAX_BYTES", 20*1024**3, 1024**2, 1024**4, "Per-process material cache peak bytes including staging; referenced releases are never deleted to fit"),
+        ("LIBRARY_CATALOG_MAX_BYTES", 16*1024**2, 1024, 256*1024**2, "Serialized complete material metadata snapshot limit"),
+        ("LIBRARY_MAX_ITEMS", 2000, 1, 100000, "Active items per complete material snapshot"),
+        ("LIBRARY_PATH_MAX_BYTES", 512, 64, 4096, "UTF-8 bytes per ZIP file path"),
         ("LIBRARY_DEFAULT_ADMIN", 1, 0, 1, "All authenticated users may view full upload records; never bypasses mutation ownership"),
         ("LIBRARY_UPLOAD_STALE_SECONDS", 900, 60, 86400, "Unfinished upload record is shown as interrupted after this many seconds"),
         ("LIBRARY_SYNC_ENABLED", 0, 0, 1, "Use centralized material library; enable after initial import"),
@@ -14,7 +20,10 @@ GROUPS = {
         ("LIBRARY_MAX_PACKAGE_BYTES", 512*1024**2, 1024, 5*1024**3, "Maximum uploaded ZIP bytes"),
         ("LIBRARY_MAX_EXPANDED_BYTES", 2*1024**3, 1024, 20*1024**3, "Maximum uncompressed bytes per material package"),
         ("LIBRARY_MAX_RELEASE_BYTES", 8*1024**3, 1024, 100*1024**3, "Maximum uncompressed bytes per full library revision"),
+        ("LIBRARY_ZIP_DIRECTORY_BYTES", 8*1024**2, 1024, 64*1024**2, "ZIP central directory bytes checked before parsing entries"),
         ("LIBRARY_MAX_FILES", 10000, 1, 100000, "Maximum ZIP entries per package"),
+        ("LIBRARY_ITEM_JSON_BYTES", 8*1024**2, 1024, 64*1024**2, "Total JSON file bytes per material package before parsing"),
+        ("LIBRARY_JSON_TOTAL_BYTES", 32*1024**2, 1024, 256*1024**2, "Total JSON file bytes per complete material tree before catalog building"),
         ("LIBRARY_METADATA_BYTES", 2*1024**2, 1024, 16*1024**2, "Maximum manifest JSON bytes per item"),
         ("LIBRARY_PREVIEW_BYTES", 8*1024**2, 1024, 64*1024**2, "Maximum preview image bytes"),
     ),
@@ -26,11 +35,32 @@ GROUPS = {
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
     ),
     "API and browser": (
+        ("LIST_PAGE_SIZE", 24, 1, 1000, "Default rows per browsable list page"),
+        ("LIST_MAX_PAGE_SIZE", 100, 1, 1000, "Maximum requested rows per browsable list page"),
+        ("LIST_MAX_PAGE", 1000000, 1, 1000000, "Maximum accepted numeric list page"),
+        ("BROWSER_HISTORY_CATCHUP_PAGES", 3, 1, 20, "Maximum sequential catch-up pages before resetting to the recent event window"),
+        ("BROWSER_TAB_CACHE_LIMIT", 3, 1, 20, "Browser conversations retaining loaded history/run data; metadata and pending drafts remain"),
+        ("BROWSER_WAITING_MESSAGE_LIMIT", 3, 1, 20, "Messages simultaneously waiting for submission in one browser page"),
+        ("BROWSER_RUN_CACHE_LIMIT", 4, 1, 20, "Cached run views per browser conversation"),
+        ("BROWSER_HISTORY_MAX_ITEMS", 400, 50, 5000, "Rendered recent conversation history window; older history is fetched on demand"),
+        ("CLUSTER_HTTP_CONNECTION_LIMIT", 256, 1, 100000, "API HTTP transport concurrency across API processes including SSE and keepalive"),
+        ("API_KEEPALIVE_SECONDS", 2, 1, 60, "Idle API HTTP keepalive timeout"),
+        ("API_LISTEN_BACKLOG", 128, 16, 65535, "Kernel pending API TCP accept queue"),
+        ("API_REJECTION_LOG_SECONDS", 5, 1, 300, "Aggregate pre-admission rejected-request counts per status over this interval"),
+        ("CLUSTER_READ_RPS", 100, 1, 100000, "Cluster ordinary read RPS before authentication"),
+        ("CLUSTER_RESOURCE_CONNECTION_LIMIT", 16, 0, 100000, "Concurrent complete resource responses including slow downloads; equal API shares"),
+        ("CLUSTER_RESOURCE_RPS", 60, 1, 100000, "Cluster file/result read RPS before authentication"),
+        ("CLUSTER_CONTROL_RPS", 20, 1, 100000, "Cluster cancellation and task-status RPS before authentication"),
+        ("CLUSTER_WRITE_RPS", 20, 1, 100000, "Cluster miscellaneous write RPS before authentication"),
+        ("CLUSTER_READ_RATE_BURST", 32, 0, 100000, "Extra immediate read/resource/control requests across API processes"),
+        ("CLUSTER_API_CONTROL_RESERVED", 4, 0, 10000, "API slots exclusively reserved for cancellation and task status within reserved capacity"),
+        ("API_JSON_MAX_BYTES", 1024**2, 1024, 64*1024**2, "Non-streaming request body byte limit before parsing/authentication"),
+        ("API_BODY_READ_SECONDS", 15, 1, 300, "Total non-streaming body read timeout"),
+        ("API_UPLOAD_SECONDS", 600, 10, 7200, "Total streaming upload body receive timeout"),
         ("CLUSTER_SSE_CONNECTION_LIMIT", 32, 1, 100000, "Cluster-wide SSE connection leases"),
         ("SSE_OWNER_CONNECTION_LIMIT", 2, 1, 100, "SSE connections per account across API instances"),
         ("SSE_CONVERSATION_CONNECTION_LIMIT", 1, 1, 100, "SSE connections per conversation across API instances"),
-        ("SSE_LEASE_SECONDS", 45, 3, 300, "SSE connection lease lifetime"),
-        ("SSE_RENEW_SECONDS", 10, 1, 60, "SSE connection lease renewal interval"),
+        ("SSE_RESERVATION_GRACE_SECONDS", 5, 1, 60, "SQL connection reservation grace beyond full SSE response lifetime; no heartbeat writes"),
         ("SSE_RETRY_SECONDS", 30, 5, 300, "Retry-After for SSE admission rejection"),
         ("CLUSTER_SSE_CONNECT_RPS", 10, 1, 10000, "Cluster SSE handshake RPS, divided across API processes"),
         ("SSE_CONNECT_IP_RPS", 2, 1, 100, "Legacy ingress per-IP SSE setting; no longer enforced"),
@@ -54,6 +84,8 @@ GROUPS = {
         ("EVENT_POLL_SECONDS", 30., .05, 60., "SSE recovery query interval"),
         ("EVENT_HEARTBEAT_SECONDS", 10, 1, 60, "SSE keepalive interval"),
         ("EVENT_RECONNECT_SECONDS", 60, 5, 120, "Maximum SSE connection age"),
+        ("BROWSER_BOOTSTRAP_RETRY_MS", 30000, 1000, 300000, "Initial page admission retry base; preserve input and pause in background"),
+        ("BROWSER_BOOTSTRAP_RETRY_MAX_MS", 120000, 1000, 600000, "Initial page admission maximum retry base before jitter"),
         ("BROWSER_REQUEST_TIMEOUT_MS", 15000, 100, 120000, "Message and download checks"),
         ("BROWSER_ACTION_TIMEOUT_MS", 90000, 100, 600000, "Studio action timeout"),
         ("BROWSER_ACTION_POLL_MS", 450, 50, 30000, "Studio action poll interval"),
@@ -85,6 +117,7 @@ GROUPS = {
         ("GENERATION_CONCURRENCY", 2, 1, 64, "Concurrent shots per generation task"),
         ("MEDIA_CLAIM_SECONDS", .25, .05, 30., "Idle media queue poll interval"),
         ("DSH_CLAIM_SECONDS", .5, .05, 30., "Idle director queue poll interval"),
+        ("REDIS_CLUSTER_MODE", 0, 0, 1, "Use RedisCluster routing for native managed Redis Cluster endpoints; 0 for proxy or standalone"),
         ("REDIS_WAKE_IO_SECONDS", .2, .02, 5., "Director wakeup Redis socket timeout"),
         ("REDIS_WAKE_STREAM_MAX", 10000, 100, 1000000, "Approximate Redis director wakeup stream size"),
         ("REDIS_WAKE_STREAM_TTL_SECONDS", 86400, 60, 604800, "Redis director wakeup stream expiry"),
@@ -137,6 +170,13 @@ GROUPS = {
         ("DSH_PROXY_POOL_SECONDS", 5, 1, 300, "Director model connection pool timeout"),
     ),
     "Database and storage": (
+        ("STORAGE_REQUIRE_DATA_DISK", 1, 0, 1, "Refuse startup if runtime data lives on the root filesystem"),
+        ("STORAGE_MIN_FREE_BYTES", 1024**3, 1024**2, 1024**4, "Disk free space reserved beyond estimated operation peak"),
+        ("INGRESS_LOG_ROTATE_SECONDS", 5, 1, 60, "Project Nginx log size check interval in the API service supervisor"),
+        ("LOG_MAX_BYTES", 4*1024**2, 65536, 1024**3, "Bytes per rotating stdout/stderr log file per service unit"),
+        ("LOG_BACKUP_COUNT", 3, 1, 30, "Rotated stdout/stderr log copies per unit"),
+        ("CLUSTER_API_DB_CONNECTION_LIMIT", 16, 1, 10000, "API SQL connections across API processes; does not include workers or subprocesses"),
+        ("CLUSTER_API_DB_CONTROL_RESERVED", 2, 0, 10000, "API SQL connections reserved for cancellation and task status"),
         ("DB_CONNECT_TIMEOUT", 5, 1, 120, "MySQL connection timeout"),
         ("DB_READ_TIMEOUT", 8, 1, 600, "MySQL read timeout"),
         ("DB_WRITE_TIMEOUT", 8, 1, 600, "MySQL write timeout"),
@@ -216,10 +256,20 @@ def validate():
         raise ValueError("Reserved API capacity must be smaller than cluster request capacity")
     if api_capacity() <= allocation('CLUSTER_API_RESERVED_REQUESTS', 'API_INSTANCE_COUNT'):
         raise ValueError('API budget must provide at least one ordinary slot per process')
+    if value('REDIS_CLUSTER_MODE') and not os.getenv('XIAOBAI_REDIS_URL','').startswith(('redis://','rediss://')):
+        raise ValueError('Native Redis Cluster requires a redis:// or rediss:// URL')
+    if value('LIST_PAGE_SIZE')>value('LIST_MAX_PAGE_SIZE'):
+        raise ValueError('Default list page size must fit within maximum page size')
+    if allocation('CLUSTER_HTTP_CONNECTION_LIMIT','API_INSTANCE_COUNT') < api_capacity()+allocation('CLUSTER_SSE_CONNECTION_LIMIT','API_INSTANCE_COUNT'):
+        raise ValueError('API HTTP transport budget must cover API requests plus SSE connections')
+    if allocation('CLUSTER_API_CONTROL_RESERVED','API_INSTANCE_COUNT') > allocation('CLUSTER_API_RESERVED_REQUESTS','API_INSTANCE_COUNT'):
+        raise ValueError('Control reserve must fit within the API reserved slots')
+    if allocation('CLUSTER_API_DB_CONNECTION_LIMIT','API_INSTANCE_COUNT') <= allocation('CLUSTER_API_DB_CONTROL_RESERVED','API_INSTANCE_COUNT'):
+        raise ValueError('API SQL budget must leave at least one ordinary connection per process')
     if value('DSH_WORKER_COUNT') > value('CLUSTER_DSH_HARNESS_COUNT'):
         raise ValueError('Cluster Harness count must be at least the director worker deployment count')
-    if value('SSE_RENEW_SECONDS')*2>=value('SSE_LEASE_SECONDS'):
-        raise ValueError('SSE lease must exceed twice the renewal interval')
+    if value('BROWSER_BOOTSTRAP_RETRY_MS')>value('BROWSER_BOOTSTRAP_RETRY_MAX_MS'):
+        raise ValueError('Bootstrap retry maximum must cover base interval')
     if value('BROWSER_SSE_RETRY_MS')>value('BROWSER_SSE_RETRY_MAX_MS'):
         raise ValueError('SSE retry maximum must cover its base interval')
     if value('BROWSER_SSE_RETRY_MS')<value('SSE_RETRY_SECONDS')*1000:
@@ -238,11 +288,13 @@ def main():
     mode.add_argument("--get", nargs="+", choices=OPTIONS)
     args = parser.parse_args()
     if args.example:
+        lines=[]
         for group, entries in GROUPS.items():
-            print(f"# {group}")
+            lines.append(f"# {group}")
             for name, default, minimum, maximum, description in entries:
-                print(f"# {description} ({minimum}–{maximum})\nXIAOBAI_{name}={default}")
-            print()
+                lines.extend([f"# {description} ({minimum}–{maximum})",f"XIAOBAI_{name}={default}"])
+            lines.append('')
+        print('\n'.join(lines).rstrip())
     else:
         validate()
         if args.get:

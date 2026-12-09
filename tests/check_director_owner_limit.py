@@ -23,13 +23,21 @@ def main():
         with patch.object(cur,'execute',execute),patch('shared.turns.tx',borrowed),patch('shared.turns.value',side_effect=lambda n:10000 if n=='CLUSTER_DIRECTOR_CONCURRENCY' else 2 if n=='DIRECTOR_OWNER_CONCURRENCY' else value(n)):
             a,ta=turns.claim();b,tb=turns.claim()
             assert a['id']!=b['id'];assert turns.claim() is None
+            waiting=next(cid for cid in cids if cid not in {a['id'],b['id']})
+            cur.execute("UPDATE turns SET created_at=NOW(6)-INTERVAL 2 DAY,source='approval' WHERE conversation_id=%s ORDER BY sequence_id LIMIT 1",(waiting,))
+            assert turns.claim() is None
+            cur.execute("SELECT COUNT(*) AS n FROM turns WHERE conversation_id=%s AND status='failed'",(waiting,))
+            assert cur.fetchone()['n']==1,'expired approval remained blocked by owner quota'
+            cur.execute("SELECT COUNT(*) AS n FROM turns WHERE id IN (%s,%s) AND status='running'",(ta['id'],tb['id']))
+            assert cur.fetchone()['n']==2,'expiry interrupted active conversations'
+            assert turns.claim() is None
             turns.finish(a,ta,checkpoint={'saved':'first'})
             c,tc=turns.claim();assert c['id']!=b['id']
             turns.finish(b,tb);turns.finish(c,tc)
         for cid in cids:
             cur.execute('DELETE FROM conversation_events WHERE conversation_id=%s',(cid,));cur.execute('DELETE FROM turns WHERE conversation_id=%s',(cid,));cur.execute('DELETE FROM conversations WHERE id=%s',(cid,))
         cur.execute('DELETE FROM owner_dispatch WHERE owner_id=%s',(owner,));cur.execute('DELETE FROM accounts WHERE id=%s',(owner,))
-    print('PASS: same account runs two distinct conversations, third waits, same conversation stays serial, released slot resumes work')
+    print('PASS: same account runs two distinct conversations, third waits, same conversation stays serial, expired approval bypasses owner quota, released slot resumes work')
 
 
 if __name__=='__main__':main()

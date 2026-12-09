@@ -9,7 +9,7 @@ from threading import Thread, RLock
 from time import perf_counter
 
 from shared import db, telemetry as obs, turns
-from shared.errors import Failure, from_exception
+from shared.errors import Failure, from_exception, exception_site
 from shared.runtime_config import value as configured
 
 log = logging.getLogger("xiaobai.mcp")
@@ -89,6 +89,7 @@ def call_tool(tools, params):
         failure = from_exception(error)
         obs.capture("mcp", "output", {"detail": str(error), "error": failure.public()})
         obs.event("mcp.end", operation=name, error_code=failure.code, error_phase=failure.phase,
+                  error_type=type(error).__name__, error_site=exception_site(error),
                   duration_ms=round((perf_counter() - clock) * 1000))
         # Freeze the reference before leaving the worker's trace context.
         result = failure.public()

@@ -8,7 +8,7 @@
 
 | 参数 | 默认值／要求 | 含义与生效位置 |
 | --- | --- | --- |
-| `XIAOBAI_DATA` | 项目 `.data` | 本机运行数据、环境文件、临时文件和检查点缓存根目录。各主机可有独立数据卷，MySQL、Redis、对象存储应共用。 |
+| `XIAOBAI_DATA` | 项目 `.data` | 本机运行数据、环境文件、临时文件、缓存、轮转日志和运行 PID 根目录，默认必须与系统盘不同设备。各主机可有独立数据卷，MySQL、Redis、对象存储应共用。 |
 | `XIAOBAI_API_BIND` | `127.0.0.1` | API 监听地址，由 `api/start` 读取。 |
 | `XIAOBAI_API_PORT` | `3458` | API 监听端口；Nginx upstream 必须与之匹配。 |
 | `XIAOBAI_WEB_ORIGIN` | 请求的 base URL | 校验浏览器写请求 Origin 的允许源，例如部署站点的协议和域名，不包含业务路径。 |
@@ -16,9 +16,12 @@
 | `XIAOBAI_SECURE_COOKIE` | `0` | `1` 表示 Cookie 仅通过 HTTPS 发送；正式 HTTPS 站点应按实际入口配置。 |
 | `XIAOBAI_LOG_LEVEL` | `INFO` | 应用日志级别；DEBUG 会启用额外诊断采集。 |
 | `XIAOBAI_DIAGNOSTIC_STDERR` | 未设 | `1` 将诊断记录输出到 stderr，主要用于受控排障和子进程采集。 |
-| `XIAOBAI_INGRESS_CACHE_ROOT` | `/var/lib/nginx/xiaobai` | Nginx 准入状态缓存目录；必须可由 Nginx 用户写入，空间充足；同盘创建临时缓存文件。 |
-| `XIAOBAI_INGRESS_WAITING_ROOT` | `/var/lib/nginx/xiaobai-static` | Nginx 等待页和 waiting.js 的目录；须允许 Nginx 读取。 |
-| `XIAOBAI_INGRESS_FRONTEND_ROOT` | `/var/lib/nginx/xiaobai-frontend` | 已完整发布的前端静态目录；由 Nginx 直接提供首页、登录页、CSS 和 JavaScript，不依赖 API 是否可用。必须可由 Nginx 用户读取。 |
+| `XIAOBAI_INGRESS_CACHE_ROOT` | 项目同级 `updream-video-ds-public/cache` | Nginx 准入状态缓存目录；必须可由 Nginx 用户写入，空间充足；同盘创建临时缓存文件。 |
+| `XIAOBAI_INGRESS_WAITING_ROOT` | 项目同级 `updream-video-ds-public/static` | Nginx 等待页和 waiting.js 的目录；须允许 Nginx 读取。 |
+| `XIAOBAI_INGRESS_FRONTEND_ROOT` | 项目同级 `updream-video-ds-public/frontend` | 已完整发布的前端静态目录；由 Nginx 直接提供首页、登录页、CSS 和 JavaScript，不依赖 API 是否可用。必须可由 Nginx 用户读取。 |
+| `XIAOBAI_INGRESS_LOG_ROOT` | 项目同级 `updream-video-ds-public/logs` | 本站 Nginx 错误日志目录，须位于数据盘；API 监督进程按 LOG_MAX_BYTES／LOG_BACKUP_COUNT 轮转。关闭本站逐请求 access log，API 仍记录受理请求结果和拒绝计数。 |
+| `XIAOBAI_INGRESS_TEMP_ROOT` | 项目同级 `updream-video-ds-public/tmp` | 本站 Nginx client-body／proxy 临时目录，须位于数据盘并允许 Nginx 写入。 |
+| `XIAOBAI_SERVICE_UNIT` | systemd 自动 `%N` | 仅用于稳定日志文件名和运行 PID 文件名，不是手工实例编号，不参与容量分配。 |
 
 入口路径设置由 `scripts/render_ingress.py` 读取。变更后重新生成 Nginx 配置并复制 waiting.html、waiting.js 到等待页目录，执行 `nginx -t` 后重载；单独改环境文件不会自动重载 Nginx。
 
@@ -105,3 +108,11 @@ MySQL 是任务、事件和检查点引用的权威数据源；Redis 不保存�
 `XIAOBAI_SERVICE`、`XIAOBAI_TRACE_ID`、`XIAOBAI_MEDIA_JOB_ID`、任务租约、`XIAOBAI_MEDIA_RECOVERY_ONLY`、`RUNTIME_DIRECTORY`、EDIT_CONTEXT_JSON、EDIT_REPORT_JSON、EDIT_PROGRESS_JSON、EDIT_ARTIFACT_DIR、RUN_DIR、WORK_DIR、OUTPUT_PATH 等由服务或单个任务生成，不是运维手工调整的集群额度。`XIAOBAI_SCRIPT_ISSUES` 是任务问题回传数据。不要复制旧任务的 ID、租约或执行路径来配置新实例。
 
 模板或渲染脚本还可读取工具专属参数（例如 RENDER_TEXT_BIN），其意义由对应模板定义；它们不改变 API、队列、Harness 或集群并发上限。
+
+## 输出日志与托管 Redis
+
+应用服务入口经 scripts/service_runner.py 转发输出，stdout/stderr 写到数据盘轮转文件；systemd 自身的启动／停止状态仍由 OS 管理。MainPID 是监督进程，实际服务 PID 见 `.data/runtime/<unit>.json`。KillMode=mixed 先转发停止信号，超时才处理整个 cgroup，避免一开始就同时终止 Harness。
+
+线上 Redis 是托管集群，不归本项目运维。本项目不修改服务器内存、淘汰策略、服务部署和 Redis 日志。XIAOBAI_REDIS_URL 指向统一业务入口；原生集群需 XIAOBAI_REDIS_CLUSTER_MODE=1 并确保节点地址可达，代理入口或本机测试服务用 0。SSE 配额存 MySQL 固定预留，无周期续期；Redis 只保存可丢失的缓存和通知数据。
+
+项目 Python／pip／npm／模型缓存由 configure.sh 定向 XIAOBAI_DATA/cache，不改写用户 HOME。独立运行导入脚本、浏览器测试和下载器也应先加载 configure.sh，临时根目录使用数据盘。

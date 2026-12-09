@@ -2,6 +2,48 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+LIBRARY_TOTAL_CACHE_MAX_BYTES|本机素材缓存父目录的合计构建预算，默认 200 GiB；包含全部进程的独立目录及因任务引用仍保留的已退出进程目录，防止反复部署使这些副本无预算累积。超限拒绝新构建，绝不删在用版本；不共享素材内容。它是并发前的空间预检查，不是原子文件系统配额，多个同时开始的构建可能短暂超出一个批次。
+BROWSER_BOOTSTRAP_RETRY_MS|页面首次初始化遇 429／503 或网络错误时的退避基准毫秒数，默认 30000；已有成功读取的公共配置会缓存，重试不重复获取。保留首页输入，后台或离线暂停，不重复注册界面事件。首次配置本身不可读时使用代码默认值。
+BROWSER_BOOTSTRAP_RETRY_MAX_MS|首次进入连续失败时的最大退避基准毫秒数，默认 120000，随后加 0–100% 随机抖动；实际等待不短于服务端 Retry-After。
+LIST_PAGE_SIZE|所有可浏览列表的默认单页条数，默认 24；显式提供 page_size 时可覆盖，但不超过 LIST_MAX_PAGE_SIZE。素材馆、会话、方案、目录、预设、文件及各类记录均有分页；文件页面对附件与工作区各应用一次此上限。消息事件仍用 EVENT_BATCH_SIZE。
+LIST_MAX_PAGE_SIZE|浏览列表允许请求的最大单页条数，默认 100；超限 422，不允许一次取全量。新前端读取 /api/limits 的分页配置；单条详情内的素材文件和更新记录也独立分页。
+LIST_MAX_PAGE|普通数字分页允许的最大页码，默认 1000000；防止无效超大 offset。会话前端优先使用服务端游标，事件历史用序号游标。深 offset 仍可能增加 SQL 开销，需要独立环境压测，不能靠此上限证明恒定查询成本。
+BROWSER_HISTORY_MAX_ITEMS|每个已加载会话保留的最近消息条目／事件游标窗口，默认 400；更早内容按需向服务器请求一页，单独显示，不倒退实时事件游标。辅助回执映射也按此规模回收，避免长时间打开持续积累。
+BROWSER_HISTORY_CATCHUP_PAGES|一次恢复前台最多连续补取的事件页数，默认 3；超过仍有积压则改为最近窗口并保留向前翻页入口，避免把整个长历史自动加载。
+BROWSER_RUN_CACHE_LIMIT|单会话浏览器方案详情缓存数，默认 4；旧缓存按请求／插入顺序释放，可重新读取。
+BROWSER_TAB_CACHE_LIMIT|浏览器同时保留完整消息及方案数据的会话数，默认 3（含当前会话）；其他会话仍保留元信息，重新打开后按最近窗口恢复。正在提交／等待提交的草稿暂不回收，另受等待消息上限约束。
+BROWSER_WAITING_MESSAGE_LIMIT|当前浏览器页面同时自动提交或等待空位的消息数，默认 3；超过保留草稿并提示稍后手动重试，不再创建新的自动重试循环。不同浏览器窗口分别计算，服务器账号额度仍跨实例统一。
+SSE_RESERVATION_GRACE_SECONDS|SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。
+REDIS_CLUSTER_MODE|Redis 客户端路由方式：0（默认）连接独立 Redis 或提供单入口的托管代理；1 使用 RedisCluster 处理原生集群 MOVED 路由，需 TCP／TLS 地址和可达的节点地址，不能使用 Unix socket。应用脚本相关键使用同一 hash slot，不做跨 slot MULTI；Pub/Sub 仍为普通全局通知。修改后重启服务，不修改托管 Redis 的部署、内存或淘汰策略。
+LIBRARY_ITEM_JSON_BYTES|每个素材包中所有 JSON 文件的合计字节上限，默认 8 MiB；在批量解析前检查，防止很多小 JSON 累加。共享系统资源会作为一份元信息加载，其合计另受 LIBRARY_METADATA_BYTES 限制。
+LIBRARY_JSON_TOTAL_BYTES|整棵素材库中 JSON 文件合计字节上限，默认 32 MiB；在解析和构建索引前检查，覆盖时间轴等不直接放入 SQL 元信息的辅助 JSON，避免索引构建累积数 GiB 内存。
+CLUSTER_RESOURCE_CONNECTION_LIMIT|集群同时进行的资源响应上限，默认 16，按 API 进程数向下均分；文件、下载、运行方案读取从请求开始直到响应体完成／断线才释放，避免慢下载在返回响应头后继续无限积累。满时 503 加 Retry-After；不能占用取消专用额度。份额为 0 会关闭此类读取。
+INGRESS_LOG_ROTATE_SECONDS|API 日志监督进程检查项目 Nginx 错误日志大小的间隔秒数，默认 5。超过 LOG_MAX_BYTES 时保留末尾一个文件长度并轮转 LOG_BACKUP_COUNT 份，再截断原文件；两次检查之间可能短暂超限，截断窗口可能丢少量并发日志；API 停机期间不轮转。
+CLUSTER_HTTP_CONNECTION_LIMIT|集群 API HTTP 传输层并发上限，按 API 进程数向下均分，包含 SSE 和保持连接；默认 256。Uvicorn 超限直接返回 503（可能为纯文本、无 Retry-After），浏览器按默认 30 秒退避。必须覆盖 API 并发预算加 SSE 份额；传输层饱和时无法保证取消请求立即到达 API。
+API_KEEPALIVE_SECONDS|API 空闲 HTTP 保持连接秒数，默认 2；缩短空闲连接占用，不改变正在运行的 SSE 时限。
+API_LISTEN_BACKLOG|每 API 监听 socket 的内核待接入连接队列长度，默认 128；实际还受主机内核上限约束，队列外连接可能超时。
+API_REJECTION_LOG_SECONDS|鉴权前拒绝请求的日志聚合间隔秒数，默认 5；按 HTTP 状态统计，同时聚合 Uvicorn 的传输层并发拒绝警告，避免洪峰中每次拒绝都生成日志。已准入请求的异常仍单独记录；最后一个窗口在后续请求到来时输出。
+CLUSTER_READ_RPS|普通 GET／HEAD 查询集群每秒速率，默认 100；含首页会话列表、轻量状态、历史、素材检索和 healthz，鉴权前内存判定。按 API 进程数向下取整。
+CLUSTER_RESOURCE_RPS|文件、结果、运行方案和下载读取的集群每秒速率，默认 60；与普通查询分开，保留已受理任务交付通道。
+CLUSTER_CONTROL_RPS|取消与单任务状态查询的集群每秒速率，默认 20；与图片和下载分开，不因预览加载占满令牌。
+CLUSTER_WRITE_RPS|未归入登录、注册、提交的其他写请求集群每秒速率，默认 20；包含文件上传意向、完成确认、素材修改和删除。
+CLUSTER_READ_RATE_BURST|普通查询、资源读取、取消／状态三类各自允许的额外立即突发量，默认集群 32；向下均分后每进程再加 1 个基础令牌，空闲最多累积到此值。写入和提交仍用 CLUSTER_API_RATE_BURST。
+CLUSTER_API_CONTROL_RESERVED|在 CLUSTER_API_RESERVED_REQUESTS 内再预留给取消及单任务查询的集群并发数，默认 4；图片、下载和 SSE 握手也不能占用。不能超过预留总量。
+API_JSON_MAX_BYTES|非流式写请求在解析与鉴权前允许读取的最大字节数，默认 1 MiB；即使没有或伪造 Content-Length 也逐块检查，超限 413；原始 ZIP／附件走独立流式大小限制。
+API_BODY_READ_SECONDS|非流式写请求正文的总接收时限秒数，默认 15；慢速正文返回 408 并释放 API 槽位，不访问数据库。
+API_UPLOAD_SECONDS|原始 ZIP 或附件上传的正文接收时限秒数，默认 600；只限制接收，不中断已开始的校验、BOSS 写入或入库事务；超时 408。
+CLUSTER_LIBRARY_UPLOAD_CONCURRENCY|集群同时处理素材库 ZIP 导入的 API 请求数，默认 2；按 API 进程数向下均分，覆盖接收、校验、完整目录验证到入库。份额为 0 的部署会拒绝导入，应配置总量不小于 API 进程数。超限 503 并带 Retry-After，尚未创建上传记录。
+LIBRARY_CACHE_MAX_BYTES|单个服务进程独立素材缓存的峰值字节预算，默认 20 GiB；按硬链接 inode 去重估算已有缓存，再加完整候选目录和最大下载 ZIP，包含临时构建空间。超限停止切换、保留当前与被引用旧版，不为腾空间删除在用版本。不是宿主机共享预算。
+LIBRARY_CATALOG_MAX_BYTES|整库元信息／历史快照最大序列化字节数，默认 16 MiB；SQL 汇总检查后才取全量数据，发布时再次检查序列化结果；超限更新事务回滚。Python 解码内存仍大于原始 JSON 字节数。
+LIBRARY_MAX_ITEMS|一个完整素材版本的活动条目数上限，默认 2000；发布和构建前检查，不限制保留历史版本的总数量。
+LIBRARY_PATH_MAX_BYTES|ZIP 内单条 UTF-8 相对路径的最大字节数，默认 512；过长立即提示缩短路径，避免空文件和极长文件名放大索引内存。
+LIBRARY_ZIP_DIRECTORY_BYTES|ZIP 文件表字节上限，默认 8 MiB；在 zipfile 建立条目对象前检查尾部目录声明，并再校验真实条目数；不支持多卷或 ZIP64，提示拆包上传。
+STORAGE_REQUIRE_DATA_DISK|默认 1，启动时要求 XIAOBAI_DATA 与根文件系统设备不同；应用运行数据、临时文件和缓存均留在数据盘。0 仅供自知后果的本地开发；不会清理任何系统分区文件。
+STORAGE_MIN_FREE_BYTES|每次受控上传／素材镜像构建预计峰值之外保留的空闲字节数，默认 1 GiB；不够时明确返回容量不足或上报同步错误。它是预检查，不是跨项目文件系统配额，其他程序仍可能同时耗尽磁盘。
+LOG_MAX_BYTES|每个 systemd 服务单元 stdout／stderr 单个日志文件的轮转字节数，默认 4 MiB；服务输出写 XIAOBAI_DATA/logs，超长行按 64 KiB 分段，单次写入可能超过目标最多一段。Nginx 独立轮转也读取此设置，检查间隔见 INGRESS_LOG_ROTATE_SECONDS。
+LOG_BACKUP_COUNT|每单元 stdout／stderr 和项目 Nginx 错误日志的轮转副本数，默认 3；加当前文件通常约 16 MiB／单元。单元身份自动由 systemd 提供，不作为实例专属阈值。
+CLUSTER_API_DB_CONNECTION_LIMIT|API 进程持有的 MySQL 连接集群预算，默认 16，向下均分；申请失败立即返回 database_busy／503，不在进程内继续排连接队列。覆盖 SSE、同步线程和普通 API 事务；不包含 Worker、CLI 子进程及运维脚本，不能当作全系统 151 连接的证明。
+CLUSTER_API_DB_CONTROL_RESERVED|API MySQL 总预算中只给取消及单任务状态查询的份额，默认 2；同样向下均分，普通查询和图片不能占用，必须保留至少 1 个普通 SQL 连接。
 LIBRARY_DEFAULT_ADMIN|素材库默认记录管理权限：1（默认）允许已登录用户查询全部上传记录；0 时只有名单用户可查询全部记录。无论此值及管理员名单如何，修改／删除均严格限定原上传者，不能越权；删除始终为软删除。
 LIBRARY_UPLOAD_STALE_SECONDS|未结束的上传记录超过此秒数没有更新时，展示为上传中断并提示重新上传；默认 900 秒，用于识别连接或进程中断的记录，不是处理事务的强制超时。
 LIBRARY_SYNC_ENABLED|集中素材库开关：0 使用原本机模板目录；初始导入并验证后设 1，API、导演和媒体服务从线上版本同步本机镜像。
@@ -13,11 +55,9 @@ LIBRARY_MAX_FILES|每个 ZIP 素材包允许的文件表条目总数，包含目
 LIBRARY_METADATA_BYTES|单素材 manifest／JSON 数据文件的最大字节数，默认 2 MiB；不限制自动生成的全库索引。
 LIBRARY_PREVIEW_BYTES|自动提取的预览图片最大字节数，默认 8 MiB；超过时仍可上传素材包，但不生成该预览。
 API_INSTANCE_COUNT|集群 API 进程总数；用于均分 API 请求额度，按进程计，不按主机计。
-CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 Redis 原子租约统一计数；API 还按进程数均分本地连接上限，不依赖 Nginx。
+CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 MySQL 固定期限预留统一计数；API 先按进程数均分本地上限，不依赖 Redis 键的存活或 Nginx。建立／关闭各一次事务，不高频续期。
 SSE_OWNER_CONNECTION_LIMIT|同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。
 SSE_CONVERSATION_CONNECTION_LIMIT|同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。
-SSE_LEASE_SECONDS|SSE 连接租约秒数；实例崩溃后最迟等到最后一次续租的此期限回收名额。
-SSE_RENEW_SECONDS|每条 SSE 独立续租间隔秒数；必须小于租约的一半；续租失败结束流，不无配额继续推送。
 SSE_RETRY_SECONDS|SSE 配额不足或不可用时的 Retry-After 秒数；与普通提交的 QUEUE_RETRY_SECONDS 分开。
 CLUSTER_SSE_CONNECT_RPS|集群 SSE 新建连接的每秒速率预算；API 按 API_INSTANCE_COUNT 向下均分，在登录查库前检查。
 SSE_CONNECT_IP_RPS|兼容旧配置保留；Nginx 限流已回退，此参数不再生效；API 不信任未经验证的客户端 IP 请求头。
@@ -34,9 +74,9 @@ LIVE_CACHE_LOCK_SECONDS|冷状态快照的 Redis 分布式锁秒数；并发请�
 BROWSER_QUEUE_POLL_MS|已受理、排队中会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍，主要读 Redis。
 BROWSER_IDLE_POLL_MS|空闲会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍；不建立 SSE。
 CLUSTER_API_REQUEST_LIMIT|集群 API 请求并发预算；0 为自动：ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS；正整数直接覆盖总量。每 API 进程向下均分，不包含响应头返回后的流传输时长。
-CLUSTER_API_RESERVED_REQUESTS|API 总预算中预留给查任务、取消、事件和下载的份额；普通请求额度为总额度减预留额度。
+CLUSTER_API_RESERVED_REQUESTS|API 总预算中预留给查任务、取消、事件和下载的份额；普通请求额度为总额度减预留额度，其中控制专用额度见 CLUSTER_API_CONTROL_RESERVED。
 API_TARGET_SECONDS|自动推导 API 并发额度时采用的可容忍请求处理时长，单位秒，默认 2 秒。仅用于容量计算，不强制取消数据库事务；显式配置并发总量后不参与计算。
-CLUSTER_API_RATE_BURST|API 每类限速额外立即放行的集群突发量；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
+CLUSTER_API_RATE_BURST|API 写类限速额外立即放行的集群突发量；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
 MAX_INPUT_FILES|每条消息或剪辑请求最多附带的文件数。
 MAX_UPLOAD_BYTES|单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。
 MAX_MESSAGE_CHARS|单条用户消息允许的最大字符数。
@@ -91,7 +131,7 @@ SANDBOX_CLEANUP_RETRY_SECONDS|删除或回收沙箱失败后的重试间隔秒�
 CLUSTER_ENTRY_RPS|兼容旧配置保留；首页 Nginx 限流已回退，不再生效；首页与静态文件不占 API 业务额度。
 CLUSTER_LOGIN_RPS|集群登录每秒请求预算；API 按进程数向下均分，在鉴权前用本地内存计数。
 CLUSTER_REGISTER_RPS|集群注册每秒请求预算；API 按进程数向下均分，与登录和提交分别计数。某类速率小于进程数而分得 0 时，该类请求返回 503。
-CLUSTER_SUBMIT_RPS|集群消息、工作台操作及创建对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。
+CLUSTER_SUBMIT_RPS|集群消息、确认审批、素材库导入、工作台操作及创建对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。
 CLUSTER_INGRESS_BURST|兼容旧配置保留；Nginx 限流已回退，不再生效；API 突发额度改用 CLUSTER_API_RATE_BURST。
 INGRESS_IP_RPS|兼容旧配置保留；Nginx 的单 IP 写入限流已回退，不再生效；API 通过分类速率及 MySQL 账号任务额度保护提交。
 ADMISSION_CACHE_SECONDS|可选 Nginx 缓存旧等待客户端的 API 内存可用提示的秒数；提示不查 MySQL 或 Redis，不保证提交成功。新客户端直接重试受保护的提交接口，不查询此提示。
@@ -148,8 +188,7 @@ def scope(name, group):
     specific={
         'SSE_OWNER_CONNECTION_LIMIT':'跨实例账号额度',
         'SSE_CONVERSATION_CONNECTION_LIMIT':'跨实例对话额度',
-        'SSE_LEASE_SECONDS':'每条 SSE 租约',
-        'SSE_RENEW_SECONDS':'每条 SSE 租约',
+        'SSE_RESERVATION_GRACE_SECONDS':'每条 SSE 固定 SQL 预留',
         'SSE_RETRY_SECONDS':'SSE 拒绝响应',
         'SSE_CONNECT_IP_RPS':'每入口每来源 IP',
         'LOGIN_SESSION_SECONDS':'每个登录会话',

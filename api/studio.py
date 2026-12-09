@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from api.auth import conversation, owner
+from api.pagination import bounds,pack,authorize
 from shared import db, media, telemetry as obs, turns
 from shared.business import run_cli
 from shared.objects import ObjectStore, REPOSITORY, WORKSPACE, public
@@ -59,28 +60,41 @@ def valid_key(path):
 
 @router.get("/studio/catalog")
 @pinned()
-def catalog(uid: str = Depends(owner)):
+def catalog(q:str="",kind:str="all",page:int=1,page_size:int=0,uid: str = Depends(owner)):
+    size,offset=bounds(page,page_size)
+    if len(q)>200 or kind not in {"all","character","blueprint","with_audio"}:raise HTTPException(422,"目录筛选无效")
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
         workspace = Path(temp) / uid
         workspace.mkdir()
-        return asset_paths(run_cli(["catalog-search", "--query", "", "--types", "blueprint,character",
-                                    "--top-k", "500"], workspace))
+        result=asset_paths(run_cli(["catalog-search","--query",q,"--types",kind if kind in {'character','blueprint'} else 'character' if kind=='with_audio' else 'blueprint,character',
+                                    "--filters-json",json.dumps({'has_audio':True} if kind=='with_audio' else {}),
+                                    "--top-k",str(size+1),"--offset",str(offset)],workspace))
+        data=pack(result['results'],page,size,total=result.get('total'))
+        return {**data,'results':data['items']}
 
 
 @router.get("/studio/presets")
 @pinned()
-def presets(uid: str = Depends(owner)):
+def presets(page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
+    size,offset=bounds(page,page_size)
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
         workspace = Path(temp) / uid
         workspace.mkdir()
-        return asset_paths(run_cli(["editing-presets"], workspace))
+        rows=asset_paths(run_cli(["editing-presets","--offset",str(offset),"--limit",str(size+1)],workspace))
+        return pack(rows,page,size) if paged else rows[:size]
 
 
 @router.get("/conversations/{cid}/runs")
-def list_runs(cid: str, uid: str = Depends(owner)):
+def list_runs(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
+    size,offset=bounds(page,page_size)
     with db.tx() as cur:
-        row = conversation(cur, cid, uid)
-    return [{"run_id": name} for name in names(db.decode(row["workspace"]) or {})]
+        authorize(cur,cid,uid)
+        cur.execute("SELECT SUBSTRING_INDEX(SUBSTRING(k.path,6),'/',1) AS run_id FROM conversations c "
+                    "JOIN JSON_TABLE(COALESCE(JSON_KEYS(c.workspace),JSON_ARRAY()), '$[*]' COLUMNS(path VARCHAR(4096) PATH '$')) k "
+                    "WHERE c.id=%s AND k.path REGEXP '^runs/[^/]+/run_state[.]json$' "
+                    "ORDER BY run_id COLLATE utf8mb4_bin DESC LIMIT %s OFFSET %s",(cid,size+1,offset))
+        rows=cur.fetchall()
+    return pack(rows,page,size) if paged else rows[:size]
 
 
 @router.get("/conversations/{cid}/runs/{rid}/view")
@@ -182,17 +196,22 @@ def workspace_media(cid: str, path: str, request: Request, download: bool = Fals
 
 
 @router.get("/conversations/{cid}/files")
-def list_files(cid: str, uid: str = Depends(owner)):
+def list_files(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
+    size,offset=bounds(page,page_size)
     with db.tx() as cur:
-        row = conversation(cur, cid, uid)
-        manifest = db.decode(row["workspace"]) or {}
-        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s ORDER BY name,id", (cid,))
-        assets = cur.fetchall()
-    return {
-        "workspace": [file_info(name, manifest[name]) for name in sorted(manifest)],
-        "assets": [{"id": row["id"], "name": asset_filename(row["name"]), "media_type": row["media_type"],
-                    "size_bytes": db.decode(row["object_ref"])["size"]} for row in assets],
-    }
+        authorize(cur,cid,uid)
+        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s ORDER BY name,id LIMIT %s OFFSET %s",(cid,size+1,offset))
+        assets=cur.fetchall()
+        cur.execute("SELECT k.path,JSON_EXTRACT(c.workspace,CONCAT('$.',JSON_QUOTE(k.path))) AS ref FROM conversations c "
+                    "JOIN JSON_TABLE(COALESCE(JSON_KEYS(c.workspace),JSON_ARRAY()),'$[*]' COLUMNS(path VARCHAR(4096) PATH '$')) k "
+                    "WHERE c.id=%s ORDER BY k.path COLLATE utf8mb4_bin LIMIT %s OFFSET %s",(cid,size+1,offset))
+        files=cur.fetchall()
+    more=len(assets)>size or len(files)>size
+    result={'workspace':[file_info(row['path'],db.decode(row['ref'])) for row in files[:size]],
+            'assets':[{'id':row['id'],'name':asset_filename(row['name']),'media_type':row['media_type'],
+                       'size_bytes':db.decode(row['object_ref'])['size']} for row in assets[:size]]}
+    if paged:result.update(page=page,page_size=size,has_more=more,next_page=page+1 if more else None)
+    return result
 
 
 class StudioAction(BaseModel):

@@ -1,4 +1,6 @@
 import asyncio
+import base64
+from datetime import datetime
 import time
 from contextlib import closing
 import json
@@ -18,10 +20,12 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from api.auth import COOKIE, conversation, owner, live_owner
+from api.pagination import bounds,pack,authorize
 from shared import live_state
 from redis.exceptions import RedisError
 from shared.sse_limit import Limiter as SSELimiter, Rejected as SSERejected
 from api.observability import TraceMiddleware
+from api.resource_limit import ResourceLimit
 from api.studio import asset_filename, media_response, router as studio_router, valid_key
 from shared import accounts, db, sandbox_agents, transfers
 from shared.admission import Overloaded
@@ -32,6 +36,8 @@ from shared.objects import ObjectStore, UPLOAD_URL_TTL, boss_public_origin
 from shared.runtime_config import validate, value as configured, allocation
 from shared.api_gate import Gate
 from shared.settings import DATA, MAX_INPUT_FILES, ROOT
+from shared.sql_budget import control_request
+from shared.storage_budget import require_space
 
 validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -48,26 +54,15 @@ class SSEStream(StreamingResponse):
         self.lease,self.cid,self.wake,self.lost=lease,cid,wake,lost
 
     async def __call__(self, scope, receive, send):
-        async def renew():
-            while True:
-                await asyncio.sleep(configured('SSE_RENEW_SECONDS'))
-                if not await asyncio.to_thread(self.lease.renew):
-                    self.lost.set(); self.wake.set()
-                    return
-        task=asyncio.create_task(renew())
         try:
-            # Bound the complete response lifetime, including a stalled sender.
-            async with asyncio.timeout(configured('EVENT_RECONNECT_SECONDS')+configured('EVENT_HEARTBEAT_SECONDS')):
+            maximum=min(configured('EVENT_RECONNECT_SECONDS')+configured('EVENT_HEARTBEAT_SECONDS'),max(0,self.lease.deadline-time.monotonic()))
+            async with asyncio.timeout(maximum):
                 await super().__call__(scope,receive,send)
         except TimeoutError:
             pass
         finally:
-            task.cancel()
-            try: await task
-            except asyncio.CancelledError: pass
-            finally:
-                broker.unsubscribe(self.cid,self.wake)
-                await asyncio.shield(asyncio.to_thread(self.lease.close))
+            broker.unsubscribe(self.cid,self.wake)
+            await asyncio.shield(asyncio.to_thread(self.lease.close))
 
 
 @app.middleware("http")
@@ -81,9 +76,36 @@ async def request_capacity(request, call_next):
     if not accepted:
         return JSONResponse({"detail": "访问较多，请稍后重试", "waiting": True}, status_code=503,
                             headers={"Retry-After": str(retry)})
+    request.scope["xiaobai_admitted"] = True
+    token = control_request.set(request_gate.control(request.method, path))
     try:
+        if request_gate.category(request.method,path)=='sse' and not sse_limiter.available():
+            return JSONResponse({'detail':'当前服务实时连接较多，请稍后重试'},status_code=503,
+                                headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))})
+        # Raw media uploads stream separately; every other write has a bounded body,
+        # including missing or misleading Content-Type/Content-Length headers.
+        raw_upload = request.method == 'POST' and (path == '/api/library/uploads' or
+                     re.fullmatch(r'/api/conversations/[^/]+/assets', path))
+        if request.method in {'POST','PUT','PATCH','DELETE'} and not raw_upload:
+            limit = configured('API_JSON_MAX_BYTES')
+            try:
+                if int(request.headers.get('content-length','0')) > limit:
+                    return await http_failure(request, HTTPException(413,'请求内容过大，请缩短内容或分开发送'))
+            except ValueError:
+                return await http_failure(request, HTTPException(400,'请求长度格式无效'))
+            body = bytearray()
+            try:
+                async with asyncio.timeout(configured('API_BODY_READ_SECONDS')):
+                    async for chunk in request.stream():
+                        if len(body) + len(chunk) > limit:
+                            return await http_failure(request, HTTPException(413,'请求内容过大，请缩短内容或分开发送'))
+                        body.extend(chunk)
+            except TimeoutError:
+                return await http_failure(request, HTTPException(408,'接收内容超时，请检查网络后重试'))
+            request._body = bytes(body)
         return await call_next(request)
     finally:
+        control_request.reset(token)
         request_gate.release(request.method, path)
 
 
@@ -138,6 +160,7 @@ async def headers(request, call_next):
     return response
 
 
+app.add_middleware(ResourceLimit)
 app.add_middleware(TraceMiddleware)
 
 
@@ -151,7 +174,7 @@ async def overloaded(request, error):
 async def http_failure(request, error):
     status_names = {400: "invalid_input", 401: "not_authenticated", 403: "permission_denied",
                     404: "not_found", 409: "state_conflict", 413: "payload_too_large",
-                    405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input",
+                    408: "request_timeout", 405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input",
                     429: "too_many_requests", 503: "overloaded"}
     detail = error.detail if isinstance(error.detail, str) else "请求失败"
     guidance = {401: "登录后重试", 403: "从当前 Studio 页面重新操作", 404: "检查文件或对话是否仍存在",
@@ -189,16 +212,22 @@ def health():
 
 @app.get("/api/limits")
 def limits():
-    return {"max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
+    return {"pagination":{"default_page_size":configured("LIST_PAGE_SIZE"),"max_page_size":configured("LIST_MAX_PAGE_SIZE")}, "max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
             "capacity": {"api_instances": configured("API_INSTANCE_COUNT"),
                          "local_api_request_limit": request_gate.capacity,
                          "local_api_ordinary_limit": request_gate.ordinary_limit,
+                         "local_control_reserved": request_gate.control_reserved,
+                         "local_read_rps": request_gate.rates['read'],
+                         "local_resource_rps": request_gate.rates['resource'],
+                         "local_control_rps": request_gate.rates['control'],
+                         "local_library_uploads": request_gate.upload_limit,
+                         "local_api_db_limit": allocation('CLUSTER_API_DB_CONNECTION_LIMIT','API_INSTANCE_COUNT'),
                          "local_submit_rps": request_gate.rates['submit'],
                          "local_api_rate_burst": request_gate.burst,
                          "cluster_dialogue_limit": configured("QUEUE_DIALOGUE_LIMIT"),
                          "local_dialogue_target": allocation("QUEUE_DIALOGUE_LIMIT", "API_INSTANCE_COUNT")},
             "browser": {key: configured("BROWSER_" + key.upper())
-                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms", "queue_poll_ms", "idle_poll_ms", "sse_retry_ms", "sse_retry_max_ms", "sse_reconnect_ms")}}
+                        for key in ("request_timeout_ms", "action_timeout_ms", "action_poll_ms", "activity_poll_ms", "queue_poll_ms", "idle_poll_ms", "sse_retry_ms", "sse_retry_max_ms", "sse_reconnect_ms", "history_max_items", "history_catchup_pages", "run_cache_limit", "tab_cache_limit", "waiting_message_limit", "bootstrap_retry_ms", "bootstrap_retry_max_ms")}}
 
 
 @app.get("/api/admission")
@@ -254,7 +283,18 @@ def logout(request: Request, response: Response, uid: str = Depends(owner)):
 
 
 @app.get("/api/conversations")
-def conversations(uid: str = Depends(owner)):
+def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=None,uid: str = Depends(owner)):
+    size,offset=bounds(page,page_size)
+    condition='c.owner_id=%s';args=[uid]
+    if cursor:
+        try:
+            if len(cursor)>512:raise ValueError()
+            timestamp,ident=json.loads(base64.urlsafe_b64decode(cursor+'='*(-len(cursor)%4)))
+            timestamp=datetime.fromisoformat(timestamp)
+            if timestamp.tzinfo or not re.fullmatch(r'[a-f0-9]{32}',ident):raise ValueError()
+        except Exception:raise HTTPException(422,'会话分页游标无效') from None
+        condition+=' AND (c.created_at<%s OR (c.created_at=%s AND c.id<%s))';args.extend([timestamp,timestamp,ident])
+    if cursor is not None:offset=0
     with db.tx() as cur:
         cur.execute(
             "SELECT c.id,c.title,c.created_at,c.active_run AS active_run_id,COALESCE(("
@@ -262,10 +302,26 @@ def conversations(uid: str = Depends(owner)):
             "LEFT JOIN turns t ON t.id=e.turn_id AND t.conversation_id=c.id "
             "WHERE e.conversation_id=c.id AND (e.kind IN ('job.completed','job.failed','job.cancelled') "
             "OR (e.kind='assistant.message' AND t.source='media')) ORDER BY e.seq DESC LIMIT 1"
-            "),0) AS media_seq FROM conversations c WHERE c.owner_id=%s ORDER BY c.created_at DESC,c.id",
-            (uid,),
+            "),0) AS media_seq FROM conversations c WHERE "+condition+" ORDER BY c.created_at DESC,c.id DESC LIMIT %s OFFSET %s",
+            (*args,size+1,offset),
         )
-        return cur.fetchall()
+        rows=cur.fetchall()
+    if not paged:return rows[:size]
+    result=pack(rows,page,size)
+    if result['has_more']:
+        last=rows[size-1]
+        result['next_cursor']=base64.urlsafe_b64encode(json.dumps([last['created_at'].isoformat(),last['id']]).encode()).decode().rstrip('=')
+    else:result['next_cursor']=None
+    return result
+
+
+@app.get('/api/conversations/{cid}')
+def conversation_info(cid:str,uid:str=Depends(owner)):
+    with db.tx() as cur:
+        cur.execute('SELECT id,title,created_at,active_run AS active_run_id,next_seq-1 AS media_seq FROM conversations WHERE id=%s AND owner_id=%s',(cid,uid))
+        row=cur.fetchone()
+    if not row:raise HTTPException(404,'对话不存在')
+    return row
 
 
 @app.post("/api/conversations", status_code=201)
@@ -352,7 +408,10 @@ def activity(cid: str, uid: str = Depends(live_owner)):
 
 
 @app.get('/api/conversations/{cid}/history')
-def history_page(cid: str, after: int = 0, uid: str = Depends(owner)):
+def history_page(cid: str, after: int = 0,before:int=0,tail:bool=False,window:bool=False, uid: str = Depends(owner)):
+    if tail or before or window:
+        from api.history import window as history_window
+        return history_window(cid,uid,after=after,before=before,tail=tail)
     if after < 0:
         raise HTTPException(400, '事件游标无效')
     rows = event_page(cid, uid, after)
@@ -392,7 +451,7 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
             # Also protect older pages that rely on native EventSource retry.
             yield 'retry: '+str(configured('BROWSER_SSE_RETRY_MS'))+'\n\n'
             while time.monotonic() < expires:
-                if lost.is_set():
+                if not lease.valid():
                     yield 'event: retry_later\ndata: '+json.dumps({'retry_after':configured('SSE_RETRY_SECONDS')})+'\n\n'
                     return
                 if await request.is_disconnected():
@@ -468,15 +527,20 @@ async def upload(cid: str, request: Request, name: str = "upload", uid: str = De
     asset_id = db.ident()
     # User filenames are metadata. The UUID is the on-disk identity.
     filename = asset_id + "-" + name
+    await asyncio.to_thread(require_space, DATA / "tmp", MAX_UPLOAD)
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
         path = Path(folder) / "body"
         size = 0
         with path.open("wb") as target:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_UPLOAD:
-                    raise HTTPException(413, "素材过大")
-                await asyncio.to_thread(target.write, chunk)
+            try:
+                async with asyncio.timeout(configured("API_UPLOAD_SECONDS")):
+                    async for chunk in request.stream():
+                        size += len(chunk)
+                        if size > MAX_UPLOAD:
+                            raise HTTPException(413, "素材过大")
+                        await asyncio.to_thread(target.write, chunk)
+            except TimeoutError:
+                raise HTTPException(408,"接收素材超时，请检查网络后重试") from None
         await asyncio.to_thread(save_upload, cid, uid, asset_id, filename, path)
     return {"id": asset_id, "name": filename}
 
@@ -530,6 +594,7 @@ def import_asset(cid: str, body: RemoteImport, uid: str = Depends(owner)):
     filename = asset_id + "-" + upload_name(name)
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
         path = Path(folder) / "body"
+        require_space(DATA / "tmp",MAX_UPLOAD)
         transfers.download(body.url, path, MAX_UPLOAD)
         save_upload(cid, uid, asset_id, filename, path)
     return {"id": asset_id, "name": filename}

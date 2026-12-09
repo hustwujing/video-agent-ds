@@ -58,3 +58,11 @@ service=api source shared/configure.sh
 首次导入为一个原子版本，重复执行拒绝覆盖。迁移后启用同步并重启相应服务；每进程独立预热完成后才就绪。初始导入 7 个视频模板、131 个角色、2 个小队和 2 份共享资源。
 
 验证覆盖真实 MySQL／BOSS 上传记录与示例、权限模式、软删除、原子切换、无租约任务引用、历史恢复、校验失败保留当前、两进程相同配置下的独立缓存／锁／心跳，以及桌面和手机浏览器操作。
+
+## 导入与镜像的资源预算
+
+导入集群并发由 CLUSTER_LIBRARY_UPLOAD_CONCURRENCY 控制；超限在鉴权／创建上传记录前返回 503 和 Retry-After，正文尚未进入临时目录。已进入接收的上传按 API_UPLOAD_SECONDS 限制接收时间。磁盘预检查 STORAGE_MIN_FREE_BYTES，缓存构建另受 LIBRARY_CACHE_MAX_BYTES 限制，绝不删除任务仍引用的版本腾空间。
+
+元信息 LIBRARY_CATALOG_MAX_BYTES、条目 LIBRARY_MAX_ITEMS、路径 LIBRARY_PATH_MAX_BYTES、ZIP 目录表 LIBRARY_ZIP_DIRECTORY_BYTES、单包及整库辅助 JSON 总量 LIBRARY_ITEM_JSON_BYTES／LIBRARY_JSON_TOTAL_BYTES 均在 CONFIGURATION.md 解释。ZIP64／多卷包需要拆为较小普通 ZIP。超限会给用户或同步状态明确原因，保持旧 current，不会半份发布。
+
+LIBRARY_TOTAL_CACHE_MAX_BYTES 默认 200 GiB，预检查本机缓存父目录所有独立进程副本，包含有任务引用而保留的已退出进程目录。达到预算时拒绝再构建，不因反复重启而无预算复制；各进程仍不共用素材缓存。并发预检查可能超出一个同时构建批次，实际硬隔离需要数据卷配额，不用删除在用旧版本代替。

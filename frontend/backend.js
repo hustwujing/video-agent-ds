@@ -40,8 +40,10 @@ const BackendAdapter = {
     return this.json("limits");
   },
 
-  listConversations() {
-    return this.json("conversations");
+  async listConversations(page = 1) {
+    const cursor=page===1 ? '' : S.conversationCursors?.[page];
+    const result = await this.json("conversations?paged=1&page=" + page + (cursor!==undefined ? '&cursor='+encodeURIComponent(cursor) : ''));
+    return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
   createConversation(payload = {}) {
@@ -57,7 +59,8 @@ const BackendAdapter = {
       S.citedRefs = tab.citedRefs;
       S.inputText = tab.inputText;
     }
-    S.activeTabId = id;
+    S.activeTabId = id;tab.lastOpenedAt=Date.now();
+    if(typeof releaseInactiveTabs==='function')releaseInactiveTabs();
     S.activeJobs = [...tab.jobs.values()];
     const url = new URL(location.href);
     url.searchParams.set("conversation", id);
@@ -120,21 +123,28 @@ const BackendAdapter = {
     const deadline = Date.now() + S.browser.action_timeout_ms;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, S.browser.action_poll_ms));
-      const state = await this.json(base + "/turns/" + result.turn_id);
+      let state;
+      try { state = await this.json(base + "/turns/" + result.turn_id); }
+      catch (error) {
+        if (![429,503].includes(error.status)) throw error;
+        await new Promise(resolve => setTimeout(resolve,(error.retryAfter || 30)*1000*(1+Math.random())));
+        continue;
+      }
       if (state.status === "completed") return state;
       if (["failed", "interrupted", "cancelled"].includes(state.status)) {
         throw new Error(describeFailure(state.error, state.message || "操作未完成"));
       }
     }
-    throw new Error("操作仍在排队，可在对话中查看结果");
+    throw new Error("任务已受理，处理尚未完成，可在对话中查看后续结果");
   },
 
-  listRuns(cid) {
-    return this.json(this.conversation(cid) + "/runs");
+  async listRuns(cid, page = 1) {
+    const result = await this.json(this.conversation(cid) + "/runs?paged=1&page=" + page);
+    return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
-  listFiles(cid) {
-    return this.json(this.conversation(cid) + "/files");
+  listFiles(cid, page = 1) {
+    return this.json(this.conversation(cid) + "/files?paged=1&page=" + page);
   },
 
   transferFile(cid, file, url, name) {
@@ -169,12 +179,13 @@ const BackendAdapter = {
     return {};
   },
 
-  listCatalog() {
-    return this.json("studio/catalog");
+  listCatalog(page = 1, q = "", kind = "all") {
+    return this.json("studio/catalog?" + new URLSearchParams({page, q, kind}));
   },
 
-  listPresets() {
-    return this.json("studio/presets");
+  async listPresets(page = 1) {
+    const result = await this.json("studio/presets?paged=1&page=" + page);
+    return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
   async uploadFile(file, cid) {
