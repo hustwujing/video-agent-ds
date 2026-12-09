@@ -4930,6 +4930,10 @@ body {background: #171717}
   flex: 1;
   min-width: 0;
 }
+.director-continuation {
+  padding-left: 34px;
+  margin-top: -3px;
+}
 .director-says p {
   white-space: pre-wrap;
   word-break: break-word;

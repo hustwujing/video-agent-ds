@@ -107,6 +107,19 @@ const {chromium} = require('playwright');
       return {image:resolveImgSrc(video),video:!!template.content.querySelector('video'),brokenImage:!!template.content.querySelector('img')};
     });
     assert.equal(thumbnail.image,'');assert(thumbnail.video && !thumbnail.brokenImage);
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      tab.history=[{kind:'assistant',id:'a',text:'第一句话'},
+        {kind:'assistant',id:'b',text:'第二句话'},
+        {kind:'user',id:'c',text:'收到'},
+        {kind:'assistant',id:'d',text:'新的回复'}];
+      renderChatStream();
+    });
+    assert.equal(await page.locator('#chat .director-icon').count(),2);
+    assert.equal(await page.locator('#entry-b .director-icon').count(),0);
+    assert.equal(await page.locator('#entry-b .director-body > small').count(),0);
+    assert((await page.locator('#entry-b').getAttribute('class')).includes('director-continuation'));
+    assert((await page.locator('#entry-b').innerText()).includes('第二句话'));
     await page.evaluate(()=>document.querySelector('#studio').close());
     assert(await page.evaluate(()=>!S.eventSource));
     assert.deepEqual(errors,[]);

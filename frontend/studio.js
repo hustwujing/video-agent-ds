@@ -1512,11 +1512,12 @@ function renderChatStream() {
       const req = tab.pendingGates.find((gate) => gate.id === it.approvalId);
       if (req) renderGate(req);
     } else if (it.kind === "assistant") {
+      const continued = tab.history[idx - 1]?.kind === "assistant";
       const thinkHtml = it.thinking
         ? `<details class="thinking-box"><summary>${tab.busy && idx === tab.history.length - 1 && !it.text ? "思考中…" : "思考过程（展开）"}</summary><div class="thinking-body">${esc(it.thinking)}</div></details>`
         : "";
       parts.push(
-        `<div class="entry" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says"><span class="director-icon">${I("film")}</span><div class="director-body"><small>导演</small>${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
+        `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
       );
     } else if (it.kind === "system") {
       parts.push(`<div class="entry"><div class="system-pill">${esc(it.text)}</div></div>`);
