@@ -28,7 +28,7 @@ DOWNLOAD_URL_TTL = value("DOWNLOAD_URL_TTL_SECONDS")
 
 
 def boss_public_origin():
-    value = os.getenv("XIAOBAI_BOS_PUBLIC_ENDPOINT", "").rstrip("/")
+    value = os.getenv("XIAOBAI_BOS_PUBLIC_ENDPOINT", "https://boss-shjd.biliapi.net").rstrip("/")
     if not value and not os.getenv("XIAOBAI_BOS_BUCKET"):
         return ""
     parsed = urlsplit(value)

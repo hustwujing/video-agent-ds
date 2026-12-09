@@ -4,6 +4,8 @@
 
 `.w/`、`.data/`、正式环境配置（`.env`、`.env.*`、`*.env`）、本地配置和凭证不提交；`*.env.example` 示例保留在版本管理中。
 
+BOSS 公网签名地址 `XIAOBAI_BOS_PUBLIC_ENDPOINT` 未设置时使用 `https://boss-shjd.biliapi.net`；内部存储地址独立配置。显式配置的公网地址必须为 HTTPS origin，不含路径、查询参数或用户信息。
+
 等待室、有界队列及集群容量配置见 [deploy/CAPACITY.md](deploy/CAPACITY.md)。同类型服务使用完全相同的配置，根据集群总量和部署数自动计算相同本地阈值。
 
 全部数值控制项的含义、默认值、单位、合法范围和作用域见 [完整配置参考](deploy/CONFIGURATION.md)；服务地址、模型、凭证及配置加载顺序见 [服务配置](deploy/SERVICE_CONFIGURATION.md)。表中是代码默认值，线上环境文件可覆盖，修改后须重启相应服务；入口配置需重新生成并重载 Nginx。
