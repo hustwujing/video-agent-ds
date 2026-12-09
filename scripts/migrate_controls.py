@@ -1,8 +1,8 @@
-"""Install additive observability and cancellation columns on existing databases."""
+"""Install task controls, server-derived ownership, and queue indexes."""
 from shared.db import connect
 
 COLUMNS = {
-    "turns": {"trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
+    "turns": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
               "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
     "media_jobs": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
                    "collection_retries": "SMALLINT NOT NULL DEFAULT 0",
@@ -52,7 +52,7 @@ with connect(autocommit=True) as db, db.cursor() as cur:
             if column not in names:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
 
-    # Pause director and media workers before migrating a deployment. Never
+    # Pause API, director and media writers before ownership migrations. Never
     # silently assign an orphan or move a task to a different account.
     cur.execute("UPDATE media_jobs j JOIN conversations c ON c.id=j.conversation_id "
                 "SET j.owner_id=c.owner_id WHERE j.owner_id IS NULL")
@@ -63,6 +63,24 @@ with connect(autocommit=True) as db, db.cursor() as cur:
     cur.execute("SHOW COLUMNS FROM media_jobs LIKE 'owner_id'")
     if cur.fetchone()['Null']=='YES':
         cur.execute('ALTER TABLE media_jobs MODIFY COLUMN owner_id CHAR(32) NOT NULL, ALGORITHM=INPLACE, LOCK=NONE')
+
+    cur.execute("UPDATE turns t JOIN conversations c ON c.id=t.conversation_id "
+                "SET t.owner_id=c.owner_id WHERE t.owner_id IS NULL")
+    cur.execute("SELECT COUNT(*) AS n FROM turns t LEFT JOIN conversations c ON c.id=t.conversation_id "
+                "WHERE t.owner_id IS NULL OR c.id IS NULL OR t.owner_id<>c.owner_id")
+    if cur.fetchone()['n']:
+        raise RuntimeError('Turn ownership is missing or inconsistent; inspect before deploying writers')
+    cur.execute("SHOW COLUMNS FROM turns LIKE 'owner_id'")
+    if cur.fetchone()['Null']=='YES':
+        cur.execute('ALTER TABLE turns MODIFY COLUMN owner_id CHAR(32) NOT NULL, ALGORITHM=INPLACE, LOCK=NONE')
+
+    # Share one queue index between admission and the director's active scan,
+    # rather than maintain a second wide index for every status transition.
+    cur.execute("SHOW INDEX FROM turns WHERE Key_name='ix_turn_queue'")
+    queue_columns=[row['Column_name'] for row in sorted(cur.fetchall(),key=lambda row:row['Seq_in_index'])]
+    if queue_columns!=['status','source','created_at','owner_id','sequence_id']:
+        replacement='ADD INDEX ix_turn_queue(status,source,created_at,owner_id,sequence_id)'
+        cur.execute('ALTER TABLE turns '+('DROP INDEX ix_turn_queue, ' if queue_columns else '')+replacement+', ALGORITHM=INPLACE, LOCK=NONE')
 
     # Active-set lookups must not walk every historical turn/provider attempt.
     for table,name,columns in (

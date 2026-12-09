@@ -108,7 +108,8 @@ def event(cur, conversation, kind, payload, turn_id=None):
 
 
 def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
-    if source in {"user", "studio", "copy", "approval"}:
+    external = source in {"user", "studio", "copy", "approval"}
+    if external:
         cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",
                     (conversation_id, dedupe_key))
         existing = cur.fetchone()
@@ -116,13 +117,18 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
             if (existing["source"], decode(existing["payload"])) != (source, payload):
                 raise ValueError("Input idempotency key already used")
             return existing["id"]
-        cur.execute("SELECT owner_id FROM conversations WHERE id=%s", (conversation_id,))
-        admission.check(cur, "dialogue", cur.fetchone()["owner_id"])
+    cur.execute("SELECT owner_id FROM conversations WHERE id=%s", (conversation_id,))
+    conversation = cur.fetchone()
+    if not conversation:
+        raise ValueError("对话不存在")
+    owner_id = conversation["owner_id"]
+    if external:
+        admission.check(cur, "dialogue", owner_id)
     turn_id = ident()
     changed = cur.execute(
-        "INSERT INTO turns (id,conversation_id,dedupe_key,source,payload,trace_id) VALUES (%s,%s,%s,%s,%s,%s) "
+        "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id) VALUES (%s,%s,%s,%s,%s,%s,%s) "
         "ON DUPLICATE KEY UPDATE id=id",
-        (turn_id, conversation_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
+        (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
     )
     cur.execute("SELECT id,source,payload,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s",(conversation_id,dedupe_key))
     turn=cur.fetchone()

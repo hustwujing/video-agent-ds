@@ -30,7 +30,7 @@ def main():
              patch.dict('os.environ',{'XIAOBAI_SANDBOX_HARNESSES':'deepseek','XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'fixture'}):
             cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'protocol-'+uid[:12]))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until,workspace) VALUES(%s,%s,'protocol fixture',%s,%s,NOW(6)+INTERVAL 1 HOUR,%s)",(cid,uid,cid,lease,db.encode(manifest)))
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','running')",(tid,cid,tid))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
             cur.execute("INSERT INTO assets VALUES(%s,%s,'private.bin','application/octet-stream',%s)",(aid,other,db.encode({'sha256':'a'*64,'size':4})))
             conversation={'id':cid,'lease':lease};turn={'id':tid}
             tools=Tools(conversation,turn,root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
@@ -58,7 +58,7 @@ def main():
             assert updated==replay and updated['revision']==1
             # An update with no new selectors must retain all earlier inputs.
             second_turn=db.ident()
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','running')",(second_turn,cid,second_turn))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(second_turn,cid,second_turn,cid))
             retained=sandbox_agents.update(cur,cid,second_turn,jid,'keep existing inputs',[],extra={'input_refs':[]})
             assert retained['revision']==2
             cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND revision=2',(jid,))

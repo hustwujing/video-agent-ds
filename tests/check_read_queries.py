@@ -36,8 +36,7 @@ def main():
                             "VALUES(%s,%s,'read regression',%s,'2026-01-01')", (cid, other if i==8 else uid, cid))
             media, user, foreign = (db.ident() for _ in range(3))
             for tid, cid, source in ((media,ids[4],'media'), (user,ids[4],'user'), (foreign,ids[8],'media')):
-                cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) "
-                            "VALUES(%s,%s,%s,%s,'{}','completed')", (tid,cid,tid,source))
+                cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,%s,'{}','completed',c.owner_id FROM conversations c WHERE c.id=%s", (tid,cid,tid,source,cid))
 
             def event(index, seq, kind, tid=None):
                 cur.execute('INSERT INTO conversation_events VALUES(%s,%s,%s,%s,\'{}\')', (ids[index],seq,tid,kind))

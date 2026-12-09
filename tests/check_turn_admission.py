@@ -1,0 +1,109 @@
+"""Account ownership, covering admission and multi-API races on disposable SQL."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+import os,unittest
+from unittest.mock import patch
+from api.main import Message,message
+from shared import admission,db
+
+LEGACY=("SELECT COUNT(*) AS total,COALESCE(SUM(c.owner_id=%s),0) AS personal,"
+        "MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) AS oldest "
+        "FROM turns j JOIN conversations c ON c.id=j.conversation_id "
+        "WHERE j.status IN ('queued','running') AND j.source IN ('user','studio','copy','approval')")
+
+class TurnAdmission(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        name=os.environ.get('XIAOBAI_DB_NAME','')
+        if not name.startswith('xiaobai_claim_check_'):raise RuntimeError('Disposable database required')
+        with db.tx() as cur:
+            cur.execute('SELECT DATABASE() AS name');assert cur.fetchone()['name']==name
+
+    def setUp(self):
+        settings=patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_REDIS_URL':''})
+        settings.start();self.addCleanup(settings.stop)
+        with db.tx() as cur:
+            for table in ('material_task_refs','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
+                cur.execute('DELETE FROM '+table)
+
+    def owner(self):
+        uid=db.ident()
+        with db.tx() as cur:cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'admission-'+uid))
+        return uid
+
+    def conversation(self,uid):
+        cid=db.ident()
+        with db.tx() as cur:cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'admission',%s)",(cid,uid,cid))
+        return cid
+
+    def test_all_sources_derive_owner_and_replay_is_idempotent(self):
+        foreign=self.owner()
+        for source in ('user','studio','copy','approval','media'):
+            uid=self.owner();cid=self.conversation(uid);key=source+':'+db.ident();payload={'text':'ownership','owner_id':foreign}
+            with db.tx() as cur:
+                first=db.enqueue(cur,cid,key,source,payload)
+                self.assertEqual(db.enqueue(cur,cid,key,source,payload),first)
+                cur.execute('SELECT owner_id FROM turns WHERE id=%s',(first,));self.assertEqual(cur.fetchone()['owner_id'],uid)
+                with self.assertRaises(ValueError):db.enqueue(cur,cid,key,source,{'text':'changed'})
+
+    def test_counts_match_join_and_covering_plan(self):
+        uid=self.owner();cid=self.conversation(uid)
+        with db.tx() as cur:
+            for source in ('user','studio','copy','approval','media'):
+                for status in ('queued','running','completed','cancelled'):
+                    cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,%s,'{}',%s)",(db.ident(),cid,uid,db.ident(),source,status))
+            cur.execute(LEGACY,(uid,));expected=cur.fetchone()
+            execute=cur.execute;captured=[]
+            def record(sql,args=None):
+                if sql.startswith('SELECT COUNT(*) AS total'):captured.append((sql,args))
+                return execute(sql,args)
+            with patch.object(cur,'execute',record),patch.dict(os.environ,{'XIAOBAI_QUEUE_OWNER_LIMIT':'100'}):admission.check(cur,'dialogue',uid)
+            self.assertEqual(len(captured),1);sql,args=captured[0]
+            self.assertNotIn('JOIN',sql);cur.execute(sql,args);self.assertEqual(cur.fetchone(),expected)
+            cur.execute('EXPLAIN '+sql,args);plan=cur.fetchone()
+            self.assertEqual(plan['key'],'ix_turn_queue');self.assertIn('Using index',plan['Extra'])
+
+    def test_expired_queue_rejects_but_old_running_does_not(self):
+        uid=self.owner();cid=self.conversation(uid);writer=self.owner()
+        with db.tx() as cur:
+            old=db.enqueue(cur,cid,'user:oldqueued','user',{'text':'old'})
+            cur.execute('UPDATE turns SET created_at=NOW(6)-INTERVAL 2 DAY WHERE id=%s',(old,))
+            with self.assertRaises(admission.Overloaded) as caught:admission.check(cur,'dialogue',writer)
+            self.assertEqual(caught.exception.status,503)
+            cur.execute("UPDATE turns SET status='running' WHERE id=%s",(old,))
+            admission.check(cur,'dialogue',writer)
+
+    def test_internal_callbacks_do_not_consume_external_queue(self):
+        uid=self.owner();cid=self.conversation(uid)
+        with patch.dict(os.environ,{'XIAOBAI_QUEUE_DIALOGUE_LIMIT':'1','XIAOBAI_QUEUE_OWNER_LIMIT':'1'}):
+            with db.tx() as cur:
+                for _ in range(100):db.enqueue(cur,cid,'media:'+db.ident(),'media',{})
+                first=db.enqueue(cur,cid,'user:firstmsg','user',{'text':'first'})
+                self.assertEqual(db.enqueue(cur,cid,'user:firstmsg','user',{'text':'first'}),first)
+                with self.assertRaises(admission.Overloaded) as caught:admission.check(cur,'dialogue',uid)
+                self.assertEqual(caught.exception.status,429)
+                # Already accepted media completion still enters when external
+                # account/global budgets are full.
+                db.enqueue(cur,cid,'media:accepted','media',{})
+
+    def test_multi_api_competition_keeps_global_and_owner_bounds(self):
+        requests=[]
+        for _ in range(4):
+            uid=self.owner()
+            for _ in range(3):requests.append((uid,self.conversation(uid)))
+        barrier=Barrier(len(requests))
+        def submit(pair):
+            uid,cid=pair;barrier.wait(timeout=10)
+            try:return message(cid,Message(text='concurrent admission',request_id=db.ident()),uid)
+            except admission.Overloaded as error:return error.status
+        with patch.dict(os.environ,{'XIAOBAI_QUEUE_DIALOGUE_LIMIT':'5','XIAOBAI_QUEUE_OWNER_LIMIT':'2'}),ThreadPoolExecutor(max_workers=len(requests)) as pool:
+            results=list(pool.map(submit,requests))
+        self.assertEqual(sum(isinstance(value,dict) for value in results),5)
+        self.assertTrue(all(isinstance(value,dict) or value in (429,503) for value in results))
+        with db.tx() as cur:
+            cur.execute('SELECT owner_id,COUNT(*) AS n FROM turns GROUP BY owner_id')
+            self.assertTrue(all(row['n']<=2 for row in cur.fetchall()))
+            cur.execute("SELECT COUNT(*) AS n FROM conversation_events WHERE kind='turn.queued'")
+            self.assertEqual(cur.fetchone()['n'],5,'rejected submissions left committed events')
+
+if __name__=='__main__':unittest.main(verbosity=2)

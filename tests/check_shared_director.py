@@ -42,8 +42,7 @@ def main():
                         lease=db.ident(); tid=db.ident()
                         with db.tx() as cur:
                             cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",(lease,cid))
-                            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) "
-                                        "VALUES (%s,%s,%s,'user',%s,'running')",(tid,cid,tid,db.encode({'text':'conversation-anchor report-progress'})))
+                            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user',%s,'running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,db.encode({'text':'conversation-anchor report-progress'}),cid))
                             cur.execute('SELECT * FROM conversations WHERE id=%s',(cid,)); conversation=cur.fetchone()
                             cur.execute('SELECT * FROM turns WHERE id=%s',(tid,)); turn=cur.fetchone()
                         worker.execute(pool.turn(conversation),bridge,conversation,turn)

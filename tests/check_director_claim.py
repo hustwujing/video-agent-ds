@@ -86,8 +86,8 @@ class DirectorClaim(unittest.TestCase):
     def turn(self,cid,status='queued',source='user',expired=False):
         tid=db.ident()
         with db.tx() as cur:
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'{}',%s)",
-                        (tid,cid,tid,source,status))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,%s,'{}',%s,c.owner_id FROM conversations c WHERE c.id=%s",
+                        (tid,cid,tid,source,status,cid))
             if expired:
                 cur.execute('UPDATE turns SET created_at=NOW(6)-INTERVAL 2 DAY WHERE id=%s',(tid,))
         return tid

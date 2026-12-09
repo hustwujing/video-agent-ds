@@ -156,3 +156,5 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 媒体任务由服务端保存创建时的 owner_id，并使用 `(owner_id,status)` 索引；领取、账号占用和媒体准入计数直接读取任务表。等待上游的 running 任务仍占用账号名额。数据补齐、非空约束、并发验证与部署顺序见 [媒体任务归属说明](deploy/MEDIA_TASK_OWNERSHIP.md)。
 
 素材引用通过单条分支 SQL 汇总，清理前只复查目标版本；共享读锁和清理排他锁均校验当前锁文件身份，避免目录重建后保护错对象。引用口径和锁内删除顺序保留，验证与配置说明见 [素材版本清理](deploy/MATERIAL_REFERENCE_GC.md)。
+
+消息准入由 turns 保存服务端确定的账号归属，直接用共用队列覆盖索引统计，减少关联、回表和内部回调积压带来的扫描。按同等业务量比较数据库 CPU、读写和锁等待的结果见 [消息准入压力验证](deploy/TURN_ADMISSION_PRESSURE.md)。

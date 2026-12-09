@@ -73,7 +73,7 @@ def main():
     try:
         with db.tx() as cur:
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until) VALUES(%s,%s,'cross API test',%s,%s,NOW(6)+INTERVAL 1 HOUR)",(cid,uid,cid,db.ident()))
-            cur.execute("INSERT INTO turns(id,conversation_id,source,dedupe_key,payload,status) VALUES(%s,%s,'media',%s,'{}','running')",(tid,cid,tid))
+            cur.execute("INSERT INTO turns(id,conversation_id,source,dedupe_key,payload,status,owner_id) SELECT %s,%s,'media',%s,'{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
             db.event(cur,cid,'assistant.message',{'text':'initial fixture'},tid)
         with patch.dict(os.environ,{'XIAOBAI_REDIS_PREFIX':namespace,'XIAOBAI_API_INSTANCE_COUNT':'2',
                 'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'0','XIAOBAI_CLUSTER_API_RATE_BURST':'0',

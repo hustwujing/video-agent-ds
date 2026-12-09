@@ -4,7 +4,7 @@
 
 ## 查询方式
 
-1. 使用已有 `turns.ix_turn_queue(status,sequence_id)`，读取 queued 和 running 任务。
+1. 使用以 status 开头的 `turns.ix_turn_queue`，读取 queued 和 running 任务。消息准入优化后，该共用索引扩展为 `(status,source,created_at,owner_id,sequence_id)`，见 [准入压力验证](TURN_ADMISSION_PRESSURE.md)。
 2. 按 conversation_id 汇总最小 sequence_id。GROUP BY 保证派生表不会被合并回历史会话扫描；STRAIGHT_JOIN 固定从候选集合开始关联。
 3. 按序号关联任务、按主键关联会话，再关联账号调度记录。
 4. 保留原有租约过滤、账号占用预筛选、排队过期优先、账号公平时间和任务序号排序，最后取一个候选，并对会话执行 `FOR UPDATE OF c SKIP LOCKED`。

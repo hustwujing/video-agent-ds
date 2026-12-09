@@ -14,14 +14,15 @@ CREATE TABLE IF NOT EXISTS conversations (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS turns (
-  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL,
+  id CHAR(32) PRIMARY KEY, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL,
   dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,
   sequence_id BIGINT NOT NULL AUTO_INCREMENT UNIQUE,
   status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),
   trace_id CHAR(32), cancel_requested DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
-  KEY ix_turn_queue (status, sequence_id), KEY ix_turn_conversation (conversation_id, sequence_id), KEY ix_turn_active (conversation_id,status,sequence_id)
+  KEY ix_turn_queue (status,source,created_at,owner_id,sequence_id),
+  KEY ix_turn_conversation (conversation_id, sequence_id), KEY ix_turn_active (conversation_id,status,sequence_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS conversation_events (

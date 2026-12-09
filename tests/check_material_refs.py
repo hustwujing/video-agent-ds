@@ -101,7 +101,7 @@ def main():
         # Pagination, identical ids across types, unknown types and missing tasks.
         shared=db.ident();extra=db.ident()
         with db.tx() as cur:
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','queued'),(%s,%s,%s,'user','{}','running')",(shared,cid,shared,extra,cid,extra))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) VALUES (%s,%s,%s,'user','{}','queued',%s),(%s,%s,%s,'user','{}','running',%s)",(shared,cid,shared,uid,extra,cid,extra,uid))
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status) VALUES(%s,%s,%s,%s,'','video_read',%s,'{}','running')",(shared,cid,uid,shared,shared))
             cur.execute("INSERT INTO approvals VALUES(%s,%s,'run','design','approved','','{}')",(shared,cid))
             cur.executemany('INSERT INTO material_task_refs(ref_type,task_id,revision) VALUES(%s,%s,%s)',[('turn',shared,7),('turn',extra,7),('media',shared,9),('approval',shared,10),('unknown',shared,11),('turn',db.ident(),12)])
@@ -126,7 +126,7 @@ def main():
             with db.tx() as cur:
                 materials.lock_state(cur)
                 cur.execute("UPDATE media_jobs SET status='completed' WHERE id=%s",(old,))
-                cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'media','{}','queued')",(child,cid,child))
+                cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'media','{}','queued',c.owner_id FROM conversations c WHERE c.id=%s",(child,cid,child,cid))
                 materials.inherit(cur,'media',old,'turn',child)
         parts=materials._reference_branches();prepare()
         with db.tx() as cur:

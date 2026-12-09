@@ -27,7 +27,7 @@ def main():
             workspace={f'runs/run{i:03d}/run_state.json':{'size':i,'sha256':str(i)} for i in range(67)}
             workspace.update({f'文件夹/素材{i:03d}.txt':{'size':i,'sha256':str(i)} for i in range(67)})
             cur.execute('UPDATE conversations SET workspace=%s,next_seq=452 WHERE id=%s',(db.encode(workspace),cid))
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,'user','{}','completed')",(tid,cid,tid))
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','completed',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
             events=[(cid,1,tid,'turn.queued',db.encode({'source':'user','text':'长会话的原问题'}))]
             events.extend((cid,seq,tid,'turn.progress',db.encode({'stage':'working','message':'进度'+str(seq)})) for seq in range(2,451))
             events.append((cid,451,tid,'assistant.message',db.encode({'text':'最新回答'})))

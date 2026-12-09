@@ -34,8 +34,7 @@ def main():
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until) "
                         "VALUES (%s,%s,'control test',%s,%s,NOW(6)+INTERVAL 1 MINUTE)",
                         (cid, uid, "session-"+cid, lease))
-            cur.execute("INSERT INTO turns(id,conversation_id,source,dedupe_key,payload,status)"
-                        "VALUES (%s,%s,'user',%s,'{}','running')", (tid,cid,tid))
+            cur.execute("INSERT INTO turns(id,conversation_id,source,dedupe_key,payload,status,owner_id)SELECT %s,%s,'user',%s,'{}','running',c.owner_id FROM conversations c WHERE c.id=%s", (tid,cid,tid,cid))
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,"
                         "status,phase,lease,lease_until) VALUES (%s,%s,%s,%s,'run','run_generation',%s,'{}',"
                         "'running','executing',%s,NOW(6)+INTERVAL 1 MINUTE)", (jid,cid,uid,tid,db.fingerprint(jid),lease))

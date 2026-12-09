@@ -12,7 +12,7 @@ def main():
         for cid in cids:
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'owner limit',%s)",(cid,owner,cid))
             for _ in range(2):
-                tid=db.ident();cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload) VALUES(%s,%s,%s,'user','{}')",(tid,cid,tid))
+                tid=db.ident();cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,owner_id) SELECT %s,%s,%s,'user','{}',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
         original=cur.execute
         def execute(sql,args=None):
             if sql.endswith('FOR UPDATE OF c SKIP LOCKED'):
