@@ -81,8 +81,8 @@ def main():
                 cur.execute('INSERT INTO material_reference_backfill_status(conversation_id,catalog_revision,state,matched_items,error) VALUES(%s,%s,%s,%s,%s)',
                             (row['id'],row['library_revision'],status,len(selected),error))
             cur.execute('SELECT COALESCE(SUM(retained_count),0) AS n FROM material_version_usage');retained=cur.fetchone()['n']
-            cur.execute('SELECT COUNT(*) AS n FROM conversation_material_refs WHERE is_deleted=0');references=cur.fetchone()['n']
-            if retained!=references:raise RuntimeError('Conversation material reference count mismatch after backfill')
+            cur.execute('SELECT COUNT(*) AS n FROM conversation_material_refs WHERE is_deleted=0');reference_count=cur.fetchone()['n']
+            if retained!=reference_count:raise RuntimeError('Conversation material reference count mismatch after backfill')
     counts={}
     for row in report:counts[row['state']]=counts.get(row['state'],0)+1
     print(json.dumps({'conversations':len(report),'states':counts,'matched_refs':sum(row['matched'] for row in report)},ensure_ascii=False))

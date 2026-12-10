@@ -18,6 +18,8 @@ def main():
         assert legacy not in runtime,legacy
     assert 'Local catalog retrieval was removed' in runtime
     assert 'pymilvus' in (ROOT/'requirements.txt').read_text()
+    backfill=(ROOT/'scripts/backfill_conversation_material_refs.py').read_text()
+    assert 'reference_count=' in backfill and ';references=' not in backfill
     target=(ROOT/'deploy/updream-video-ds-material-indexer.target').read_text()
     assert 'material-indexer@1.service' in target and 'material-indexer@2.service' in target
     service=(ROOT/'deploy/updream-video-ds-material-indexer@.service').read_text()
