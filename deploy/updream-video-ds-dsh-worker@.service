@@ -1,0 +1,21 @@
+[Unit]
+Description=UpDream Xiaobai DS dsh-worker
+After=network-online.target docker.service updream-video-ds-objects.service
+Wants=network-online.target
+
+[Service]
+StandardOutput=null
+StandardError=null
+KillMode=mixed
+Type=simple
+WorkingDirectory=/data/wujing02/updream-video-agent-ds
+ExecStart=/data/wujing02/updream-video-agent-ds/dsh-worker/start
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
