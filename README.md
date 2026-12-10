@@ -183,7 +183,7 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 当前项目允许停服升级，不维护旧运行协议兼容分支；现有会话、消息、工作区、任务、素材历史版本和对象原件必须保留。所有数据库迁移先停全部写服务，持 `shared.maintenance.offline()` 排他维护锁，创建带 SHA-256、逐表行数及业务字段摘要的完整备份。DDL 失败不能用事务 rollback 假装恢复；保留源表／归档和备份，恢复只先写入空隔离库。
 
-本轮最终结构由 `scripts/migrate_remaining_risks.py` 安装并核对：全部应用表使用无业务意义自增聚簇主键、业务唯一键和审计字段；新增准入计数及 6 个事务触发器、沙箱 allocation attempt 账本、数据库跨主机停写屏障、队列年龄／报表／附件分页／历史版本索引。迁移对列、生成表达式、索引属性、辅助表和触发器正文做前后置精确校验，并按旧业务键顺序核对原列摘要。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。
+本轮最终结构由 `scripts/migrate_remaining_risks.py` 安装并核对：新增准入计数及 6 个事务触发器、沙箱 allocation attempt 账本、队列年龄／报表／附件分页／历史版本索引。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。模型 token 仍按同一 job 跨用户修订累计，执行授权与结果写入独立校验修订和租约。
 
 上传完成确认在事务外检查对象，提交时重新校验票据。导演 `asset_list` 使用 `after/limit`，返回 `assets/next_cursor`；复制附件每批 200 条，默认总上限 `CONVERSATION_COPY_MAX_ASSETS=10000`，超限不截断原数据。缓存下载通过跨进程预留控制峰值；登录过期凭证由后台每批最多 500 条清理。存储盘点始终只报告，不能授权删除对象。
 
