@@ -415,7 +415,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             asset_id = db.ident()
             cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media_type, db.encode(ref)))
             assets.append({"id": asset_id, "name": name, "media_type": media_type,
-                           "url": f"/api/conversations/{cid}/assets/{asset_id}"})
+                           "url": f"./api/conversations/{cid}/assets/{asset_id}"})
         publish(cur, job, outcome, result, assets)
         return outcome
 

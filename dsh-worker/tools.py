@@ -221,7 +221,7 @@ class Tools:
         if name == "asset_list":
             with db.tx() as cur:
                 cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s ORDER BY name", (self.cid,))
-                return [{**row, "url": f"/api/conversations/{self.cid}/assets/{row['id']}"} for row in cur.fetchall()]
+                return [{**row, "url": f"./api/conversations/{self.cid}/assets/{row['id']}"} for row in cur.fetchall()]
         if name == "job_status":
             with db.tx() as cur:
                 cur.execute("SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s",

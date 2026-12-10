@@ -163,4 +163,6 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 导演和媒体 Worker 现在由 Redis 通知立即唤醒，MySQL 只按较低频率兜底；媒体进度直接使用任务上的根链路快照。历史页改为事件单表分页后，按本页 ID 批量补轮次和审批状态。空闲 SQL、压力对比、故障行为、配置和仍保留的连表见 [Worker 唤醒与剩余查询审查](deploy/WORKER_WAKE_QUERY_PRESSURE.md)。
 
+媒体事件使用应用内相对地址，保证图片、视频和下载在 `/updream-video-agent-ds/` 子路径下访问；旧数据在部署时直接迁移，不保留未上线协议的兼容分支。原因、数据校验和浏览器回归见 [图片／视频子路径预览](deploy/MEDIA_SUBPATH.md)。
+
 首页媒体结果游标随事件事务维护，列表和详情直接读取会话表，避免每次刷新聚合事件历史。完整历史／SSE 游标保留原有用途。读写压力对比、迁移和一致性验证见 [首页结果游标](deploy/HOMEPAGE_RESULT_CURSOR.md)。
