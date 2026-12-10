@@ -33,21 +33,18 @@ def grant(token, harness):
     job_id, execution_id, _ = token.split(".")
     digest = sha256(token.encode()).hexdigest()
     with db.tx() as cur:
-        cur.execute("SELECT m.payload FROM media_jobs m JOIN sandbox_agent_jobs a ON a.job_id=m.id "
-                    "WHERE m.id=%s AND a.execution_id=%s AND a.capability_hash=%s AND m.sandbox_id IS NOT NULL AND m.kind='agent_edit' AND m.status='running' "
-                    "AND m.cancel_requested IS NULL AND m.execution_deadline>UNIX_TIMESTAMP()", (job_id, execution_id, digest))
+        cur.execute('SELECT auth_harness,auth_model FROM sandbox_agent_jobs WHERE job_id=%s AND execution_id=%s '
+                    'AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP()', (job_id, execution_id, digest))
         row = cur.fetchone()
-    spec = db.decode(row["payload"]) if row else None
-    if not spec or spec["harness"] != harness:
+    if not row or row['auth_harness']!=harness or not row['auth_model']:
         raise HTTPException(401, "invalid_capability")
-    return job_id, execution_id, digest, spec["model"]
+    return job_id, execution_id, digest, row['auth_model']
 
 
 def reserve(job_id, execution_id, digest, input_tokens, maximum, *, count_only=False):
     with db.tx() as cur:
-        cur.execute("SELECT a.requests_left,a.tokens_left FROM sandbox_agent_jobs a JOIN media_jobs m ON m.id=a.job_id "
-                    "WHERE a.job_id=%s AND a.execution_id=%s AND a.capability_hash=%s AND m.status='running' "
-                    "AND m.cancel_requested IS NULL AND m.execution_deadline>UNIX_TIMESTAMP() "
+        cur.execute("SELECT requests_left,tokens_left FROM sandbox_agent_jobs "
+                    "WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP() "
                     "FOR UPDATE", (job_id, execution_id, digest))
         budget = cur.fetchone()
         if budget is None:

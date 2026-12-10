@@ -301,12 +301,8 @@ def delete_conversation(cid: str, uid: str = Depends(owner)):
         cleaning = cur.fetchone()
         if row["lease"] or pending or cleaning or media.active_media(cur, cid):
             raise HTTPException(409, "请等当前任务结束后再移除对话")
-        cur.execute("DELETE receipts FROM tool_receipts receipts JOIN turns t ON t.id=receipts.turn_id "
-                    "WHERE t.conversation_id=%s", (cid,))
-        cur.execute("DELETE attempts FROM provider_attempts attempts JOIN media_jobs j ON j.id=attempts.job_id "
-                    "WHERE j.conversation_id=%s", (cid,))
-        for table in ("sandbox_agent_updates", "sandbox_agent_jobs"):
-            cur.execute(f"DELETE a FROM {table} a JOIN media_jobs m ON m.id=a.job_id WHERE m.conversation_id=%s", (cid,))
+        for table in ('tool_receipts','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs'):
+            cur.execute(f'DELETE FROM {table} WHERE conversation_id=%s',(cid,))
         for table in ("conversation_events", "approvals", "media_jobs", "asset_uploads", "assets", "turns"):
             cur.execute(f"DELETE FROM {table} WHERE conversation_id=%s", (cid,))
         cur.execute("DELETE FROM conversations WHERE id=%s AND owner_id=%s", (cid, uid))

@@ -521,7 +521,7 @@ class Tools:
             for approval in cur.fetchall():
                 cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s", (approval["id"],))
                 db.event(cur, self.cid, "approval.invalidated", {"id": approval["id"], "status": "invalidated"})
-            cur.execute("INSERT INTO tool_receipts VALUES (%s,%s,%s)", (self.turn, key, db.encode(result)))
+            cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
             db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
         self.manifest = manifest
         return result

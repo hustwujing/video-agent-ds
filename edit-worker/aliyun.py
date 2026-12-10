@@ -63,6 +63,12 @@ def owned(jid, lease, updates=None, *, allow_cancelled=False):
             assignments = ",".join(field + "=%s" for field in updates)
             cur.execute("UPDATE media_jobs SET " + assignments + " WHERE id=%s", (*updates.values(), jid))
             row.update(updates)
+            if row['kind']=='agent_edit' and {'sandbox_id','execution_deadline'} & set(updates):
+                from shared.sandbox_authority import revoke
+                if row['status']!='running' or row['cancel_requested'] or not row['sandbox_id']:
+                    revoke(cur,jid)
+                else:
+                    cur.execute('UPDATE sandbox_agent_jobs SET auth_expires_at=%s WHERE job_id=%s AND capability_hash IS NOT NULL',(row['execution_deadline'],jid))
         return row
 
 

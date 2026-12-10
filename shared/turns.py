@@ -23,6 +23,7 @@ def cancel(cur, cid, tid):
         obs.event('turn.cancelled',conversation_id=cid,turn_id=tid,queue_wait_ms=metadata.get('queue_wait_ms'),processing_elapsed_ms=0,**context)
         return "cancelled"
     cur.execute("UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s", (tid,))
+    cur.execute('UPDATE conversations SET director_cancel_requested=NOW(6) WHERE id=%s AND director_turn_id=%s',(cid,tid))
     context=workflow.link(cur,cid,tid)
     event(cur,cid,'turn.cancel_requested',context,tid)
     obs.event('turn.cancel.requested',conversation_id=cid,turn_id=tid,**context)
@@ -73,6 +74,12 @@ def wake_next(cur, cid):
     pending = cur.fetchone()
     if pending:
         wake_after_commit(cur, pending["id"])
+
+
+def control_state(cur,cid,tid):
+    cur.execute('SELECT director_cancel_requested AS cancel_requested,lease,lease_until>NOW(6) AS active '
+                'FROM conversations WHERE id=%s AND director_turn_id=%s',(cid,tid))
+    return cur.fetchone()
 
 
 def claim():
@@ -135,7 +142,7 @@ def claim():
             event(cur, cid, "turn.cancelled" if state == "cancelled" else "turn.failed",
                   stopped() if state == "cancelled" else {"text": interrupted.message,
                                                           "error": interrupted.public(turn["id"])}, turn["id"])
-            cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s", (cid,))
+            cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s", (cid,))
             wake_next(cur, cid)
             return None
         row["lease"] = ident()
@@ -146,8 +153,8 @@ def claim():
             return None
         cur.execute("INSERT INTO owner_dispatch(owner_id,last_started) VALUES (%s,NOW(6)) "
                     "ON DUPLICATE KEY UPDATE last_started=NOW(6)", (row["owner_id"],))
-        cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
-                    (row["lease"], value("DSH_LEASE_SECONDS"), cid))
+        cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,director_turn_id=%s,director_cancel_requested=NULL WHERE id=%s",
+                    (row["lease"], value("DSH_LEASE_SECONDS"),turn['id'], cid))
         cur.execute("UPDATE turns SET status='running' WHERE id=%s", (turn["id"],))
         turn.update(workflow.timing(cur,'turns',turn['id']));turn.update(workflow.link(cur,cid,turn['id']))
         event(cur,cid,'turn.started',{'source':turn['source'],**{key:turn.get(key) for key in ('queued_at','processing_started_at','queue_wait_ms','root_turn_id','root_queued_at')},'at':turn['processing_started_at']},turn['id'])
@@ -166,7 +173,7 @@ def finish(conversation, turn, *, checkpoint=None, failure=None):
             cur.execute("UPDATE conversations SET checkpoint=%s WHERE id=%s", (encode(checkpoint), cid))
         status = "cancelled" if cancelled else "failed" if failure else "completed"
         cur.execute("UPDATE turns SET status=%s WHERE id=%s", (status, turn["id"]))
-        cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s", (cid,))
+        cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s", (cid,))
         metrics={key:turn.get(key) for key in ('root_turn_id','root_queued_at','queue_wait_ms','processing_started_at')}
         ended_at=int(ending.get('ended_at') or 0);metrics.update(processing_elapsed_ms=workflow.processing_elapsed(turn,ended_at) if ended_at else None)
         event(cur,cid,'turn.'+status,{**(stopped() if cancelled else failure or {}),**metrics},turn['id'])

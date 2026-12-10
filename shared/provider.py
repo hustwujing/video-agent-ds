@@ -99,7 +99,7 @@ def submit_and_wait(cmd, item_id, tier, runner):
                     capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_REQUESTS_PER_MINUTE')
                     if capacity_count>=capacity_limit:capacity_reason='submission_rate'
                 if not capacity_reason:
-                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id) VALUES (%s,%s,%s,%s,%s)",(job['id'],key,kind,item_id,project))
+                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id) VALUES (%s,%s,%s,%s,%s,%s)",(job['id'],key,kind,item_id,project,row['conversation_id']))
         if capacity_reason:
             obs.event('provider.capacity_wait',media_kind=kind,item_id=item_id,reason=capacity_reason,current=capacity_count,limit=capacity_limit)
             media.progress(job,'provider_capacity_wait',item_id=item_id,message='正在等待生成名额')

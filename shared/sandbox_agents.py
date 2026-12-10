@@ -65,7 +65,7 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
     cur.execute("UPDATE sandbox_agent_jobs SET revision=revision+1 WHERE job_id=%s", (job_id,))
     cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s", (job_id,))
     revision = cur.fetchone()["revision"]
-    cur.execute("INSERT INTO sandbox_agent_updates VALUES (%s,%s,%s,%s)", (job_id, revision, turn, payload))
+    cur.execute("INSERT INTO sandbox_agent_updates(job_id,revision,turn_id,payload,conversation_id) VALUES (%s,%s,%s,%s,%s)", (job_id, revision, turn, payload,cid))
     db.event(cur,cid,"job.update_queued",{"job_id":job_id,"revision":revision},turn)
     obs.event("job.update.accepted",conversation_id=cid,turn_id=turn,job_id=job_id,revision=revision)
     return {"status": "accepted", "job_id": job_id, "revision": revision}

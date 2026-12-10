@@ -2,7 +2,7 @@
 from shared.db import connect
 
 COLUMNS = {
-    "conversations": {"latest_media_seq": "BIGINT NULL DEFAULT NULL"},
+    "conversations": {"latest_media_seq": "BIGINT NULL DEFAULT NULL", "director_turn_id":"CHAR(32) NULL", "director_cancel_requested":"DATETIME(6) NULL"},
     "turns": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
               "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
     "media_jobs": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
@@ -10,8 +10,11 @@ COLUMNS = {
                    "created_at": "DATETIME(6) NULL DEFAULT NULL",
                    "started_at": "DATETIME(6) NULL",
                    "finished_at": "DATETIME(6) NULL"},
-    "provider_attempts": {"receipt": "JSON NULL", "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
-    "sandbox_agent_jobs": {"execution_id": "CHAR(32) NULL", "execution_revision": "INT NOT NULL DEFAULT 0"},
+    "provider_attempts": {"receipt": "JSON NULL", "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)","conversation_id":"CHAR(32) NULL"},
+    "sandbox_agent_jobs": {"execution_id": "CHAR(32) NULL", "execution_revision": "INT NOT NULL DEFAULT 0", "conversation_id":"CHAR(32) NULL",
+                           "auth_harness":"VARCHAR(32) NULL","auth_model":"TEXT NULL","auth_expires_at":"BIGINT NULL"},
+    "sandbox_agent_updates":{"conversation_id":"CHAR(32) NULL"},
+    "tool_receipts":{"conversation_id":"CHAR(32) NULL"},
 }
 
 with connect(autocommit=True) as db, db.cursor() as cur:
@@ -91,6 +94,9 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         replacement='ADD INDEX ix_turn_queue(status,source,created_at,owner_id,sequence_id)'
         cur.execute('ALTER TABLE turns '+('DROP INDEX ix_turn_queue, ' if queue_columns else '')+replacement+', ALGORITHM=INPLACE, LOCK=NONE')
 
+    from shared.query_state_migration import initialize
+    initialize(cur)
+
     # Active-set lookups must not walk every historical turn/provider attempt.
     for table,name,columns in (
         ('conversation_events','ix_event_turn_kind','conversation_id,turn_id,kind'),
@@ -103,6 +109,10 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         ('media_jobs','ix_media_cleanup','phase,kind'),
         ('media_jobs','ix_media_owner_status','owner_id,status'),
         ('approvals','ix_approval_status','status'),
+        ('tool_receipts','ix_receipt_conversation','conversation_id'),
+        ('provider_attempts','ix_provider_conversation','conversation_id'),
+        ('sandbox_agent_jobs','ix_agent_conversation','conversation_id'),
+        ('sandbox_agent_updates','ix_agent_update_conversation','conversation_id'),
     ):
         cur.execute('SHOW INDEX FROM '+table+' WHERE Key_name=%s',(name,))
         if not cur.fetchone():

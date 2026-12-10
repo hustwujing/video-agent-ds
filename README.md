@@ -159,4 +159,6 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 消息准入由 turns 保存服务端确定的账号归属，直接用共用队列覆盖索引统计，减少关联、回表和内部回调积压带来的扫描。按同等业务量比较数据库 CPU、读写和锁等待的结果见 [消息准入压力验证](deploy/TURN_ADMISSION_PRESSURE.md)。
 
+模型网关鉴权与预算预留、导演停止检查、会话子记录删除已改为单表读取／索引清理，共减少 7 处运行期连表。权限及取消状态由原生命周期事务维护；压力对比、索引写入成本和统一迁移步骤见 [本批连表削减](deploy/BATCH_QUERY_PRESSURE.md)。
+
 首页媒体结果游标随事件事务维护，列表和详情直接读取会话表，避免每次刷新聚合事件历史。完整历史／SSE 游标保留原有用途。读写压力对比、迁移和一致性验证见 [首页结果游标](deploy/HOMEPAGE_RESULT_CURSOR.md)。

@@ -25,6 +25,9 @@ def cancel(cur, cid, jid):
     job = cur.fetchone()
     if not job or job["status"] not in {"queued", "running"}:
         return job["status"] if job else None
+    if job['kind']=='agent_edit':
+        from .sandbox_authority import revoke
+        revoke(cur,jid)
     if job["cancel_requested"]:
         return "cancelling"
     if job["status"] == "queued":
@@ -178,8 +181,8 @@ def submit(cid, lease, turn, kind, selected, args):
                     (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
                      obs.trace_id() or db.ident()))
         if kind == "agent_edit":
-            cur.execute("INSERT INTO sandbox_agent_jobs(job_id,requests_left,tokens_left) VALUES (%s,%s,%s)",
-                        (jid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
+            cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
+                        (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
         from .materials import inherit
         inherit(cur,'turn',turn,'media',jid)
         metadata=workflow.timing(cur,"media_jobs",jid);context=workflow.link(cur,cid,turn)
@@ -399,7 +402,8 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                             db.encode(result), jid, job["lease"])):
             raise db.LeaseLost()
         if current["kind"] == "agent_edit":
-            cur.execute("UPDATE sandbox_agent_jobs SET capability_hash=NULL WHERE job_id=%s", (jid,))
+            from .sandbox_authority import revoke
+            revoke(cur,jid)
         if manifest is not None:
             cur.execute("UPDATE conversations SET workspace=%s WHERE id=%s", (db.encode(manifest), cid))
         assets = []

@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,
   active_run VARCHAR(80), project_id VARCHAR(80),
   next_seq BIGINT NOT NULL DEFAULT 1, latest_media_seq BIGINT NOT NULL DEFAULT 0,
+  director_turn_id CHAR(32), director_cancel_requested DATETIME(6),
   lease CHAR(32), lease_until DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY ix_owner_created (owner_id, created_at), KEY ix_conversation_owner_lease (owner_id, lease_until),
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS asset_uploads (
 
 CREATE TABLE IF NOT EXISTS tool_receipts (
   turn_id CHAR(32) NOT NULL, call_key CHAR(64) NOT NULL,
-  result JSON NOT NULL, PRIMARY KEY (turn_id, call_key)
+  result JSON NOT NULL, conversation_id CHAR(32), PRIMARY KEY (turn_id, call_key),
+  KEY ix_receipt_conversation (conversation_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS login_sessions (
@@ -84,9 +86,10 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
         project_id VARCHAR(80), task_id VARCHAR(128), state VARCHAR(24) NOT NULL DEFAULT 'submitting',
         error_code VARCHAR(80), updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
             ON UPDATE CURRENT_TIMESTAMP(6),
-        receipt JSON,
+        receipt JSON, conversation_id CHAR(32),
         created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-        PRIMARY KEY (job_id, request_key), KEY ix_provider_state (state), KEY ix_provider_created (created_at)
+        PRIMARY KEY (job_id, request_key), KEY ix_provider_state (state), KEY ix_provider_created (created_at),
+        KEY ix_provider_conversation (conversation_id)
     ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
@@ -97,16 +100,18 @@ CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
 
 CREATE TABLE IF NOT EXISTS sandbox_agent_jobs (
   job_id CHAR(32) PRIMARY KEY,
+  conversation_id CHAR(32), auth_harness VARCHAR(32), auth_model TEXT, auth_expires_at BIGINT,
   revision INT NOT NULL DEFAULT 0, event_cursor BIGINT NOT NULL DEFAULT 0,
   execution_id CHAR(32), execution_revision INT NOT NULL DEFAULT 0,
   capability_hash CHAR(64), requests_left INT NOT NULL DEFAULT 70,
-  tokens_left INT NOT NULL DEFAULT 450000
+  tokens_left INT NOT NULL DEFAULT 450000, KEY ix_agent_conversation (conversation_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS sandbox_agent_updates (
   job_id CHAR(32) NOT NULL, revision INT NOT NULL, turn_id CHAR(32) NOT NULL,
-  payload JSON NOT NULL,
-  PRIMARY KEY (job_id, revision), UNIQUE KEY uk_sandbox_update_turn (job_id, turn_id)
+  payload JSON NOT NULL, conversation_id CHAR(32),
+  PRIMARY KEY (job_id, revision), UNIQUE KEY uk_sandbox_update_turn (job_id, turn_id),
+  KEY ix_agent_update_conversation (conversation_id)
 ) ENGINE=InnoDB;
 
 

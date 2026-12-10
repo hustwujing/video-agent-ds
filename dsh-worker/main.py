@@ -76,10 +76,7 @@ def watch_stop(runtime, conversation, turn):
 
     def state():
         with db.tx() as cur:
-            cur.execute("SELECT t.cancel_requested,c.lease,c.lease_until>NOW(6) AS active "
-                        "FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE t.id=%s AND c.id=%s",
-                        (tid, cid))
-            return cur.fetchone()
+            return turns.control_state(cur,cid,tid)
 
     def watch():
         interrupted_at = None

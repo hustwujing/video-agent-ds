@@ -246,13 +246,8 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
 
     if state["execution_id"] != request["execution_id"]:
         with db.tx() as cur:
-            media.owned(cur, job, lock=True)
-            cur.execute("UPDATE sandbox_agent_jobs SET execution_id=%s,capability_hash=%s "
-                        "WHERE job_id=%s AND execution_revision=%s AND execution_id IS NULL",
-                        (request["execution_id"], sha256(request["capability"].encode()).hexdigest(),
-                         job["id"], revision))
-            if not cur.rowcount:
-                raise db.LeaseLost()
+            from shared.sandbox_authority import bind
+            bind(cur,media.owned(cur,job,lock=True),request,revision)
     return request
 
 
