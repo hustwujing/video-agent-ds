@@ -57,7 +57,9 @@ def main():
                 assert client.get('/api/library/uploads?page=2&page_size=1').json()['items'][0]['status']=='failed'
                 found=client.get('/api/library/items?q=素材库回归角色&kind=character').json()
                 assert found['total']==1 and found['items'][0]['can_manage']
-                assert client.get(f'/api/library/items/{ident}').json()['metadata']['pack_id']==meta['pack_id']
+                detail=client.get(f'/api/library/items/{ident}').json();assert detail['metadata']['pack_id']==meta['pack_id']
+                sync=detail['sync'];assert sync['expected']==8 and sync['reported']==len(sync['nodes'])
+                assert sync['ready']==sum(node['synced'] for node in sync['nodes'])
                 assert client.get(f'/api/library/items/{ident}/download',follow_redirects=False).status_code==307
                 app.dependency_overrides[__import__('api.auth',fromlist=['owner']).owner]=lambda:other_uid
                 denied=client.delete(f'/api/library/items/{ident}')

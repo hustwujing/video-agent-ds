@@ -54,11 +54,13 @@ async function detail(id){
  try{
   const r=await api('items/'+id),preview=rows.find(v=>v.id===id)?.preview_url;
   const history=historyRows(r.upload_history||[]);
+  const syncNodes=(r.sync?.nodes||[]).map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'已同步':'未同步'}</b><small>服务版本 ${n.applied_revision} · ${esc(date(n.checked_at))}</small>${n.error?`<p>${esc(n.error)}</p>`:''}</div>`).join('');
   $('#detail-content').dataset.itemId=id;
   $('#detail-content').innerHTML=`<div class="dialog-heading"><div><small>${labels[r.kind]}</small><h2>${esc(r.title)}</h2></div><button data-close="detail" class="icon-button">×</button></div>
   ${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p>
   <div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
   <dl class="upload-meta"><div><dt>首次上传者</dt><dd>${esc(r.created_by_name||'系统迁入')}</dd></div><div><dt>上传时间</dt><dd>${esc(date(r.created_at))}</dd></div><div><dt>最近更新者</dt><dd>${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</dd></div><div><dt>最近更新时间</dt><dd>${esc(date(r.updated_at))}</dd></div></dl>
+  <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div>${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
   ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录</summary><div id="detail-history">${history}${detailPager("history",id,r.history_pagination)}</div></details>
   <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div id="detail-files"><div class="file-list">${fileRows(r.file_index)}</div>${detailPager("files",id,r.file_pagination)}</div>
   <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;

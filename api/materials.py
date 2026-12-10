@@ -18,6 +18,31 @@ from shared.settings import DATA
 router=APIRouter(prefix='/api/library')
 
 
+def active_sync_nodes(cur):
+    cur.execute("SELECT node,service,pid,state,revision,checked_at,error FROM material_sync_status "
+                "WHERE service<>'' AND state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND "
+                "ORDER BY service,node",(value('LIBRARY_SYNC_SECONDS')*3,))
+    return cur.fetchall()
+
+
+def item_sync(revision,nodes,*,details=False):
+    expected={role:value(option) for role,option in (('api','API_INSTANCE_COUNT'),('dsh-worker','DSH_WORKER_COUNT'),
+                                                     ('edit-worker','EDIT_WORKER_COUNT'),('generation-worker','GENERATION_WORKER_COUNT'))}
+    rows=[];ready=0;errors=0
+    for node in nodes:
+        synced=node['state']=='ready' and node['revision']>=revision
+        ready+=int(synced);errors+=int(node['state']=='error')
+        if details:
+            rows.append({'node':node['node'],'service':node['service'],'pid':node['pid'],'state':node['state'],
+                         'applied_revision':node['revision'],'synced':synced,'error':node['error'],
+                         'checked_at':node['checked_at'].isoformat()+'Z'})
+    expected_total=sum(expected.values())
+    result={'ready':ready,'reported':len(nodes),'expected':expected_total,'expected_by_service':expected,'errors':errors,
+            'metadata_state':'ready' if ready==expected_total and len(nodes)==expected_total else 'pending'}
+    if details:result['nodes']=rows
+    return result
+
+
 def item(cur,ident):
     cur.execute('SELECT id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_count,size_bytes,owner_id,revision,created_at,updated_at,deleted_at,created_by_name,last_uploaded_by FROM material_items WHERE id=%s AND deleted_at IS NULL',(ident,))
     row=cur.fetchone()
@@ -72,6 +97,7 @@ def item_history_page(cur,ident,page,page_size):
 def detail(ident:str,files_page:int=1,history_page:int=1,page_size:int=0,uid:str=Depends(owner)):
     with db.tx() as cur:
         row=item(cur,ident);row['can_manage']=materials.can_manage(cur,row,uid)
+        row['sync']=item_sync(row['revision'],active_sync_nodes(cur),details=True)
         row['permission_hint']='' if row['can_manage'] else ('该素材由系统迁入，没有个人上传者，当前为只读资源。' if not row['owner_id'] else '仅上传者“'+row['created_by_name']+'”可修改或删除这份素材。')
         files=item_file_page(cur,ident,files_page,page_size)
         history=item_history_page(cur,ident,history_page,page_size)
