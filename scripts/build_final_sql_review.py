@@ -49,6 +49,10 @@ def review(row,context,old):
         worst='列表/队列按配置页大小、单账号任务上限、单对话事件窗或离线批次有界；具体LIMIT与候选索引见语句'
         concurrency='在线查询受API SQL/Worker并发预算；队列热点使用投影/固定锁序，远程调用不持数据库连接'
         distributed='Redis仅唤醒；MySQL状态、唯一键、租约和投影仍是跨实例权威，软删除行不参与领取/授权'
+    if file=='shared/maintenance.py':
+        worst='维护状态按scope_key唯一键单行；PROCESSLIST/SHOW为离线元数据检查，备份恢复按稳定索引流式全表'
+        concurrency='本机EX锁、MySQL迁移命名锁和集群租约屏障；先拒绝新连接再排空旧连接，清理仅匹配原token'
+        distributed='新连接、迁移入口和嵌套维护先检查丢权/单调时钟期限；心跳SQL同时验证原token和expires_at>NOW，禁止暂停或断链后的旧维护续活'
     expected='; '.join(INDEXES[table] for table in found) if found else ('information_schema/SHOW contract or DDL target' if offline else '固定单行/内部白名单；无业务表索引')
     changed=not old or old.get('function_sha256')!=context_hash(context)
     return {**row,'review_status':'reviewed','function_sha256':context_hash(context),
@@ -58,7 +62,7 @@ def review(row,context,old):
         'leases_and_retries':'租约、取消、幂等和迟到回执按完整函数复核；无token/revision条件的语句只用于唯一键读取、派生清理或停写迁移',
         'external_side_effects':'事务内仅数据库操作；BOSS/Milvus/模型/沙箱调用均在连接释放后，回执再以原身份短事务提交' if not offline else '迁移不调用模型/供应商；备份和恢复文件位于数据盘',
         'business_and_soft_delete':'业务数据保留业务唯一键与原字段；在线读取排除is_deleted，短期session/SSE/upload ticket允许有界硬删除',
-        'evidence':'94 unit; 25 queue SQL; 24 migration/fault/Milvus; 7 multiprocess/TCP distributed-fault cases; independent homepage/history/pagination/workflow/media/director suites; 100k benchmark and live read-only audit',
+        'evidence':'94 unit; 25 queue SQL; 24 migration/fault cases (1 real Milvus skipped); 13 real multiprocess/TCP/SIGKILL/SIGSTOP/HTTP fault cases; 5 receipt/type SQL handoffs; 100k benchmark; see DISTRIBUTED_FAULT_VALIDATION.md',
         'remaining_inference':'静态/隔离计划不能替代未来真实数据分布；上线继续观察连接、锁等待、P95、最老队列和索引水位',
         'findings':[], 'plan_status':'not_applicable' if call=='schema' else 'reviewed'}
 

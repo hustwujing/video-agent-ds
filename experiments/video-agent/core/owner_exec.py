@@ -97,6 +97,15 @@ def restrict(workspace: Path) -> None:
         allow(EXPERIMENT, READ_DIR)
         for path in shared_paths:
             allow(path, READ | READ_DIR)
+        if os.environ.get('XIAOBAI_MEDIA_JOB_ID'):
+            # Generation CLIs keep their SQL receipt ledger behind the same
+            # maintenance exclusion as the host. Grant only this control inode,
+            # never its data-directory siblings or application credentials.
+            from shared.maintenance import lock_path
+            marker=lock_path()
+            if marker.is_symlink():raise PermissionError('Database control marker must not be a symlink')
+            marker.touch(exist_ok=True)
+            allow(marker,(1 << 2) | WRITE_FILE)  # Read/write control data, no execute grant.
         for device in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
             allow(Path(device), READ | WRITE_FILE)
         allow(workspace, ALL_FS)

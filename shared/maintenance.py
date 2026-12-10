@@ -22,6 +22,7 @@ import uuid
 from .settings import DATA
 
 _offline = ContextVar('offline_database', default=False)
+_authority = ContextVar('offline_authority_check',default=None)
 WRITER_UNITS = tuple('updream-video-ds-' + role + '.service' for role in (
     'api', 'dsh-worker', 'dsh-worker@2', 'dsh-worker@3', 'edit-worker',
     'edit-worker@2', 'generation-worker', 'generation-worker@2',
@@ -36,7 +37,8 @@ def lock_path():
 
 
 def connection_guard():
-    if _offline.get():return lambda:None
+    if _offline.get():
+        check_authority();return lambda:None
     handle=lock_path().open('a')
     try:fcntl.flock(handle,fcntl.LOCK_SH|fcntl.LOCK_NB)
     except BlockingIOError:
@@ -46,7 +48,8 @@ def connection_guard():
 
 def reject_if_blocked(connection):
     """Reject new application connections while any host owns the DB barrier."""
-    if _offline.get():return
+    if _offline.get():
+        check_authority();return
     from pymysql.err import ProgrammingError
     try:
         with connection.cursor() as cur:
@@ -60,6 +63,13 @@ def reject_if_blocked(connection):
 
 def require_offline():
     if not _offline.get():raise RuntimeError('Offline maintenance exclusion required')
+    check_authority()
+
+
+def check_authority():
+    """A live context is not authority after its maintenance lease is lost."""
+    check=_authority.get()
+    if check is not None:check()
 
 
 def require_stopped():
@@ -72,7 +82,8 @@ def require_stopped():
 
 @contextmanager
 def offline(*, test_database=False):
-    if _offline.get():yield;return
+    if _offline.get():
+        check_authority();yield;return
     if test_database:
         if not os.getenv('XIAOBAI_DB_NAME','').startswith('xiaobai_claim_check_'):
             raise RuntimeError('Disposable database required')
@@ -87,12 +98,13 @@ def offline(*, test_database=False):
             with db.connect(autocommit=True) as connection,connection.cursor() as cur:
                 cur.execute("SELECT GET_LOCK(CONCAT('updream-offline:',DATABASE()),0) AS acquired")
                 if not cur.fetchone()['acquired']:raise RuntimeError('Another migration holds the database lock')
-                barrier_token=uuid.uuid4().hex;barrier=False;stop=Event();lost=Event();thread=None
+                barrier_token=uuid.uuid4().hex;barrier=False;stop=Event();lost=Event();thread=None;authority_context=None
                 try:
                     cur.execute("SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='database_maintenance'")
                     barrier=bool(cur.fetchone()['n'])
                     if barrier:
                         from .runtime_config import value
+                        authority_until=[time.monotonic()+value('DB_MAINTENANCE_LEASE_SECONDS')]
                         cur.execute("UPDATE database_maintenance SET state='blocked',lease_token=%s,expires_at=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0",
                                     (barrier_token,value('DB_MAINTENANCE_LEASE_SECONDS')))
                         if not cur.rowcount:raise RuntimeError('Database maintenance barrier row is missing')
@@ -108,19 +120,27 @@ def offline(*, test_database=False):
                             try:
                                 while not stop.wait(value('DB_MAINTENANCE_HEARTBEAT_SECONDS')):
                                     try:
+                                        renewed_at=time.monotonic()
                                         with db.connect(autocommit=True) as heartbeat,heartbeat.cursor() as renewal:
-                                            renewal.execute("UPDATE database_maintenance SET expires_at=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) WHERE scope_key='global' AND state='blocked' AND lease_token=%s AND is_deleted=0",
+                                            renewal.execute("UPDATE database_maintenance SET expires_at=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) WHERE scope_key='global' AND state='blocked' AND lease_token=%s AND expires_at>NOW(6) AND is_deleted=0",
                                                             (value('DB_MAINTENANCE_LEASE_SECONDS'),barrier_token))
                                             if not renewal.rowcount:lost.set();return
+                                            authority_until[0]=renewed_at+value('DB_MAINTENANCE_LEASE_SECONDS')
                                     except Exception:lost.set();return
                             finally:_offline.reset(context)
                         thread=Thread(target=renew,name='database-maintenance-heartbeat',daemon=True);thread.start()
+                        def authority_check():
+                            if lost.is_set() or time.monotonic()>=authority_until[0]:
+                                raise RuntimeError('Database maintenance authority was lost')
+                        authority_context=_authority.set(authority_check)
+                        check_authority()
                     else:
                         cur.execute('SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB=DATABASE() AND ID<>CONNECTION_ID()')
                         if cur.fetchone()['n']:raise RuntimeError('Other SQL clients remain connected; maintenance refused')
                     yield
                     if lost.is_set():raise RuntimeError('Database maintenance barrier lease was lost')
                 finally:
+                    if authority_context is not None:_authority.reset(authority_context)
                     stop.set()
                     if thread:thread.join(timeout=2)
                     if barrier:

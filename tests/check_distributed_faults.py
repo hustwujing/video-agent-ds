@@ -54,13 +54,37 @@ def worker(mode,args):
                 emit('recovered',turn_id=turn['id'],pid=os.getpid());return
             time.sleep(.05)
         raise AssertionError('Recovery timed out')
-    elif mode in {'provider_submit','provider_recover'}:
+    elif mode in {'provider_submit','provider_recover','provider_submit_landlock'}:
         import urllib.request
         endpoint=args[0]
-        job=media.claim('generation',admission=mode=='provider_submit');assert job
+        job=media.claim('generation',admission=mode!='provider_recover');assert job
         os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
-        if mode=='provider_submit':media.phase(job,'await_provider')
+        if mode!='provider_recover':media.phase(job,'await_provider')
         emit('claimed',job_id=job['id'],lease=job['lease'],pid=os.getpid())
+        if mode=='provider_submit_landlock':
+            workspace=Path(os.environ['XIAOBAI_DATA'])/'workspaces'/job['conversation_id'];workspace.mkdir(parents=True)
+            private=Path(os.environ['XIAOBAI_DATA'])/'private-credential.txt';private.write_text('fake-private-value')
+            os.environ.update(VIDEO_AGENT_OWNER_ID=job['conversation_id'],VIDEO_AGENT_WORKSPACES_DIR=str(workspace.parent),VIDEO_AGENT_TEMPLATES_ROOT=str(ROOT/'templates'))
+            code='''
+import json,os,sys,urllib.request
+from pathlib import Path
+from shared import provider
+try:
+ try:Path(os.environ['XIAOBAI_DATA'],'private-credential.txt').read_text();denied=False
+ except PermissionError:denied=True
+ def runner(command):
+  if 'generate' in command:
+   request=urllib.request.Request(sys.argv[1]+'/submit',data=json.dumps({'key':command[command.index('--idempotency-key')+1]}).encode(),headers={'Content-Type':'application/json'})
+  else:request=urllib.request.Request(sys.argv[1]+'/task/lab-original-task')
+  with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
+ command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder']
+ result=provider.submit_and_wait(command,'shot_01','primary',runner)
+ print(json.dumps({'test_event':'landlock_result','ok':result.get('ok'),'private_file_denied':denied}),flush=True)
+except Exception as error:
+ print(json.dumps({'test_event':'landlock_result','ok':False,'error_type':type(error).__name__,'private_file_denied':denied}),flush=True)
+'''
+            os.environ['PYTHONPATH']=os.pathsep.join((str(ROOT/'experiments/video-agent'),str(ROOT),str(ROOT/'edit-worker')))
+            os.execvpe(sys.executable,[sys.executable,'-m','core.owner_exec',sys.executable,'-c',code,endpoint],os.environ)
         if mode=='provider_recover':assert sys.stdin.readline().strip()=='poll'
         def runner(command):
             if 'generate' in command:
@@ -123,6 +147,13 @@ def worker(mode,args):
         with maintenance.offline(test_database=True):
             emit('maintenance_entered');assert sys.stdin.readline().strip()=='release'
         emit('maintenance_released')
+    elif mode=='maintenance_late_write':
+        with maintenance.offline(test_database=True):
+            emit('maintenance_entered');assert sys.stdin.readline().strip()=='write'
+            try:
+                with db.tx() as cur:cur.execute("UPDATE conversations SET title='stale maintenance write' WHERE id=%s",(args[0],))
+                emit('maintenance_write',accepted=True)
+            except Exception as error:emit('maintenance_write',accepted=False,error_type=type(error).__name__)
     elif mode=='reader':
         with db.connect() as connection:
             emit('reader_held');assert sys.stdin.readline().strip()=='release'
@@ -194,6 +225,7 @@ class DistributedFaults(unittest.TestCase):
             XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='2',XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='2',XIAOBAI_DIRECTOR_OWNER_CONCURRENCY='1',
             XIAOBAI_DSH_LEASE_SECONDS='3',XIAOBAI_MEDIA_LEASE_SECONDS='3',XIAOBAI_LEASE_HEARTBEAT_SECONDS='1',
             XIAOBAI_DSH_CLAIM_SECONDS='.2',XIAOBAI_MEDIA_CLAIM_SECONDS='.2',XIAOBAI_DB_CONNECT_TIMEOUT='1',XIAOBAI_DB_READ_TIMEOUT='2',XIAOBAI_DB_WRITE_TIMEOUT='2')
+        env.update(XIAOBAI_DB_MAINTENANCE_LEASE_SECONDS='30',XIAOBAI_DB_MAINTENANCE_HEARTBEAT_SECONDS='1',XIAOBAI_DB_MAINTENANCE_DRAIN_SECONDS='1')
         env.update(extra);return env
 
     def node(self,name,mode,*args,**extra):
@@ -350,9 +382,13 @@ class DistributedFaults(unittest.TestCase):
 
     def test_killed_maintenance_owner_releases_database_barrier(self):
         a=self.node('node-a','maintenance');a.receive('maintenance_entered');a.kill()
-        b=self.node('node-b','probe');b.receive('probe_ready');b.send('connect')
-        self.assertTrue(b.receive('connected')['allowed'])
-        self.report(maintenance_owner_sigkilled=True,barrier_automatically_released=True)
+        b=self.node('node-b','probe');b.receive('probe_ready');started=time.monotonic();deadline=started+33
+        while time.monotonic()<deadline:
+            b.send('connect')
+            if b.receive('connected')['allowed']:break
+            time.sleep(.2)
+        else:raise AssertionError('Dead maintenance owner did not release within its configured lease')
+        self.report(maintenance_owner_sigkilled=True,barrier_automatically_released=True,release_seconds=round(time.monotonic()-started,3),configured_lease_seconds=30)
 
     def test_kill_during_transaction_rolls_back_task_and_counter(self):
         cid,first,second=self.dialogue()
@@ -360,6 +396,37 @@ class DistributedFaults(unittest.TestCase):
         b=self.node('node-b','read_turn',first);row=b.receive('read_turn')
         self.assertEqual(row['status'],'queued');self.assertEqual(row['active_count'],2)
         self.report(uncommitted_worker_sigkilled=True,task_status_rolled_back=True,counter_rolled_back=True,no_stale_row_lock=True)
+
+    def test_provider_ledger_operates_through_real_landlock_boundary(self):
+        self.generation();a=self.node('node-a','provider_submit_landlock',self.http.url);a.receive('claimed')
+        result=a.receive('landlock_result')
+        self.assertTrue(result['private_file_denied'],'Host credential-like file became readable')
+        self.assertTrue(result['ok'],result)
+        self.assertEqual(self.http.posts,1);self.assertEqual(self.http.polls,1)
+        self.report(real_landlock=True,provider_receipt_persisted=True,private_host_file_denied=True)
+
+    def test_partitioned_maintenance_cannot_resume_writes_after_losing_authority(self):
+        _,cid=self.conversation()
+        a=self.node('node-a','maintenance_late_write',cid);a.receive('maintenance_entered')
+        self.proxy_a.partition();time.sleep(3.2);self.proxy_a.heal();a.send('write')
+        self.assertFalse(a.receive('maintenance_write')['accepted'],'Old maintenance resumed SQL after its owner connection was lost')
+        with self.admin.cursor() as cur:
+            cur.execute('SELECT title FROM `'+self.name+'`.conversations WHERE id=%s',(cid,));self.assertEqual(cur.fetchone()[0],'fault')
+        self.report(real_tcp_partition=True,old_maintenance_write_rejected=True,original_data_unchanged=True)
+
+    def test_paused_maintenance_cannot_revive_an_expired_lease(self):
+        _,cid=self.conversation()
+        a=self.node('node-a','maintenance_late_write',cid);a.receive('maintenance_entered')
+        os.kill(a.process.pid,signal.SIGSTOP)
+        try:
+            time.sleep(30.5)
+            b=self.node('node-b','probe');b.receive('probe_ready');b.send('connect')
+            self.assertTrue(b.receive('connected')['allowed'])
+        finally:os.kill(a.process.pid,signal.SIGCONT)
+        a.send('write');self.assertFalse(a.receive('maintenance_write')['accepted'],'Paused owner revived an expired maintenance lease')
+        with self.admin.cursor() as cur:
+            cur.execute('SELECT title FROM `'+self.name+'`.conversations WHERE id=%s',(cid,));self.assertEqual(cur.fetchone()[0],'fault')
+        self.report(real_sigstop_sigcont=True,configured_lease_seconds=30,expired_owner_write_rejected=True,original_data_unchanged=True)
 
 
 if __name__=='__main__':
