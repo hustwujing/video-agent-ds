@@ -430,23 +430,25 @@ def remove(ident,uid):
 
 
 def snapshot(revision=None):
+    rows=[];after=0;page=value('LIBRARY_INDEX_BUILD_PAGE_SIZE')
     with db.tx() as cur:
         if revision is None:
             cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");row=cur.fetchone();revision=row['current_revision']
-        cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE release_revision<=%s AND is_deleted=0 ORDER BY item_id,item_version',(revision,))
-        descriptors={(row['item_id'],row['item_version']):db.decode(row['descriptor']) for row in cur.fetchall()}
-        cur.execute('SELECT item_id,item_version,action FROM material_release_changes WHERE revision<=%s AND is_deleted=0 ORDER BY revision,change_seq',(revision,))
-        state={}
-        for change in cur.fetchall():
-            if change['action']=='delete':state.pop(change['item_id'],None)
-            else:
-                descriptor=descriptors.get((change['item_id'],change['item_version']))
-                if descriptor is None:raise MaterialError('素材版本变更缺少对应元信息')
-                state[change['item_id']]={**descriptor,'row_id':change['item_id'],'current_version':change['item_version']}
-    rows=sorted(state.values(),key=lambda row:(row['kind'],row['slug']))
-    if len(rows)>value('LIBRARY_MAX_ITEMS'):
-        raise MaterialError('素材版本元信息超过读取大小上限')
-    return revision,rows
+        while True:
+            cur.execute('SELECT i.id,(SELECT c.id FROM material_release_changes c WHERE c.item_id=i.id AND c.is_deleted=0 AND c.revision<=%s ORDER BY c.revision DESC,c.change_seq DESC LIMIT 1) AS change_id FROM material_items i WHERE i.id>%s ORDER BY i.id LIMIT %s',(revision,after,page))
+            items=cur.fetchall()
+            if not items:break
+            after=items[-1]['id'];ids=[r['change_id'] for r in items if r['change_id'] is not None]
+            if not ids:continue
+            cur.execute('SELECT item_id,item_version,action FROM material_release_changes WHERE id IN ('+','.join(['%s']*len(ids))+')',ids)
+            pairs=[(r['item_id'],r['item_version']) for r in cur.fetchall() if r['action']!='delete']
+            if not pairs:continue
+            cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+','.join(['(%s,%s)']*len(pairs))+') AND is_deleted=0',[v for p in pairs for v in p])
+            versions=cur.fetchall()
+            if len(versions)!=len(pairs):raise MaterialError('素材版本变更缺少对应元信息')
+            rows.extend({**db.decode(r['descriptor']),'row_id':r['item_id'],'current_version':r['item_version']} for r in versions)
+            if len(rows)>value('LIBRARY_MAX_ITEMS'):raise MaterialError('素材版本元信息超过读取大小上限')
+    return revision,sorted(rows,key=lambda row:(row['kind'],row['slug']))
 
 
 def _increment_usage(cur,refs,*,active=0,retained=0):

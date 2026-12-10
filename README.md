@@ -8,7 +8,7 @@
 
 队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
 
-集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader 增量同步，另一个热备；首次全量基准、30 分钟一致性核对、7 天周期重建和 alias 原子切换均不依赖实例编号。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件。点开素材可查看两个 Indexer、各业务进程 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。
+集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件。点开素材可查看两个 Indexer、各业务进程 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。
 
 登录用户可浏览、下载和上传新素材；修改／替换和软删除只能由原上传者执行，管理员也不能越权。系统迁入素材为只读；越权明确返回 403 和原上传者／只读原因，并保存在上传记录中。LIBRARY_DEFAULT_ADMIN 仅控制全部上传记录的查询能力，不绕过归属校验。删除保留记录、BOSS 文件和历史版本。
 
@@ -92,7 +92,7 @@ flowchart LR
 
 ## 本地试跑
 
-需要 Python 3.12 和支持 `SKIP LOCKED` 的 MySQL 8。先创建专用数据库和账号，并导入 `shared/schema.sql`。下面使用数据库名 `xiaobai_ds`，数据库端口 `3306`。
+需要 Python 3.12 和 MySQL 8.0.29+（部署验证版本为 8.0.46，支持 `SKIP LOCKED` 和幂等创建触发器）。先创建专用数据库和账号，授予该库所需的读写、DDL 和 TRIGGER 权限，并导入两份 schema。下面使用数据库名 `xiaobai_ds`，数据库端口 `3306`。
 
 ```bash
 git clone https://github.com/hustwujing/video-agent-ds.git
@@ -102,6 +102,7 @@ python3.12 -m venv .venv
 mkdir -p .data
 cp deploy/runtime.env.example .data/runtime.env
 mysql -h 127.0.0.1 -P 3306 -u video_agent -p xiaobai_ds < shared/schema.sql
+mysql -h 127.0.0.1 -P 3306 -u video_agent -p xiaobai_ds < shared/material_schema.sql
 ```
 
 在 `.data/runtime.env` 增加数据库连接配置，把占位密码替换成数据库账号的密码。
@@ -159,11 +160,11 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 导演账号与集群占用统计使用 `(lease_until,owner_id)` 索引读取有效租约范围，统计口径和事务锁保持原有实现。性能、额外续租写入开销及迁移顺序见 [占用统计说明](deploy/DIRECTOR_LEASE_INDEX.md)。
 
-媒体任务由服务端保存创建时的 owner_id，并使用 `(owner_id,status)` 索引；领取、账号占用和媒体准入计数直接读取任务表。等待上游的 running 任务仍占用账号名额。数据补齐、非空约束、并发验证与部署顺序见 [媒体任务归属说明](deploy/MEDIA_TASK_OWNERSHIP.md)。
+媒体任务由服务端保存创建时的 owner_id，并使用 `(owner_id,status)` 索引；领取和账号运行占用直接读取任务表；准入数量读取由任务事务触发器维护的全局／账号计数。等待上游的 running 任务仍占用账号名额。数据补齐、非空约束、并发验证与部署顺序见 [媒体任务归属说明](deploy/MEDIA_TASK_OWNERSHIP.md)。
 
 素材任务引用自包含 `conversation_id/ref_type/task_id/item_id/item_version/active`，父任务终态在原事务释放；清理目标版本只做带索引的 `EXISTS ... LIMIT 1`，不再 JOIN turns、media_jobs 或 approvals。`material_version_usage` 用于快速展示，Indexer 每日按自增主键分页核对精确引用并只修复漂移行。本机包清理还需获得 `.lease` 排他锁，不能删除运行任务正在读取的版本。
 
-消息准入由 turns 保存服务端确定的账号归属，直接用共用队列覆盖索引统计，减少关联、回表和内部回调积压带来的扫描。按同等业务量比较数据库 CPU、读写和锁等待的结果见 [消息准入压力验证](deploy/TURN_ADMISSION_PRESSURE.md)。
+消息准入由 turns 保存服务端确定的账号归属，`queue_admission_usage` 通过插入／更新／删除触发器与原事务同步计数；等待年龄使用覆盖索引 MIN，不再扫描全部活动任务。低频对账发现漂移后关闭该分类准入，只允许离线修复。按同等业务量比较数据库 CPU、读写和锁等待的结果见 [消息准入压力验证](deploy/TURN_ADMISSION_PRESSURE.md)。
 
 模型网关鉴权与预算预留、导演停止检查、会话子记录删除已改为单表读取／索引清理，共减少 7 处运行期连表。权限及取消状态由原生命周期事务维护；压力对比、索引写入成本和统一迁移步骤见 [本批连表削减](deploy/BATCH_QUERY_PRESSURE.md)。
 
@@ -174,3 +175,22 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 首页媒体结果游标随事件事务维护，列表和详情直接读取会话表，避免每次刷新聚合事件历史。完整历史／SSE 游标保留原有用途。读写压力对比、迁移和一致性验证见 [首页结果游标](deploy/HOMEPAGE_RESULT_CURSOR.md)。
 
 当前运行路径已无跨业务表 JOIN；仅两个分页接口使用 `JSON_TABLE` 展开单条对话 workspace，同表媒体计数受 20 条有界队列限制。停写迁移脚本中的 JOIN 不进入在线请求。完整剩余清单、索引范围和未来单对话 10 万文件的升级条件见 [运行期连表与子查询审查](deploy/DB_JOIN_AUDIT.md)。
+
+
+## 数据保护、迁移与回归
+
+当前项目允许停服升级，不维护旧运行协议兼容分支；现有会话、消息、工作区、任务、素材历史版本和对象原件必须保留。所有数据库迁移先停全部写服务，持 `shared.maintenance.offline()` 排他维护锁，创建带 SHA-256、逐表行数及业务字段摘要的完整备份。DDL 失败不能用事务 rollback 假装恢复；保留源表／归档和备份，恢复只先写入空隔离库。
+
+本轮最终结构由 `scripts/migrate_remaining_risks.py` 安装并核对：新增准入计数及 6 个事务触发器、沙箱 allocation attempt 账本、队列年龄／报表／附件分页／历史版本索引。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。模型 token 仍按同一 job 跨用户修订累计，执行授权与结果写入独立校验修订和租约。
+
+上传完成确认在事务外检查对象，提交时重新校验票据。导演 `asset_list` 使用 `after/limit`，返回 `assets/next_cursor`；复制附件每批 200 条，默认总上限 `CONVERSATION_COPY_MAX_ASSETS=10000`，超限不截断原数据。缓存下载通过跨进程预留控制峰值；登录过期凭证由后台每批最多 500 条清理。存储盘点始终只报告，不能授权删除对象。
+
+发布操作、14 项风险处理、恢复步骤及代价见 [统一整改记录](deploy/DB_RISK_REMEDIATION.md)。最终逐条 SQL 证据见 [整改清单](deploy/db-audit/REMEDIATION_SQL_REVIEW.csv)。核心验证入口：
+
+- `python -m unittest discover -s tests -p 'test_*.py'`：普通单测。
+- `tests/run_mysql_queue_checks.py`：导演、媒体、多 API 准入的独立 MySQL 回归。
+- `tests/check_remaining_db_risks.py`：停写、备份恢复、回滚、引用回填、分页、沙箱迟到返回等专项回归；设置 `XIAOBAI_RUN_MILVUS_TEST=1` 时增加真实 Milvus 隔离 collection 测试。
+- `tests/benchmark_db_standardization.py`：10 万活动对话和 1 万素材的隔离负载对照。
+- `scripts/audit_db_projections.py`：部署后只读检查 head/count/token、素材引用和检索版本，不修复、不重放任务。
+
+SQL 测试需要测试服务器的 `MYSQL_ROOT_PASSWORD`，只创建并删除自身的 `xiaobai_claim_check_*` 库；不得指向业务库执行破坏性测试。部署前后的服务、配置、备份、恢复演练与验收必须按 [部署清单](docs/checklists/deployment.md) 执行。

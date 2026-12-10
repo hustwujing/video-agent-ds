@@ -50,9 +50,20 @@ def connect(*, autocommit=False):
         with _budget_lock:
             if _api_budget is None: _api_budget = Budget()
         release = _api_budget.acquire()
+    from .maintenance import connection_guard
+    try:unlock = connection_guard()
+    except BaseException:
+        release();raise
+    released = False
+    def release_all():
+        nonlocal released
+        if not released:
+            released = True
+            try:unlock()
+            finally:release()
     try:
         connection = BudgetConnection.__new__(BudgetConnection)
-        connection._release_budget = release
+        connection._release_budget = release_all
         BudgetConnection.__init__(connection,
             host=os.getenv("XIAOBAI_DB_HOST", "127.0.0.1"),
             port=int(os.getenv("XIAOBAI_DB_PORT", "13307")),
@@ -65,7 +76,7 @@ def connect(*, autocommit=False):
         )
         return connection
     except BaseException:
-        release()
+        release_all()
         raise
 
 
@@ -119,7 +130,7 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
     else:
         cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s", (conversation,))
     cur.execute(
-        "INSERT INTO conversation_events VALUES (%s,%s,%s,%s,%s)",
+        "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES (%s,%s,%s,%s,%s)",
         (conversation, seq, turn_id, kind, encode(payload)),
     )
     return seq

@@ -69,6 +69,7 @@
 - 远端写入期间不持有 MySQL 事务或 leader 行锁，只周期续短租约。
 - 候选 collection 唯一且未发布；完整校验后原子切 alias。
 - 旧 leader 的迟到 RPC 不得修改当前发布 collection。若外部 API 无 fencing，使用不可变物理 collection 隔离。
+- 当前实现每次发布使用随机唯一候选，业务读取 SQL lease CAS 提交的物理 collection；alias 只作辅助入口，其迟到变化不得重定向业务读取。详细故障验证见 `deploy/DB_RISK_REMEDIATION.md`。
 - Milvus 失败不能回退为全表 LIKE 或每进程本地全文扫描。
 
 ## 测试

@@ -17,7 +17,7 @@ from e2b import Sandbox
 from e2b.exceptions import FileNotFoundException, RateLimitException, SandboxException, TimeoutException
 
 from aliyun import (APP, SANDBOX_USER, WORK_DIR, _configuration, collect, inventory, owned,
-                    preparation_expired, preparation_timeout, sandbox_step, stage_runner)
+                    preparation_expired, preparation_timeout, sandbox_step, stage_runner, create_sandbox)
 from shared import db, media, sandbox_agents, sandbox_issues, telemetry as obs
 from shared.errors import Failure, OperationError
 from shared.objects import ObjectStore
@@ -155,14 +155,13 @@ def allocate(job, release, gateway_host):
     ttl = configured("SANDBOX_TASK_SECONDS") + configured("SANDBOX_TTL_BUFFER_SECONDS")
     if job["phase"] == "queued":
         media.progress(job, "sandbox_allocating")
-        owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + configured("SANDBOX_PREPARATION_SECONDS")})
+        job=owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + configured("SANDBOX_PREPARATION_SECONDS")})
         with sandbox_step("allocation"):
             for attempt in range(2):
                 try:
-                    sandbox = Sandbox.create(template=template, timeout=ttl, secure=True,
+                    sandbox,row = create_sandbox(job,template=template, timeout=ttl, secure=True,
                                              network={"allow_public_traffic": False, "deny_out": ["0.0.0.0/0"],
                                                       "allow_out": [gateway_host + "/32"]},
-                                             metadata={"app": APP, "job_id": jid},
                                              api_headers={"Connection": "close"}, **opts)
                     break
                 except PRE_CONNECT:
@@ -171,14 +170,13 @@ def allocate(job, release, gateway_host):
                     owned(jid, lease)
                 except UNCERTAIN_CREATE as error:
                     raise allocation_pending(error) from error
-        row = owned(jid, lease, {"sandbox_id": sandbox.sandbox_id}, allow_cancelled=True)
         return sandbox, row
     row = owned(jid, lease)
     if preparation_expired(row):
         raise preparation_timeout()
     if not row["sandbox_id"]:
         try:
-            ids = inventory(jid, opts)
+            ids = inventory(row, opts)
         except (httpx.TransportError, SandboxException) as error:
             raise allocation_pending(error) from error
         if ids:

@@ -74,7 +74,7 @@ SCHEMAS = [
            {**RUN, "stage": STRING, "payload": OBJECT}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
-    schema("asset_list", "列出本对话原始上传、编辑产物及下载地址。", {}),
+    schema("asset_list", "分页列出本对话素材及下载地址，将返回的 next_cursor 填入 after 继续读取。", {"after": STRING,"limit": INTEGER}),
     schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
            {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER,
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
@@ -225,9 +225,14 @@ class Tools:
         if name in MEDIA and not args.get("dry_run"):
             return self.submit(name, selected, args)
         if name == "asset_list":
+            after=args.get('after','');size=args.get('limit',100)
+            if not isinstance(after,str) or (after and (len(after)!=32 or any(c not in '0123456789abcdef' for c in after))):raise ValueError('素材分页游标无效')
+            if type(size) is not int or not 1<=size<=200:raise ValueError('素材分页数量须为 1–200')
             with db.tx() as cur:
-                cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s ORDER BY name", (self.cid,))
-                return [{**row, "url": f"./api/conversations/{self.cid}/assets/{row['id']}"} for row in cur.fetchall()]
+                cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND id>%s ORDER BY id LIMIT %s", (self.cid,after,size+1))
+                rows=cur.fetchall()
+            return {'assets':[{**row,'url':f"./api/conversations/{self.cid}/assets/{row['id']}"} for row in rows[:size]],
+                    'next_cursor':rows[size-1]['id'] if len(rows)>size else None}
         if name == "job_status":
             with db.tx() as cur:
                 cur.execute("SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s",

@@ -11,22 +11,26 @@ class Overloaded(Exception):
 
 
 def check(cur, category, owner):
-    # All admissions for a category serialize through one InnoDB row. Counts and
-    # insertion share the caller's transaction, including rollback on validation.
-    cur.execute("INSERT INTO media_admission(resource) VALUES (%s) ON DUPLICATE KEY UPDATE resource=resource",
-                ("queue:" + category,))
-    cur.execute("SELECT resource FROM media_admission WHERE resource=%s FOR UPDATE", ("queue:" + category,))
-    table = "turns" if category == "dialogue" else "media_jobs"
-    condition = ("j.source IN ('user','studio','copy','approval')" if category == "dialogue" else
-                 "j.kind='run_generation'" if category == "generation" else "j.kind<>'run_generation'")
-    # The dialogue index covers source, account and queue age. It also avoids
-    # fetching internal follow-up tasks excluded from the external queue limit.
-    index = " FORCE INDEX (ix_turn_queue)" if category == "dialogue" else ""
-    cur.execute("SELECT COUNT(*) AS total,COALESCE(SUM(j.owner_id=%s),0) AS personal,"
-                "MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) AS oldest "
-                f"FROM {table} j{index} WHERE j.status IN ('queued','running') AND " + condition,
-                (owner,))
-    counts = cur.fetchone()
+    if category not in {'dialogue','generation','editing'}:raise ValueError('Invalid queue category')
+    # Database triggers maintain both counters in the exact task transaction,
+    # including cancel/recovery/raw SQL and rollback. No active-queue scan.
+    cur.execute("INSERT INTO queue_admission_usage(category,owner_id) VALUES(%s,'') ON DUPLICATE KEY UPDATE id=id",(category,))
+    cur.execute("SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id='' FOR UPDATE",(category,))
+    total=cur.fetchone()['active_count']
+    cur.execute('SELECT resource FROM media_admission WHERE resource=%s',('queue_corrupt:'+category,))
+    if cur.fetchone():raise RuntimeError('Queue admission projection failed reconciliation; offline repair required')
+    cur.execute('SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s',(category,owner))
+    personal=cur.fetchone()
+    if category=='dialogue':
+        oldest=0
+        for source in ('user','studio','copy','approval'):
+            cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE status='queued' AND source=%s",(source,))
+            oldest=max(oldest,cur.fetchone()['oldest'])
+    else:
+        cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND status='queued'",(category,))
+        oldest=cur.fetchone()['oldest']
+    counts={'total':total,'personal':personal['active_count'] if personal else 0,'oldest':oldest}
+    if counts['total']<0 or counts['personal']<0:raise RuntimeError('Queue admission counters require offline reconciliation')
     if counts["personal"]>=value("QUEUE_OWNER_LIMIT"):
         obs.event("admission.rejected",category=category,reason="account_limit",personal_tasks=int(counts["personal"]),limit=value("QUEUE_OWNER_LIMIT"))
         raise Overloaded(True)
@@ -37,8 +41,39 @@ def check(cur, category, owner):
         obs.event("admission.rejected",category=category,reason="queue_count_or_age",total=int(counts["total"]),oldest_wait_seconds=counts["oldest"],limit=value("QUEUE_"+category.upper()+"_LIMIT"))
         raise Overloaded()
     if category == "generation":
-        cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown')")
-        pending=cur.fetchone()["n"]
+        cur.execute("SELECT state FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') LIMIT %s",(value('PROVIDER_INFLIGHT_LIMIT'),))
+        pending=len(cur.fetchall())
         if pending>=value("PROVIDER_INFLIGHT_LIMIT"):
             obs.event("admission.rejected",category=category,reason="generation_inflight",current=int(pending),limit=value("PROVIDER_INFLIGHT_LIMIT"))
             raise Overloaded()
+
+
+def audit():
+    """Low-frequency consistent-snapshot comparison; mark drift, never repair online."""
+    from . import db
+    from collections import Counter
+    expected=Counter();bad=set()
+    with db.connect() as connection,connection.cursor() as cur:
+        cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+        cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
+        for category,table,condition in (
+            ('dialogue','turns',"source IN ('user','studio','copy','approval')"),
+            ('generation','media_jobs',"kind='run_generation'"),('editing','media_jobs',"kind<>'run_generation'")):
+            cur.execute('SELECT owner_id,COUNT(*) AS n FROM '+table+" WHERE status IN ('queued','running') AND "+condition+' GROUP BY owner_id')
+            for row in cur.fetchall():expected[(category,row['owner_id'])]=row['n'];expected[(category,'')]+=row['n']
+        after=0
+        while True:
+            cur.execute('SELECT id,category,owner_id,active_count FROM queue_admission_usage WHERE id>%s ORDER BY id LIMIT 500',(after,))
+            rows=cur.fetchall()
+            if not rows:break
+            for row in rows:
+                key=(row['category'],row['owner_id'])
+                if row['active_count']!=expected.pop(key,0):bad.add(row['category'])
+            after=rows[-1]['id']
+        bad.update(category for (category,_),count in expected.items() if count)
+        connection.rollback()
+    if bad:
+        with db.tx() as cur:
+            for category in sorted(bad):cur.execute('INSERT IGNORE INTO media_admission(resource) VALUES(%s)',('queue_corrupt:'+category,))
+        obs.event('admission.reconciliation_failed',categories=sorted(bad))
+    return not bad

@@ -334,10 +334,17 @@ def create(body: Conversation, uid: str = Depends(owner)):
         if previous:
             from shared.materials import copy_conversation_refs
             copy_conversation_refs(cur,body.copy_from,cid)
-            cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s", (body.copy_from,))
-            for row in cur.fetchall():
-                cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)",
-                            (db.ident(), cid, row["name"], row["media_type"], row["object_ref"]))
+            cur.execute('SELECT id FROM assets WHERE conversation_id=%s ORDER BY id LIMIT %s',(body.copy_from,configured('CONVERSATION_COPY_MAX_ASSETS')+1))
+            if len(cur.fetchall())>configured('CONVERSATION_COPY_MAX_ASSETS'):
+                raise HTTPException(422,'当前对话附件数量超过复制上限，请分批整理后复制')
+            after=''
+            while True:
+                cur.execute('SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id>%s ORDER BY id LIMIT 200',(body.copy_from,after))
+                assets=cur.fetchall()
+                if not assets:break
+                cur.executemany('INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,%s,%s,%s)',
+                                [(db.ident(),cid,row['name'],row['media_type'],row['object_ref']) for row in assets])
+                after=assets[-1]['id']
             db.enqueue(cur, cid, "copy:" + cid, "copy", {"run_id": previous["active_run"]})
     return {"id": cid, "title": body.title}
 
@@ -562,26 +569,37 @@ def create_asset_upload(cid: str, body: DirectUpload, uid: str = Depends(owner))
     with db.tx() as cur:
         conversation(cur, cid, uid, lock=True)
         ref, url, signed_headers = ObjectStore("bos").upload_intent(aid, body.size, media_type)
-        cur.execute("INSERT INTO asset_uploads VALUES (%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)",
+        cur.execute("INSERT INTO asset_uploads(id,conversation_id,name,media_type,object_ref,expires_at) VALUES (%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)",
                     (aid, cid, aid + "-" + name, media_type, db.encode(ref), UPLOAD_URL_TTL))
     return {"id": aid, "url": url, "headers": signed_headers}
 
 
 @app.post("/api/conversations/{cid}/assets/uploads/{aid}/complete")
 def complete_asset_upload(cid: str, aid: str, uid: str = Depends(owner)):
+    # Remote HEAD may block; do it before acquiring conversation/ticket locks.
     with db.tx() as cur:
-        conversation(cur, cid, uid, lock=True)
+        conversation(cur, cid, uid)
         cur.execute("SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s", (aid, cid))
         asset = cur.fetchone()
         if asset:
             return {"id": aid, **asset}
-        cur.execute("SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) FOR UPDATE",
+        cur.execute("SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6)",
                     (aid, cid))
         ticket = cur.fetchone()
         if not ticket:
             raise HTTPException(404, "上传链接无效或已过期")
-        ref = ObjectStore("bos").verify_upload(db.decode(ticket["object_ref"]), ticket["media_type"])
-        cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)",
+    ref = ObjectStore("bos").verify_upload(db.decode(ticket["object_ref"]), ticket["media_type"])
+    with db.tx() as cur:
+        conversation(cur,cid,uid,lock=True)
+        cur.execute('SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s',(aid,cid))
+        existing=cur.fetchone()
+        if existing:return {'id':aid,**existing}
+        cur.execute('SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) FOR UPDATE',(aid,cid))
+        current=cur.fetchone()
+        if not current:raise HTTPException(404,'上传链接无效或已过期')
+        if any(current[k]!=ticket[k] for k in ('name','media_type','object_ref','expires_at')):
+            raise HTTPException(409,'上传记录已变化，请重新确认')
+        cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)",
                     (aid, cid, ticket["name"], ticket["media_type"], db.encode(ref)))
         cur.execute("DELETE FROM asset_uploads WHERE id=%s", (aid,))
         db.event(cur, cid, "asset.ready", {"id": aid, "name": ticket["name"], "media_type": ticket["media_type"]})
@@ -638,7 +656,7 @@ def save_upload(cid, uid, asset_id, name, path):
     media = mimetypes.guess_type(name)[0] or "application/octet-stream"
     with db.tx() as cur:
         conversation(cur, cid, uid, lock=True)
-        cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media, db.encode(ref)))
+        cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media, db.encode(ref)))
         db.event(cur, cid, "asset.ready", {"id": asset_id, "name": name, "media_type": media})
 
 

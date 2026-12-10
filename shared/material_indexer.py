@@ -130,63 +130,20 @@ class Indexer:
                 result.extend(docs)
         return result
 
-    def changed(self,after,before):
-        result={};change_count=delete_count=0;cursor=after;page=value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')
-        while cursor<before:
-            with db.tx() as cur:
-                cur.execute('SELECT id,item_id,action FROM material_release_changes WHERE is_deleted=0 AND id>%s AND id<=%s ORDER BY id LIMIT %s',(cursor,before,page));rows=cur.fetchall()
-            if not rows:break
-            for row in rows:
-                result[row['item_id']]=row['action'];change_count+=1;delete_count+=int(row['action']=='delete')
-            cursor=rows[-1]['id'];self.renew()
-        return result,change_count,delete_count
-
-    def current_projection(self,item_ids):
-        projection=[]
-        for batch in chunks(list(item_ids),value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')):
-            marks=','.join(['%s']*len(batch))
-            with db.tx() as cur:
-                cur.execute('SELECT doc_key,item_id,item_version,doc_hash FROM material_search_documents WHERE is_deleted=0 AND item_id IN ('+marks+') ORDER BY id',batch)
-                projection.extend(cur.fetchall())
-        return projection
-
-    def replace_items(self,collection,item_ids):
-        for batch in chunks(list(item_ids),value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')):
-            material_search.delete_items(collection,batch);projection=self.current_projection(batch)
-            documents=self.documents_for_projection(projection) if projection else []
-            for document_batch in chunks(documents,value('LIBRARY_INDEX_WRITE_BATCH_SIZE')):material_search.upsert(collection,document_batch)
-            self.renew()
-
-    def apply_to(self,collection,after,target):
-        changes,count,deletes=self.changed(after,target['change_id'])
-        if changes:self.replace_items(collection,changes)
-        material_search.flush(collection)
-        return count,deletes
-
     def apply_active(self):
-        state=self.renew();collection=state.get('active_collection')
-        if not collection:return False
+        state=self.renew()
         target=self.target()
-        if target['change_id']<=state['applied_change_id']:
-            if state['applied_revision']<target['current_revision']:
-                with db.tx() as cur:cur.execute("UPDATE material_search_index_state SET applied_revision=%s,document_count=%s,checksum=%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s",
-                                                  (target['current_revision'],target['search_document_count'],target['search_checksum'],self.token))
-            return False
-        count,deletes=self.apply_to(collection,state['applied_change_id'],target)
-        with db.tx() as cur:
-            cur.execute("UPDATE material_search_index_state SET applied_revision=%s,applied_change_id=%s,document_count=%s,checksum=%s,"
-                        "changes_since_rebuild=changes_since_rebuild+%s,deletes_since_rebuild=deletes_since_rebuild+%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) "
-                        "WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6)",
-                        (target['current_revision'],target['change_id'],target['search_document_count'],target['search_checksum'],count,deletes,self.token))
-            if not cur.rowcount:raise LeaseLost()
+        if target['change_id']<=state['applied_change_id'] and target['current_revision']<=state['applied_revision']:return False
+        # Published collections are immutable. A delayed RPC from a former
+        # leader can only touch its unique, unpublished candidate.
+        self.full_rebuild()
         return True
 
     def should_rebuild(self,state):
         if not state.get('active_collection') or state['schema_version']!=material_search.SCHEMA_VERSION or state['analyzer_version']!=material_search.ANALYZER_VERSION:return True
         if state['rebuild_requested']:return True
         if self.due('last_full_rebuild_at',value('LIBRARY_INDEX_FULL_REBUILD_SECONDS')):return True
-        if state['changes_since_rebuild']>=value('LIBRARY_INDEX_REBUILD_CHANGE_LIMIT'):return True
-        return bool(state['changes_since_rebuild'] and state['deletes_since_rebuild']/state['changes_since_rebuild']>=value('LIBRARY_INDEX_REBUILD_DELETE_RATIO'))
+        return False
 
     def start_build(self,name,base):
         with db.tx() as cur:
@@ -197,27 +154,19 @@ class Indexer:
             cur.execute("UPDATE material_search_index_state SET state='building',error=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s",(self.token,))
 
     def full_rebuild(self):
-        base,projection=self.snapshot();name=f'xiaobai_materials_s{material_search.SCHEMA_VERSION}_r{base["current_revision"]}_{base["search_checksum"]}'
-        if name==self.current.get('active_collection'):name+='_'+self.token[:8]
+        base,projection=self.snapshot();name=f'xiaobai_materials_s{material_search.SCHEMA_VERSION}_r{base["current_revision"]}_{secrets.token_hex(12)}'
         self.start_build(name,base);self.report('building',index={**self.renew(),'active_collection':name})
-        if material_search.has_collection(name):
-            material_search.drop_collection(name)
         material_search.create_collection(name)
         inserted=0
         for projected_batch in chunks(projection,value('LIBRARY_INDEX_BUILD_PAGE_SIZE')):
             documents=self.documents_for_projection(projected_batch);inserted+=len(documents)
             for batch in chunks(documents,value('LIBRARY_INDEX_WRITE_BATCH_SIZE')):material_search.insert(name,batch)
-            # Keep the old alias current while the candidate baseline is built.
-            if self.current.get('active_collection'):self.apply_active()
             self.renew()
         material_search.flush(name)
         if inserted!=len(projection) or material_search.collection_count(name)!=inserted:raise RuntimeError('Milvus baseline document count mismatch')
+        # Publish this consistent SQL snapshot. Later releases build a separate
+        # candidate next cycle; continuous uploads cannot starve publication.
         target=base
-        for _ in range(value('LIBRARY_INDEX_CATCHUP_PASSES')):
-            latest=self.target()
-            if latest['change_id']<=target['change_id']:break
-            self.apply_to(name,target['change_id'],latest);target=latest
-        else:raise RuntimeError('Milvus baseline could not catch up with continuous writes')
         verified_count,verified_checksum=material_search.collection_checksum(name)
         if (verified_count,verified_checksum)!=(target['search_document_count'],target['search_checksum']):raise RuntimeError('Milvus caught-up count/checksum mismatch')
         sample=[row['doc_key'] for row in projection[:min(len(projection),value('LIBRARY_INDEX_VERIFY_SAMPLES'))]]
@@ -247,6 +196,8 @@ class Indexer:
         return valid
 
     def cleanup(self):
+        from .accounts import cleanup_sessions
+        cleanup_sessions()
         with db.tx() as cur:
             cur.execute("UPDATE material_indexer_process_status SET is_deleted=1,mtime=NOW(6) WHERE is_deleted=0 AND heartbeat_at<NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at,id LIMIT %s",
                         (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS')*10,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))
@@ -259,6 +210,8 @@ class Indexer:
             with db.tx() as cur:cur.execute("UPDATE material_search_index_builds SET is_deleted=1,mtime=NOW(6) WHERE collection_name=%s AND state='retired'",(row['collection_name'],))
 
     def reconcile_usage(self):
+        from .admission import audit
+        audit()
         active={};retained={};page=value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')
         for table,target,where in (('material_task_refs',active,"active=1 AND is_deleted=0"),
                                    ('conversation_material_refs',retained,'is_deleted=0')):

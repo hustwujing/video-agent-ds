@@ -52,7 +52,16 @@
 - 运行路径只保留对单条 `conversations.workspace` 的两处 `JSON_TABLE` 展开；若单对话工作区未来允许十万级文件，必须迁移为独立分页投影，不能只提高页大小。
 - 部分旧接口仍支持页码/offset 兼容形状；高基数新列表必须优先使用稳定游标。
 - 沙箱 SDK、Milvus 等外部系统可能出现迟到返回。任何修复都必须保留 attempt/execution 身份隔离，不能只依靠“当前租约还在”。
-- `deploy/DB_STANDARDIZATION_AUDIT.md` 记录的未封闭风险仍有效；编码规范不是“风险已经全部解决”的证明。
+- `deploy/DB_STANDARDIZATION_AUDIT.md` 保留首轮发现；后续状态以 `deploy/DB_RISK_REMEDIATION.md`、本轮逐条 SQL 清单和实际发布验收为准。不可变 collection 的构建成本、单主机维护锁边界及外部程序占用磁盘的限制仍需遵守，不能把规范当作容量证明。
+
+## 当前数据库与恢复契约
+
+- 用户确认：允许停服，不要求旧运行协议兼容；现有数据必须保留。停写后迁移最终结构，不增加长期双写／双读兼容分支。
+- `queue_admission_usage` 由 6 个数据库触发器随权威任务事务更新；原始状态和计数必须一起提交或回滚。对账发现漂移后 fail closed，禁止在线清零蒙混通过。
+- `sandbox_allocation_attempts` 的 allocation token 必须在远程创建前提交；迟到回执、查询和清理都绑定原 attempt。未知原分配保留容量直到确认清理或期限结束。
+- 物理 collection 发布后不可修改；新变更使用唯一候选，通过完整校验和 SQL lease CAS 后发布。alias 不能作为业务权威。
+- 维护必须同时停止全部写服务、取得本机文件排他锁与数据库 advisory lock，并核验其他 SQL 客户端。跨主机／绕过 shared.db 的写者必须另外停止。
+- 备份与恢复包含时间字段、JSON、二进制、原列名和触发器；只能排除真正的 STORED/VIRTUAL GENERATED 列，不能漏掉 DEFAULT_GENERATED 时间列。恢复演练只写空隔离库。
 
 ## 变更时如何使用
 

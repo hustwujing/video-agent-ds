@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS material_release_changes (
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记', ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间', PRIMARY KEY (id),
   UNIQUE KEY uk_material_release_change (revision,change_seq), KEY idx_material_change_item (item_id,item_version,is_deleted,id),
-  KEY idx_material_change_cursor (is_deleted,id), KEY idx_material_change_revision (revision,id), KEY idx_material_change_mtime (mtime,id)
+  KEY idx_material_change_cursor (is_deleted,id), KEY idx_material_change_revision (revision,id), KEY idx_material_change_mtime (mtime,id),
+  KEY idx_material_change_snapshot(item_id,is_deleted,revision,change_seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Milvus 与本机缓存消费的素材增量日志';
 
 CREATE TABLE IF NOT EXISTS material_search_documents (

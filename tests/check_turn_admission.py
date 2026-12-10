@@ -46,7 +46,7 @@ class TurnAdmission(unittest.TestCase):
                 cur.execute('SELECT owner_id FROM turns WHERE id=%s',(first,));self.assertEqual(cur.fetchone()['owner_id'],uid)
                 with self.assertRaises(ValueError):db.enqueue(cur,cid,key,source,{'text':'changed'})
 
-    def test_counts_match_join_and_covering_plan(self):
+    def test_projection_counts_match_authority_and_age_uses_index(self):
         uid=self.owner();cid=self.conversation(uid)
         with db.tx() as cur:
             for source in ('user','studio','copy','approval','media'):
@@ -55,13 +55,17 @@ class TurnAdmission(unittest.TestCase):
             cur.execute(LEGACY,(uid,));expected=cur.fetchone()
             execute=cur.execute;captured=[]
             def record(sql,args=None):
-                if sql.startswith('SELECT COUNT(*) AS total'):captured.append((sql,args))
+                if sql.startswith('SELECT'):captured.append((sql,args))
                 return execute(sql,args)
             with patch.object(cur,'execute',record),patch.dict(os.environ,{'XIAOBAI_QUEUE_OWNER_LIMIT':'100'}):admission.check(cur,'dialogue',uid)
-            self.assertEqual(len(captured),1);sql,args=captured[0]
-            self.assertNotIn('JOIN',sql);cur.execute(sql,args);self.assertEqual(cur.fetchone(),expected)
-            cur.execute('EXPLAIN '+sql,args);plan=cur.fetchone()
-            self.assertEqual(plan['key'],'ix_turn_queue');self.assertIn('Using index',plan['Extra'])
+            self.assertTrue(all('JOIN' not in sql and 'COUNT(*)' not in sql for sql,_ in captured))
+            cur.execute("SELECT owner_id,active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id IN ('',%s)",(uid,))
+            counts={r['owner_id']:r['active_count'] for r in cur.fetchall()}
+            self.assertEqual(counts[''],expected['total']);self.assertEqual(counts[uid],expected['personal'])
+            ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),4)
+            for sql,args in ages:
+                cur.execute('EXPLAIN '+sql,args);plan=cur.fetchone()
+                self.assertTrue(plan['key']=='ix_turn_queue' or 'optimized away' in (plan['Extra'] or ''))
 
     def test_expired_queue_rejects_but_old_running_does_not(self):
         uid=self.owner();cid=self.conversation(uid);writer=self.owner()

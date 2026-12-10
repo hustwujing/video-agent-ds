@@ -166,12 +166,12 @@ class MediaClaim(unittest.TestCase):
         with original_tx() as cur:
             execute=cur.execute;queries=[]
             def record(sql,args=None):
-                if sql.startswith('SELECT COUNT(*) AS total'):queries.append(sql)
+                if sql.startswith('SELECT active_count'):queries.append(sql)
                 return execute(sql,args)
             with patch.object(cur,'execute',record),patch.dict(os.environ,{'XIAOBAI_QUEUE_OWNER_LIMIT':'1'}):
                 with self.assertRaises(admission.Overloaded) as caught:admission.check(cur,'editing',owner)
                 self.assertEqual(caught.exception.status,429)
-            self.assertEqual(len(queries),1);self.assertNotIn('JOIN',queries[0]);self.assertIn('SUM(j.owner_id=',queries[0])
+            self.assertEqual(len(queries),2);self.assertTrue(all('JOIN' not in sql and 'queue_admission_usage' in sql for sql in queries))
 
     def test_independent_connections_preserve_owner_and_sandbox_limits(self):
         for _ in range(5):

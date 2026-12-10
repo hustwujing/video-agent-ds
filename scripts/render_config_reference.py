@@ -2,6 +2,7 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+CONVERSATION_COPY_MAX_ASSETS|复制对话时允许的附件总数上限，默认 10000；在同一事务内按 200 条分页读取、批量写入，超过上限保留原会话并拒绝本次复制。
 VISION_STREAM_ENABLED|图片与视频识别是否请求流式返回，默认 1；根据实际推理／结果片段切换阶段。0 时仅显示识别处理中直到完整结果返回；不把等待响应称为系统排队，不采集或推断外部队列。
 VISION_MAX_OUTPUT_TOKENS|单次图片识别的输出额度，默认 2048 token；部分模型把推理消耗也算入该额度。达到上限且结果未完成会明确失败，不自动重复调用，也不把残缺答案当成功。
 VISION_MAX_RESPONSE_BYTES|单次 VLM 响应流累计字节上限，默认 2 MiB；包括协议元信息与推理片段，逐块计数，推理内容仅统计长度不保存。也约束非流式返回，避免异常上游无限占内存。
@@ -11,7 +12,7 @@ VISION_REVIEW_BATCH_LIMIT|首次 read_file 可声明的图片清单最大数量�
 VIDEO_REVIEW_TIMEOUT_SECONDS|视频画面识别的单次请求总时限秒数，默认 120；不含前面的 FFmpeg 技术检查和视频压缩。流式持续输出也受总时限控制；图片仍用 VISION_TIMEOUT_SECONDS。
 VIDEO_REVIEW_MAX_OUTPUT_TOKENS|视频检查结构化报告的输出额度，默认 8192 token；可能包含模型推理用量，与单图默认 2048 分开配置。响应仍受 VISION_MAX_RESPONSE_BYTES 的内存预算限制。
 CLI_MAX_OUTPUT_BYTES|可信任务 CLI 子进程 stdout 与 stderr 合计捕获上限，默认 16 MiB；日志边运行边转发，JSON 结果仍保留到完整解析。超限终止本次子进程并标明结果未完整读取，要求按原任务编号核对，避免盲目重复生成。
-LIBRARY_TOTAL_CACHE_MAX_BYTES|本机所有服务进程独立按需包缓存的合计预检查预算，默认 200 GiB；包含仍因活动任务保留的已退出进程目录。超限拒绝新下载，不删除在用版本；并发下载可能短暂超过一个批次。
+LIBRARY_TOTAL_CACHE_MAX_BYTES|本机所有进程素材缓存总预算，默认 200 GiB；下载前通过共享锁和持久预留文件原子核算并发峰值，包含旧进程目录和 staging。活跃预留保守计费，进程退出后自动识别回收；不删除在用版本。
 BROWSER_BOOTSTRAP_RETRY_MS|页面首次初始化遇 429／503 或网络错误时的退避基准毫秒数，默认 30000；已有成功读取的公共配置会缓存，重试不重复获取。保留首页输入，后台或离线暂停，不重复注册界面事件。首次配置本身不可读时使用代码默认值。
 BROWSER_BOOTSTRAP_RETRY_MAX_MS|首次进入连续失败时的最大退避基准毫秒数，默认 120000，随后加 0–100% 随机抖动；实际等待不短于服务端 Retry-After。
 LIST_PAGE_SIZE|所有可浏览列表的默认单页条数，默认 24；显式提供 page_size 时可覆盖，但不超过 LIST_MAX_PAGE_SIZE。素材馆、会话、方案、目录、预设、文件及各类记录均有分页；文件页面对附件与工作区各应用一次此上限。消息事件仍用 EVENT_BATCH_SIZE。
@@ -58,12 +59,9 @@ LIBRARY_INDEX_BUILD_PAGE_SIZE|全量基准从 MySQL 稳定主键游标读取的�
 LIBRARY_INDEX_CHANGE_BATCH_SIZE|一次读取 change log 或替换素材 item id 的上限，默认 500；失败批次按相同主键幂等重试。
 LIBRARY_INDEX_WRITE_BATCH_SIZE|一次 Milvus insert/upsert 的文档数，默认 500；同时限制单请求序列化内存。
 LIBRARY_INDEX_AUDIT_BATCH_SIZE|一致性核对从 Milvus 迭代读取 doc_hash 的单页文档数，默认 1000；不扫描 MySQL 素材正文。
-LIBRARY_INDEX_CATCHUP_PASSES|全量基准构建完成后允许追赶并发增量的最大轮数，默认 5；持续写入无法追平时不切 alias，下一轮重试。
 LIBRARY_INDEX_RECONCILE_SECONDS|Milvus 文档数与异或摘要核对周期，默认 1800 秒；不一致立即请求全量基准重建。
 LIBRARY_USAGE_RECONCILE_SECONDS|精确任务／对话引用与 usage 计数核对周期，默认 86400 秒；按自增主键分页，只更新漂移的计数行。
 LIBRARY_INDEX_FULL_REBUILD_SECONDS|即使增量和核对正常，距离上次全量基准的最长秒数，默认 604800（7 天）；低峰构建新 collection 后原子切 alias。
-LIBRARY_INDEX_REBUILD_CHANGE_LIMIT|基准后累计增量达到此值时提前重建，默认 50000；避免永久依赖长增量链。
-LIBRARY_INDEX_REBUILD_DELETE_RATIO|基准后删除变更占比达到此值时提前重建，默认 0.2；由 0～1 小数配置。
 LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS|旧 Milvus collection 退出 alias 后的最短回滚保留时间，默认 86400 秒；到期前绝不清理。
 LIBRARY_INDEX_OLD_COLLECTION_LIMIT|回滚宽限结束后仍保留的最近旧基准数，默认 2；清理只删除 Milvus 派生索引，不删除 MySQL/BOSS。
 LIBRARY_INDEX_VERIFY_SAMPLES|alias 切换前按主键读取核对的样本数，默认 20；完整数量与摘要另行校验。
@@ -275,7 +273,7 @@ def render():
          '', '同类型服务发布完全相同的配置。计数以集群进程或入口实例为单位；本地份额向下取整，余数不分配。新增参数必须同时补充本表解释，生成器会检查遗漏。',
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
-    titles={'Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
+    titles={'Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
             'API rates and legacy ingress':'API 速率与旧入口兼容项','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
         out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']

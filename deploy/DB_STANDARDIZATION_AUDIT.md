@@ -1,5 +1,7 @@
 # 数据库标准化逐条 SQL 审计
 
+后续整改状态：用户确认允许停服、无需旧运行协议兼容且必须保留数据后，已实施统一整改；具体最终行为、迁移步骤、验证与代价见 [统一整改记录](DB_RISK_REMEDIATION.md)。本文保留初次审计时的发现和测试基线，以下“未封闭”描述是当时状态。
+
 审查日期：2026-12-10。范围：所有非测试 Python 中的 execute/executemany/executescript、独立 SQL DDL，以及所在函数、上游授权、事务、租约、异常和外部副作用。SQLite 缓存、已停用的独立剪辑 MySQL 路径和运维脚本也保留在清单中，没有只抽查新写的 SQL。
 
 逐条清单：[CSV](db-audit/SQL_REVIEW.csv)、[JSON](db-audit/SQL_REVIEW.json)。最终 **548 个审查单元，47 个文件，无待代码复核条目**。548 包含调用点与独立 DDL 定义，不表示548条互不重复的运行查询；executescript 内三条 SQLite DDL 在 sql_substatements 单列。动态 SQL 保留原表达式、固定分支/白名单和包含函数，未将未知参数展开成无限条查询。

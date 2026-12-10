@@ -49,7 +49,7 @@ def sandbox_step(step):
         raise OperationError(failure) from error
 
 
-def owned(jid, lease, updates=None, *, allow_cancelled=False):
+def owned(jid, lease, updates=None, *, allow_cancelled=False, expected_attempt=None):
     with db.tx() as cur:
         cur.execute("SELECT * FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) FOR UPDATE", (jid, lease))
         row = cur.fetchone()
@@ -57,9 +57,15 @@ def owned(jid, lease, updates=None, *, allow_cancelled=False):
             raise db.LeaseLost()
         if row["cancel_requested"] and not allow_cancelled:
             raise Cancelled()
+        if expected_attempt is not None and row['sandbox_retries']!=expected_attempt:raise db.LeaseLost()
         if updates:
             if set(updates) - {"phase", "sandbox_id", "allocation_deadline", "execution_deadline"}:
                 raise ValueError("Unsupported sandbox state")
+            if 'sandbox_id' in updates or updates.get('phase')=='executing':
+                if preparation_expired(row):raise db.LeaseLost()
+                cur.execute('SELECT state FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0 FOR UPDATE',(jid,row['sandbox_retries']))
+                allocation=cur.fetchone()
+                if not allocation or allocation['state']!='active':raise db.LeaseLost()
             assignments = ",".join(field + "=%s" for field in updates)
             cur.execute("UPDATE media_jobs SET " + assignments + " WHERE id=%s", (*updates.values(), jid))
             row.update(updates)
@@ -134,8 +140,41 @@ def recover_expired_preparation(job):
     return True
 
 
-def inventory(jid, opts):
-    pager = Sandbox.list(query=SandboxQuery(metadata={"app": APP, "job_id": jid}), **opts)
+def allocation(job):
+    with db.tx() as cur:
+        cur.execute('SELECT * FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0',(job['id'],job['sandbox_retries']))
+        row=cur.fetchone()
+    if not row:raise RuntimeError('Missing persisted sandbox allocation attempt')
+    return row
+
+
+def create_sandbox(job, **kwargs):
+    """Persist a unique provider identity before create; record late receipts too."""
+    with db.tx() as cur:
+        current=media.owned(cur,job,lock=True)
+        if current['sandbox_retries']!=job['sandbox_retries'] or current['phase']!='allocating':raise db.LeaseLost()
+        cur.execute('INSERT INTO sandbox_allocation_attempts(job_id,attempt_no,allocation_token,expires_at) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id',
+                    (job['id'],job['sandbox_retries'],db.ident(),int(time.time())+kwargs['timeout']))
+        cur.execute('SELECT * FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0 FOR UPDATE',(job['id'],job['sandbox_retries']))
+        attempt=cur.fetchone()
+        if attempt['state']!='active':raise db.LeaseLost()
+    kwargs['metadata']={'app':APP,'job_id':job['id'],'allocation_token':attempt['allocation_token']}
+    sandbox=Sandbox.create(**kwargs)
+    # This receipt belongs to the original attempt even if the job has moved on.
+    with db.tx() as cur:
+        cur.execute('UPDATE sandbox_allocation_attempts SET sandbox_id=COALESCE(sandbox_id,%s),expires_at=GREATEST(expires_at,%s),next_cleanup_at=NOW(6) WHERE allocation_token=%s',
+                    (sandbox.sandbox_id,int(time.time())+kwargs['timeout'],attempt['allocation_token']))
+    try:
+        current=owned(job['id'],job['lease'],{'sandbox_id':sandbox.sandbox_id},allow_cancelled=True,expected_attempt=job['sandbox_retries'])
+    except (db.LeaseLost,Cancelled):
+        with db.tx() as cur:cur.execute("UPDATE sandbox_allocation_attempts SET state='retiring',next_cleanup_at=NOW(6) WHERE allocation_token=%s",(attempt['allocation_token'],))
+        raise
+    return sandbox,current
+
+
+def inventory(job, opts):
+    attempt=allocation(job)
+    pager = Sandbox.list(query=SandboxQuery(metadata={"app": APP, "job_id": job['id'],"allocation_token":attempt['allocation_token']}), **opts)
     ids = []
     while pager.has_next:
         ids.extend(item.sandbox_id for item in pager.next_items())
@@ -259,19 +298,18 @@ def run(context, files, script, output, *, language, timeout_sec, script_id):
         job = owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + configured("SANDBOX_PREPARATION_SECONDS")})
         obs.event("sandbox.create.start", job_id=jid)
         with sandbox_step("allocation"):
-            sandbox = Sandbox.create(
+            sandbox,job = create_sandbox(job,
                 template=template, timeout=ttl, secure=True,
                 network={"allow_public_traffic": False, "deny_out": ["0.0.0.0/0"]},
-                metadata={"app": APP, "job_id": jid}, **opts,
+                **opts,
             )
-        job = owned(jid, lease, {"sandbox_id": sandbox.sandbox_id}, allow_cancelled=True)
         obs.event("sandbox.create.end", job_id=jid, sandbox_id=sandbox.sandbox_id)
     else:
         if preparation_expired(job):
             raise preparation_timeout()
         while not job["sandbox_id"]:
             with sandbox_step("allocation"):
-                matches = inventory(jid, opts)
+                matches = inventory(job, opts)
             if matches:
                 job = owned(jid, lease, {"sandbox_id": matches[0]})
                 break
@@ -331,8 +369,12 @@ def retire(job):
     known = job["sandbox_id"]
     if not known and not job["allocation_deadline"]:
         return True
-    ids = [known] if known else inventory(job["id"], opts)
-    if not known and not ids and time.time() < job["allocation_deadline"]:
+    attempt=allocation(job)
+    with db.tx() as cur:cur.execute("UPDATE sandbox_allocation_attempts SET state='retiring',next_cleanup_at=NOW(6)+INTERVAL %s SECOND WHERE allocation_token=%s",(configured('SANDBOX_CLEANUP_RETRY_SECONDS'),attempt['allocation_token']))
+    ids = list(dict.fromkeys(([known] if known else [])+([attempt['sandbox_id']] if attempt['sandbox_id'] else [])+inventory(job, opts)))
+    # An unknown creation may still be accepted remotely. Preserve its slot
+    # until it is found and killed, or its maximum reserved lifetime has passed.
+    if not known and not ids and time.time()<attempt['expires_at']:
         return False
     for sandbox_id in ids:
         try:
@@ -341,12 +383,27 @@ def retire(job):
         except SandboxNotFoundException:
             pass
         obs.event("sandbox.delete.end", job_id=job["id"], sandbox_id=sandbox_id)
+    with db.tx() as cur:cur.execute("UPDATE sandbox_allocation_attempts SET state='retired' WHERE allocation_token=%s",(attempt['allocation_token'],))
     return True
 
 
-def cleanup():
+def cleanup_attempts():
+    """Continue observing retired identities so unknown/late creates are reclaimed."""
     with db.tx() as cur:
-        cur.execute("SELECT id,sandbox_id,allocation_deadline FROM media_jobs "
+        cur.execute("SELECT * FROM sandbox_allocation_attempts WHERE state='retiring' AND is_deleted=0 AND next_cleanup_at<=NOW(6) ORDER BY next_cleanup_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        attempt=cur.fetchone()
+        if not attempt:return
+        cur.execute('UPDATE sandbox_allocation_attempts SET next_cleanup_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s',(configured('SANDBOX_CLEANUP_RETRY_SECONDS'),attempt['id']))
+    job={'id':attempt['job_id'],'sandbox_retries':attempt['attempt_no'],'sandbox_id':attempt['sandbox_id'],'allocation_deadline':attempt['expires_at']}
+    try:
+        retire(job)
+    except Exception as error:obs.event('sandbox.attempt_cleanup_retry',error_type=type(error).__name__)
+
+
+def cleanup():
+    cleanup_attempts()
+    with db.tx() as cur:
+        cur.execute("SELECT id,sandbox_id,allocation_deadline,sandbox_retries FROM media_jobs "
                     "WHERE phase='cleanup' AND next_at<=NOW(6) AND (lease_until IS NULL OR lease_until<=NOW(6)) "
                     "ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED")
         job = cur.fetchone()

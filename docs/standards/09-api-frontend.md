@@ -19,6 +19,7 @@
 - Pydantic/服务端同时限制字符串、附件数、文件大小、页大小和枚举。
 - 单资源接口不为了列表方便返回整个历史；文件、历史、同步节点、引用均独立分页。
 - 新列表优先 keyset cursor；排序必须稳定，并以唯一列收尾。
+- 导演 `asset_list` 使用 `after/limit`，返回 `assets/next_cursor`，单页 1–200 条；不得恢复无界列表形状。复制对话按资产 ID 分批，超过 `CONVERSATION_COPY_MAX_ASSETS` 拒绝本次复制，不能截断原数据。
 - HEAD/Range/下载保持 HTTP 语义，预览失败给明确重试，不把 MP4 当图片。
 
 ## SSE

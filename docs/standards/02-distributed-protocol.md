@@ -7,6 +7,7 @@
 - `media_jobs` 通过 `lease/lease_until` 领取，过期后其他 Worker 可恢复；每次写终态都重新验证租约。
 - Redis Streams/发布订阅只唤醒领取者或 SSE，MySQL `SKIP LOCKED` 和低频兜底保证信号丢失后仍能推进。
 - 导演调度使用 `director_owner_queue`、`director_conversation_queue`、`director_queue_usage` 两级投影，实现账号公平、同对话串行和集群并发硬上限。
+- 队列准入使用独立 `queue_admission_usage`；6 个 SQL 触发器维护 insert/update/delete 和 owner/category/source 变化，不能以运行并发计数替代已受理队列数量。
 - Harness 常驻并由池管理；会话关闭释放会话环境，不关闭共享原生进程。进程死亡由监护逻辑拉起，未确认副作用的轮次不自动重放。
 
 ## 不变量
@@ -37,6 +38,7 @@
 
 - 租约时长必须大于两倍心跳间隔，配置启动时由 `runtime_config.validate()` 检查。
 - 沙箱准备墙钟到期后停止续租；接管者先回收旧 attempt，并确认 `execution_id` 为空后才能自动重试。
+- `sandbox_allocation_attempts` 的 token 在创建前持久化。SDK 返回后先登记原 attempt，再检查当前租约、重试代次和 attempt 状态；过期或被回收的分配不得接管。未知分配保持清理和容量占用，不能借重试跨过配额。
 - 已提交上游生成、已绑定沙箱 execution 或副作用状态为 `unknown/accepted/completed` 时，接管者只能查询、对账、回收，不能重新提交。
 - 取消和超时也必须走 fencing；旧 Worker 即使晚返回，也不能覆盖取消或新修订。
 - 清理失败使用独立 cleanup 状态和退避，不占用“任务已完成”的业务判断，但继续计入沙箱容量直到清理完成。

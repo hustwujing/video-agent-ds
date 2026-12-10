@@ -1,0 +1,21 @@
+{
+  "review_units": 614,
+  "files": 49,
+  "review_basis": {
+    "same_function_as_3551d3b": 433,
+    "reviewed_this_revision": 181
+  },
+  "plans": {
+    "explained": 314,
+    "dynamic_template_reviewed": 163,
+    "not_applicable_statement_kind": 78,
+    "explain_unavailable": 6,
+    "ddl_reviewed": 53
+  },
+  "unit_tests": 77,
+  "queue_mysql_tests": 25,
+  "risk_tests": 19,
+  "previous_regressions": 6,
+  "previous_boundaries": 3,
+  "actual_milvus_late_write": true
+}

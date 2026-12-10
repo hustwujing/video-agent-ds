@@ -24,7 +24,7 @@ def create(username, password, *, session_token=None):
     stored_hash = salt.hex() + ":" + password_hash(password, salt)
     with tx() as cur:
         try:
-            cur.execute("INSERT INTO accounts VALUES (%s,%s,%s)", (owner_id, username, stored_hash))
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,%s)", (owner_id, username, stored_hash))
         except IntegrityError as error:
             if error.args[0] == 1062:
                 raise UsernameTaken("这个账号已存在，可以直接登录") from None
@@ -35,8 +35,7 @@ def create(username, password, *, session_token=None):
 
 
 def create_session(cur, owner_id, token):
-    cur.execute("DELETE FROM login_sessions WHERE expires<=NOW(6)")
-    cur.execute("INSERT INTO login_sessions VALUES (%s,%s,NOW(6)+INTERVAL %s SECOND)",
+    cur.execute("INSERT INTO login_sessions(token_hash,owner_id,expires) VALUES (%s,%s,NOW(6)+INTERVAL %s SECOND)",
                 (token_hash(token), owner_id, value("LOGIN_SESSION_SECONDS")))
 
 
@@ -51,3 +50,10 @@ def verify(username, password):
 
 def token_hash(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def cleanup_sessions():
+    """Background bounded expiry cleanup; never on the login request path."""
+    with tx() as cur:
+        cur.execute('DELETE FROM login_sessions WHERE expires<=NOW(6) ORDER BY expires LIMIT 500')
+        return cur.rowcount

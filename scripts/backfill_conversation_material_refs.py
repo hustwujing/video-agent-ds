@@ -4,10 +4,13 @@ import argparse
 import json
 from pathlib import Path
 import tempfile
+import time
+from contextlib import nullcontext
 
 from shared import db
 from shared.objects import ObjectStore
 from shared.settings import DATA
+from shared import maintenance
 
 
 KEYS={'blueprint_id','pack_id','character_id','default_character_ref','member_pack_ids','referenced_character_ids','source_package'}
@@ -38,8 +41,8 @@ def choose(rows,revision):
     return max(candidates,key=lambda row:(row[0],row[2])) if candidates else None
 
 
-def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--apply',action='store_true');args=parser.parse_args()
+def backfill(apply=False):
+    if apply:maintenance.require_offline()
     with db.tx() as cur:
         known=version_map(cur)
         cur.execute("SELECT id FROM material_items WHERE kind='shared'");shared_ids=[row['id'] for row in cur.fetchall()]
@@ -68,13 +71,18 @@ def main():
                 selected=[];status='error';error=(type(exception).__name__+': '+str(exception))[:500]
             report.append({'conversation_id':row['id'],'revision':row['library_revision'],'state':status,'matched':len(selected),'error':error})
             pending.append((row,selected,status,error))
-    if args.apply:
+    if apply:
         failures=[row for row in report if row['state']=='error']
         if failures:raise RuntimeError('Refusing partial material reference backfill: '+str(len(failures))+' conversations could not be reconstructed')
         with db.tx() as cur:
             cur.execute('SELECT COUNT(*) AS n FROM conversation_material_refs')
             if cur.fetchone()['n']:raise RuntimeError('Conversation material refs already populated')
             for row,selected,status,error in pending:
+                cur.execute('SELECT active_run,library_revision,workspace FROM conversations WHERE id=%s FOR UPDATE',(row['id'],))
+                current=cur.fetchone()
+                if (not current or current['active_run']!=row['active_run'] or current['library_revision']!=row['library_revision']
+                        or db.fingerprint(db.decode(current['workspace']))!=db.fingerprint(db.decode(row['workspace']))):
+                    raise RuntimeError('Conversation changed after backfill scan; all writes rolled back')
                 for item_id,item_version in selected:
                     cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',(row['id'],item_id,item_version))
                     cur.execute('UPDATE material_version_usage SET retained_count=retained_count+1,mtime=NOW() WHERE item_id=%s AND item_version=%s',(item_id,item_version))
@@ -86,6 +94,13 @@ def main():
     counts={}
     for row in report:counts[row['state']]=counts.get(row['state'],0)+1
     print(json.dumps({'conversations':len(report),'states':counts,'matched_refs':sum(row['matched'] for row in report)},ensure_ascii=False))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--apply',action='store_true');args=parser.parse_args()
+    with maintenance.offline() if args.apply else nullcontext():
+        if args.apply:maintenance.snapshot(DATA/'maintenance'/('material-refs-'+str(time.time_ns())))
+        backfill(args.apply)
 
 
 if __name__=='__main__':main()

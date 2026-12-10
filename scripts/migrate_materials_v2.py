@@ -4,6 +4,10 @@ from collections import defaultdict
 
 from shared import db,materials
 from shared.settings import ROOT
+from shared import maintenance
+from shared.settings import DATA
+import time
+from datetime import datetime,date
 
 ARCHIVE_SUFFIX='_archive_v1'
 V1_TABLES=('material_upload_history','material_upload_attempts','material_examples','material_items','material_releases','material_state','material_task_refs','material_sync_status')
@@ -48,6 +52,9 @@ def decode_legacy(row):
     result=dict(row)
     for key in materials.JSON_FIELDS:
         if key in result:result[key]=db.decode(result[key])
+    for key,val in result.items():
+        if isinstance(val,datetime):result[key]=val.isoformat(sep=' ',timespec='microseconds')
+        elif isinstance(val,date):result[key]=val.isoformat()
     return result
 
 
@@ -186,16 +193,35 @@ def verify(cur,items,versions,releases):
     assert state['search_document_count']==len(docs) and state['search_checksum']==materials.xor_checksum(row['doc_hash'] for row in docs)
 
 
-def main():
+def migrate():
+    maintenance.require_offline()
     with db.connect(autocommit=True) as connection,connection.cursor() as cur:
         cur.execute('SET SESSION lock_wait_timeout=5');require_quiet(cur);archive_v1(cur);install_schema(cur)
     with db.tx() as cur:
         cur.execute('SELECT COUNT(*) AS n FROM material_item_versions')
         if cur.fetchone()['n']:
-            print('Material V2 already populated');return
+            # A populated destination is not proof of a complete migration.
+            cur.execute("SELECT item_count,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
+            state=cur.fetchone()
+            cur.execute('SELECT COUNT(*) AS n FROM material_items WHERE is_deleted=0');assert state and state['item_count']==cur.fetchone()['n']
+            cur.execute('SELECT doc_hash FROM material_search_documents WHERE is_deleted=0');docs=cur.fetchall()
+            assert state['search_document_count']==len(docs) and state['search_checksum']==materials.xor_checksum(r['doc_hash'] for r in docs)
+            cur.execute('SELECT 1 FROM material_items i WHERE i.is_deleted=0 AND NOT EXISTS(SELECT 1 FROM material_item_versions v WHERE v.item_id=i.id AND v.item_version=i.current_version AND v.is_deleted=0) LIMIT 1')
+            assert cur.fetchone() is None,'Current material version missing'
+            print('Existing Material V2 verified; no legacy migration applied');return
         if not table_exists(cur,'material_items'+ARCHIVE_SUFFIX):raise RuntimeError('No V1 archive available for direct migration')
         items,versions,releases=migrate_metadata(cur);migrate_auxiliary(cur,items);verify(cur,items,versions,releases)
     print('Material V2 migrated:',len(items),'items,',sum(versions.values()),'immutable versions,',len(releases),'releases')
+
+
+def main():
+    with maintenance.offline():
+        backup=DATA/'maintenance'/('materials-'+str(time.time_ns()))
+        maintenance.snapshot(backup)
+        try:migrate()
+        except BaseException:
+            print('Migration failed. Keep writers stopped. V1 archive and full backup retained:',backup)
+            raise
 
 
 if __name__=='__main__':main()

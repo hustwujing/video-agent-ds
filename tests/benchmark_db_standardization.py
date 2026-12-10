@@ -2,7 +2,7 @@
 import os,time,json,math,statistics,threading,pymysql
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from shared import db,turns
+from shared import db,turns,admission
 ROOT=Path(__file__).resolve().parents[1]
 B=Path(os.getenv('XIAOBAI_AUDIT_OUTPUT',str(ROOT/'.data/audit/db-standardization-20261210')));B.mkdir(parents=True,exist_ok=True);N=100000;M=10000
 name='xiaobai_claim_check_perf_'+db.ident()[:10]
@@ -12,6 +12,7 @@ created_database=False
 report={'fixture_rows':N,'material_rows':M,'plans':{},'timings':{}}
 try:
  with admin.cursor() as cur:cur.execute('CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+ created_database=True
  os.environ.update(XIAOBAI_DB_NAME=name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_REDIS_URL='',XIAOBAI_DSH_WORKER_COUNT='1',XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='3',XIAOBAI_DIRECTOR_OWNER_CONCURRENCY='2')
  with db.connect(autocommit=True) as conn,conn.cursor() as c:
   for file in ('shared/schema.sql','shared/material_schema.sql'):
@@ -68,9 +69,16 @@ try:
    for _ in range(15):
     t=time.perf_counter();c.execute(sql,args);c.fetchall();times.append((time.perf_counter()-t)*1000)
    report['timings'][label]={'p50_ms':pct(times,.5),'p95_ms':pct(times,.95),'max_ms':round(max(times),3)}
+ samples=[]
+ with __import__('unittest.mock',fromlist=['patch']).patch.dict(os.environ,{'XIAOBAI_QUEUE_DIALOGUE_LIMIT':'100000','XIAOBAI_QUEUE_OWNER_LIMIT':'100','XIAOBAI_QUEUE_MAX_WAIT_SECONDS':'86400'}):
+  for _ in range(30):
+   t=time.perf_counter()
+   with db.tx() as c:admission.check(c,'dialogue',uid)
+   samples.append((time.perf_counter()-t)*1000)
+ report['timings']['dialogue_admission_projected']={'samples':len(samples),'p50_ms':pct(samples,.5),'p95_ms':pct(samples,.95),'max_ms':round(max(samples),3)}
  claim=report['timings'].pop('claim_ms');report['timings']['claim']={'samples':len(claim),'p50_ms':pct(claim,.5),'p95_ms':pct(claim,.95),'max_ms':round(max(claim),3)}
  (B/'performance.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
- print(json.dumps({'claim':report['timings']['claim'],'admission':report['timings']['dialogue_admission_aggregate'],'parallel':report['parallel_claims']},ensure_ascii=False),flush=True)
+ print(json.dumps({'claim':report['timings']['claim'],'admission_before':report['timings']['dialogue_admission_aggregate'],'admission_after':report['timings']['dialogue_admission_projected'],'parallel':report['parallel_claims']},ensure_ascii=False),flush=True)
 finally:
  if created_database:
   with admin.cursor() as c:c.execute('DROP DATABASE IF EXISTS `'+name+'`')

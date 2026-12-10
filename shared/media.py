@@ -247,7 +247,12 @@ def claim(role=None, *, admission=None):
                     raise RuntimeError("Missing sandbox admission row")
                 cur.execute("SELECT COUNT(*) AS n FROM media_jobs WHERE kind IN ('agent_edit','edit_script') "
                             "AND (status='running' OR phase='cleanup')")
-                if cur.fetchone()["n"] >= sandbox_limit:
+                occupied=cur.fetchone()['n']
+                # A late receipt can outlive its terminal job. Retiring attempts
+                # conservatively keep a slot until their original identity is
+                # confirmed dead; duplicate accounting only reduces admission.
+                cur.execute("SELECT id FROM sandbox_allocation_attempts WHERE state='retiring' AND is_deleted=0 LIMIT %s",(sandbox_limit,))
+                if occupied+len(cur.fetchall()) >= sandbox_limit:
                     return None
         first_start=job["status"]=="queued"
         job["recovering"] = job["status"] == "running" and job["lease"] is not None
@@ -419,7 +424,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         assets = []
         for name, media_type, ref in outputs:
             asset_id = db.ident()
-            cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media_type, db.encode(ref)))
+            cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media_type, db.encode(ref)))
             assets.append({"id": asset_id, "name": name, "media_type": media_type,
                            "url": f"./api/conversations/{cid}/assets/{asset_id}"})
         publish(cur, job, outcome, result, assets)

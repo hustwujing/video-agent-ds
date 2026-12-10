@@ -8,6 +8,7 @@ import sqlite3
 import time
 import fcntl
 import uuid
+from contextlib import contextmanager, ExitStack
 
 from .library_paths import cache_root
 from .runtime_config import value
@@ -40,7 +41,7 @@ def _initialize():
         with connection:
             connection.execute("UPDATE package_cache SET state='error',error_code='interrupted_download',error_message='进程退出时下载尚未完成',retry_after=? WHERE state='downloading'",(int(time.time()),))
             connection.execute('DELETE FROM cache_meta')
-            connection.execute('INSERT INTO cache_meta VALUES(?,?,COALESCE((SELECT SUM(size_bytes) FROM package_cache WHERE state=\'ready\'),0))',(SCHEMA_VERSION,int(time.time())))
+            connection.execute('INSERT INTO cache_meta(schema_version,reconciled_at,total_ready_bytes) VALUES(?,?,COALESCE((SELECT SUM(size_bytes) FROM package_cache WHERE state=\'ready\'),0))',(SCHEMA_VERSION,int(time.time())))
             connection.execute('PRAGMA user_version='+str(SCHEMA_VERSION))
         if connection.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise RuntimeError('cache-state SQLite quick_check failed')
     finally:connection.close()
@@ -76,6 +77,42 @@ def report(item_id,item_version,state,last_access,error=None):
                     (_node,_service,_pid,item_id,item_version,state,last_access,error))
 
 
+@contextmanager
+def reserve_space(needed):
+    """Reserve across packages/processes before allocating any staging bytes.
+
+    In-flight bytes already on disk are conservatively counted twice. File
+    locks identify live reservations without PID reuse or timeout guesses.
+    """
+    from . import materials
+    from .storage_budget import require_space,tree_bytes
+    root=cache_root().resolve();base=root.parent
+    reservations=base/'.space-reservations';reservations.mkdir(exist_ok=True)
+    own=reservations/(uuid.uuid4().hex+'.json');handle=None
+    with (reservations/'budget.lock').open('a') as gate:
+        fcntl.flock(gate,fcntl.LOCK_EX)
+        total=local=0
+        for path_ in reservations.glob('*.json'):
+            with path_.open('r') as existing:
+                try:fcntl.flock(existing,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:
+                    reservation=json.load(existing);total+=reservation['bytes']
+                    if reservation['root']==str(root):local+=reservation['bytes']
+                else:path_.unlink()
+        if tree_bytes(root)+local+needed>value('LIBRARY_CACHE_MAX_BYTES'):
+            raise materials.MaterialError('本进程素材缓存空间达到上限，请等待未使用缓存清理后重试')
+        if tree_bytes(base)+total+needed>value('LIBRARY_TOTAL_CACHE_MAX_BYTES'):
+            raise materials.MaterialError('本机素材缓存总预算已满，请等待其他进程缓存清理后重试')
+        require_space(base,total+needed)
+        handle=own.open('x+');fcntl.flock(handle,fcntl.LOCK_EX)
+        json.dump({'root':str(root),'bytes':needed},handle);handle.flush()
+    try:yield
+    finally:
+        with (reservations/'budget.lock').open('a') as gate:
+            fcntl.flock(gate,fcntl.LOCK_EX)
+            own.unlink(missing_ok=True);handle.close()
+
+
 def ensure(item_id,item_version):
     """Return an extracted immutable package, downloading exactly once per process."""
     from . import db,materials
@@ -86,11 +123,10 @@ def ensure(item_id,item_version):
         cur.execute('SELECT 1 FROM material_revocations WHERE item_id=%s AND (item_version IS NULL OR item_version=%s) AND is_deleted=0 LIMIT 1',(item_id,item_version))
         if cur.fetchone():raise materials.MaterialError('该素材版本已被强制下架，请更换素材')
     descriptor=db.decode(row['descriptor']);ref=descriptor['package_ref'];sha=row['content_sha256'] or ref['sha256'];now=int(time.time())
-    from .storage_budget import require_space,tree_bytes
-    needed=int(ref.get('size',0))+int(descriptor.get('size_bytes',0))
+    needed=int(ref.get('size',0))+int(descriptor.get('size_bytes',0))+value('LIBRARY_ZIP_DIRECTORY_BYTES')+1024**2
     destination=cache_root()/'packages'/str(item_id)/(str(item_version)+'-'+sha)
     locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
-    with (locks/(str(item_id)+'-'+str(item_version)+'.lock')).open('a') as lock:
+    with (locks/(str(item_id)+'-'+str(item_version)+'.lock')).open('a') as lock,ExitStack() as reservation:
         fcntl.flock(lock,fcntl.LOCK_EX)
         with connect() as state:
             cached=state.execute('SELECT state,package_path,last_access_at,content_sha256 FROM package_cache WHERE item_id=? AND item_version=?',(item_id,item_version)).fetchone()
@@ -99,11 +135,7 @@ def ensure(item_id,item_version):
                     with state:state.execute('UPDATE package_cache SET last_access_at=? WHERE item_id=? AND item_version=?',(now,item_id,item_version))
                     report(item_id,item_version,'ready',now)
                 return Path(cached['package_path'])
-            if tree_bytes(cache_root())+needed>value('LIBRARY_CACHE_MAX_BYTES'):
-                raise materials.MaterialError('本进程素材缓存空间达到上限，请等待未使用缓存清理后重试')
-            if tree_bytes(cache_root().parent)+needed>value('LIBRARY_TOTAL_CACHE_MAX_BYTES'):
-                raise materials.MaterialError('本机素材缓存总预算已满，请等待其他进程缓存清理后重试')
-            require_space(cache_root(),needed)
+            reservation.enter_context(reserve_space(needed))
             with state:state.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,state,last_access_at,download_started_at) VALUES(?,?,?,?, 'downloading',?,?) ON CONFLICT(item_id,item_version) DO UPDATE SET content_sha256=excluded.content_sha256,package_path=excluded.package_path,state='downloading',download_started_at=excluded.download_started_at,error_code=NULL,error_message=NULL",
                                      (item_id,item_version,sha,str(destination),now,now))
         report(item_id,item_version,'downloading',now)
@@ -112,6 +144,10 @@ def ensure(item_id,item_version):
         try:
             archive=staging/'package.zip';ObjectStore().get(ref,archive)
             if digest(archive)!={'sha256':sha,'size':ref['size']}:raise materials.MaterialError('素材包校验值不一致')
+            from zipfile import ZipFile
+            with ZipFile(archive) as package:
+                if sum(info.file_size for info in package.infolist())+archive.stat().st_size>needed:
+                    raise materials.MaterialError('素材包展开大小超过已预留空间')
             unpacked=staging/'unpacked';unpacked.mkdir();materials.unpack(archive,unpacked)
             source=unpacked/'files'
             if not source.is_dir():raise materials.MaterialError('素材包缺少 files 目录')

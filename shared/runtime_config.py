@@ -6,6 +6,9 @@ import os
 
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
+    "Maintenance bounds": (
+        ("CONVERSATION_COPY_MAX_ASSETS", 10000, 1, 100000, "Maximum attachments copied atomically, in bounded SQL pages"),
+    ),
     "Material library": (
         ("CLUSTER_LIBRARY_UPLOAD_CONCURRENCY", 2, 0, 1024, "Concurrent material imports across API processes; equal floor shares"),
         ("LIBRARY_TOTAL_CACHE_MAX_BYTES", 200*1024**3, 1024**2, 10*1024**4, "All process material caches under this local parent, including retained dead processes; preflight budget"),
@@ -31,12 +34,9 @@ GROUPS = {
         ("LIBRARY_INDEX_CHANGE_BATCH_SIZE", 500, 10, 5000, "MySQL change rows and item IDs processed per incremental batch"),
         ("LIBRARY_INDEX_WRITE_BATCH_SIZE", 500, 10, 5000, "Milvus documents per insert or upsert request"),
         ("LIBRARY_INDEX_AUDIT_BATCH_SIZE", 1000, 10, 10000, "Milvus documents read per checksum audit page"),
-        ("LIBRARY_INDEX_CATCHUP_PASSES", 5, 1, 100, "Maximum full-build catch-up passes before deferring alias switch"),
         ("LIBRARY_INDEX_RECONCILE_SECONDS", 1800, 60, 86400, "Milvus count/checksum reconciliation interval"),
         ("LIBRARY_USAGE_RECONCILE_SECONDS", 86400, 3600, 604800, "Exact material reference counter reconciliation interval"),
         ("LIBRARY_INDEX_FULL_REBUILD_SECONDS", 604800, 3600, 31536000, "Maximum seconds between verified full baselines"),
-        ("LIBRARY_INDEX_REBUILD_CHANGE_LIMIT", 50000, 100, 10000000, "Incremental changes that trigger an early full baseline"),
-        ("LIBRARY_INDEX_REBUILD_DELETE_RATIO", .2, 0., 1., "Delete ratio that triggers an early full baseline"),
         ("LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS", 86400, 60, 31536000, "Rollback grace before an old Milvus collection may be removed"),
         ("LIBRARY_INDEX_OLD_COLLECTION_LIMIT", 2, 0, 20, "Retired Milvus baselines retained after the grace period"),
         ("LIBRARY_INDEX_VERIFY_SAMPLES", 20, 1, 1000, "Primary-key samples checked before alias switch"),
