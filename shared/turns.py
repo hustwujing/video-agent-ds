@@ -102,7 +102,7 @@ def claim():
         account,projection=director_queue.select_ready(cur)
         if not projection:return None
         cid=projection['conversation_id']
-        cur.execute('SELECT * FROM conversations WHERE id=%s AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE',(cid,));row=cur.fetchone()
+        cur.execute('SELECT * FROM conversations WHERE id=%s AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()
         if not row:return None
         cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
         cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",

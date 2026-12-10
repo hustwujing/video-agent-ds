@@ -16,12 +16,27 @@ def heartbeat(table, resource_id, lease):
         while not stop.wait(interval):
             try:
                 with tx() as cur:
-                    renewed = cur.execute(
-                        f"UPDATE {table} SET lease_until=NOW(6)+INTERVAL %s SECOND "
-                        "WHERE id=%s AND lease=%s AND lease_until>NOW(6)", (duration, resource_id, lease),
-                    )
+                    if table == 'conversations':
+                        # The scheduler must observe exactly the same expiry as
+                        # the authoritative conversation, in the same transaction.
+                        cur.execute('SELECT NOW(6)+INTERVAL %s SECOND AS until_at',(duration,))
+                        until_at=cur.fetchone()['until_at']
+                        renewed=cur.execute('UPDATE conversations SET lease_until=%s '
+                            'WHERE id=%s AND lease=%s AND lease_until>NOW(6)',(until_at,resource_id,lease))
+                        if renewed:
+                            cur.execute("UPDATE director_conversation_queue SET lease_until=%s,mtime=NOW(6) "
+                                "WHERE conversation_id=%s AND lease_token=%s AND state='running' AND is_deleted=0",
+                                (until_at,resource_id,lease))
+                            if not cur.rowcount:raise LeaseLost()
+                    else:
+                        renewed = cur.execute(
+                            f"UPDATE {table} SET lease_until=NOW(6)+INTERVAL %s SECOND "
+                            "WHERE id=%s AND lease=%s AND lease_until>NOW(6)", (duration, resource_id, lease),
+                        )
                 if not renewed:
                     break
+            except LeaseLost:
+                break
             except Exception:
                 continue
         if not stop.is_set():

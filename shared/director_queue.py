@@ -1,8 +1,20 @@
 """Durable two-level director scheduler projection, maintained with turns."""
 
 from .runtime_config import value
+from datetime import datetime,timedelta,timezone
 
 EXTERNAL={'user','studio','copy','approval'}
+
+
+def deadline(cur,turn):
+    if turn['source'] not in EXTERNAL:return None
+    created=turn.get('created_at')
+    if created is None and turn.get('queued_at') is not None:
+        created=datetime.fromtimestamp(float(turn['queued_at'])/1000,timezone.utc).replace(tzinfo=None)
+    if created is None:
+        cur.execute('SELECT created_at FROM turns WHERE id=%s',(turn['id'],))
+        created=cur.fetchone()['created_at']
+    return created+timedelta(seconds=value('QUEUE_MAX_WAIT_SECONDS'))
 
 
 def owner(cur,owner_id,*,lock=False,skip_locked=False):
@@ -14,16 +26,16 @@ def owner(cur,owner_id,*,lock=False,skip_locked=False):
 
 def enqueue(cur,cid,owner_id,turn):
     owner(cur,owner_id,lock=True)
-    deadline=('NOW(6)+INTERVAL '+str(value('QUEUE_MAX_WAIT_SECONDS'))+' SECOND' if turn['source'] in EXTERNAL else 'NULL')
+    until_at=deadline(cur,turn)
     cur.execute('SELECT id,is_deleted FROM director_conversation_queue WHERE conversation_id=%s FOR UPDATE',(cid,));existing=cur.fetchone()
     if existing and not existing['is_deleted']:return False
     if existing:
-        cur.execute("UPDATE director_conversation_queue SET owner_id=%s,head_turn_id=%s,head_sequence_id=%s,state='ready',deadline="+deadline+","
+        cur.execute("UPDATE director_conversation_queue SET owner_id=%s,head_turn_id=%s,head_sequence_id=%s,state='ready',deadline=%s,"
                     "lease_token=NULL,lease_until=NULL,is_deleted=0,mtime=NOW(6) WHERE id=%s",
-                    (owner_id,turn['id'],turn['sequence_id'],existing['id']))
+                    (owner_id,turn['id'],turn['sequence_id'],until_at,existing['id']))
     else:
         cur.execute('INSERT INTO director_conversation_queue(conversation_id,owner_id,head_turn_id,head_sequence_id,deadline) '
-                    'VALUES(%s,%s,%s,%s,'+deadline+')',(cid,owner_id,turn['id'],turn['sequence_id']))
+                    'VALUES(%s,%s,%s,%s,%s)',(cid,owner_id,turn['id'],turn['sequence_id'],until_at))
     cur.execute('UPDATE director_owner_queue SET ready_count=ready_count+1,eligible=(running_count<%s),mtime=NOW() WHERE owner_id=%s',
                 (value('DIRECTOR_OWNER_CONCURRENCY'),owner_id))
     return True
@@ -66,7 +78,8 @@ def recover_expired(cur):
     cur.execute("UPDATE director_conversation_queue SET state='ready',lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s AND state='running'",(queue['id'],))
     if not cur.rowcount:return False
     cur.execute('UPDATE director_owner_queue SET running_count=GREATEST(0,running_count-1),ready_count=ready_count+1,'
-                'eligible=1,mtime=NOW(6) WHERE id=%s',(account['id'],))
+                'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) WHERE id=%s',
+                (value('DIRECTOR_OWNER_CONCURRENCY'),account['id']))
     cur.execute("UPDATE director_queue_usage SET running_count=GREATEST(0,running_count-1),mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0")
     return True
 
@@ -76,8 +89,10 @@ def start(cur,account,queue,lease,lease_until):
     if usage['running_count']>=value('CLUSTER_DIRECTOR_CONCURRENCY'):return False
     cur.execute("UPDATE director_conversation_queue SET state='running',lease_token=%s,lease_until=%s,mtime=NOW(6) WHERE id=%s AND state='ready'",(lease,lease_until,queue['id']))
     if not cur.rowcount:return False
+    # MySQL evaluates single-table SET assignments from left to right: eligible
+    # must use the already-updated counters, without applying their deltas again.
     cur.execute('UPDATE director_owner_queue SET ready_count=GREATEST(0,ready_count-1),running_count=running_count+1,'
-                'eligible=(running_count+1<%s AND ready_count-1>0),last_started=NOW(),mtime=NOW() WHERE id=%s',
+                'eligible=(running_count<%s AND ready_count>0),last_started=NOW(),mtime=NOW() WHERE id=%s',
                 (value('DIRECTOR_OWNER_CONCURRENCY'),account['id']))
     cur.execute("UPDATE director_queue_usage SET running_count=running_count+1,mtime=NOW(6) WHERE id=%s",(usage['id'],))
     return True
@@ -87,16 +102,15 @@ def advance(cur,cid,owner_id,finished_turn):
     account=owner(cur,owner_id,lock=True)
     cur.execute('SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE',(cid,));queue=cur.fetchone()
     if not queue:return
-    cur.execute("SELECT id,sequence_id,source FROM turns WHERE conversation_id=%s AND status='queued' ORDER BY sequence_id LIMIT 1 FOR UPDATE",(cid,));next_turn=cur.fetchone()
+    cur.execute("SELECT id,sequence_id,source,created_at FROM turns WHERE conversation_id=%s AND status='queued' ORDER BY sequence_id LIMIT 1 FOR UPDATE",(cid,));next_turn=cur.fetchone()
     was_running=queue['state']=='running';was_ready=queue['state']=='ready';ready_delta=(1 if next_turn else 0)-int(was_ready)
     if next_turn:
-        deadline=('NOW(6)+INTERVAL '+str(value('QUEUE_MAX_WAIT_SECONDS'))+' SECOND' if next_turn['source'] in EXTERNAL else 'NULL')
-        cur.execute("UPDATE director_conversation_queue SET head_turn_id=%s,head_sequence_id=%s,state='ready',lease_token=NULL,lease_until=NULL,deadline="+deadline+',mtime=NOW(6) WHERE id=%s',
-                    (next_turn['id'],next_turn['sequence_id'],queue['id']))
+        cur.execute("UPDATE director_conversation_queue SET head_turn_id=%s,head_sequence_id=%s,state='ready',lease_token=NULL,lease_until=NULL,deadline=%s,mtime=NOW(6) WHERE id=%s",
+                    (next_turn['id'],next_turn['sequence_id'],deadline(cur,next_turn),queue['id']))
     else:cur.execute('UPDATE director_conversation_queue SET is_deleted=1,lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s',(queue['id'],))
     cur.execute('UPDATE director_owner_queue SET running_count=GREATEST(0,running_count-%s),ready_count=GREATEST(0,ready_count+%s),'
-                'eligible=(running_count-%s<%s AND GREATEST(0,ready_count+%s)>0),mtime=NOW(6) WHERE id=%s',
-                (int(was_running),ready_delta,int(was_running),value('DIRECTOR_OWNER_CONCURRENCY'),ready_delta,account['id']))
+                'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) WHERE id=%s',
+                (int(was_running),ready_delta,value('DIRECTOR_OWNER_CONCURRENCY'),account['id']))
     cur.execute("UPDATE director_queue_usage SET running_count=GREATEST(0,running_count-%s),mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0",(int(was_running),))
 
 

@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import os
+import time
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +58,73 @@ class DirectorClaim(unittest.TestCase):
         cid=self.conversation();first=self.turn(cid);conversation,turn=turns.claim();self.assertEqual(turn['id'],first);turns.finish(conversation,turn)
         with db.tx() as cur:cur.execute('SELECT is_deleted FROM director_conversation_queue WHERE conversation_id=%s',(cid,));self.assertEqual(cur.fetchone()['is_deleted'],1)
         second=self.turn(cid);conversation,turn=turns.claim();self.assertEqual(turn['id'],second);turns.finish(conversation,turn)
+
+    def test_same_owner_can_use_two_slots_and_release_preserves_eligibility(self):
+        uid=self.owner();cids=[self.conversation(uid) for _ in range(3)]
+        for cid in cids:self.turn(cid)
+        a,ta=turns.claim()
+        with db.tx() as cur:
+            cur.execute('SELECT ready_count,running_count,eligible FROM director_owner_queue WHERE owner_id=%s',(uid,))
+            self.assertEqual(cur.fetchone(),{'ready_count':2,'running_count':1,'eligible':1})
+        b,tb=turns.claim();self.assertNotEqual(a['id'],b['id']);self.assertIsNone(turns.claim())
+        turns.finish(a,ta)
+        with db.tx() as cur:
+            cur.execute('SELECT ready_count,running_count,eligible FROM director_owner_queue WHERE owner_id=%s',(uid,))
+            self.assertEqual(cur.fetchone(),{'ready_count':1,'running_count':1,'eligible':1})
+        c,tc=turns.claim();self.assertNotIn(c['id'],(a['id'],b['id']))
+        turns.finish(b,tb);turns.finish(c,tc)
+
+    def test_advancing_head_does_not_reset_queued_deadline(self):
+        cid=self.conversation();self.turn(cid);conversation,turn=turns.claim()
+        second=self.turn(cid,expired=True)
+        turns.finish(conversation,turn)
+        with db.tx() as cur:
+            cur.execute('SELECT deadline<=NOW(6) AS expired FROM director_conversation_queue WHERE conversation_id=%s',(cid,))
+            self.assertEqual(cur.fetchone()['expired'],1)
+        self.assertIsNone(turns.claim());self.assertEqual(self.status(second),'failed')
+
+    def test_claim_does_not_wait_while_message_holds_conversation_lock(self):
+        cid=self.conversation();tid=self.turn(cid)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with db.tx() as cur:
+                cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                future=pool.submit(turns.claim)
+                self.assertIsNone(future.result(timeout=2))
+        _,turn=turns.claim();self.assertEqual(turn['id'],tid)
+
+    def test_heartbeat_renews_scheduler_and_authority_together(self):
+        from shared.lease import heartbeat
+        cid=self.conversation();self.turn(cid);conversation,turn=turns.claim()
+        with db.tx() as cur:
+            cur.execute('UPDATE director_conversation_queue SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE conversation_id=%s',(cid,))
+        with patch('shared.lease.lease_settings',return_value=(60,.02)),heartbeat('conversations',cid,conversation['lease']) as check:
+            until=time.monotonic()+2
+            while True:
+                with db.tx() as cur:
+                    cur.execute('SELECT lease_until FROM director_conversation_queue WHERE conversation_id=%s',(cid,));projected=cur.fetchone()['lease_until']
+                    cur.execute('SELECT lease_until,lease_until>NOW(6) AS alive FROM conversations WHERE id=%s',(cid,));actual=cur.fetchone()
+                if projected==actual['lease_until']:break
+                if time.monotonic()>until:self.fail('projection heartbeat did not renew')
+                time.sleep(.01)
+            check();self.assertTrue(actual['alive'])
+            with db.tx() as cur:self.assertFalse(director_queue.recover_expired(cur))
+        turns.finish(conversation,turn)
+
+    def test_stale_projection_token_rolls_back_authority_renewal(self):
+        from shared.lease import heartbeat
+        cid=self.conversation();self.turn(cid);conversation,turn=turns.claim()
+        with db.tx() as cur:
+            cur.execute('SELECT lease_until FROM conversations WHERE id=%s',(cid,));before=cur.fetchone()['lease_until']
+            cur.execute('UPDATE director_conversation_queue SET lease_token=%s WHERE conversation_id=%s',(db.ident(),cid))
+        with patch('shared.lease.lease_settings',return_value=(60,.02)),heartbeat('conversations',cid,conversation['lease']) as check:
+            until=time.monotonic()+2
+            while True:
+                try:check()
+                except db.LeaseLost:break
+                if time.monotonic()>until:self.fail('lost scheduler fencing was ignored')
+                time.sleep(.01)
+        with db.tx() as cur:
+            cur.execute('SELECT lease_until FROM conversations WHERE id=%s',(cid,));self.assertEqual(cur.fetchone()['lease_until'],before)
 
     def test_fairness_uses_owner_then_conversation_projection(self):
         old,new=self.owner(),self.owner();old_cid=self.conversation(old);new_cid=self.conversation(new);self.turn(old_cid);self.turn(new_cid)
