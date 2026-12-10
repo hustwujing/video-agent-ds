@@ -195,7 +195,8 @@ def cleanup():
     now=int(time.time());limit=value('LIBRARY_CACHE_MAX_BYTES');high=limit*value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT')//100;low=limit*value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')//100
     with connect() as state:
         total=state.execute("SELECT COALESCE(SUM(size_bytes),0) FROM package_cache WHERE state='ready'").fetchone()[0]
-        rows=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE state='ready' ORDER BY last_access_at,id").fetchall()
+        rows=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE state='ready' ORDER BY last_access_at,id LIMIT ?",
+                           (value('LIBRARY_CACHE_GC_BATCH_SIZE'),)).fetchall()
     for snapshot in rows:
         expired=now-snapshot['last_access_at']>=value('LIBRARY_PACKAGE_CACHE_TTL_SECONDS')
         if not expired and total<=high:continue

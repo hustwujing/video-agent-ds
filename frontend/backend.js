@@ -42,7 +42,8 @@ const BackendAdapter = {
 
   async listConversations(page = 1) {
     const cursor=page===1 ? '' : S.conversationCursors?.[page];
-    const result = await this.json("conversations?paged=1&page=" + page + (cursor!==undefined ? '&cursor='+encodeURIComponent(cursor) : ''));
+    const result = await this.json("conversations?paged=1" + (cursor!==undefined ? '&cursor='+encodeURIComponent(cursor) : ''));
+    result.page=page;
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
@@ -142,12 +143,16 @@ const BackendAdapter = {
   },
 
   async listRuns(cid, page = 1) {
-    const result = await this.json(this.conversation(cid) + "/runs?paged=1&page=" + page);
+    S.runCursors ||= {};S.runCursors[cid] ||= {1:""};const cursor=S.runCursors[cid][page];
+    const result = await this.json(this.conversation(cid) + "/runs?paged=1"+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+    result.page=page;if(result.next_cursor)S.runCursors[cid][page+1]=result.next_cursor;
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
   listFiles(cid, page = 1) {
-    return this.json(this.conversation(cid) + "/files?paged=1&page=" + page);
+    S.fileCursors ||= {};S.fileCursors[cid] ||= {1:{asset:"",workspace:"",assetsDone:false,workspaceDone:false}};const cursor=S.fileCursors[cid][page]||{};
+    const query=new URLSearchParams({paged:'1'});if(cursor.asset)query.set('asset_cursor',cursor.asset);if(cursor.workspace)query.set('workspace_cursor',cursor.workspace);if(cursor.assetsDone)query.set('assets_done','1');if(cursor.workspaceDone)query.set('workspace_done','1');
+    return this.json(this.conversation(cid) + "/files?"+query).then(result=>{result.page=page;if(result.has_more)S.fileCursors[cid][page+1]={asset:result.next_asset_cursor||'',workspace:result.next_workspace_cursor||'',assetsDone:result.assets_done,workspaceDone:result.workspace_done};return result});
   },
 
   transferFile(cid, file, url, name) {
@@ -182,12 +187,20 @@ const BackendAdapter = {
     return {};
   },
 
-  listCatalog(page = 1, q = "", kind = "all") {
-    return this.json("studio/catalog?" + new URLSearchParams({page, q, kind}));
+  async listCatalog(page = 1, q = "", kind = "all") {
+    const key=q+'\u0000'+kind;
+    if(S.catalogCursorKey!==key){S.catalogCursorKey=key;S.catalogCursors={1:""}}
+    S.catalogCursors ||= {1:""};const cursor=S.catalogCursors[page];
+    const query=new URLSearchParams({q,kind});if(cursor)query.set('cursor',cursor);
+    const result=await this.json("studio/catalog?"+query);result.page=page;
+    if(result.next_cursor)S.catalogCursors[page+1]=result.next_cursor;
+    return result;
   },
 
   async listPresets(page = 1) {
-    const result = await this.json("studio/presets?paged=1&page=" + page);
+    S.presetCursors ||= {1:""};const cursor=S.presetCursors[page];
+    const result = await this.json("studio/presets?paged=1"+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+    result.page=page;if(result.next_cursor)S.presetCursors[page+1]=result.next_cursor;
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 

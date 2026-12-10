@@ -38,4 +38,4 @@
 - 接管者必须先删除旧沙箱，并确认 `sandbox_agent_jobs.execution_id` 为空，才可按 `SANDBOX_PREPARATION_RETRIES` 创建新沙箱；模型已经启动的任务禁止自动重跑。
 - 沙箱平台单次 SDK 请求另受 `SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS` 约束。删除失败时任务进入原有清理队列，按 `SANDBOX_CLEANUP_RETRY_SECONDS` 重试，不允许旧沙箱和新沙箱同时执行。
 
-部署代码前执行 `service=api source shared/configure.sh && .venv/bin/python scripts/migrate_sandbox_recovery.py`，为 `media_jobs` 安装并核对 `sandbox_retries`。迁移可重复执行，不修改既有任务状态。
+最终结构由停写入口 `scripts/migrate_final_protocol.py` 一次安装；不再保留单独的沙箱兼容迁移。发布前必须确认 provider／sandbox 在途状态并完整备份，新库校验通过后才切换应用配置。

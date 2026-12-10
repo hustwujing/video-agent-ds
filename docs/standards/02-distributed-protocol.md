@@ -24,8 +24,8 @@
 
 - 禁止配置永久实例编号、实例专属限额或“编号 1 处理余数”。
 - 允许进程随机 token、PID、lease token、allocation token、execution ID；它们是短期 fencing/观测身份，不参与容量分配。
-- `XIAOBAI_SERVICE_UNIT` 只用于日志和运行文件命名，不得用于业务分片。
-- 节点状态表中的 `node` 可以含主机/PID/随机值，但不得成为任务归属的持久前提。
+- `XIAOBAI_SERVICE` 只表示角色；相同角色共享配置和角色日志，不读取 systemd `%i/%N`。
+- 节点状态表中的 `node` 是每次进程启动生成的随机观察 token；PID 仅用于展示和本机失效缓存判断，不得成为任务归属或容量分配前提。
 
 ## 事务后唤醒
 

@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS material_examples (
   description TEXT NOT NULL COMMENT '示例说明', filename VARCHAR(120) NOT NULL COMMENT '下载文件名', object_ref JSON NOT NULL COMMENT 'BOSS 对象引用',
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记', ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间', PRIMARY KEY (id),
-  UNIQUE KEY uk_material_example_kind (kind), KEY idx_material_example_list (is_deleted,id), KEY idx_material_example_mtime (mtime,id)
+  UNIQUE KEY uk_material_example_kind (kind), KEY idx_material_example_list (is_deleted,id),KEY idx_material_example_kind_page(is_deleted,kind,id), KEY idx_material_example_mtime (mtime,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='可下载素材示例';
 
 CREATE TABLE IF NOT EXISTS material_items (
@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS material_search_documents (
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否从当前检索隐藏', ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间', PRIMARY KEY (id),
   UNIQUE KEY uk_material_search_doc_key (doc_key), KEY idx_material_search_item (item_id,is_deleted,id),
-  KEY idx_material_search_entity (entity_type,entity_id,is_deleted), KEY idx_material_search_mtime (mtime,id)
+  KEY idx_material_search_entity (entity_type,entity_id,is_deleted), KEY idx_material_search_entity_page(entity_type,is_deleted,id), KEY idx_material_search_mtime (mtime,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='当前 Milvus 文档关系投影';
 
 CREATE TABLE IF NOT EXISTS material_search_index_state (
@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS material_search_index_state (
   changes_since_rebuild BIGINT NOT NULL DEFAULT 0 COMMENT '基准后应用变更数', deletes_since_rebuild BIGINT NOT NULL DEFAULT 0 COMMENT '基准后删除变更数',
   state VARCHAR(24) NOT NULL DEFAULT 'empty' COMMENT 'empty/building/ready/error', rebuild_requested TINYINT(1) NOT NULL DEFAULT 0 COMMENT '一致性核对要求重建',
   lease_token CHAR(32) DEFAULT NULL COMMENT '临时租约 token，不是实例编号', lease_until DATETIME(6) DEFAULT NULL COMMENT 'Indexer 领导租约截止时间',
-  last_reconcile_at DATETIME(6) DEFAULT NULL COMMENT '最近一致性核对时间', last_usage_reconcile_at DATETIME(6) DEFAULT NULL COMMENT '最近引用计数核对时间',
+  last_reconcile_at DATETIME(6) DEFAULT NULL COMMENT '最近一致性核对时间', last_usage_reconcile_at DATETIME(6) DEFAULT NULL COMMENT '最近完成整轮引用计数核对时间',
+  usage_reconcile_cursor BIGINT NOT NULL DEFAULT 0 COMMENT '引用计数有界核对的material_version_usage.id游标',
   last_full_rebuild_at DATETIME(6) DEFAULT NULL COMMENT '最近全量基准完成时间',
   ready_at DATETIME(6) DEFAULT NULL COMMENT '最近进入 ready 的时间', error VARCHAR(1000) DEFAULT NULL COMMENT '最近索引错误摘要',
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记', ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
@@ -121,13 +122,14 @@ CREATE TABLE IF NOT EXISTS material_search_index_builds (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Milvus 全量基准构建记录';
 
 CREATE TABLE IF NOT EXISTS material_indexer_process_status (
-  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', node VARCHAR(192) NOT NULL COMMENT '主机、PID、进程随机值组成的观察键',
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', node VARCHAR(192) NOT NULL COMMENT '进程启动时生成的随机观察键，不参与业务分片',
   pid INT NOT NULL COMMENT '进程 PID', state VARCHAR(24) NOT NULL COMMENT 'starting/standby/leader/building/error/stopped',
   active_collection VARCHAR(160) DEFAULT NULL COMMENT '进程观察到的当前 collection', applied_revision BIGINT NOT NULL DEFAULT 0 COMMENT '进程观察到的索引 revision',
   lease_until DATETIME(6) DEFAULT NULL COMMENT '领导租约截止时间', error VARCHAR(1000) DEFAULT NULL COMMENT '最近错误摘要',
   heartbeat_at DATETIME(6) NOT NULL COMMENT '最近心跳时间', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间', mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
-  PRIMARY KEY (id), UNIQUE KEY uk_material_indexer_node (node), KEY idx_material_indexer_active (is_deleted,heartbeat_at,id), KEY idx_material_indexer_mtime (mtime,id)
+  PRIMARY KEY (id), UNIQUE KEY uk_material_indexer_node (node), KEY idx_material_indexer_active (is_deleted,heartbeat_at,id),
+  KEY idx_material_indexer_page(is_deleted,node,id),KEY idx_material_indexer_mtime (mtime,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='各 material-indexer 进程健康和租约状态';
 
 CREATE TABLE IF NOT EXISTS material_field_values (
@@ -203,5 +205,5 @@ CREATE TABLE IF NOT EXISTS material_sync_status (
   checked_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近检查时间', synced_at DATETIME(6) DEFAULT NULL COMMENT '最近确认追平时间',
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记', ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间', PRIMARY KEY (id),
-  UNIQUE KEY uk_material_sync_node (node), KEY idx_material_sync_active (is_deleted,checked_at,id), KEY idx_material_sync_mtime (mtime,id)
+  UNIQUE KEY uk_material_sync_node (node), KEY idx_material_sync_active (is_deleted,checked_at,id),KEY idx_material_sync_page(is_deleted,service,node,id), KEY idx_material_sync_mtime (mtime,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='业务进程素材索引可见水位';

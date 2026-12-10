@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,
   session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,
   active_run VARCHAR(80), project_id VARCHAR(80), library_revision BIGINT NULL,
+  deletion_state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted',
   next_seq BIGINT NOT NULL DEFAULT 1, latest_media_seq BIGINT NOT NULL DEFAULT 0,
   director_turn_id CHAR(32), director_cancel_requested DATETIME(6),
   lease CHAR(32), lease_until DATETIME(6),
@@ -24,27 +25,34 @@ CREATE TABLE IF NOT EXISTS turns (
   dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,
   sequence_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键和全局入队顺序',
   status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),
+  origin_turn_id CHAR(32) DEFAULT NULL COMMENT '直接父轮次', root_turn_id CHAR(32) DEFAULT NULL COMMENT '根用户轮次',
+  root_queued_at BIGINT DEFAULT NULL COMMENT '根用户轮次入队毫秒时间',
   trace_id CHAR(32), cancel_requested DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), is_deleted TINYINT(1) NOT NULL DEFAULT 0,
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY(sequence_id), UNIQUE KEY uk_turn_id(id),
   UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
   KEY ix_turn_queue (status,source,is_deleted,created_at,owner_id,sequence_id),
-  KEY ix_turn_conversation (conversation_id,is_deleted,sequence_id), KEY ix_turn_active (conversation_id,status,is_deleted,sequence_id)
+  KEY ix_turn_conversation (conversation_id,is_deleted,sequence_id), KEY ix_turn_active (conversation_id,status,is_deleted,sequence_id),
+  KEY ix_turn_root_queue(conversation_id,root_turn_id,source,status,is_deleted,sequence_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS conversation_events (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, seq BIGINT NOT NULL, turn_id CHAR(32),
-  kind VARCHAR(32) NOT NULL, payload JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+  kind VARCHAR(32) NOT NULL, ref_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT 'job/approval等结构化引用类型',
+  ref_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '结构化业务引用，不再从JSON检索',
+  payload JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0,
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY(pk_id), UNIQUE KEY uk_event_sequence(conversation_id,seq), KEY ix_event_live(conversation_id,is_deleted,seq), KEY ix_event_turn_kind(conversation_id,turn_id,kind), KEY ix_event_kind(conversation_id,kind,seq)
+  PRIMARY KEY(pk_id), UNIQUE KEY uk_event_sequence(conversation_id,seq), KEY ix_event_live(conversation_id,is_deleted,seq),
+  KEY ix_event_turn_kind(conversation_id,turn_id,is_deleted,kind,seq), KEY ix_event_kind(conversation_id,kind,is_deleted,seq),
+  KEY ix_event_ref(conversation_id,ref_type,ref_id,is_deleted,kind,seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS approvals (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,
-  phase VARCHAR(20) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,
+  phase VARCHAR(20) NOT NULL, dedupe_key CHAR(64) NOT NULL COMMENT '同一确认请求的幂等业务键', status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,
   scope JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_approval_id(id),
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_approval_id(id), UNIQUE KEY uk_approval_dedupe(conversation_id,dedupe_key),
   KEY ix_approval_conv (conversation_id,is_deleted,status,id), KEY ix_approval_status (status,is_deleted,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -56,6 +64,7 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   allocation_deadline BIGINT, execution_deadline BIGINT,
   draft_workspace JSON, lease CHAR(32), lease_until DATETIME(6),
   next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  queue_deadline DATETIME(6) DEFAULT NULL COMMENT '排队超时绝对时间，避免运行期函数扫描',
   root_turn_id CHAR(32), root_queued_at BIGINT,
   trace_id CHAR(32), cancel_requested DATETIME(6), collection_retries SMALLINT NOT NULL DEFAULT 0,
   sandbox_retries SMALLINT NOT NULL DEFAULT 0,
@@ -66,14 +75,19 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   KEY ix_media_claim (status,is_deleted,next_at,id), KEY ix_media_conversation (conversation_id,is_deleted,run_id,status,id), KEY ix_media_cleanup (phase,is_deleted,kind,id),
   admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' THEN 'generation' ELSE 'editing' END) STORED,
   KEY ix_media_admission_age(admission_category,status,is_deleted,created_at,id), KEY ix_media_finished(finished_at,is_deleted,id),
-  KEY ix_media_owner_status (owner_id,status,is_deleted,id)
+  KEY ix_media_owner_status (owner_id,status,is_deleted,id),
+  KEY ix_media_conversation_active(conversation_id,is_deleted,status,created_at,id),
+  KEY ix_media_conversation_phase(conversation_id,is_deleted,phase,id),
+  KEY ix_media_cleanup_due(phase,is_deleted,next_at,id),
+  KEY ix_media_queue_deadline(status,is_deleted,admission_category,queue_deadline,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS assets (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL,
   name VARCHAR(180) NOT NULL, media_type VARCHAR(96) NOT NULL, object_ref JSON NOT NULL,
   is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY(pk_id), UNIQUE KEY uk_asset_id(id), UNIQUE KEY uk_asset_conversation_name (conversation_id, name),KEY ix_asset_conversation_id(conversation_id,is_deleted,id)
+  PRIMARY KEY(pk_id), UNIQUE KEY uk_asset_id(id), UNIQUE KEY uk_asset_conversation_name (conversation_id, name),KEY ix_asset_conversation_id(conversation_id,is_deleted,id),
+  KEY ix_asset_conversation_name_page(conversation_id,is_deleted,name,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS asset_uploads (
@@ -191,14 +205,91 @@ CREATE TABLE IF NOT EXISTS director_queue_usage (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演集群运行配额投影';
 INSERT IGNORE INTO director_queue_usage(scope_key) VALUES('global');
 
+CREATE TABLE IF NOT EXISTS conversation_activity_state (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL COMMENT '对话业务标识',
+ queued_turns BIGINT NOT NULL DEFAULT 0 COMMENT '排队轮次数',running_turns BIGINT NOT NULL DEFAULT 0 COMMENT '运行轮次数',
+ queued_media BIGINT NOT NULL DEFAULT 0 COMMENT '排队媒体任务数',running_media BIGINT NOT NULL DEFAULT 0 COMMENT '运行媒体任务数',
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_conversation_activity(conversation_id),KEY ix_conversation_activity_mtime(mtime,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='对话当前活动任务投影';
+
+CREATE TABLE IF NOT EXISTS media_owner_queue (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',category VARCHAR(16) NOT NULL COMMENT 'generation/editing',owner_id CHAR(32) NOT NULL,
+ ready_count BIGINT NOT NULL DEFAULT 0,admission_ready_count BIGINT NOT NULL DEFAULT 0,continuation_ready_count BIGINT NOT NULL DEFAULT 0,
+ running_count BIGINT NOT NULL DEFAULT 0,eligible_admission TINYINT(1) NOT NULL DEFAULT 0,eligible_continuation TINYINT(1) NOT NULL DEFAULT 0,
+ admission_head_job_id CHAR(32) DEFAULT NULL COMMENT '最早可准入任务',admission_head_next_at DATETIME(6) DEFAULT NULL COMMENT '最早准入时间',
+ continuation_head_job_id CHAR(32) DEFAULT NULL COMMENT '最早可续办任务',continuation_head_next_at DATETIME(6) DEFAULT NULL COMMENT '最早续办时间',
+ last_started DATETIME(6) NOT NULL DEFAULT '1970-01-01',is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_media_owner_queue(category,owner_id),
+ KEY idx_media_owner_lock(owner_id,is_deleted,id),
+ KEY idx_media_owner_admission(category,eligible_admission,admission_head_next_at,last_started,id),
+ KEY idx_media_owner_continuation(category,eligible_continuation,continuation_head_next_at,last_started,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体任务账号公平调度投影';
+
+CREATE TABLE IF NOT EXISTS media_owner_usage (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',
+ running_count BIGINT NOT NULL DEFAULT 0 COMMENT '该账号跨生成与剪辑的运行任务数',is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+ PRIMARY KEY(id),UNIQUE KEY uk_media_owner_usage(owner_id),KEY idx_media_owner_usage_mtime(mtime,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体账号跨类别运行额度投影';
+
+CREATE TABLE IF NOT EXISTS media_job_queue (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',job_id CHAR(32) NOT NULL,category VARCHAR(16) NOT NULL,owner_id CHAR(32) NOT NULL,
+ state VARCHAR(16) NOT NULL DEFAULT 'ready' COMMENT 'ready/leased/done',phase_class VARCHAR(16) NOT NULL DEFAULT 'admission' COMMENT 'admission/continuation',
+ resource VARCHAR(24) DEFAULT NULL COMMENT 'sandbox等全局资源',next_at DATETIME(6) NOT NULL,deadline DATETIME(6) DEFAULT NULL,
+ lease_token CHAR(32) DEFAULT NULL,lease_until DATETIME(6) DEFAULT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_media_job_queue(job_id),
+ KEY idx_media_job_due(category,state,phase_class,is_deleted,next_at,id),KEY idx_media_job_owner(owner_id,category,phase_class,state,is_deleted,next_at,id),
+ KEY idx_media_job_deadline(state,is_deleted,deadline,id),KEY idx_media_job_lease(state,is_deleted,lease_until,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体任务可领取投影';
+
+CREATE TABLE IF NOT EXISTS media_queue_usage (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',category VARCHAR(16) NOT NULL,running_count BIGINT NOT NULL DEFAULT 0,
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_media_queue_usage(category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体分类运行额度投影';
+INSERT IGNORE INTO media_queue_usage(category) VALUES('generation'),('editing');
+
+CREATE TABLE IF NOT EXISTS media_resource_usage (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',resource VARCHAR(24) NOT NULL,active_count BIGINT NOT NULL DEFAULT 0,
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_media_resource_usage(resource)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体全局稀缺资源额度投影';
+INSERT IGNORE INTO media_resource_usage(resource) VALUES('sandbox');
+
+CREATE TABLE IF NOT EXISTS conversation_workspace_files (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL,path VARCHAR(4096) NOT NULL,
+ path_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '完整path SHA256，用于唯一约束',object_ref JSON NOT NULL,
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_conversation_workspace_file(conversation_id,path_hash),KEY idx_conversation_workspace_page(conversation_id,is_deleted,path(512),id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='对话workspace文件浏览投影';
+
+CREATE TABLE IF NOT EXISTS conversation_deletion_jobs (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL,state VARCHAR(16) NOT NULL DEFAULT 'queued',
+ table_name VARCHAR(64) DEFAULT NULL,last_pk BIGINT NOT NULL DEFAULT 0,error VARCHAR(1000) DEFAULT NULL,next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ lease_token CHAR(32) DEFAULT NULL,lease_until DATETIME(6) DEFAULT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_conversation_deletion(conversation_id),KEY idx_conversation_deletion_due(state,is_deleted,next_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='长会话分批软删除任务';
+
 CREATE TABLE IF NOT EXISTS sse_connections (
  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',token CHAR(32) NOT NULL, namespace VARCHAR(160) NOT NULL,
  owner_id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL,
- expires_at DATETIME(6) NOT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ quota_shard INT NOT NULL COMMENT '由reservation token哈希得到，不是实例编号',expires_at DATETIME(6) NOT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
  PRIMARY KEY(pk_id),UNIQUE KEY uk_sse_token(token),
- KEY ix_sse_expiry(expires_at), KEY ix_sse_scope(namespace,expires_at),
+ KEY ix_sse_expiry(expires_at), KEY ix_sse_scope(namespace,quota_shard,expires_at),
  KEY ix_sse_owner(namespace,owner_id,expires_at), KEY ix_sse_conversation(namespace,conversation_id,expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS sse_quota_usage (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',namespace VARCHAR(160) NOT NULL,scope_type VARCHAR(16) NOT NULL COMMENT 'shard/owner/conversation',
+ scope_key VARCHAR(192) NOT NULL,active_count BIGINT NOT NULL DEFAULT 0,is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id),UNIQUE KEY uk_sse_quota_scope(namespace,scope_type,scope_key),KEY idx_sse_quota_mtime(mtime,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='SSE分片及账号/对话连接计数投影';
 
 CREATE TABLE IF NOT EXISTS queue_admission_usage (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义主键',
@@ -245,3 +336,33 @@ CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
 SELECT category,owner_id,SUM(delta) FROM (SELECT IF(OLD.kind='run_generation','generation','editing') category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT IF(OLD.kind='run_generation','generation','editing'),OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
+
+CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_insert AFTER INSERT ON turns FOR EACH ROW
+INSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)
+VALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued'),(NEW.is_deleted=0 AND NEW.status='running'))
+ON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns);
+
+CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_update AFTER UPDATE ON turns FOR EACH ROW
+INSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)
+VALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued')-(OLD.is_deleted=0 AND OLD.status='queued'),(NEW.is_deleted=0 AND NEW.status='running')-(OLD.is_deleted=0 AND OLD.status='running'))
+ON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns);
+
+CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_delete AFTER DELETE ON turns FOR EACH ROW
+INSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)
+VALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))
+ON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns);
+
+CREATE TRIGGER IF NOT EXISTS conversation_activity_media_insert AFTER INSERT ON media_jobs FOR EACH ROW
+INSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)
+VALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued'),(NEW.is_deleted=0 AND NEW.status='running'))
+ON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media);
+
+CREATE TRIGGER IF NOT EXISTS conversation_activity_media_update AFTER UPDATE ON media_jobs FOR EACH ROW
+INSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)
+VALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued')-(OLD.is_deleted=0 AND OLD.status='queued'),(NEW.is_deleted=0 AND NEW.status='running')-(OLD.is_deleted=0 AND OLD.status='running'))
+ON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media);
+
+CREATE TRIGGER IF NOT EXISTS conversation_activity_media_delete AFTER DELETE ON media_jobs FOR EACH ROW
+INSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)
+VALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))
+ON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media);

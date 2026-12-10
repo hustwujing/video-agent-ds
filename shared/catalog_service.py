@@ -41,7 +41,7 @@ def get_version(entity_type,item_key,item_id,item_version):
     return LocalCatalogProvider(documents=docs).get(entity_type,item_key)
 
 
-def presets(category=None,offset=0,limit=None):
+def presets(category=None,after_id=0,limit=None):
     size=limit or value('LIBRARY_SEARCH_CANDIDATES')
-    docs=material_search.current_documents('editing_preset',size,offset)
+    docs=material_search.current_documents('editing_preset',size,after_id)
     return LocalCatalogProvider(documents=docs).list_editing_presets(category)

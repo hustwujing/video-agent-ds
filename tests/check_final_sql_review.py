@@ -16,8 +16,9 @@ SOFT_DELETE_EXCEPTIONS={
     ('api/main.py','logout'): 'bounded login-session hard delete',
     ('api/main.py','conversations'): 'dynamic condition contains c.is_deleted=0',
     ('api/main.py','complete_asset_upload'): 'consumed upload-ticket hard delete',
+    ('api/studio.py','list_files'): 'both dynamic asset/workspace conditions include is_deleted=0',
     ('shared/accounts.py','cleanup_sessions'): 'bounded expired-session hard delete',
-    ('shared/sse_limit.py','Limiter.acquire'): 'bounded expired-SSE reservation hard delete',
+    ('shared/sse_limit.py','Limiter.reap'): 'bounded expired-SSE reservation hard delete',
     ('shared/sse_limit.py','Reservation.close'): 'explicit SSE reservation release',
 }
 
@@ -25,7 +26,8 @@ SOFT_DELETE_EXCEPTIONS={
 def main():
     current,_=inventory(ROOT);reviewed=json.loads((ROOT/'deploy/db-audit/FINAL_SQL_REVIEW.json').read_text())
     by_key={row['key']:row for row in reviewed};required={'expected_index','worst_case_rows','concurrency_and_locks','distributed_contract',
-        'leases_and_retries','external_side_effects','business_and_soft_delete','evidence','remaining_inference'}
+        'authority_and_projection','pagination_and_memory','leases_and_retries','external_side_effects','business_and_soft_delete',
+        'review_conclusion','remediation','evidence','remaining_inference'}
     assert len(current)==len(reviewed),(len(current),len(reviewed))
     for row in current:
         review=by_key.get(row['key']);assert review,row['id']

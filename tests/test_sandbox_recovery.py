@@ -84,7 +84,8 @@ class SandboxRecovery(unittest.TestCase):
 
     def test_media_heartbeat_expires_lease_at_wall_clock_deadline(self):
         cursor = Mock()
-        cursor.execute.side_effect = [0, 1]
+        cursor.execute.side_effect = [1,0,1,1]
+        cursor.fetchone.return_value={'until_at':'future'}
 
         @contextmanager
         def transaction():
@@ -98,6 +99,7 @@ class SandboxRecovery(unittest.TestCase):
         queries = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertTrue(any("allocation_deadline<=UNIX_TIMESTAMP()" in sql for sql in queries))
         self.assertTrue(any("SET lease_until=NOW(6)" in sql for sql in queries))
+        self.assertTrue(any("UPDATE media_job_queue SET lease_until=NOW(6)" in sql for sql in queries))
 
 
 if __name__ == "__main__":

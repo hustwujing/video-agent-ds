@@ -4,7 +4,6 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Environment=XIAOBAI_SERVICE_UNIT=%N
 StandardOutput=null
 StandardError=null
 KillMode=mixed

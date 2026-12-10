@@ -556,9 +556,13 @@ class Tools:
             from shared.library_paths import revision
             cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0",
                         (db.encode(manifest), selected, revision(),self.cid))
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0",
-                        (self.cid,))
-            for approval in cur.fetchall():
+            from shared.workspace_projection import replace as replace_workspace_projection
+            replace_workspace_projection(cur,self.cid,manifest)
+            approval_limit=configured('APPROVAL_ACTIVE_LIMIT')
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
+                        (self.cid,approval_limit+1));active_approvals=cur.fetchall()
+            if len(active_approvals)>approval_limit:raise RuntimeError('Active approval projection exceeds configured bound')
+            for approval in active_approvals:
                 cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s AND is_deleted=0", (approval["id"],))
                 from shared.materials import release
                 release(cur,'approval',approval['id'])
@@ -651,14 +655,20 @@ class Tools:
             row = db.fence(cur, self.cid, self.lease)
             scope = {"workspace": db.fingerprint(db.decode(row["workspace"])),
                      "shot_ids": sorted(set(args.get("shot_ids", [])))}
-            cur.execute("SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND run_id=%s AND phase=%s "
-                        "AND status IN ('pending','approved') AND is_deleted=0", (self.cid, selected, args["phase"]))
-            for item in cur.fetchall():
-                if db.decode(item["scope"]) == scope:
-                    return {"approval_id": item["id"], "status": item["status"], "quote": quote}
+            dedupe=db.fingerprint([selected,args['phase'],scope])
+            cur.execute("SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 2",(self.cid,dedupe))
+            matches=cur.fetchall()
+            if len(matches)>1:raise RuntimeError('Approval idempotency projection contains duplicates')
+            if matches:
+                item=matches[0]
+                return {"approval_id": item["id"], "status": item["status"], "quote": quote}
+            approval_limit=configured('APPROVAL_ACTIVE_LIMIT')
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
+                        (self.cid,approval_limit))
+            if len(cur.fetchall())>=approval_limit:raise ValueError('当前方案的确认记录较多，请先修改方案使旧确认失效后再继续')
             approval_id = db.ident()
-            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,summary,scope) VALUES (%s,%s,%s,%s,%s,%s)",
-                        (approval_id, self.cid, selected, args["phase"], summary, db.encode(scope)))
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                        (approval_id, self.cid, selected, args["phase"],dedupe, summary, db.encode(scope)))
             from shared.materials import inherit
             inherit(cur,'turn',self.turn,'approval',approval_id,self.cid)
             payload = {"id": approval_id, "phase": args["phase"], "run_id": selected, "summary": summary, "quote": quote}

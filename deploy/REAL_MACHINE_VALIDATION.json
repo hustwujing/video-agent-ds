@@ -1,0 +1,40 @@
+{
+  "validated_at": "2026-12-11",
+  "manifest": "tests/real_machine_cases.json",
+  "existing_cases": 61,
+  "new_cases": 57,
+  "selected_cases": 118,
+  "passed": 118,
+  "failed": 0,
+  "not_run": 0,
+  "suite_count": 9,
+  "suites": [
+    "real MySQL director/media/admission queues",
+    "final schema and bounded maintenance",
+    "cross-worker handoffs",
+    "multiprocess TCP/signal/HTTP fault lab",
+    "eight existing Chromium product flows",
+    "all-cursor real SQL traversal",
+    "five-set 100k MySQL capacity benchmark",
+    "51 added MySQL/filesystem/loopback HTTP/real Milvus cases",
+    "five added Chromium complex/error UX cases"
+  ],
+  "program_errors_found_and_fixed": [
+    "expired first media lease returned to admission instead of continuation",
+    "media owner cross-category lock lacked an owner-leading index"
+  ],
+  "user_experience_improvements": [
+    "duplicate ZIP entries identify the path and tell the user to remove or rename it",
+    "symlink/encrypted ZIP entries explain how to convert to ordinary files",
+    "oversized JSON identifies the file and suggests trimming or splitting",
+    "duplicate search IDs identify the ID families that must be unique",
+    "malformed JSON identifies file, line and column with repair guidance"
+  ],
+  "post_full_run_impact_regressions": {
+    "material_validation_copy": "15 invalid material cases + 5 Chromium UX cases passed",
+    "milvus_coverage_upgrade": "real local isolated collection/alias create, insert, query, switch and cleanup passed",
+    "normal_flow_upgrade": "media claim, completion, continuation turn and concurrent new user message passed",
+    "unit_and_static_gates": "103 unit tests, Python/JavaScript compile, coding standards and SQL hash gate passed"
+  },
+  "raw_results": ".data/real-machine-all.json (private, not committed)"
+}

@@ -1,8 +1,5 @@
 import logging
 import os
-import re
-import shutil
-import sys
 import tempfile
 import time
 import signal
@@ -188,16 +185,8 @@ def execute_turn(runtime, bridge, conversation, turn):
 
 def scratch_root():
     root = DATA / "dsh"
-    unit_directory = os.getenv("RUNTIME_DIRECTORY")
-    if not unit_directory:
-        return root
-    slot = Path(unit_directory).name
-    if not re.fullmatch(r"updream-video-ds-dsh-worker(?:@[a-zA-Z0-9_.-]+)?", slot):
-        raise ValueError("Invalid DSH worker runtime directory")
-    scratch = root / slot
-    if root.is_symlink() or scratch.is_symlink():
-        raise ValueError("Invalid DSH filesystem boundary")
-    return scratch
+    if root.is_symlink():raise ValueError("Invalid DSH filesystem boundary")
+    return root
 
 
 def main():
@@ -241,12 +230,4 @@ def main():
                 library_sync.close()
 
 
-if __name__ == "__main__":
-    if sys.argv[1:] == ["--clear-local"]:
-        if not os.getenv("RUNTIME_DIRECTORY"):
-            raise SystemExit("Worker service runtime directory is required")
-        root = scratch_root()
-        if root.exists():
-            shutil.rmtree(root)
-    else:
-        main()
+if __name__ == "__main__":main()

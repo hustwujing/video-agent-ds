@@ -148,8 +148,10 @@ def attach_item(root,item_id,item_version):
 
 def attach_task_refs(root,ref_type,task_id):
     from . import db
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
     with db.tx() as cur:
-        cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id',(ref_type,task_id));rows=cur.fetchall()
+        cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s',(ref_type,task_id,limit+1));rows=cur.fetchall()
+    if len(rows)>limit:raise RuntimeError('Task material reference projection exceeds configured bound')
     for row in rows:attach_item(root,row['item_id'],row['item_version'])
 
 
@@ -163,7 +165,9 @@ def borrow_library_path(path,cid=None):
     relative=Path(*parts[2:]) if parts[0] in {'blueprints','characters'} else Path(*parts[1:])
     with db.tx() as cur:
         if cid:
-            cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));refs=cur.fetchall();matches=set()
+            limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+            cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(cid,limit+1));refs=cur.fetchall();matches=set()
+            if len(refs)>limit:raise RuntimeError('Conversation material reference projection exceeds configured bound')
             for batch_start in range(0,len(refs),500):
                 batch=refs[batch_start:batch_start+500]
                 if not batch:continue
@@ -207,7 +211,9 @@ def pinned_conversation(cid):
     from . import db
     root=cache_root()/'conversation-views'/(cid+'-'+uuid.uuid4().hex);candidate=root.parent/('.view-'+uuid.uuid4().hex);candidate.mkdir(parents=True);_view_marker(candidate)
     with db.tx() as cur:
-        cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));refs=cur.fetchall()
+        limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+        cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(cid,limit+1));refs=cur.fetchall()
+    if len(refs)>limit:raise RuntimeError('Conversation material reference projection exceeds configured bound')
     handles=[];handle_token=_package_handles.set(handles)
     try:
         for ref in refs:attach_item(candidate,ref['item_id'],ref['item_version'])

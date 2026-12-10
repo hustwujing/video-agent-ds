@@ -1,0 +1,46 @@
+# 118 个真机 Case 集合
+
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 57 条、总计 118 条，Case ID 不重复。
+
+| 分组 | 数量 | 验证重点 |
+| --- | ---: | --- |
+| 原有真实 MySQL 调度 | 26 | 导演/媒体领取、准入、租约、账号和沙箱额度 |
+| 最终结构与有界维护 | 7 | schema、备份恢复、软删除、usage 游标、SSE 配额 |
+| 跨 Worker 接力 | 5 | 迟到回执、任务 ID 冲突、精确素材版本 |
+| 多进程/TCP/信号故障 | 13 | SIGKILL、断链、Redis 丢通知、HTTP 迟到、维护屏障、Landlock |
+| 原有 Chromium | 8 | 分页、等待、SSE、恢复、媒体节点稳定和服务不可用 |
+| 全游标真实 SQL | 1 | 所有可浏览列表无重复、无遗漏、无 OFFSET |
+| 五类 10 万容量 | 1 | turns、media、events、materials、SSE |
+| 新增媒体首次租约恢复 | 1 | admission 租约过期必须转换为 continuation |
+| 正常复杂业务 | 8 | 根链路、幂等、后台任务并行、复制、长历史、原子 workspace |
+| 多实例补充 | 4 | 同任务竞争、跨类别账号额度、取消竞争、投影 fail closed |
+| SSE 补充 | 4 | namespace、过期回收、close/reap、跨 Limiter 对话额度 |
+| 素材版本 | 6 | X/Y、软删除、撤销、引用交接、双 Indexer、SQLite 损坏恢复 |
+| BOSS/媒体 | 5 | 字节往返、内容寻址、缺失、摘要错误、namespace |
+| 压力边界 | 5 | 1 万 workspace、有界回收、分批删除、引用和确认卡上限 |
+| 依赖异常 | 4 | Redis、检索、准入漂移、磁盘空间及用户提示 |
+| 浏览器复杂 UX | 5 | 后台返回、错误指导、混合媒体、组合游标、依赖恢复提示 |
+| 错误素材 | 15 | ZIP、manifest、模板、角色、路径、JSON、权限和检索冲突 |
+
+## 执行
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/build_real_machine_manifest.py --output tests/real_machine_cases.json
+PYTHONPATH=. .venv/bin/python scripts/run_real_machine_cases.py \
+  --manifest tests/real_machine_cases.json \
+  --output .data/real-machine-results/all.json
+```
+
+修复后按影响范围回归示例：
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/run_real_machine_cases.py \
+  --affected media_scheduler --affected provider \
+  --output .data/real-machine-results/media-provider.json
+```
+
+测试报告位于 `.data/`，不提交真实凭证、用户正文、日志和测试对象。仓库只提交脱敏数量、Case 定义及最终汇总。
+
+## 错误素材的用户验收标准
+
+错误响应必须同时回答：发生了什么、哪个文件/字段/标识有问题、用户应该如何修改。能够在接收时判断的错误立即返回；后台错误保留上传记录。失败不能生成半条素材、半个版本或覆盖已可用版本。界面在合适位置提供对应示例包入口，不展示 SQL、堆栈、SDK 或进程细节。

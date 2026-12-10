@@ -29,9 +29,35 @@ class Limiter:
         self.conversation=value('SSE_CONVERSATION_CONNECTION_LIMIT') if conversation is None else conversation
         self.local=allocation('CLUSTER_SSE_CONNECTION_LIMIT','API_INSTANCE_COUNT') if local is None else local
         self.ttl=(value('EVENT_RECONNECT_SECONDS')+value('EVENT_HEARTBEAT_SECONDS')+value('SSE_RESERVATION_GRACE_SECONDS')) if ttl is None else ttl
+        self.shards=value('SSE_QUOTA_SHARDS')
         self.namespace=os.getenv('XIAOBAI_REDIS_PREFIX','xiaobai:')
         if len(self.namespace)>160:raise ValueError('Redis/SQL namespace prefix must fit 160 characters')
         self.lock=threading.Lock();self.active={}
+
+    def scopes(self,owner,conversation,shard):
+        return sorted((('conversation',conversation,self.conversation),('owner',owner,self.owner),('shard',str(shard),self.cluster//self.shards)))
+
+    def lock_scopes(self,cur,owner,conversation,shard):
+        rows=[]
+        for scope_type,scope_key,limit in self.scopes(owner,conversation,shard):
+            cur.execute('INSERT IGNORE INTO sse_quota_usage(namespace,scope_type,scope_key) VALUES(%s,%s,%s)',(self.namespace,scope_type,scope_key))
+            cur.execute('SELECT id,active_count FROM sse_quota_usage WHERE namespace=%s AND scope_type=%s AND scope_key=%s AND is_deleted=0 FOR UPDATE',
+                        (self.namespace,scope_type,scope_key));row=cur.fetchone()
+            if not row:raise RuntimeError('Missing SSE quota scope')
+            rows.append((scope_type,limit,row))
+        return rows
+
+    def reap(self):
+        with db.tx() as cur:
+            cur.execute('SELECT token,owner_id,conversation_id,quota_shard FROM sse_connections WHERE namespace=%s AND expires_at<=NOW(6) AND is_deleted=0 '
+                        'ORDER BY expires_at,pk_id LIMIT %s',(self.namespace,value('SSE_REAP_BATCH_SIZE')));expired=cur.fetchall()
+            for reservation in expired:
+                scopes=self.lock_scopes(cur,reservation['owner_id'],reservation['conversation_id'],reservation['quota_shard'])
+                removed=cur.execute('DELETE FROM sse_connections WHERE token=%s AND namespace=%s AND expires_at<=NOW(6)',(reservation['token'],self.namespace))
+                if removed:
+                    for _,_,row in scopes:
+                        if not cur.execute('UPDATE sse_quota_usage SET active_count=active_count-1 WHERE id=%s AND active_count>0',(row['id'],)):
+                            raise RuntimeError('SSE quota projection underflow')
 
     def available(self):
         with self.lock:return len(self.active)<self.local
@@ -42,18 +68,15 @@ class Limiter:
             if len(self.active)>=self.local:raise Rejected('local')
             self.active[token]=deadline
         try:
+            self.reap()
+            shard=int(token[:8],16)%self.shards
             with db.tx() as cur:
-                # Admission is serialized; only tiny, bounded connection records
-                # are counted, never the durable conversation/event history.
-                cur.execute("INSERT INTO media_admission(resource) VALUES('sse') ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
-                cur.execute("SELECT resource FROM media_admission WHERE resource='sse' AND is_deleted=0 FOR UPDATE")
-                cur.execute('DELETE FROM sse_connections WHERE expires_at<=NOW(6) LIMIT %s',(value('EVENT_BATCH_SIZE'),))
-                cur.execute('SELECT COUNT(*) AS total,COALESCE(SUM(owner_id=%s),0) AS owner,COALESCE(SUM(conversation_id=%s),0) AS conversation FROM sse_connections WHERE namespace=%s AND expires_at>NOW(6) AND is_deleted=0',(owner,conversation,self.namespace))
-                counts=cur.fetchone()
-                for field,limit in (('cluster',self.cluster),('owner',self.owner),('conversation',self.conversation)):
-                    if counts['total' if field=='cluster' else field]>=limit:raise Rejected(field)
-                cur.execute('INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,expires_at) VALUES(%s,%s,%s,%s,NOW(6)+INTERVAL %s MICROSECOND)',
-                            (token,self.namespace,owner,conversation,int(self.ttl*1000000)))
+                scopes=self.lock_scopes(cur,owner,conversation,shard)
+                for scope_type,limit,row in scopes:
+                    if row['active_count']>=limit:raise Rejected('cluster' if scope_type=='shard' else scope_type)
+                cur.execute('INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,quota_shard,expires_at) VALUES(%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s MICROSECOND)',
+                            (token,self.namespace,owner,conversation,shard,int(self.ttl*1000000)))
+                for _,_,row in scopes:cur.execute('UPDATE sse_quota_usage SET active_count=active_count+1 WHERE id=%s',(row['id'],))
             return Reservation(self,token,deadline)
         except BaseException as error:
             with self.lock:self.active.pop(token,None)
@@ -79,7 +102,14 @@ class Reservation:
             if self.closed:return
             self.closed=True
             try:
-                with db.tx() as cur:cur.execute('DELETE FROM sse_connections WHERE token=%s AND namespace=%s',(self.token,self.limiter.namespace))
+                with db.tx() as cur:
+                    cur.execute('SELECT owner_id,conversation_id,quota_shard FROM sse_connections WHERE token=%s AND namespace=%s',(self.token,self.limiter.namespace));reservation=cur.fetchone()
+                    if reservation:
+                        scopes=self.limiter.lock_scopes(cur,reservation['owner_id'],reservation['conversation_id'],reservation['quota_shard'])
+                        if cur.execute('DELETE FROM sse_connections WHERE token=%s AND namespace=%s',(self.token,self.limiter.namespace)):
+                            for _,_,row in scopes:
+                                if not cur.execute('UPDATE sse_quota_usage SET active_count=active_count-1 WHERE id=%s AND active_count>0',(row['id'],)):
+                                    raise RuntimeError('SSE quota projection underflow')
             except Exception as error:
                 obs.event('sse.reservation.release_failed',error_type=type(error).__name__)
                 # SQL continues reserving this slot until its absolute expiry.

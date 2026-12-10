@@ -68,8 +68,8 @@
 ## 当前明确债务
 
 - 最终 schema 要求所有应用表使用无业务意义自增聚簇主键、业务唯一键及 `is_deleted/ctime/mtime`；旧核心表由离线迁移直接转换，任何缺列、错误索引、生成表达式或触发器漂移都必须在 DDL 前拒绝。
-- 运行路径只保留对单条 `conversations.workspace` 的两处 `JSON_TABLE` 展开；若单对话工作区未来允许十万级文件，必须迁移为独立分页投影，不能只提高页大小。
-- 部分旧接口仍支持页码/offset 兼容形状；高基数新列表必须优先使用稳定游标。
+- `conversations.workspace` 仍是权威 JSON，但浏览使用同事务维护的 `conversation_workspace_files` 稳定游标投影；任何新 workspace 写路径都必须同时更新投影。
+- 所有可浏览列表已统一稳定游标；禁止重新增加页码／OFFSET 兼容分支。
 - 沙箱 SDK、Milvus 等外部系统可能出现迟到返回。任何修复都必须保留 attempt/execution 身份隔离，不能只依靠“当前租约还在”。
 - `deploy/DB_STANDARDIZATION_AUDIT.md` 保留首轮发现；后续状态以 `deploy/DB_RISK_REMEDIATION.md`、最终逐条 SQL 清单和实际发布验收为准。不可变 collection 的构建成本及外部程序占用磁盘的限制仍需遵守，不能把规范当作容量证明。
 

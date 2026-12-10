@@ -274,11 +274,12 @@ def get_document(entity_type,entity_id):
     return document,projection['item_id'],projection['item_version']
 
 
-def current_documents(entity_type,limit,offset=0):
+def current_documents(entity_type,limit,after_id=0):
     """Read exact document details in bounded batches; used for preset detail, not recall."""
     with db.tx() as cur:
-        cur.execute('SELECT doc_key,item_id,item_version FROM material_search_documents WHERE entity_type=%s AND is_deleted=0 ORDER BY id LIMIT %s OFFSET %s',
-                    (entity_type,int(limit),int(offset)));projection=cur.fetchall()
+        cur.execute('SELECT id,doc_key,item_id,item_version FROM material_search_documents FORCE INDEX(idx_material_search_entity_page) '
+                    'WHERE entity_type=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s',
+                    (entity_type,int(after_id),int(limit)));projection=cur.fetchall()
         if not projection:return []
         pairs=list(dict.fromkeys((row['item_id'],row['item_version']) for row in projection));marks=','.join(['(%s,%s)']*len(pairs));args=[entry for pair in pairs for entry in pair]
         cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0',args)
@@ -286,7 +287,8 @@ def current_documents(entity_type,limit,offset=0):
     wanted={row['doc_key'] for row in projection};result=[]
     for pair,descriptor in versions.items():
         for document in descriptor.get('search_documents') or materials.search_documents(descriptor):
-            if materials.document_key(document) in wanted:result.append(dict(document))
+            if materials.document_key(document) in wanted:
+                value=dict(document);value['_material_document_id']=next(row['id'] for row in projection if row['doc_key']==materials.document_key(document));result.append(value)
     order={row['doc_key']:index for index,row in enumerate(projection)}
     result.sort(key=lambda row:order[materials.document_key(row)])
     return result

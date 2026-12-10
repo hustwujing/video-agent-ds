@@ -85,7 +85,7 @@ def search_projection(descriptor):
         if len(key.encode('utf-8'))>255 or len(str(document['id']).encode('utf-8'))>128:raise MaterialError('素材搜索标识过长，请缩短实体、预设或风格 ID')
         result.append({'doc_key':key,'entity_type':document['entity_type'],
                        'entity_id':str(document['id']),'doc_hash':document_hash(document)})
-    if len({row['doc_key'] for row in result})!=len(result):raise MaterialError('素材包内搜索标识重复')
+    if len({row['doc_key'] for row in result})!=len(result):raise MaterialError('素材包内搜索标识重复。请确保 preset_id、style_id、角色 ID 等标识在同一个素材包内各不相同')
     return result
 
 
@@ -117,7 +117,7 @@ def unpack(archive,destination):
             source.seek(0,2);length=source.tell()
             source.seek(max(0,length-65557));tail=source.read(65557)
         end=tail.rfind(b'PK\x05\x06')
-        if end<0 or len(tail)-end<22:raise MaterialError('ZIP 文件表缺失，请重新压缩上传')
+        if end<0 or len(tail)-end<22:raise MaterialError('ZIP 文件表缺失，请用标准 ZIP 格式重新压缩后上传，不要上传改后缀或未完成的文件')
         _,disk,central_disk,on_disk,entries,directory_bytes,offset,comment=struct.unpack_from('<4s4H2IH',tail,end)
         if disk or central_disk or on_disk!=entries or entries==65535 or offset==0xffffffff:
             raise MaterialError('不支持多卷或 ZIP64 素材包，请拆分为较小 ZIP 后上传')
@@ -129,9 +129,9 @@ def unpack(archive,destination):
                 name=entry.filename.rstrip('/')
                 safe_name(name)
                 mode=entry.external_attr>>16
-                if stat.S_ISLNK(mode) or entry.flag_bits&1:raise MaterialError('素材包不支持符号链接或加密文件')
+                if stat.S_ISLNK(mode) or entry.flag_bits&1:raise MaterialError('素材包不支持符号链接或加密文件。请把链接目标复制成普通文件、取消 ZIP 密码后重新压缩')
                 if entry.is_dir():continue
-                if name in seen:raise MaterialError('素材包有重名文件')
+                if name in seen:raise MaterialError('素材包有重名文件：'+name+'。请删除重复条目或改名后重新压缩')
                 seen.add(name);total+=entry.file_size
                 if total>value('LIBRARY_MAX_EXPANDED_BYTES'):raise MaterialError('素材包解压后超过大小上限')
                 path=destination/name;path.parent.mkdir(parents=True,exist_ok=True)
@@ -152,18 +152,21 @@ def describe(folder, *, kind=None,slug=None):
     json_bytes=sum(p.stat().st_size for p in json_files)
     if json_bytes>value('LIBRARY_ITEM_JSON_BYTES') or (kind=='shared' and json_bytes>value('LIBRARY_METADATA_BYTES')):
         raise MaterialError('素材包内 JSON 总量超过配置上限，请减少元信息或拆分素材包后重试')
+    parsed={}
     for data_file in json_files:
-        if data_file.stat().st_size>value('LIBRARY_METADATA_BYTES'):raise MaterialError('JSON 文件超过大小上限')
-        json.loads(data_file.read_text())
+        if data_file.stat().st_size>value('LIBRARY_METADATA_BYTES'):raise MaterialError('JSON 文件超过大小上限：'+data_file.relative_to(folder).as_posix()+'。请精简元信息或拆分为多个素材包')
+        try:parsed[data_file]=json.loads(data_file.read_text())
+        except json.JSONDecodeError as error:
+            raise MaterialError(f'JSON 格式错误：{data_file.relative_to(folder).as_posix()} 第 {error.lineno} 行、第 {error.colno} 列，{error.msg}。请检查引号、逗号和括号后重试') from None
     if kind=='shared':
         if slug not in {'shared_assets','platform'}:raise MaterialError('共享资源目录必须是 shared_assets 或 platform')
-        metadata={p.relative_to(folder).as_posix():json.loads(p.read_text()) for p in folder.rglob('*.json')}
+        metadata={p.relative_to(folder).as_posix():parsed[p] for p in json_files}
         entity_id=slug;title={'shared_assets':'共享剪辑、画风与声音资源','platform':'模型适配规则'}[slug]
     else:
         path=folder/'manifest.json'
         if not path.is_file() or path.stat().st_size>value('LIBRARY_METADATA_BYTES'):
             raise MaterialError('素材包根目录需要有效的 manifest.json')
-        metadata=json.loads(path.read_text())
+        metadata=parsed[path]
         if not isinstance(metadata,dict):raise MaterialError('manifest.json 必须是 JSON 对象，不能是数组或字符串。请参考同类素材下载包的元信息格式')
         schema=metadata.get('schema_version')
         if schema=='template.blueprint/v2':kind='blueprint';entity_id=metadata.get('blueprint_id');title=metadata.get('title')
@@ -248,16 +251,6 @@ def locked_state(cur):
 def lock_state(cur):return locked_state(cur)['current_revision']
 
 
-def snapshot_rows(cur):
-    """Administrative current projection only; runtime search never calls this."""
-    cur.execute("SELECT item_count FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
-    size=cur.fetchone()
-    if not size or size['item_count']>value('LIBRARY_MAX_ITEMS'):
-        raise MaterialError('素材数量超过配置容量')
-    cur.execute('SELECT '+FIELDS+' FROM material_items WHERE is_deleted=0 ORDER BY id')
-    return [decode(row) for row in cur.fetchall()]
-
-
 def validate_references(cur,descriptor):
     metadata=descriptor.get('metadata') or {}
     refs=list(dict.fromkeys([*(metadata.get('member_pack_ids') or []),*(metadata.get('referenced_character_ids') or [])]))
@@ -300,9 +293,10 @@ def update_search_projection(cur,state,item_id,item_version,descriptor):
 
 
 def update_item_count(cur,state,kind,delta):
-    counts=dict(state['kind_counts']);counts[kind]=max(0,int(counts.get(kind,0))+delta)
+    counts=dict(state['kind_counts']);counts[kind]=int(counts.get(kind,0))+delta
+    if counts[kind]<0 or int(state['item_count'])+delta<0:raise RuntimeError('Material count projection underflow')
     if not counts[kind]:counts.pop(kind,None)
-    total=max(0,int(state['item_count'])+delta)
+    total=int(state['item_count'])+delta
     cur.execute('UPDATE material_release_state SET item_count=%s,kind_counts=%s,mtime=NOW(6) WHERE id=%s',(total,db.encode(counts),state['id']))
     state.update(item_count=total,kind_counts=counts)
 
@@ -452,14 +446,21 @@ def snapshot(revision=None):
 
 
 def _increment_usage(cur,refs,*,active=0,retained=0):
-    if refs:cur.executemany('UPDATE material_version_usage SET active_count=GREATEST(0,active_count+%s),retained_count=GREATEST(0,retained_count+%s),mtime=NOW(6) WHERE item_id=%s AND item_version=%s',
-                            [(active,retained,item_id,item_version) for item_id,item_version in refs])
+    if refs:
+        changed=cur.executemany('UPDATE material_version_usage SET active_count=active_count+%s,retained_count=retained_count+%s,mtime=NOW(6) '
+                                'WHERE item_id=%s AND item_version=%s AND active_count+%s>=0 AND retained_count+%s>=0',
+                                [(active,retained,item_id,item_version,active,retained) for item_id,item_version in refs])
+        if changed!=len(refs):raise RuntimeError('Material usage projection missing or underflow')
 
 
 def _insert_task_refs(cur,cid,ref_type,task_id,refs):
     refs=list(dict.fromkeys((int(item_id),int(version)) for item_id,version in refs))
     if not refs:return []
-    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND is_deleted=0',(ref_type,task_id));existing={(r['item_id'],r['item_version']) for r in cur.fetchall()}
+    if len(refs)>value('CONVERSATION_MATERIAL_REF_LIMIT'):raise MaterialError('单个任务引用素材数量超过上限')
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(ref_type,task_id,limit+1));rows=cur.fetchall()
+    if len(rows)>limit:raise MaterialError('任务已有素材引用超过上限')
+    existing={(r['item_id'],r['item_version']) for r in rows}
     pending=[ref for ref in refs if ref not in existing]
     if pending:
         cur.executemany('INSERT INTO material_task_refs(ref_type,task_id,conversation_id,item_id,item_version,active) VALUES(%s,%s,%s,%s,%s,1)',
@@ -469,25 +470,30 @@ def _insert_task_refs(cur,cid,ref_type,task_id,refs):
 
 def inherit(cur,source_type,source_id,target_type,target_id,conversation_id=None):
     if not value('LIBRARY_SYNC_ENABLED'):return
-    cur.execute('SELECT conversation_id,item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id',(source_type,source_id));rows=cur.fetchall()
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute('SELECT conversation_id,item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s',(source_type,source_id,limit+1));rows=cur.fetchall()
+    if len(rows)>limit:raise MaterialError('来源任务素材引用超过上限')
     cid=conversation_id or (rows[0]['conversation_id'] if rows else None)
     if cid:_insert_task_refs(cur,cid,target_type,target_id,[(row['item_id'],row['item_version']) for row in rows])
 
 
 def inherit_conversation(cur,cid,target_type,target_id):
     if not value('LIBRARY_SYNC_ENABLED'):return
-    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));rows=cur.fetchall()
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(cid,limit+1));rows=cur.fetchall()
+    if len(rows)>limit:raise MaterialError('对话引用素材数量超过上限')
     _insert_task_refs(cur,cid,target_type,target_id,[(row['item_id'],row['item_version']) for row in rows])
 
 
 def release(cur,ref_type,task_id):
     if not value('LIBRARY_SYNC_ENABLED'):return
-    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 FOR UPDATE',(ref_type,task_id))
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE',(ref_type,task_id,limit+1))
     rows=cur.fetchall()
+    if len(rows)>limit:raise RuntimeError('Task material reference projection exceeds configured bound')
     if not rows:return
     cur.execute('UPDATE material_task_refs SET active=0,released_at=NOW(),mtime=NOW() WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0',(ref_type,task_id))
-    cur.executemany('UPDATE material_version_usage SET active_count=GREATEST(0,active_count-1),mtime=NOW() WHERE item_id=%s AND item_version=%s',
-                    [(row['item_id'],row['item_version']) for row in rows])
+    _increment_usage(cur,[(row['item_id'],row['item_version']) for row in rows],active=-1)
 
 
 def _pin_item(cur,cid,ref_type,task_id,item):
@@ -497,6 +503,9 @@ def _pin_item(cur,cid,ref_type,task_id,item):
     if cur.fetchone():raise MaterialError('该素材版本已被强制下架，请更换素材')
     retained=[]
     if not bound:
+        limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+        cur.execute('SELECT id FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(cid,limit))
+        if len(cur.fetchall())>=limit:raise MaterialError('对话引用素材数量达到上限')
         cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',(cid,item['id'],version));retained=[(item['id'],version)]
     inserted=_insert_task_refs(cur,cid,ref_type,task_id,[(item['id'],version)]);_increment_usage(cur,retained,retained=1)
     return version,bool(retained or inserted)
@@ -505,39 +514,32 @@ def _pin_item(cur,cid,ref_type,task_id,item):
 def pin_current(cur,cid,ref_type,task_id,item_reference):
     """Bind current discovery once; an existing conversation remains on X after Y is published."""
     if not value('LIBRARY_SYNC_ENABLED'):return None
-    if isinstance(item_reference,int):cur.execute('SELECT id,current_version,item_key,kind,slug FROM material_items WHERE id=%s AND is_deleted=0 FOR UPDATE',(item_reference,))
-    else:cur.execute('SELECT id,current_version,item_key,kind,slug FROM material_items WHERE entity_id=%s AND is_deleted=0 FOR UPDATE',(item_reference,))
+    if not isinstance(item_reference,int):raise MaterialError('素材绑定必须使用检索返回的内部素材标识')
+    cur.execute('SELECT id,current_version,item_key,kind,slug FROM material_items WHERE id=%s AND is_deleted=0 FOR UPDATE',(item_reference,))
     item=cur.fetchone()
     if not item:raise MaterialError('素材已经删除或不存在：'+str(item_reference))
     version,_=_pin_item(cur,cid,ref_type,task_id,item)
-    cur.execute("SELECT id,current_version,item_key,kind,slug FROM material_items WHERE kind='shared' AND is_deleted=0 ORDER BY id")
-    for shared in cur.fetchall():_pin_item(cur,cid,ref_type,task_id,shared)
     return {**item,'bound_version':version}
 
 
 def copy_conversation_refs(cur,source_cid,target_cid):
-    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(source_cid,));refs=[(row['item_id'],row['item_version']) for row in cur.fetchall()]
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(source_cid,limit+1));rows=cur.fetchall()
+    if len(rows)>limit:raise MaterialError('来源对话引用素材数量超过复制上限')
+    refs=[(row['item_id'],row['item_version']) for row in rows]
     if not refs:return 0
     cur.executemany('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',[(target_cid,*ref) for ref in refs]);_increment_usage(cur,refs,retained=1)
     return len(refs)
 
 
-def release_conversation(cur,cid):
-    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE conversation_id=%s AND active=1 AND is_deleted=0 FOR UPDATE',(cid,));active=[(row['item_id'],row['item_version']) for row in cur.fetchall()]
-    if active:
-        cur.execute('UPDATE material_task_refs SET active=0,is_deleted=1,released_at=COALESCE(released_at,NOW(6)),mtime=NOW(6) WHERE conversation_id=%s AND active=1 AND is_deleted=0',(cid,))
-        _increment_usage(cur,active,active=-1)
-    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE',(cid,));retained=[(row['item_id'],row['item_version']) for row in cur.fetchall()]
-    if retained:
-        cur.execute('UPDATE conversation_material_refs SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND is_deleted=0',(cid,));_increment_usage(cur,retained,retained=-1)
-
-
-def active_references(cur,*,limit=None,offset=0):
-    sql=('SELECT item_id,item_version,active_count AS n FROM material_version_usage '
-         'WHERE is_deleted=0 AND active_count>0 ORDER BY active_count DESC,id DESC')
-    if limit is None:cur.execute(sql)
-    else:cur.execute(sql+' LIMIT %s OFFSET %s',(limit,offset))
-    return {str(row['item_id'])+':'+str(row['item_version']):row['n'] for row in cur.fetchall()}
+def active_references(cur,*,limit,cursor=None):
+    sql=('SELECT id,item_id,item_version,active_count AS n FROM material_version_usage '
+         'WHERE is_deleted=0 AND active_count>0')
+    args=[]
+    if cursor:sql+=' AND (active_count<%s OR (active_count=%s AND id<%s))';args.extend([cursor[0],cursor[0],cursor[1]])
+    sql+=' ORDER BY active_count DESC,id DESC LIMIT %s';args.append(limit+1);cur.execute(sql,args);rows=cur.fetchall();more=len(rows)>limit;rows=rows[:limit]
+    return ({str(row['item_id'])+':'+str(row['item_version']):row['n'] for row in rows},
+            (rows[-1]['n'],rows[-1].get('id')) if more and rows else None)
 
 
 def has_active_reference(cur,item_id,item_version,*,lock=False):

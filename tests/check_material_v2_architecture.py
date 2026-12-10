@@ -18,12 +18,15 @@ def main():
         assert legacy not in runtime,legacy
     assert 'Local catalog retrieval was removed' in runtime
     assert 'pymilvus' in (ROOT/'requirements.txt').read_text()
-    backfill=(ROOT/'scripts/backfill_conversation_material_refs.py').read_text()
-    assert 'reference_count=' in backfill and ';references=' not in backfill
+    assert not (ROOT/'scripts/backfill_conversation_material_refs.py').exists()
+    references=(ROOT/'shared/materials.py').read_text()
+    assert 'material_version_usage' in (ROOT/'shared/material_schema.sql').read_text()
+    assert 'conversation_material_refs' in references
+    assert 'active_references' in references and 'LIMIT %s' in references
     target=(ROOT/'deploy/updream-video-ds-material-indexer.target').read_text()
     assert 'material-indexer@1.service' in target and 'material-indexer@2.service' in target
     service=(ROOT/'deploy/updream-video-ds-material-indexer@.service').read_text()
-    assert '%i' not in service and 'XIAOBAI_SERVICE_UNIT=%N' in service
+    assert 'XIAOBAI_SERVICE_UNIT' not in service and 'RUNTIME_DIRECTORY' not in service
     materials=(ROOT/'shared/materials.py').read_text();studio=(ROOT/'api/studio.py').read_text()
     assert not re.search(r'JOIN\s+material_',materials,re.I)
     assert 'task_id IN (SELECT id FROM' not in studio

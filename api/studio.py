@@ -12,11 +12,12 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from api.auth import conversation, owner
-from api.pagination import bounds,pack,authorize
+from api.pagination import bounds,pack,authorize,encode_cursor,decode_cursor,decode_int_cursor
 from shared import db, media, telemetry as obs, turns
 from shared.business import run_cli
 from shared.objects import ObjectStore, REPOSITORY, WORKSPACE, public
 from shared.settings import DATA, ROOT
+from shared.runtime_config import value
 from shared.workspace import asset_filename, file_info, workspace_key
 from shared.library_paths import current,pinned_conversation,borrow_library_path
 
@@ -61,8 +62,9 @@ def valid_key(path):
 
 
 @router.get("/studio/catalog")
-def catalog(q:str="",kind:str="all",page:int=1,page_size:int=0,uid: str = Depends(owner)):
-    size,offset=bounds(page,page_size)
+def catalog(q:str="",kind:str="all",cursor:str|None=None,page_size:int=0,uid: str = Depends(owner)):
+    size=bounds(page_size);offset=decode_int_cursor(cursor)[0] if cursor else 0
+    if offset<0 or offset>value('LIBRARY_SEARCH_CANDIDATES'):raise HTTPException(422,'目录分页游标无效')
     if len(q)>200 or kind not in {"all","character","blueprint","with_audio"}:raise HTTPException(422,"目录筛选无效")
     from shared.catalog_gate import gate,Busy
     from shared.catalog_service import search
@@ -70,29 +72,38 @@ def catalog(q:str="",kind:str="all",page:int=1,page_size:int=0,uid: str = Depend
         with gate.acquire():result=asset_paths(search(q,[kind] if kind in {'character','blueprint'} else ['character'] if kind=='with_audio' else ['blueprint','character'],
                                                       {'has_audio':True} if kind=='with_audio' else {},size+1,offset))
     except Busy as error:raise HTTPException(503,str(error),headers={'Retry-After':'1'}) from None
-    data=pack(result['results'],page,size,total=result.get('total'))
+    data=pack(result['results'],size,total=result.get('total'))
+    data['next_cursor']=encode_cursor(offset+size) if data['has_more'] else None
     return {**data,'results':data['items']}
 
 
 @router.get("/studio/presets")
-def presets(page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
-    size,offset=bounds(page,page_size)
+def presets(cursor:str|None=None,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
+    size=bounds(page_size);after=decode_int_cursor(cursor)[0] if cursor else 0
     from shared.catalog_service import presets as list_presets
-    rows=asset_paths(list_presets(offset=offset,limit=size+1))
-    return pack(rows,page,size) if paged else rows[:size]
+    raw=list_presets(after_id=after,limit=size+1);more=len(raw)>size
+    next_cursor=encode_cursor(raw[size-1].get('_material_document_id')) if more else None
+    for row in raw:row.pop('_material_document_id',None)
+    rows=asset_paths(raw)
+    return {**pack(rows,size),'next_cursor':next_cursor} if paged else rows[:size]
 
 
 @router.get("/conversations/{cid}/runs")
-def list_runs(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
-    size,offset=bounds(page,page_size)
+def list_runs(cid: str,cursor:str|None=None,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
+    size=bounds(page_size);where="conversation_id=%s AND is_deleted=0 AND path REGEXP '^runs/[^/]+/run_state[.]json$'";args=[cid]
+    if cursor:
+        path,row_id=decode_cursor(cursor,2)
+        try:row_id=int(row_id)
+        except (TypeError,ValueError):raise HTTPException(422,'分页游标无效，请从第一页重新浏览') from None
+        where+=' AND (path<%s OR (path=%s AND id<%s))';args.extend([path,path,row_id])
     with db.tx() as cur:
         authorize(cur,cid,uid)
-        cur.execute("SELECT SUBSTRING_INDEX(SUBSTRING(k.path,6),'/',1) AS run_id FROM conversations c "
-                    "JOIN JSON_TABLE(COALESCE(JSON_KEYS(c.workspace),JSON_ARRAY()), '$[*]' COLUMNS(path VARCHAR(4096) PATH '$')) k "
-                    "WHERE c.id=%s AND c.is_deleted=0 AND k.path REGEXP '^runs/[^/]+/run_state[.]json$' "
-                    "ORDER BY run_id COLLATE utf8mb4_bin DESC LIMIT %s OFFSET %s",(cid,size+1,offset))
+        cur.execute("SELECT id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id FROM conversation_workspace_files WHERE "+where+
+                    " ORDER BY path DESC,id DESC LIMIT %s",(*args,size+1))
         rows=cur.fetchall()
-    return pack(rows,page,size) if paged else rows[:size]
+    result=pack(rows,size);result['next_cursor']=encode_cursor(rows[size-1]['path'],rows[size-1]['id']) if result['has_more'] else None
+    for row in result['items']:row.pop('id');row.pop('path')
+    return result if paged else result['items']
 
 
 @router.get("/conversations/{cid}/runs/{rid}/view")
@@ -193,21 +204,34 @@ def workspace_media(cid: str, path: str, request: Request, download: bool = Fals
 
 
 @router.get("/conversations/{cid}/files")
-def list_files(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
-    size,offset=bounds(page,page_size)
+def list_files(cid: str,asset_cursor:str|None=None,workspace_cursor:str|None=None,assets_done:bool=False,workspace_done:bool=False,
+               page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
+    size=bounds(page_size);asset_where='conversation_id=%s AND is_deleted=0';asset_args=[cid];workspace_where='conversation_id=%s AND is_deleted=0';workspace_args=[cid]
+    if asset_cursor:
+        name,ident=decode_cursor(asset_cursor,2);asset_where+=' AND (name>%s OR (name=%s AND id>%s))';asset_args.extend([name,name,ident])
+    if workspace_cursor:
+        path,ident=decode_cursor(workspace_cursor,2)
+        try:ident=int(ident)
+        except (TypeError,ValueError):raise HTTPException(422,'分页游标无效，请从第一页重新浏览') from None
+        workspace_where+=' AND (path>%s OR (path=%s AND id>%s))';workspace_args.extend([path,path,ident])
     with db.tx() as cur:
         authorize(cur,cid,uid)
-        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY name,id LIMIT %s OFFSET %s",(cid,size+1,offset))
-        assets=cur.fetchall()
-        cur.execute("SELECT k.path,JSON_EXTRACT(c.workspace,CONCAT('$.',JSON_QUOTE(k.path))) AS ref FROM conversations c "
-                    "JOIN JSON_TABLE(COALESCE(JSON_KEYS(c.workspace),JSON_ARRAY()),'$[*]' COLUMNS(path VARCHAR(4096) PATH '$')) k "
-                    "WHERE c.id=%s AND c.is_deleted=0 ORDER BY k.path COLLATE utf8mb4_bin LIMIT %s OFFSET %s",(cid,size+1,offset))
-        files=cur.fetchall()
-    more=len(assets)>size or len(files)>size
+        if assets_done:assets=[]
+        else:
+            cur.execute("SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(ix_asset_conversation_name_page) WHERE "+asset_where+" ORDER BY name,id LIMIT %s",(*asset_args,size+1));assets=cur.fetchall()
+        if workspace_done:files=[]
+        else:
+            cur.execute("SELECT id,path,object_ref AS ref FROM conversation_workspace_files WHERE "+workspace_where+
+                        " ORDER BY path,id LIMIT %s",(*workspace_args,size+1));files=cur.fetchall()
+    next_assets_done=assets_done or len(assets)<=size;next_workspace_done=workspace_done or len(files)<=size
+    more=not (next_assets_done and next_workspace_done)
     result={'workspace':[file_info(row['path'],db.decode(row['ref'])) for row in files[:size]],
             'assets':[{'id':row['id'],'name':asset_filename(row['name']),'media_type':row['media_type'],
                        'size_bytes':db.decode(row['object_ref'])['size']} for row in assets[:size]]}
-    if paged:result.update(page=page,page_size=size,has_more=more,next_page=page+1 if more else None)
+    if paged:result.update(page_size=size,has_more=more,
+                           next_asset_cursor=encode_cursor(assets[size-1]['name'],assets[size-1]['id']) if len(assets)>size else None,
+                           next_workspace_cursor=encode_cursor(files[size-1]['path'],files[size-1]['id']) if len(files)>size else None,
+                           assets_done=next_assets_done,workspace_done=next_workspace_done)
     return result
 
 
@@ -298,11 +322,7 @@ def delete_conversation(cid: str, uid: str = Depends(owner)):
         cleaning = cur.fetchone()
         if row["lease"] or pending or cleaning or media.active_media(cur, cid):
             raise HTTPException(409, "请等当前任务结束后再移除对话")
-        from shared.materials import release_conversation
-        release_conversation(cur,cid)
-        for table in ('tool_receipts','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs'):
-            cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND is_deleted=0',(cid,))
-        for table in ("conversation_events", "approvals", "media_jobs", "asset_uploads", "assets", "turns"):
-            cur.execute(f"UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND is_deleted=0", (cid,))
-        cur.execute("UPDATE conversations SET is_deleted=1,mtime=NOW(6) WHERE id=%s AND owner_id=%s AND is_deleted=0", (cid, uid))
-    return {"id": cid}
+        cur.execute("UPDATE conversations SET deletion_state='deleting',is_deleted=1,mtime=NOW(6) WHERE id=%s AND owner_id=%s AND is_deleted=0", (cid, uid))
+        from shared.conversation_deletion import enqueue
+        enqueue(cur,cid)
+    return {"id": cid,"status":"deleting"}

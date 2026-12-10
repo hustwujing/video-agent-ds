@@ -21,7 +21,7 @@
 - `material_release_state`：当前 revision、素材数、搜索文档数、kind 计数和异或摘要；素材馆无需扫描 10 万行做统计。
 - `material_task_refs`：自包含 `conversation_id/ref_type/task_id/item_id/item_version/active`；父任务终态在原事务释放。
 - `conversation_material_refs`：对话长期固定版本。
-- `material_version_usage`：快速计数投影；精确引用表是可审计真相，Indexer 每日分页核对并修复漂移。
+- `material_version_usage`：快速计数投影；精确引用表是可审计真相，Indexer 使用持久自增游标和固定批次逐版本核对，整轮完成后才更新时间水位。
 
 ## 两个相同配置的 Indexer
 
@@ -31,7 +31,7 @@
 上传/修改/软删除（MySQL 同一事务）
   → item version + search projection + release change
   → 两个 Indexer 竞争 material_search_index_state 租约
-  → 一个 leader 增量 upsert/delete，另一个 standby
+  → 一个 leader 构建新的不可变候选，另一个 standby
   → leader 异常后租约到期接管
 ```
 
@@ -39,19 +39,18 @@
 
 ## 基准、增量和重建
 
-全量基准先在一个只读 repeatable-read 事务中按自增主键分页捕获 `doc_key/item/version/hash`，随后立即释放数据库连接。描述按 `(item_id,item_version)` 唯一索引分批读取，远端 Milvus 写入期间不持有数据库连接或行锁。
+全量基准先在一个只读 repeatable-read 事务中按自增主键分页捕获 `doc_key/item/version/hash` 到数据盘的一次性临时 SQLite，随后立即释放数据库连接。临时库只用于限制 Python 内存，不参与检索，成功或失败后删除。描述按 `(item_id,item_version)` 唯一索引分批读取，远端 Milvus 写入期间不持有数据库连接或行锁。
 
 ```text
 记录 base revision/change id
 → 创建版本化 collection
-→ 分批写入并让旧 alias 继续接收增量
-→ 追赶 base 之后的 change log
+→ 分批写入固定 SQL 快照，旧 collection 继续服务
 → 校验数量、摘要和主键样本
-→ 原子切换 alias
+→ 先切 alias，再用 SQL lease CAS 提交物理 collection 指针
 → 保留旧 collection 回滚窗口
 ```
 
-默认每 2 秒检查增量、每 30 分钟核对 Milvus 数量／摘要、每 7 天强制重建；累计 5 万变更、删除比例达到 20% 或 schema/analyzer 变化会提前重建。上一次构建未结束时其他实例保持 standby，不堆积第二次构建。失败 collection 不覆盖现有 alias。
+默认每 2 秒检查 revision；发现变更时构建新的不可变候选，不对已发布 collection 原地 upsert/delete。每 30 分钟核对 Milvus 数量／摘要、每 7 天强制重建。上一次构建未结束时另一个实例保持 standby，不堆积第二次构建。失败 collection 不覆盖 SQL 当前指针；迟到旧 leader 即使改变 alias，业务读取仍使用 SQL 指向的物理 collection。
 
 ## X/Y 版本语义
 
@@ -82,9 +81,9 @@
 
 ## 直接迁移
 
-环境尚未正式上线，不保留 V1 运行协议。停写并备份后，迁移脚本把 V1 表原子改名为 `_archive_v1`，创建最终表，逐 release 重放全部历史素材，校验当前数量／摘要，再恢复旧会话 run-state 中的精确引用并构建导演队列投影。归档表不删除；任何重放或摘要不一致均阻止新代码启动。
+环境尚未正式上线，不保留 V1 运行协议。当前素材表已是版本化最终结构；本轮从源数据库完整备份并恢复到一个新数据库，在新库执行 `scripts/migrate_final_protocol.py`，直接增加最终调度、workspace、SSE、引用对账水位和游标索引。源数据库、备份和目标库均保留；任何原列摘要、数量或投影不一致都阻止切换。
 
-部署顺序固定为：确认 queued/running 任务和有效租约均为 0 → 停 API、导演、生成、剪辑 → 备份 MySQL／环境文件／当前代码 → 安装依赖和最终 systemd 单元 → 执行 `scripts/migrate_materials_v2.py` → 执行 `scripts/backfill_conversation_material_refs.py --apply` → 执行 `scripts/migrate_director_projection.py` → 启动测试 Milvus 或确认公司集群 → 启动 `updream-video-ds-material-indexer.target`（恰好两个进程）→ 等待 alias revision 追平 → 启动 API/Worker → 发布不可变前端并切换 Nginx root。业务服务不能先于首次基准对外 ready。
+部署顺序固定为：确认 queued/running、有效租约、provider 在途和 sandbox cleanup → 停 API、导演、生成、剪辑、Indexer 与网关 → 备份 MySQL／环境文件／当前代码 → 把备份恢复到空的新数据库 → 在新库执行 `scripts/migrate_final_protocol.py` 并核对原列摘要 → 将正式配置切到新库 → 安装最终 systemd 单元 → 启动两个相同配置的 `material-indexer` → 等待 SQL 指针 revision 追平 → 启动 API/Worker → 发布不可变前端并切换 Nginx root。业务服务不能先于首次基准对外 ready。
 
 完整控制参数见 [CONFIGURATION.md](CONFIGURATION.md)，Milvus 地址、凭证和测试 Standalone 见 [SERVICE_CONFIGURATION.md](SERVICE_CONFIGURATION.md)。
 10 万中文 BM25 的建库、顺序延迟和 32 并发实测见 [MATERIAL_SEARCH_BENCHMARK.md](MATERIAL_SEARCH_BENCHMARK.md)。

@@ -27,7 +27,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
    tab.jobs.set('generation',{job_id:'generation',kind:'run_generation',phase:'生成镜头',status:'running',started_at:Date.now(),progress_log:[{message:'日志1'}]});
    renderChatStream();renderArchiveStrip();
    window.savedImages=[...document.querySelectorAll('#chat img,#archive img')];window.mediaRemovals=0;
-   window.savedDetails=document.querySelector('.progress-logs');savedDetails.open=true;
+   window.savedProgress=document.querySelector('.progress-steps');
    new MutationObserver(records=>{for(const record of records)for(const node of record.removedNodes)if(savedImages.some(img=>node===img||node.contains?.(img)))window.mediaRemovals++}).observe(document.querySelector('#studio'),{childList:true,subtree:true});
   });
   await page.waitForTimeout(100);const initialRequests=imageRequests;assert(initialRequests>0);
@@ -38,7 +38,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
   },i);
   assert(await page.evaluate(()=>savedImages.every(img=>img.isConnected)),'refresh detached a pending image');
   assert.equal(await page.evaluate(()=>mediaRemovals),0,'media ancestor was removed');assert.equal(imageRequests,initialRequests,'refresh restarted image requests');
-  assert(await page.evaluate(()=>savedDetails.isConnected&&savedDetails.open),'refresh reset expanded details');
+  assert(await page.evaluate(()=>savedProgress?.isConnected),'refresh replaced the progress steps container');
   release();await page.waitForFunction(()=>savedImages.every(img=>img.complete&&img.naturalWidth>0));
   await page.evaluate(()=>{window.savedCardImage=document.querySelector('.media-card-img');activeTab().history[0].items[0].url='./preview-next.png';renderChatStream()});
   assert(await page.evaluate(()=>document.querySelector('.media-card-img')!==savedCardImage),'changed source reused stale image');

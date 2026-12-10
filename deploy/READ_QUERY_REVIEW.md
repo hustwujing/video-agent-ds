@@ -6,7 +6,7 @@
 
 模型鉴权／预算预留、导演停止检查和会话子记录删除随后合并优化，减少 7 处运行期连表；一致性、写入成本、资源压力对比及本批部署方式见 [批量削减报告](BATCH_QUERY_PRESSURE.md)。下文部署方式仅适用于最初的 API 读取改动，后续结构变更按各自报告执行。
 
-剩余运行期连表再次审查后，历史事件的两个 LEFT JOIN 已改成有界批量补状态；空闲 Worker 的主要压力通过 Redis 唤醒和低频 MySQL 兜底处理。保留导演原子领取、素材引用单视图和 JSON_TABLE 的理由及实测见 [Worker 唤醒与剩余查询审查](WORKER_WAKE_QUERY_PRESSURE.md)。
+剩余运行期连表再次审查后，历史事件状态改成当前页 ID 批量补齐，导演和媒体领取使用独立持久投影，workspace 浏览使用 `conversation_workspace_files`，运行路径不再有跨业务 JOIN 或 `JSON_TABLE`。空闲 Worker 通过 Redis 唤醒和低频 MySQL 兜底处理。最终结论见 [运行期查询审查](DB_JOIN_AUDIT.md)。
 
 ## 已实施
 

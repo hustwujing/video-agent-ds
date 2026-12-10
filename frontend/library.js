@@ -5,7 +5,9 @@ const colors={blueprint:'#c7c0e8',character:'#f0d9c5',squad:'#bcd7d0',shared:'#c
 const symbols={blueprint:'▤',character:'✳',squad:'♧',shared:'◫'};
 const roles={api:'API 服务','dsh-worker':'导演 Worker','edit-worker':'剪辑 Worker','generation-worker':'生成 Worker'};
 let pageSize=24,recordPageSize=10;
-let state={kind:'',q:'',readiness:'',page:1},rows=[],generation=0,uploading=false,uploadedItem=null,recordsQuery='',recordsMine=true;
+let state={kind:'',q:'',readiness:'',page:1,cursors:{1:''}},rows=[],generation=0,uploading=false,uploadedItem=null,recordsQuery='',recordsMine=true;
+let detailCursors={},recordCursors={1:''};
+const packageStates={not_cached:'完整包未缓存',downloading:'完整包下载中',ready:'完整包已缓存',error:'完整包缓存失败',absent:'完整包未缓存'};
 const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
@@ -18,7 +20,8 @@ async function api(path,options={}){
 async function load(){
  const sequence=++generation;$('#notice').textContent='';
  try{
-  const result=await api('items?'+new URLSearchParams({...state,page_size:pageSize}));if(sequence!==generation)return;
+  const params=new URLSearchParams({kind:state.kind,q:state.q,readiness:state.readiness,page_size:pageSize});const cursor=state.cursors[state.page];if(cursor)params.set('cursor',cursor);
+  const result=await api('items?'+params);if(sequence!==generation)return;if(result.next_cursor)state.cursors[state.page+1]=result.next_cursor;
   rows=result.items;const count=Object.values(result.counts).reduce((a,b)=>a+b,0);$('#total-nav').textContent=count;
   const stats=$('#stats').children;stats[0].querySelector('strong').textContent=count;stats[1].querySelector('strong').textContent=result.counts.blueprint||0;
   stats[2].querySelector('strong').textContent=(result.counts.character||0)+(result.counts.squad||0);$('#revision').textContent='版本 '+result.revision;
@@ -44,26 +47,27 @@ function detailPager(part,id,pagination){
 }
 function fileRows(items){return items.map(f=>`<div><span>${esc(f.path)}</span><span>${bytes(f.size)}</span></div>`).join('')}
 function historyRows(items){return items.map(h=>`<div class="history-row"><b>${esc(h.actor_name)}</b><span>${({import:'系统迁入',upload:'上传',update:'更新上传'})[h.action]||esc(h.action)} · 版本 ${h.revision}</span><time>${esc(date(h.created_at))}</time></div>`).join('')}
+function syncRows(items){return items.map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'元信息已同步':'元信息未同步'}</b><small>服务版本 ${n.applied_revision} · ${packageStates[n.package_state]||esc(n.package_state)} · ${esc(date(n.checked_at))}</small>${n.error||n.package_error?`<p>${esc(n.package_error||n.error)}</p>`:''}</div>`).join('')}
 async function detailPage(id,part,page){
- try{const result=await api('items/'+id+'/'+part+'?page='+page);
+ try{const key=id+':'+part;detailCursors[key] ||= {1:''};const params=new URLSearchParams();const cursor=detailCursors[key][page];if(cursor)params.set('cursor',cursor);const result=await api('items/'+id+'/'+part+'?'+params);result.page=page;if(result.next_cursor)detailCursors[key][page+1]=result.next_cursor;
   const host=$('#detail-'+part);if(!host||$('#detail-content').dataset.itemId!==id)return;
-  host.innerHTML=(part==='files'?`<div class="file-list">${fileRows(result.items)}</div>`:historyRows(result.items))+detailPager(part,id,result);
+  const pagination=part==='sync'?{...result.pagination,page}:result;if(part==='sync'&&result.pagination?.next_cursor)detailCursors[key][page+1]=result.pagination.next_cursor;
+  host.innerHTML=(part==='files'?`<div class="file-list">${fileRows(result.items)}</div>`:part==='sync'?syncRows(result.nodes):historyRows(result.items))+detailPager(part,id,pagination);
  }catch(error){toast(error.message)}
 }
 async function detail(id){
  try{
-  const r=await api('items/'+id),preview=rows.find(v=>v.id===id)?.preview_url;
+  const r=await api('items/'+id),preview=rows.find(v=>v.id===id)?.preview_url;detailCursors[id+':files']={1:'',2:r.file_pagination?.next_cursor||''};detailCursors[id+':history']={1:'',2:r.history_pagination?.next_cursor||''};detailCursors[id+':sync']={1:'',2:r.sync?.pagination?.next_cursor||''};
   const history=historyRows(r.upload_history||[]);
-  const packageState={not_cached:'完整包未缓存',downloading:'完整包下载中',ready:'完整包已缓存',error:'完整包缓存失败',absent:'完整包未缓存'};
-  const syncNodes=(r.sync?.nodes||[]).map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'元信息已同步':'元信息未同步'}</b><small>服务版本 ${n.applied_revision} · ${packageState[n.package_state]||esc(n.package_state)} · ${esc(date(n.checked_at))}</small>${n.error||n.package_error?`<p>${esc(n.package_error||n.error)}</p>`:''}</div>`).join('');
+  const syncNodes=syncRows(r.sync?.nodes||[]);
   $('#detail-content').dataset.itemId=id;
   $('#detail-content').innerHTML=`<div class="dialog-heading"><div><small>${labels[r.kind]}</small><h2>${esc(r.title)}</h2></div><button data-close="detail" class="icon-button">×</button></div>
   ${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p>
   <div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
   <dl class="upload-meta"><div><dt>首次上传者</dt><dd>${esc(r.created_by_name||'系统迁入')}</dd></div><div><dt>上传时间</dt><dd>${esc(date(r.created_at))}</dd></div><div><dt>最近更新者</dt><dd>${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</dd></div><div><dt>最近更新时间</dt><dd>${esc(date(r.updated_at))}</dd></div></dl>
-  <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div><p class="dialog-copy">中央检索版本 ${r.search_index?.applied_revision||0} · Indexer ${r.search_index?.active_indexers||0}/${r.search_index?.expected_indexers||0}</p>${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
-  ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录</summary><div id="detail-history">${history}${detailPager("history",id,r.history_pagination)}</div></details>
-  <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div id="detail-files"><div class="file-list">${fileRows(r.file_index)}</div>${detailPager("files",id,r.file_pagination)}</div>
+  <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div><p class="dialog-copy">中央检索版本 ${r.search_index?.applied_revision||0} · Indexer ${r.search_index?.active_indexers||0}/${r.search_index?.expected_indexers||0}</p><div id="detail-sync">${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${detailPager("sync",id,{...r.sync?.pagination,page:1})}</div>${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
+  ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录</summary><div id="detail-history">${history}${detailPager("history",id,{...r.history_pagination,page:1})}</div></details>
+  <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div id="detail-files"><div class="file-list">${fileRows(r.file_index)}</div>${detailPager("files",id,{...r.file_pagination,page:1})}</div>
   <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;
   if(!$('#detail').open)$('#detail').showModal();
  }catch(e){toast(e.message)}
@@ -78,24 +82,25 @@ async function upload(files){
   catch(e){$('#upload-progress').textContent=f.name+'：'+e.message+'。可下载下方对应示例修改后重试，并在上传记录中查看本次结果。';uploading=false;$('#zip-file').disabled=false;await load();return}
  }
  $('#upload-progress').textContent=`已完成 ${list.length} 个素材包的上传。元信息已入库，中央检索会在下一轮增量同步后出现。`;uploading=false;$('#zip-file').disabled=false;$('#zip-file').value='';
- state={kind:'',q:'',readiness:'',page:1};$('#search').value='';$('#readiness').value='';document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b.dataset.kind===''));await load();if(uploadedItem?.id)await detail(uploadedItem.id);
+ state={kind:'',q:'',readiness:'',page:1,cursors:{1:''}};$('#search').value='';$('#readiness').value='';document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b.dataset.kind===''));await load();if(uploadedItem?.id)await detail(uploadedItem.id);
 }
 
 const exampleNames={blueprint:'视频模板示例',character:'角色示例',squad:'小队示例',shared:'共享素材示例',platform:'适配规则示例'};
 function exampleLinks(){return Object.entries(exampleNames).map(([kind,title])=>`<a href="./api/library/examples/${kind}/download" class="example-link">${title} ↓</a>`).join('')}
 async function showUploads(page=1){
  try{
-  const r=await api('uploads?'+new URLSearchParams({page,page_size:recordPageSize,q:recordsQuery,mine:recordsMine}));
+  const params=new URLSearchParams({page_size:recordPageSize,q:recordsQuery,mine:recordsMine});const cursor=recordCursors[page];if(cursor)params.set('cursor',cursor);const r=await api('uploads?'+params);r.page=page;if(r.next_cursor)recordCursors[page+1]=r.next_cursor;
   $('#upload-records-content').innerHTML=`<div class="dialog-heading"><h2>上传记录</h2><button data-close="upload-records" class="icon-button">×</button></div><p class="dialog-copy">校验结果会在上传时直接提示，并保留在这里。格式不符可下载对应示例包修改。</p><div class="record-tools"><input id="record-query" placeholder="按文件名前缀查找" value="${esc(recordsQuery)}"><select id="record-scope"><option value="mine" ${recordsMine?'selected':''}>我的上传</option><option value="all" ${!recordsMine?'selected':''}>全部上传</option></select><button class="secondary" data-record-search>查询</button></div><div class="example-links">${exampleLinks()}</div>`+
    (r.items.length?r.items.map(record=>`<article class="upload-record"><header><b>${esc(record.filename)}</b><span>${({completed:'上传成功',failed:'上传失败',receiving:'正在接收',validating:'正在校验',interrupted:'上传中断'})[record.status]||esc(record.status)}</span></header><small>${esc(record.actor_name)} · ${esc(date(record.created_at))} · ${bytes(record.size_bytes)}</small>${record.error?`<p class="record-error">${esc(record.error)}</p><div class="example-links">${exampleLinks()}</div>`:''}<small class="record-id">记录编号 ${esc(record.id)}</small>${record.item_id?`<button class="secondary" data-upload-item="${esc(record.item_id)}">查看素材 ↗</button>`:''}</article>`).join(''):'<p class="dialog-copy">还没有上传记录。</p>')+
    `<div class="record-pages"><button class="secondary" data-record-page="${page-1}" ${page<=1?'disabled':''}>上一页</button><span>第 ${page} 页</span><button class="secondary" data-record-page="${page+1}" ${!r.has_more?'disabled':''}>下一页</button></div>`;
   if(!$('#upload-records').open)$('#upload-records').showModal();
  }catch(e){toast(e.message)}
 }
-let syncPages={nodes:1,references:1,indexers:1};
+let syncPages={nodes:1,references:1,indexers:1},syncCursors={nodes:{1:''},references:{1:''},indexers:{1:''}};
 async function showSync(page=1,referencesPage=1,indexersPage=1){
  try{
-  const r=await api('sync-status?'+new URLSearchParams({page,references_page:referencesPage,indexers_page:indexersPage})),active=r.nodes.filter(n=>n.active===undefined||n.active);
+  const params=new URLSearchParams();const nodeCursor=syncCursors.nodes[page],refCursor=syncCursors.references[referencesPage],indexerCursor=syncCursors.indexers[indexersPage];if(nodeCursor)params.set('cursor',nodeCursor);if(refCursor)params.set('references_cursor',refCursor);if(indexerCursor)params.set('indexers_cursor',indexerCursor);
+  const r=await api('sync-status?'+params),active=r.nodes.filter(n=>n.active===undefined||n.active);r.pagination.page=page;r.references_pagination.page=referencesPage;r.indexers_pagination.page=indexersPage;if(r.pagination.next_cursor)syncCursors.nodes[page+1]=r.pagination.next_cursor;if(r.references_pagination.next_cursor)syncCursors.references[referencesPage+1]=r.references_pagination.next_cursor;if(r.indexers_pagination.next_cursor)syncCursors.indexers[indexersPage+1]=r.indexers_pagination.next_cursor;
   const summary=Object.entries(r.expected||{}).map(([role,n])=>`<span>${roles[role]||esc(role)} <b>${r.active_counts?.[role]??active.filter(v=>v.service===role).length}/${n}</b></span>`).join('');
   const render=n=>`<div class="sync-node" data-service="${esc(n.service||'')}"><b>${roles[n.service]||'服务进程'} · PID ${n.pid||'—'} <span class="process-state">${!n.active?'未在线':({ready:'检查正常',syncing:'正在检查／同步',skipped:'本轮顺延',error:'同步异常',stopped:'已停止'})[n.state]||'检查正常'}</span></b><small>${esc(n.node)}</small><br>独立素材版本 ${n.revision} · 最近检查 ${esc(date(n.checked_at||n.synced_at))}${n.error?'<p>'+esc(n.error)+'</p>':''}</div>`;
   const indexers=(r.indexers||[]).map(n=>`<div class="sync-node"><b>素材 Indexer · PID ${n.pid} · ${n.active?({leader:'正在同步',building:'正在重建基准',standby:'热备待命',error:'同步异常'})[n.state]||esc(n.state):'未在线'}</b><small>${esc(n.node)}</small><br>索引版本 ${n.applied_revision} · ${esc(n.active_collection||'尚无基准')} · 最近心跳 ${esc(date(n.heartbeat_at))}${n.error?'<p>'+esc(n.error)+'</p>':''}</div>`).join('');
@@ -110,10 +115,10 @@ document.addEventListener('click',async e=>{
  const detailButton=e.target.closest('[data-detail-page]');if(detailButton){await detailPage(detailButton.dataset.detailId,detailButton.dataset.detailPart,Number(detailButton.dataset.detailPage));return}
  const syncButton=e.target.closest('[data-sync-page]');if(syncButton){const page=Number(syncButton.dataset.syncPage);await showSync(syncButton.dataset.syncPart==='nodes'?page:syncPages.nodes,syncButton.dataset.syncPart==='references'?page:syncPages.references,syncButton.dataset.syncPart==='indexers'?page:syncPages.indexers);return}
  const close=e.target.closest('[data-close]');if(close){$('#'+close.dataset.close).close();return}
- if(e.target.closest('[data-record-search]')){recordsQuery=$('#record-query').value;recordsMine=$('#record-scope').value==='mine';showUploads(1);return}
+ if(e.target.closest('[data-record-search]')){recordsQuery=$('#record-query').value;recordsMine=$('#record-scope').value==='mine';recordCursors={1:''};showUploads(1);return}
  const recordPage=e.target.closest('[data-record-page]');if(recordPage){showUploads(Number(recordPage.dataset.recordPage));return}
  const recordItem=e.target.closest('[data-upload-item]');if(recordItem){detail(recordItem.dataset.uploadItem);return}
- const category=e.target.closest('[data-kind]');if(category){state.kind=category.dataset.kind;state.page=1;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b===category));load();return}
+ const category=e.target.closest('[data-kind]');if(category){state.kind=category.dataset.kind;state.page=1;state.cursors={1:''};document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b===category));load();return}
  if(e.target.closest('[data-download]'))return;
  const remove=e.target.closest('[data-delete]');if(remove){if(confirm('软删除这份素材？素材记录、文件和历史版本会保留，正在运行的任务不受影响。')){try{await api('items/'+remove.dataset.delete,{method:'DELETE'});$('#detail').close();toast('素材已软删除');load()}catch(error){toast(error.message)}}return}
  const item=e.target.closest('[data-item]');if(item){detail(item.dataset.item);return}
@@ -125,8 +130,8 @@ const actions=document.createElement('div');actions.className='hero-actions';con
 const exampleHelp=document.createElement('section');exampleHelp.className='example-help';exampleHelp.innerHTML='<strong>不知道怎么组织素材包？</strong><p>下载对应示例，按填写说明修改。普通图片、视频和音频请在创作工作台直接上传。</p><div class="example-links">'+exampleLinks()+'</div>';$('#upload-progress').after(exampleHelp);
 $('#open-upload').onclick=()=>$('#upload').showModal();$('#zip-file').onchange=e=>upload(e.target.files);
 $('#dropzone').ondragover=e=>e.preventDefault();$('#dropzone').ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files)};
-let debounce;$('#search').oninput=e=>{clearTimeout(debounce);state.q=e.target.value;state.page=1;debounce=setTimeout(load,250)};
-$('#readiness').onchange=e=>{state.readiness=e.target.value;state.page=1;load()};$('#refresh').onclick=()=>bootstrapLibrary();$('#show-sync').onclick=()=>showSync();
+let debounce;$('#search').oninput=e=>{clearTimeout(debounce);state.q=e.target.value;state.page=1;state.cursors={1:''};debounce=setTimeout(load,250)};
+$('#readiness').onchange=e=>{state.readiness=e.target.value;state.page=1;state.cursors={1:''};load()};$('#refresh').onclick=()=>bootstrapLibrary();$('#show-sync').onclick=()=>showSync();
 async function bootstrapLibrary(){
  try{const response=await fetch('./api/limits',{cache:'no-store'});if(response.ok){const limits=await response.json();pageSize=limits.pagination?.default_page_size || 24;recordPageSize=Math.min(10,limits.pagination?.max_page_size || 100);}}catch{}
  await load();

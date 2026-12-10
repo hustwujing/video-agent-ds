@@ -1,0 +1,79 @@
+"""Generate the versioned 118-case real-machine validation catalog."""
+
+import argparse
+import ast
+import json
+from pathlib import Path
+
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def methods(path,class_name=None):
+    tree=ast.parse((ROOT/path).read_text());result=[]
+    for node in tree.body:
+        if isinstance(node,ast.ClassDef) and (class_name is None or node.name==class_name):
+            result.extend(child.name for child in node.body if isinstance(child,(ast.FunctionDef,ast.AsyncFunctionDef)) and child.name.startswith('test_'))
+    return sorted(result)
+
+
+def title(name):return name.removeprefix('test_').replace('_',' ')
+
+
+def add(cases,prefix,names,command,source,impacts,origin):
+    start=sum(1 for case in cases if case['id'].startswith(prefix))+1
+    for offset,name in enumerate(names):
+        cases.append({'id':f'{prefix}-{start+offset:03d}','title':title(name),'origin':origin,'source':source,'selector':name,
+                      'suite_command':command,'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+
+
+def build():
+    cases=[]
+    queue=[]
+    for file,klass in (('tests/check_director_claim.py','DirectorClaim'),('tests/check_media_claim.py','MediaClaim'),('tests/check_turn_admission.py','TurnAdmission')):
+        queue.extend((file,klass,name) for name in methods(file,klass))
+    new_recovery='test_expired_first_lease_becomes_continuation_work'
+    original_queue=[name for _,_,name in queue if name!=new_recovery]
+    add(cases,'RM-QUEUE',original_queue,'tests/run_mysql_queue_checks.py','director/media/admission real MySQL',
+        ['mysql','director_scheduler','media_scheduler','admission'],'existing')
+    add(cases,'RM-FINAL',methods('tests/check_remaining_db_risks.py','FinalProtocol'),'tests/check_remaining_db_risks.py',
+        'final schema and bounded maintenance real MySQL',['mysql','schema','sse','materials','deletion'],'existing')
+    add(cases,'RM-HANDOFF',methods('tests/check_distributed_handoffs.py','DistributedHandoffs'),'tests/check_distributed_handoffs.py',
+        'cross-worker handoff real MySQL',['mysql','provider','materials','media_scheduler'],'existing')
+    add(cases,'RM-FAULT',methods('tests/check_distributed_faults.py','DistributedFaults'),'tests/check_distributed_faults.py',
+        'multiprocess TCP/signal/HTTP fault lab',['mysql','multiprocess','provider','redis','storage','maintenance'],'existing')
+    browsers=['check_pagination_client.cjs','check_material_ui_info.cjs','check_media_refresh.cjs','check_waiting_client.cjs',
+              'check_live_client.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
+    add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','real Chromium product flows',
+        ['browser','api','pagination','sse','user_visible'],'existing')
+    add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',
+        ['mysql','api','pagination','browser'],'existing')
+    add(cases,'RM-100K',['five_authority_and_projection_sets'],'tests/benchmark_db_standardization.py','100k disposable MySQL capacity',
+        ['mysql','capacity','director_scheduler','media_scheduler','sse','materials'],'existing')
+    add(cases,'RM-MEDIA-RECOVERY',[new_recovery],'tests/run_mysql_queue_checks.py','first media lease continuation recovery',
+        ['mysql','media_scheduler','lease','provider'],'new')
+    classes={
+      'NormalComplexCases':('RM-NORMAL',['normal_flow','mysql','user_visible']),
+      'MultiInstanceCases':('RM-MULTI',['multiprocess','mysql','lease','media_scheduler']),
+      'SSEExpansionCases':('RM-SSE',['sse','mysql','api']),
+      'MaterialVersionCases':('RM-MATERIAL',['materials','mysql','milvus','cache']),
+      'BossMediaCases':('RM-BOSS',['storage','media_preview','cache']),
+      'PressureExpansionCases':('RM-PRESSURE',['capacity','mysql','memory']),
+      'DependencyFailureCases':('RM-DEPENDENCY',['redis','milvus','storage','mysql','user_visible']),
+      'InvalidMaterialCases':('RM-INVALID',['materials','upload','user_visible','permissions']),
+    }
+    for klass,(prefix,impacts) in classes.items():
+        add(cases,prefix,methods('tests/check_real_machine_expansion.py',klass),'tests/run_real_machine_expansion.py',
+            klass,impacts,'new')
+    browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
+    add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
+        'real Chromium complex/error UX',['browser','user_visible','pagination','media_preview'],'new')
+    original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
+    if (original,new,len(cases))!=(61,57,118):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,required=True);args=parser.parse_args()
+    result=build();args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+    print(json.dumps({key:result[key] for key in ('existing_cases','new_cases','total_cases')}))

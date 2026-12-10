@@ -157,7 +157,7 @@ class Bounds(unittest.TestCase):
             env={**os.environ,'XIAOBAI_API_PORT':str(port),'XIAOBAI_API_BIND':'127.0.0.1','XIAOBAI_DATA':str(root),
                  'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_CLUSTER_HTTP_CONNECTION_LIMIT':'4',
                  'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'1','XIAOBAI_CLUSTER_API_RESERVED_REQUESTS':'0',
-                 'XIAOBAI_CLUSTER_API_CONTROL_RESERVED':'0','XIAOBAI_CLUSTER_SSE_CONNECTION_LIMIT':'1'}
+                 'XIAOBAI_CLUSTER_API_CONTROL_RESERVED':'0','XIAOBAI_CLUSTER_SSE_CONNECTION_LIMIT':'1','XIAOBAI_SSE_QUOTA_SHARDS':'1'}
             with (root/'server.log').open('w') as log:process=subprocess.Popen([sys.executable,'-m','api.server'],env=env,stdout=log,stderr=log)
             sockets=[]
             try:
@@ -185,7 +185,7 @@ class Bounds(unittest.TestCase):
     def test_supervisor_rotation_and_signal(self):
         with tempfile.TemporaryDirectory(dir=storage_budget.DATA/'tmp') as root:
             root=Path(root)
-            env={**__import__('os').environ,'XIAOBAI_DATA':str(root),'XIAOBAI_SERVICE_UNIT':'test-unit',
+            env={**__import__('os').environ,'XIAOBAI_DATA':str(root),'XIAOBAI_SERVICE':'test-unit',
                  'XIAOBAI_LOG_MAX_BYTES':'65536','XIAOBAI_LOG_BACKUP_COUNT':'2'}
             command=[sys.executable,'scripts/service_runner.py',sys.executable,'-u','-c',
                      "import time;print('hello bearer super-secret');print('x'*300000);time.sleep(30)"]
@@ -196,9 +196,9 @@ class Bounds(unittest.TestCase):
                     time.sleep(.02)
                 else:self.fail('log rotation not reached')
                 runner.terminate();runner.wait(timeout=5)
-                files=list((root/'logs').glob('*'));self.assertLessEqual(len(files),3)
+                files=[path for path in (root/'logs').glob('*') if path.suffix!='.lock'];self.assertLessEqual(len(files),3)
                 self.assertTrue(all(p.stat().st_size<=65537 for p in files))
-                self.assertFalse((root/'runtime/test-unit.json').exists())
+                self.assertFalse(list((root/'runtime').glob('test-unit-*.json')))
             finally:
                 if runner.poll() is None:runner.kill();runner.wait()
 

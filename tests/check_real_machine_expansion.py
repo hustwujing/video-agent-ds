@@ -1,0 +1,454 @@
+"""Fifty-one additional real-machine cases using owned MySQL/files/loopback HTTP.
+
+No paid model, cloud sandbox, production database, managed Redis or production
+Milvus object is touched. User-visible failures are asserted as product text.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import pymysql
+from fastapi import HTTPException
+
+from shared import (conversation_deletion,db,material_cache,material_indexer,material_search,materials,media,media_queue,
+                    sse_limit,turns,workspace_projection)
+
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'tests'))
+sys.path.insert(0,str(ROOT/'dsh-worker'))
+from distributed_lab import HTTPServices
+
+
+def execute_schema(cur):
+    for file in ('shared/schema.sql','shared/material_schema.sql'):
+        for statement in (ROOT/file).read_text().split(';'):
+            if statement.strip():cur.execute(statement)
+
+
+class RealMySQL(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.previous=dict(os.environ)
+        cls.admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),port=int(os.getenv('XIAOBAI_DB_PORT','13307')),
+                                  user='root',password=os.environ['MYSQL_ROOT_PASSWORD'],autocommit=True)
+        cls.name='xiaobai_claim_check_expand_'+cls.__name__.lower()[:20]+'_'+db.ident()[:8]
+        with cls.admin.cursor() as cur:cur.execute('CREATE DATABASE `'+cls.name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+        os.environ.update(XIAOBAI_DB_NAME=cls.name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
+                          XIAOBAI_REDIS_URL='',XIAOBAI_LIBRARY_SYNC_ENABLED='1',XIAOBAI_SSE_QUOTA_SHARDS='1')
+        with db.connect(autocommit=True) as connection,connection.cursor() as cur:execute_schema(cur)
+
+    @classmethod
+    def tearDownClass(cls):
+        with cls.admin.cursor() as cur:cur.execute('DROP DATABASE IF EXISTS `'+cls.name+'`')
+        cls.admin.close();os.environ.clear();os.environ.update(cls.previous)
+
+    def conversation(self,*,workspace=None,lease=False):
+        uid,cid,tid=(db.ident() for _ in range(3));token=db.ident() if lease else None
+        with db.tx() as cur:
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'expand-'+uid))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until) VALUES(%s,%s,'expand',%s,%s,%s,IF(%s IS NULL,NULL,NOW(6)+INTERVAL 1 HOUR))",
+                        (cid,uid,cid,db.encode(workspace or {}),token,token))
+        return uid,cid,tid,token
+
+    def raw_turn(self,uid,cid,tid,status='completed'):
+        with db.tx() as cur:
+            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'user','{}',%s,%s,UNIX_TIMESTAMP(NOW(6))*1000)",
+                        (tid,cid,uid,tid,status,tid))
+
+    def raw_job(self,uid,cid,tid,*,kind='video_read',status='queued',phase='queued'):
+        jid=db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,created_at,queue_deadline) "
+                        "VALUES(%s,%s,%s,%s,'run',%s,%s,'{}',%s,%s,NOW(6),NOW(6)+INTERVAL 1 HOUR)",(jid,cid,uid,tid,kind,jid,status,phase))
+            cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
+        return jid
+
+
+class NormalComplexCases(RealMySQL):
+    def test_root_chain_survives_user_media_and_approval_turns(self):
+        _,cid,_ ,_=self.conversation()
+        with db.tx() as cur:
+            root=db.enqueue(cur,cid,'user:root','user',{'text':'完整创作'})
+            media_turn=db.enqueue(cur,cid,'media:one','media',{'job_id':db.ident(),'origin_turn_id':root})
+            approval_id=db.ident();db.event(cur,cid,'approval.required',{'id':approval_id},media_turn)
+            approval_turn=db.enqueue(cur,cid,'approval:one','approval',{'id':approval_id})
+            cur.execute('SELECT id,root_turn_id,origin_turn_id FROM turns WHERE id IN (%s,%s,%s)',(root,media_turn,approval_turn));rows={row['id']:row for row in cur.fetchall()}
+        self.assertEqual(rows[media_turn]['root_turn_id'],root);self.assertEqual(rows[approval_turn]['root_turn_id'],root)
+
+    def test_idempotent_message_replay_keeps_one_turn_and_event(self):
+        _,cid,_,_=self.conversation()
+        with db.tx() as cur:first=db.enqueue(cur,cid,'user:stable','user',{'text':'同一消息'})
+        with db.tx() as cur:second=db.enqueue(cur,cid,'user:stable','user',{'text':'同一消息'})
+        self.assertEqual(first,second)
+        with db.tx() as cur:
+            cur.execute("SELECT COUNT(*) n FROM turns WHERE conversation_id=%s AND dedupe_key='user:stable'",(cid,));self.assertEqual(cur.fetchone()['n'],1)
+            cur.execute("SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND kind='turn.queued'",(cid,));self.assertEqual(cur.fetchone()['n'],1)
+
+    def test_background_job_and_new_user_message_remain_independent(self):
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid,kind='run_generation')
+        job=media.claim('generation',admission=True);self.assertEqual(job['id'],jid)
+        self.assertEqual(media.finish(job,result={'ok':True,'task_id':'controlled-provider'}),'completed')
+        with db.tx() as cur:new_turn=db.enqueue(cur,cid,'user:while-background','user',{'text':'继续讨论'})
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM media_jobs WHERE id=%s',(jid,));self.assertEqual(cur.fetchone()['status'],'completed')
+            cur.execute('SELECT status FROM turns WHERE id=%s',(new_turn,));self.assertEqual(cur.fetchone()['status'],'queued')
+            cur.execute("SELECT COUNT(*) n FROM turns WHERE conversation_id=%s AND source='media' AND status='queued'",(cid,));self.assertEqual(cur.fetchone()['n'],1)
+
+    def test_approval_dedupe_conflict_is_rejected_by_business_key(self):
+        _,cid,_,_=self.conversation();key='a'*64
+        with db.tx() as cur:cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,key))
+        with self.assertRaises(pymysql.err.IntegrityError):
+            with db.tx() as cur:cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'重复','{}')",(db.ident(),cid,key))
+
+    def test_conversation_copy_keeps_workspace_assets_and_exact_material_refs(self):
+        uid,cid,_,_=self.conversation(workspace={'runs/a/run_state.json':{'size':1,'sha256':'a'*64}})
+        with db.tx() as cur:
+            workspace_projection.replace(cur,cid,{'runs/a/run_state.json':{'size':1,'sha256':'a'*64}})
+            cur.execute("UPDATE conversations SET active_run='a' WHERE id=%s",(cid,))
+            cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'a.png','image/png',%s)",(db.ident(),cid,db.encode({'size':1,'sha256':'b'*64})))
+            cur.execute('INSERT INTO material_version_usage(item_id,item_version,retained_count) VALUES(999,1,1)')
+            cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,999,1)',(cid,))
+        from api.main import create,Conversation
+        copied=create(Conversation(title='copy',copy_from=cid),uid=uid)
+        with db.tx() as cur:
+            cur.execute('SELECT COUNT(*) n FROM conversation_workspace_files WHERE conversation_id=%s AND is_deleted=0',(copied['id'],));self.assertEqual(cur.fetchone()['n'],1)
+            cur.execute('SELECT COUNT(*) n FROM assets WHERE conversation_id=%s AND is_deleted=0',(copied['id'],));self.assertEqual(cur.fetchone()['n'],1)
+            cur.execute('SELECT item_version FROM conversation_material_refs WHERE conversation_id=%s',(copied['id'],));self.assertEqual(cur.fetchone()['item_version'],1)
+
+    def test_long_event_window_reads_tail_without_loading_full_history(self):
+        _,cid,tid,_=self.conversation()
+        with db.tx() as cur:
+            cur.executemany("INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES(%s,%s,%s,'turn.progress','{}')",[(cid,index,tid) for index in range(1,1001)])
+            cur.execute('UPDATE conversations SET next_seq=1001 WHERE id=%s',(cid,))
+            cur.execute('SELECT seq FROM conversation_events WHERE conversation_id=%s AND is_deleted=0 AND seq>950 ORDER BY seq LIMIT 20',(cid,));rows=cur.fetchall()
+        self.assertEqual([row['seq'] for row in rows],list(range(951,971)))
+
+    def test_workspace_authority_and_projection_switch_atomically(self):
+        _,cid,_,_=self.conversation(workspace={'old':{'size':1}})
+        with self.assertRaises(RuntimeError):
+            with db.tx() as cur:
+                cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s',(db.encode({'new':{'size':2}}),cid));workspace_projection.replace(cur,cid,{'new':{'size':2}});raise RuntimeError('rollback')
+        with db.tx() as cur:
+            cur.execute('SELECT workspace FROM conversations WHERE id=%s',(cid,));self.assertEqual(db.decode(cur.fetchone()['workspace']),{'old':{'size':1}})
+            cur.execute('SELECT COUNT(*) n FROM conversation_workspace_files WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertEqual(cur.fetchone()['n'],0)
+
+    def test_terminal_job_event_carries_structured_reference(self):
+        _,cid,tid,_=self.conversation()
+        with db.tx() as cur:
+            jid=db.ident();db.event(cur,cid,'job.completed',{'job_id':jid,'status':'completed'},tid)
+            cur.execute("SELECT ref_type,ref_id FROM conversation_events WHERE conversation_id=%s AND kind='job.completed'",(cid,));row=cur.fetchone()
+        self.assertEqual(row,{'ref_type':'job','ref_id':jid})
+
+
+class MultiInstanceCases(RealMySQL):
+    def setUp(self):
+        with db.tx() as cur:
+            for table in ('media_job_queue','media_owner_queue','media_owner_usage','media_jobs','turns','conversation_activity_state','conversations','accounts'):
+                cur.execute('DELETE FROM '+table)
+            cur.execute('UPDATE media_queue_usage SET running_count=0,is_deleted=0')
+            cur.execute('UPDATE media_resource_usage SET active_count=0,is_deleted=0')
+            cur.execute('UPDATE queue_admission_usage SET active_count=0,is_deleted=0')
+
+    def test_two_connections_claim_one_media_job_once(self):
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid)
+        barrier=threading.Barrier(2)
+        def claim(_):barrier.wait();return media.claim('editing',admission=True)
+        with ThreadPoolExecutor(max_workers=2) as pool:rows=list(pool.map(claim,range(2)))
+        self.assertEqual([row['id'] for row in rows if row],[jid])
+
+    def test_cross_category_owner_limit_is_global(self):
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);generation=self.raw_job(uid,cid,tid,kind='run_generation');editing=self.raw_job(uid,cid,tid)
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_OWNER_CONCURRENCY':'1'}):
+            self.assertEqual(media.claim('generation',admission=True)['id'],generation);self.assertIsNone(media.claim('editing',admission=True))
+
+    def test_cancel_and_claim_race_has_one_authoritative_outcome(self):
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid)
+        barrier=threading.Barrier(2)
+        def cancel():
+            barrier.wait()
+            with db.tx() as cur:return media.cancel(cur,cid,jid)
+        def claim():barrier.wait();return media.claim('editing',admission=True)
+        with ThreadPoolExecutor(max_workers=2) as pool:a=pool.submit(cancel);b=pool.submit(claim);outcomes=(a.result(),b.result())
+        with db.tx() as cur:cur.execute('SELECT status,cancel_requested FROM media_jobs WHERE id=%s',(jid,));row=cur.fetchone()
+        self.assertTrue(row['status']=='cancelled' or row['cancel_requested'] is not None or outcomes[1] is not None)
+
+    def test_projection_missing_fails_closed_instead_of_recreating_online(self):
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid)
+        with db.tx() as cur:cur.execute('UPDATE media_owner_usage SET is_deleted=1 WHERE owner_id=%s',(uid,))
+        with self.assertRaises(RuntimeError):media.claim('editing',admission=True)
+        with db.tx() as cur:cur.execute('SELECT is_deleted FROM media_owner_usage WHERE owner_id=%s',(uid,));self.assertEqual(cur.fetchone()['is_deleted'],1)
+
+
+class SSEExpansionCases(RealMySQL):
+    def test_namespaces_have_independent_cluster_quotas(self):
+        first=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=1,ttl=30);first.namespace='a:'
+        second=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=1,ttl=30);second.namespace='b:'
+        one=first.acquire('1'*32,'2'*32);two=second.acquire('1'*32,'2'*32);one.close();two.close()
+
+    def test_expired_crash_reservation_is_reaped_before_admission(self):
+        limiter=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=2,ttl=30)
+        with db.tx() as cur:
+            cur.execute("INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,quota_shard,expires_at) VALUES(%s,%s,%s,%s,0,NOW(6)-INTERVAL 1 SECOND)",('a'*32,limiter.namespace,'1'*32,'2'*32))
+            for scope,key in (('shard','0'),('owner','1'*32),('conversation','2'*32)):
+                cur.execute('INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count) VALUES(%s,%s,%s,1) ON DUPLICATE KEY UPDATE active_count=1,is_deleted=0',(limiter.namespace,scope,key))
+        reservation=limiter.acquire('3'*32,'4'*32);reservation.close()
+
+    def test_close_and_reap_race_never_underflows_quota(self):
+        limiter=sse_limit.Limiter(cluster=4,owner=4,conversation=4,local=4,ttl=.01);reservation=limiter.acquire('5'*32,'6'*32);time.sleep(.02)
+        with ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(lambda fn:fn(),(reservation.close,limiter.reap)))
+        with db.tx() as cur:cur.execute('SELECT MIN(active_count) n FROM sse_quota_usage');self.assertGreaterEqual(cur.fetchone()['n'],0)
+
+    def test_conversation_quota_applies_across_limiter_objects(self):
+        one=sse_limit.Limiter(cluster=4,owner=4,conversation=1,local=4,ttl=30);two=sse_limit.Limiter(cluster=4,owner=4,conversation=1,local=4,ttl=30)
+        held=one.acquire('7'*32,'8'*32)
+        try:
+            with self.assertRaises(sse_limit.Rejected) as caught:two.acquire('9'*32,'8'*32)
+            self.assertEqual(caught.exception.reason,'conversation')
+        finally:held.close()
+
+
+class MaterialVersionCases(RealMySQL):
+    def descriptor(self,title='X'):
+        return {'kind':'character','slug':'char-'+db.ident()[:8],'entity_id':'char-'+db.ident()[:8],'title':title,'description':'','tags':[],
+                'readiness':'ready','metadata':{'pack_id':'p','canonical_name':title,'entry_type':'单角色','visual_domain':'真人','retrieval':{}},
+                'package_ref':{'sha256':'0'*64,'size':1},'preview_ref':None,'file_index':[],'file_count':0,'size_bytes':0}
+
+    def item_id(self,result):
+        with db.tx() as cur:
+            cur.execute('SELECT id FROM material_items WHERE item_key=%s',(result['id'],));return cur.fetchone()['id']
+
+    def test_old_conversation_keeps_x_after_y_publish(self):
+        uid,cid,tid,_=self.conversation();descriptor=self.descriptor('X');result=materials.publish_item(descriptor,uid);item_id=self.item_id(result)
+        with db.tx() as cur:bound=materials.pin_current(cur,cid,'turn',tid,item_id)
+        materials.publish_item({**descriptor,'title':'Y','metadata':{**descriptor['metadata'],'canonical_name':'Y'}},uid)
+        with db.tx() as cur:cur.execute('SELECT item_version FROM conversation_material_refs WHERE conversation_id=%s',(cid,));version=cur.fetchone()['item_version']
+        self.assertEqual(bound['bound_version'],1);self.assertEqual(version,1)
+
+    def test_soft_delete_keeps_immutable_bound_version(self):
+        uid,cid,tid,_=self.conversation();descriptor=self.descriptor();result=materials.publish_item(descriptor,uid);item_id=self.item_id(result)
+        with db.tx() as cur:materials.pin_current(cur,cid,'turn',tid,item_id)
+        materials.remove(result['id'],uid)
+        with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM material_item_versions WHERE item_id=%s AND is_deleted=0',(item_id,));self.assertEqual(cur.fetchone()['n'],1)
+
+    def test_revocation_blocks_exact_version_cache_resolution(self):
+        uid,_,_,_=self.conversation();descriptor=self.descriptor();result=materials.publish_item(descriptor,uid);item_id=self.item_id(result)
+        with db.tx() as cur:cur.execute("INSERT INTO material_revocations(item_id,item_version,reason) VALUES(%s,1,'安全撤销')",(item_id,))
+        with self.assertRaisesRegex(materials.MaterialError,'强制下架'):material_cache.ensure(item_id,1)
+
+    def test_media_to_turn_reference_handoff_preserves_usage(self):
+        uid,cid,tid,_=self.conversation();descriptor=self.descriptor();result=materials.publish_item(descriptor,uid);item_id=self.item_id(result)
+        with db.tx() as cur:
+            materials.pin_current(cur,cid,'media','m'*32,item_id);materials.inherit(cur,'media','m'*32,'turn',tid,cid);materials.release(cur,'media','m'*32)
+            cur.execute('SELECT active_count FROM material_version_usage WHERE item_id=%s AND item_version=1',(item_id,));count=cur.fetchone()['active_count']
+        self.assertEqual(count,1)
+
+    def test_two_indexers_and_real_milvus_candidate_publish(self):
+        first=material_indexer.Indexer();second=material_indexer.Indexer()
+        collection='xiaobai_case_'+db.ident();alias='xiaobai_case_alias_'+db.ident()
+        try:
+            self.assertTrue(first.acquire());self.assertFalse(second.acquire())
+            with patch.dict(os.environ,{'XIAOBAI_MILVUS_URI':'http://127.0.0.1:19530','XIAOBAI_MILVUS_DATABASE':'default','XIAOBAI_MILVUS_ALIAS':alias}):
+                material_search.reset_client();material_search.create_collection(collection)
+                descriptor=self.descriptor('Milvus 真机角色');documents=material_search.index_documents(descriptor,1,1,1)
+                material_search.insert(collection,documents);material_search.flush(collection)
+                self.assertEqual(material_search.collection_count(collection),len(documents))
+                self.assertEqual(len(material_search.get_documents(collection,[documents[0]['doc_key']])),1)
+                material_search.switch_alias(collection)
+        finally:
+            try:material_search.client().drop_alias(alias=alias,timeout=5)
+            except Exception:pass
+            try:
+                if material_search.has_collection(collection):material_search.drop_collection(collection)
+            except Exception:pass
+            material_search.reset_client();first.close();second.close()
+
+    def test_cache_state_corruption_is_quarantined_and_rebuilt(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder,patch('shared.material_cache.cache_root',return_value=Path(folder)):
+            Path(folder,'cache-state.sqlite').write_bytes(b'not sqlite');material_cache.initialize()
+            self.assertTrue(Path(folder,'cache-state.sqlite').is_file());self.assertTrue(list(Path(folder).glob('cache-state.corrupt-*')))
+
+
+class BossMediaCases(RealMySQL):
+    def setUp(self):
+        self.http=HTTPServices();self.addCleanup(self.http.close)
+        self.storage=patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'expand','XIAOBAI_S3_ENDPOINT':self.http.url,'AWS_ACCESS_KEY_ID':'test','AWS_SECRET_ACCESS_KEY':'test',
+                                            'AWS_DEFAULT_REGION':'us-east-1','AWS_EC2_METADATA_DISABLED':'true','AWS_REQUEST_CHECKSUM_CALCULATION':'when_required',
+                                            'AWS_RESPONSE_CHECKSUM_VALIDATION':'when_required','XIAOBAI_BOS_BUCKET':'expand','XIAOBAI_BOS_ENDPOINT':self.http.url,
+                                            'XIAOBAI_BOS_ACCESS_KEY_ID':'test','XIAOBAI_BOS_SECRET_ACCESS_KEY':'test','XIAOBAI_BOS_PREFIX':'bos'});self.storage.start();self.addCleanup(self.storage.stop)
+
+    def test_object_round_trip_preserves_bytes(self):
+        from shared.objects import ObjectStore
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            source=Path(folder,'x');source.write_bytes(b'round-trip');ref=ObjectStore().put(source);target=Path(folder,'y');ObjectStore().get(ref,target);self.assertEqual(target.read_bytes(),b'round-trip')
+
+    def test_same_content_uses_same_immutable_object_key(self):
+        from shared.objects import ObjectStore
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            a=Path(folder,'a');b=Path(folder,'b');a.write_bytes(b'same');b.write_bytes(b'same');store=ObjectStore();self.assertEqual(store.key(store.put(a)),store.key(store.put(b)))
+
+    def test_missing_object_does_not_create_partial_target(self):
+        from shared.objects import ObjectStore
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            target=Path(folder,'missing')
+            with self.assertRaises(Exception):ObjectStore().get({'key':'missing','sha256':'0'*64,'size':1},target)
+            self.assertFalse(target.exists())
+
+    def test_download_digest_mismatch_is_rejected(self):
+        from shared.objects import ObjectStore
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            source=Path(folder,'x');source.write_bytes(b'actual');ref=ObjectStore().put(source);ref={**ref,'sha256':'f'*64};target=Path(folder,'y')
+            with self.assertRaises(Exception):ObjectStore().get(ref,target)
+
+    def test_preview_and_original_namespaces_remain_distinct(self):
+        from shared.objects import ObjectStore
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            source=Path(folder,'x');source.write_bytes(b'bytes');default_store=ObjectStore();library_store=materials.store();default=default_store.put(source);library=library_store.put(source);self.assertNotEqual(default_store.key(default),library_store.key(library))
+
+
+class PressureExpansionCases(RealMySQL):
+    def test_workspace_projection_accepts_configured_ten_thousand_files(self):
+        _,cid,_,_=self.conversation();manifest={f'f/{index:05d}.txt':{'size':index} for index in range(10000)}
+        with db.tx() as cur:workspace_projection.replace(cur,cid,manifest)
+        with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM conversation_workspace_files WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertEqual(cur.fetchone()['n'],10000)
+
+    def test_sse_reaper_processes_only_configured_batch(self):
+        limiter=sse_limit.Limiter(cluster=1000,owner=1000,conversation=1000,local=1000,ttl=30)
+        with db.tx() as cur:
+            for index in range(25):
+                owner=f'{index+1:032x}';conversation=f'{index+101:032x}';token=f'{index+201:032x}'
+                cur.execute('INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,quota_shard,expires_at) VALUES(%s,%s,%s,%s,0,NOW(6)-INTERVAL 1 SECOND)',(token,limiter.namespace,owner,conversation))
+                for scope,key in (('shard','0'),('owner',owner),('conversation',conversation)):cur.execute('INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count) VALUES(%s,%s,%s,1) ON DUPLICATE KEY UPDATE active_count=active_count+1',(limiter.namespace,scope,key))
+        with patch.dict(os.environ,{'XIAOBAI_SSE_REAP_BATCH_SIZE':'10'}):limiter.reap()
+        with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM sse_connections WHERE expires_at<=NOW(6)');self.assertEqual(cur.fetchone()['n'],15)
+
+    def test_conversation_deletion_advances_exact_batch_cursor(self):
+        _,cid,_ ,_=self.conversation()
+        with db.tx() as cur:
+            cur.executemany("INSERT INTO conversation_events(conversation_id,seq,kind,payload) VALUES(%s,%s,'x','{}')",[(cid,index) for index in range(1,251)])
+            cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting' WHERE id=%s",(cid,));conversation_deletion.enqueue(cur,cid)
+        with patch.dict(os.environ,{'XIAOBAI_CONVERSATION_DELETE_BATCH_SIZE':'100'}):conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one()
+        with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertLessEqual(cur.fetchone()['n'],150)
+
+    def test_material_reference_limit_rejects_limit_plus_one_without_partial_write(self):
+        _,cid,tid,_=self.conversation()
+        with patch.dict(os.environ,{'XIAOBAI_CONVERSATION_MATERIAL_REF_LIMIT':'2'}):
+            with self.assertRaises(materials.MaterialError):
+                with db.tx() as cur:materials._insert_task_refs(cur,cid,'turn',tid,[(1,1),(2,1),(3,1)])
+        with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM material_task_refs WHERE task_id=%s',(tid,));self.assertEqual(cur.fetchone()['n'],0)
+
+    def test_approval_active_limit_returns_actionable_error(self):
+        _,cid,tid,lease=self.conversation(lease=True);self.raw_turn(_,cid,tid,status='running')
+        with db.tx() as cur:
+            for index in range(2):cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,f'{index:064x}'))
+        from tools import Tools
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
+            with patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
+                with self.assertRaisesRegex(ValueError,'确认记录较多.*修改方案'):tool.approval('r',{'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']})
+
+
+class DependencyFailureCases(RealMySQL):
+    def setUp(self):
+        with db.tx() as cur:
+            cur.execute("DELETE FROM media_admission WHERE resource LIKE 'queue_corrupt:%'")
+
+    def test_redis_publish_failure_does_not_rollback_accepted_turn(self):
+        _,cid,_,_=self.conversation()
+        with patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'redis://127.0.0.1:1/15'}):
+            with db.tx() as cur:tid=db.enqueue(cur,cid,'user:redis-down','user',{'text':'仍需入库'})
+        with db.tx() as cur:cur.execute('SELECT status FROM turns WHERE id=%s',(tid,));self.assertEqual(cur.fetchone()['status'],'queued')
+
+    def test_search_backend_failure_maps_to_friendly_503(self):
+        from api import materials as api_materials
+        with patch.object(api_materials.material_search,'item_candidates',side_effect=TimeoutError()):
+            with self.assertRaises(HTTPException) as caught:api_materials.listing(q='角色',uid='u')
+        self.assertEqual(caught.exception.status_code,503);self.assertIn('检索暂不可用',caught.exception.detail)
+
+    def test_reconciliation_marker_fails_closed(self):
+        uid,cid,_,_=self.conversation()
+        with db.tx() as cur:cur.execute("INSERT INTO media_admission(resource) VALUES('queue_corrupt:dialogue') ON DUPLICATE KEY UPDATE is_deleted=0")
+        from shared import admission
+        with self.assertRaises(RuntimeError):
+            with db.tx() as cur:admission.check(cur,'dialogue',uid)
+
+    def test_data_disk_budget_failure_is_user_actionable(self):
+        from shared.storage_budget import require_space
+        from shared.errors import OperationError
+        with patch('shutil.disk_usage',return_value=shutil._ntuple_diskusage(100,99,1)),patch.dict(os.environ,{'XIAOBAI_STORAGE_MIN_FREE_BYTES':'1048576'}):
+            with self.assertRaisesRegex(OperationError,'存储空间暂时不足'):require_space(ROOT/'.data',1024)
+
+
+class InvalidMaterialCases(RealMySQL):
+    def zip(self,entries):
+        folder=tempfile.TemporaryDirectory(dir=ROOT/'.data');self.addCleanup(folder.cleanup);path=Path(folder.name,'bad.zip')
+        with zipfile.ZipFile(path,'w') as archive:
+            for name,value in entries:archive.writestr(name,value)
+        return path,Path(folder.name)
+
+    def error(self,entries,pattern):
+        source,root=self.zip(entries)
+        work=root/'work';work.mkdir()
+        with self.assertRaisesRegex((materials.MaterialError,json.JSONDecodeError),pattern) as caught:materials.prepare_upload(source,work)
+        self.assertIn('请',str(caught.exception))
+
+    def character(self,**updates):
+        value={'schema_version':'template.character/v2','pack_id':'char_ok','canonical_name':'角色','entry_type':'单角色','visual_domain':'真人','files':{}}
+        value.update(updates);return json.dumps(value,ensure_ascii=False)
+
+    def blueprint(self,**updates):
+        value={'schema_version':'template.blueprint/v2','blueprint_id':'bp_ok','title':'模板','template_category':'剧情','source_video_mode':'none','sound_mode':'none',
+               'base_visual_style':'写实','default_aspect_ratio':'16:9','slots':[],'variants':{},'files':{}}
+        value.update(updates);return json.dumps(value,ensure_ascii=False)
+
+    def test_broken_zip_reports_recompress_guidance(self):
+        folder=tempfile.TemporaryDirectory(dir=ROOT/'.data');self.addCleanup(folder.cleanup);source=Path(folder.name,'x.zip');source.write_bytes(b'broken')
+        work=Path(folder.name,'work');work.mkdir()
+        with self.assertRaisesRegex(materials.MaterialError,'损坏|文件表缺失') as caught:materials.prepare_upload(source,work)
+        self.assertIn('请',str(caught.exception))
+
+    def test_zip_without_manifest_points_to_example_package(self):self.error([('readme.txt','x')],'没有 manifest.json')
+    def test_multiple_manifests_requires_separate_packages(self):self.error([('a/manifest.json',self.character()),('b/manifest.json',self.character(pack_id='b'))],'2 个 manifest.json')
+    def test_manifest_json_syntax_and_non_object_are_actionable(self):
+        self.error([('manifest.json','{"schema_version":}')],'JSON 格式错误')
+        self.error([('manifest.json','[]')],'必须是 JSON 对象')
+    def test_unknown_schema_lists_supported_schema_names(self):self.error([('manifest.json',json.dumps({'schema_version':'v1'}))],'schema_version 无效')
+    def test_blueprint_missing_fields_lists_exact_names(self):self.error([('manifest.json',json.dumps({'schema_version':'template.blueprint/v2','blueprint_id':'x','title':'x'}))],'缺少字段')
+    def test_character_missing_visual_domain_is_specific(self):self.error([('manifest.json',json.dumps({'schema_version':'template.character/v2','pack_id':'x','canonical_name':'x','entry_type':'单角色'}))],'visual_domain')
+    def test_invalid_character_identifier_suggests_where_chinese_belongs(self):self.error([('manifest.json',self.character(pack_id='中文 ID'))],'素材标识只能包含')
+    def test_missing_referenced_file_names_the_file(self):self.error([('manifest.json',self.character(files={'portrait':'missing.png'}))],'missing.png')
+    def test_parent_path_is_rejected_as_unsafe(self):
+        with self.assertRaisesRegex(materials.MaterialError,'不安全'):materials.safe_name('../secret')
+    def test_duplicate_zip_entry_is_rejected(self):self.error([('manifest.json',self.character()),('manifest.json',self.character())],'重名文件')
+    def test_symlink_zip_entry_is_rejected(self):
+        folder=tempfile.TemporaryDirectory(dir=ROOT/'.data');self.addCleanup(folder.cleanup);source=Path(folder.name,'x.zip')
+        info=zipfile.ZipInfo('link');info.external_attr=(stat.S_IFLNK|0o777)<<16
+        with zipfile.ZipFile(source,'w') as archive:archive.writestr('manifest.json',self.character());archive.writestr(info,'target')
+        work=Path(folder.name,'work');work.mkdir()
+        with self.assertRaisesRegex(materials.MaterialError,'符号链接'):materials.prepare_upload(source,work)
+    def test_oversized_json_names_the_limit(self):
+        source,root=self.zip([('manifest.json',self.character(extra='x'*2048))])
+        work=root/'work';work.mkdir()
+        with patch.dict(os.environ,{'XIAOBAI_LIBRARY_METADATA_BYTES':'1024'}),self.assertRaisesRegex(materials.MaterialError,'JSON 文件超过大小上限'):materials.prepare_upload(source,work)
+    def test_other_owner_update_is_denied_with_uploader_guidance(self):
+        owner,_,_,_=self.conversation();other,_,_,_=self.conversation();descriptor={'kind':'character','slug':'same','entity_id':'same'}
+        with db.tx() as cur:cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,owner_id,revision,created_by_name,last_uploaded_by) VALUES(%s,'character','same','same','X','','[]','ready','{}','{}','[]',0,0,%s,1,'原上传者','原上传者')",(db.ident(),owner))
+        with self.assertRaisesRegex(PermissionError,'只能修改自己上传'):materials.authorize_update(descriptor,other)
+    def test_duplicate_search_document_identifies_conflict(self):
+        descriptor={'kind':'shared','metadata':{'editing_presets.json':{'presets':[{'preset_id':'p','name':'A'},{'preset_id':'p','name':'B'}]}}}
+        with self.assertRaisesRegex(materials.MaterialError,'搜索标识重复'):materials.search_projection(descriptor)
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

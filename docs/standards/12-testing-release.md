@@ -13,10 +13,20 @@
 
 新协议先写不变量和故障测试，再补正常路径。测试不能只断言“返回 200”。
 
+## 真机 Case 集合与回归选择
+
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 118 条，区分原有 61 条和新增 57 条。每条必须有唯一 ID、suite、selector、影响标签和用户／权威／投影或外部状态／日志断言。
+- `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
+- 正常复杂链路、分布式竞争、SSE、素材版本、BOSS、容量、依赖异常、浏览器 UX 与错误素材提示必须同时覆盖；故障/压力 Case 不能替代正常业务 Case。
+- Case 失败后先修复并回归原失败 selector，再按 `impacts` 判断已通过 Case。受影响的 suite 必须回归，无共享代码、schema、配置、协议或用户界面的 suite 可以不跑，但报告必须写明判断依据。
+- 程序性错误必须清零。非程序性错误若表现为用户不知道哪里错、怎么改、是否已受理、是否可重试，视为发布阻断；错误提示至少包含发生了什么、定位和可执行指导。
+- 真机并不等于访问生产：隔离 MySQL、真实 Chromium、本机进程/TCP/信号、loopback HTTP/S3 和测试 Milvus 均属于真机；不得调用付费模型、生产 BOSS 或破坏托管集群。
+
 ## 最低验证要求
 
 - Python：受影响单测、`py_compile`，必要时完整 `unittest discover`。
 - JavaScript：`node --check` 和对应 `.cjs` 测试。
+- 真机集合：manifest 数量／唯一性门，受影响 Case 报告；发布前执行完整 118 条并保留脱敏汇总。
 - SQL：真实 MySQL 8，覆盖独立连接竞争、rollback、唯一键、索引/EXPLAIN；测试库名必须为受控 disposable 前缀。
 - 配置：`python -m shared.runtime_config --check`，生成文档与代码选项集合一致。
 - 前端：不可变发布目录、资源 200、CSP/Cache-Control、前后台恢复和预览。

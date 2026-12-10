@@ -56,14 +56,17 @@ with fresh():
   def __init__(self,c):self.c=c
   def __getattr__(self,n):return getattr(self.c,n)
   def execute(self,sql,args=None):
-   if sql.startswith('SELECT id,item_id,item_version,active_count') and not injected[0]:
+   if sql.startswith('SELECT id FROM material_version_usage WHERE id>') and not injected[0]:
     injected[0]=True
     with original() as other:materials.pin_current(other,cid,'turn',tid,item)
    return self.c.execute(sql,args)
  @contextmanager
  def wrapped():
   with original() as c:yield Proxy(c)
- with patch.object(db,'tx',wrapped):material_indexer.Indexer().reconcile_usage()
+ indexer=material_indexer.Indexer();assert indexer.acquire()
+ try:
+  with patch.object(db,'tx',wrapped):indexer.reconcile_usage()
+ finally:indexer.close()
  with original() as c:
   c.execute('SELECT active_count,retained_count FROM material_version_usage');usage=c.fetchone()
   c.execute('SELECT COUNT(*) n FROM material_task_refs WHERE active=1');actual=c.fetchone()['n']

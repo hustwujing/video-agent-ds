@@ -94,6 +94,33 @@ def audit():
             if usage['active_count']!=expected:issue('admission_count_mismatch',category=key[0],owner_id=key[1],stored=usage['active_count'],expected=expected)
         for key,count in admission_counts.items():
             if count:issue('admission_count_missing',category=key[0],owner_id=key[1],expected=count)
+        cur.execute("SELECT COUNT(*) n FROM conversation_activity_state a WHERE a.is_deleted=0 AND "
+                    "(a.queued_turns<>(SELECT COUNT(*) FROM turns t WHERE t.conversation_id=a.conversation_id AND t.is_deleted=0 AND t.status='queued') OR "
+                    "a.running_turns<>(SELECT COUNT(*) FROM turns t WHERE t.conversation_id=a.conversation_id AND t.is_deleted=0 AND t.status='running') OR "
+                    "a.queued_media<>(SELECT COUNT(*) FROM media_jobs m WHERE m.conversation_id=a.conversation_id AND m.is_deleted=0 AND m.status='queued') OR "
+                    "a.running_media<>(SELECT COUNT(*) FROM media_jobs m WHERE m.conversation_id=a.conversation_id AND m.is_deleted=0 AND m.status='running'))")
+        mismatch=cur.fetchone()['n']
+        if mismatch:issue('conversation_activity_mismatch',rows=mismatch)
+        cur.execute("SELECT COUNT(*) n FROM media_jobs m WHERE m.is_deleted=0 AND m.status IN ('queued','running') AND NOT EXISTS "
+                    "(SELECT 1 FROM media_job_queue q WHERE q.job_id=m.id AND q.is_deleted=0)")
+        mismatch=cur.fetchone()['n']
+        if mismatch:issue('media_job_queue_missing',rows=mismatch)
+        cur.execute("SELECT COUNT(*) n FROM media_job_queue q WHERE q.is_deleted=0 AND NOT EXISTS "
+                    "(SELECT 1 FROM media_jobs m WHERE m.id=q.job_id AND m.is_deleted=0 AND m.status IN ('queued','running'))")
+        mismatch=cur.fetchone()['n']
+        if mismatch:issue('media_job_queue_orphan',rows=mismatch)
+        cur.execute("SELECT COUNT(*) n FROM media_owner_usage u WHERE u.is_deleted=0 AND u.running_count<>(SELECT COUNT(*) FROM media_jobs m "
+                    "WHERE m.owner_id=u.owner_id AND m.is_deleted=0 AND m.status='running')")
+        mismatch=cur.fetchone()['n']
+        if mismatch:issue('media_owner_usage_mismatch',rows=mismatch)
+        cur.execute("SELECT (SELECT COALESCE(SUM(JSON_LENGTH(workspace)),0) FROM conversations WHERE is_deleted=0) authority,"
+                    "(SELECT COUNT(*) FROM conversation_workspace_files WHERE is_deleted=0) projection")
+        workspace=cur.fetchone()
+        if workspace['authority']!=workspace['projection']:issue('workspace_projection_count_mismatch',**workspace)
+        cur.execute("SELECT (SELECT COUNT(*)*3 FROM sse_connections WHERE is_deleted=0) authority,"
+                    "(SELECT COALESCE(SUM(active_count),0) FROM sse_quota_usage WHERE is_deleted=0) projection")
+        sse=cur.fetchone()
+        if sse['authority']!=sse['projection']:issue('sse_quota_count_mismatch',**sse)
         for authority in pages(cur,'conversations','id,owner_id,lease,lease_until,director_turn_id','is_deleted=0 AND lease IS NOT NULL'):
             if authority['id'] not in heads:
                 live=authority['lease_until'] is not None and authority['lease_until']>now

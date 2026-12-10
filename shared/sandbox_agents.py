@@ -5,6 +5,7 @@ import os
 from . import db, media, sandbox_issues, telemetry as obs
 from .errors import Failure, OperationError
 from .task_activity import snapshot as activity_snapshot
+from .runtime_config import value
 
 LABELS = {"deepseek": "DeepSeek", "claude": "Claude Code", "codex": "Codex"}
 STAGES = {"agent_reading", "agent_writing", "agent_running", "agent_checking", "agent_applying_update"}
@@ -39,12 +40,20 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
         media.artifact_names(artifacts)
         payload["expected_artifacts"] = artifacts
     base = db.decode(job['payload']) or {}
+    cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s AND is_deleted=0", (job_id, turn))
+    previous = cur.fetchone()
+    limit=value('SANDBOX_MAX_UPDATES')
+    cur.execute('SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE',(job_id,));revision_state=cur.fetchone()
+    if not revision_state or (revision_state['revision']>=limit and not previous):
+        raise OperationError(Failure('sandbox_update_limit','当前后台任务已追加较多修改','input_validation','请等待当前任务结束后新建任务'))
     if base.get('protocol_version', 1) >= 2:
         from .task_contract import normalize_request, input_refs
         from .task_inputs import resolve
         selected_refs = input_refs(base)
-        cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision', (job_id,))
-        for row in cur.fetchall():
+        cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision LIMIT %s', (job_id,limit+1))
+        previous_rows=cur.fetchall()
+        if len(previous_rows)>limit:raise RuntimeError('Sandbox update history exceeds configured bound')
+        for row in previous_rows:
             previous_update = db.decode(row['payload'])
             selected_refs.extend(input_refs(previous_update))
             base.update(previous_update)
@@ -57,8 +66,6 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
         # Updates add inputs; older selected inputs remain available in the same sandbox.
         payload['input_mode'] = 'selected' if input_refs(effective) else 'none'
     payload = db.encode(payload)
-    cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s AND is_deleted=0", (job_id, turn))
-    previous = cur.fetchone()
     if previous:
         if db.decode(previous["payload"]) != db.decode(payload):
             raise ValueError("本轮已更新过这个任务")

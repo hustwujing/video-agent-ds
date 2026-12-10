@@ -135,9 +135,12 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
         cur.execute('UPDATE conversations SET next_seq=next_seq+1,latest_media_seq=%s WHERE id=%s AND is_deleted=0',(seq,conversation))
     else:
         cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s AND is_deleted=0", (conversation,))
+    ref_type=ref_id=None
+    if kind.startswith('job.') and isinstance(payload.get('job_id'),str):ref_type,ref_id='job',payload['job_id']
+    elif kind.startswith('approval.') and isinstance(payload.get('id'),str):ref_type,ref_id='approval',payload['id']
     cur.execute(
-        "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES (%s,%s,%s,%s,%s)",
-        (conversation, seq, turn_id, kind, encode(payload)),
+        "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        (conversation, seq, turn_id, kind, ref_type, ref_id, encode(payload)),
     )
     return seq
 
@@ -160,22 +163,25 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
     if external:
         admission.check(cur, "dialogue", owner_id)
     turn_id = ident()
+    from . import workflow
+    parent=workflow.origin(cur,conversation_id,source,payload)
+    context=workflow.link(cur,conversation_id,parent) if parent else {'root_turn_id':turn_id,'root_queued_at':None}
     changed = cur.execute(
-        "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id) VALUES (%s,%s,%s,%s,%s,%s,%s) "
+        "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id,origin_turn_id,root_turn_id,root_queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
         "ON DUPLICATE KEY UPDATE id=id",
-        (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
+        (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident(),parent,context['root_turn_id'],context.get('root_queued_at')),
     )
     cur.execute("SELECT id,source,payload,sequence_id,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",(conversation_id,dedupe_key))
     turn=cur.fetchone()
     if (turn['source'],decode(turn['payload']))!=(source,payload):raise ValueError('Input idempotency key already used')
     if changed:
         from .materials import inherit
-        from . import workflow
         if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id,conversation_id)
         if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id,conversation_id)
         queued_at=int(turn['queued_at']) if turn.get('queued_at') is not None else int(time.time()*1000)
-        parent=workflow.origin(cur,conversation_id,source,payload)
-        context=workflow.link(cur,conversation_id,parent) if parent else {'root_turn_id':turn_id,'root_queued_at':queued_at}
+        if context.get('root_queued_at') is None:
+            context['root_queued_at']=queued_at
+            cur.execute('UPDATE turns SET root_queued_at=%s WHERE id=%s AND is_deleted=0',(queued_at,turn_id))
         queued={'source':source,**payload,'queued_at':queued_at,**context}
         if parent:queued['origin_turn_id']=parent
         client_message_id=None

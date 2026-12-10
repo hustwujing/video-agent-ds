@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from api.main import app
 from api.auth import owner
-from shared import db
+from shared import db,workspace_projection
 from shared.api_gate import Gate
 
 
@@ -27,6 +27,7 @@ def main():
             workspace={f'runs/run{i:03d}/run_state.json':{'size':i,'sha256':str(i)} for i in range(67)}
             workspace.update({f'文件夹/素材{i:03d}.txt':{'size':i,'sha256':str(i)} for i in range(67)})
             cur.execute('UPDATE conversations SET workspace=%s,next_seq=452 WHERE id=%s',(db.encode(workspace),cid))
+            workspace_projection.replace(cur,cid,workspace)
             cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','completed',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
             events=[(cid,1,tid,'turn.queued',db.encode({'source':'user','text':'长会话的原问题'}))]
             events.extend((cid,seq,tid,'turn.progress',db.encode({'stage':'working','message':'进度'+str(seq)})) for seq in range(2,451))
@@ -50,21 +51,22 @@ def main():
             app.dependency_overrides[owner]=lambda:uid
             try:
                 catalog_rows=[{'entity_type':'character','id':'char-'+str(i),'title':'角色'+str(i)} for i in range(8)]
-                preset_rows=[{'preset_id':'preset-'+str(i),'name':'预设'+str(i),'recommended_for':[]} for i in range(8)]
+                preset_rows=[{'preset_id':'preset-'+str(i),'name':'预设'+str(i),'recommended_for':[],'_material_document_id':i+1} for i in range(8)]
                 with patch.dict('os.environ',{'XIAOBAI_LIBRARY_SYNC_ENABLED':'0'}),patch('shared.db.tx',borrowed),patch('api.main.request_gate',gate), \
                      patch('shared.catalog_gate.gate.acquire',side_effect=catalog_admitted), \
                      patch('shared.catalog_service.search',side_effect=lambda query,entity_types,filters,top_k,offset:{'results':catalog_rows[offset:offset+top_k],'total':len(catalog_rows)}), \
-                     patch('shared.catalog_service.presets',side_effect=lambda category=None,offset=0,limit=None:preset_rows[offset:offset+(limit or len(preset_rows))]),TestClient(app) as client:
+                     patch('shared.catalog_service.presets',side_effect=lambda category=None,after_id=0,limit=None:[dict(row) for row in preset_rows if row['_material_document_id']>after_id][:(limit or len(preset_rows))]),TestClient(app) as client:
                     def get(path):
                         response=client.get('/api/'+path);assert response.status_code==200,(path,response.status_code,response.text[:500]);return response.json()
-                    def collect(path,key='items'):
-                        items=[];page=1
+                    def collect(path,key='items',cursor_path=None):
+                        items=[];cursor='';pages=0
                         while True:
-                            result=get(path+('&' if '?' in path else '?')+f'page={page}&page_size=17')
+                            suffix=('&' if '?' in path else '?')+'page_size=17'+(('&'+(cursor_path or 'cursor')+'='+cursor) if cursor else '')
+                            result=get(path+suffix)
                             assert len(result[key])<=17
-                            items.extend(result[key]);info=result.get('pagination',result)
+                            items.extend(result[key]);info=result.get('pagination',result);cursor=info.get('next_cursor')
                             if not info['has_more']:break
-                            page+=1;assert page<100
+                            pages+=1;assert cursor and pages<100
                         return items
                     conversations=collect('conversations?paged=1')
                     assert [row['id'] for row in conversations]==sorted(conversation_ids,reverse=True)
@@ -74,21 +76,28 @@ def main():
                     new=db.ident()
                     cur.execute('DELETE FROM conversations WHERE id=%s',(removed,))
                     cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'新插入',%s)",(new,uid,new))
-                    next_page=get('conversations?paged=1&page=2&page_size=17&cursor='+first['next_cursor'])
+                    next_page=get('conversations?paged=1&page_size=17&cursor='+first['next_cursor'])
                     assert [row['id'] for row in next_page['items']]==sorted(conversation_ids,reverse=True)[17:34],'cursor shifted after an insertion/deletion on a preceding page'
                     cur.execute('DELETE FROM conversations WHERE id=%s',(new,))
                     cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,created_at) VALUES(%s,%s,'分页测试',%s,'2026-01-01')",(removed,uid,removed))
                     checks.append('conversations with stable timestamp ties and direct old lookup')
                     runs=collect(f'conversations/{cid}/runs?paged=1');assert len(runs)==67 and len({row['run_id'] for row in runs})==67
-                    assets=[];files=[];page=1
+                    assets=[];files=[];asset_cursor=workspace_cursor='';assets_done=workspace_done=False;pages=0
                     while True:
-                        result=get(f'conversations/{cid}/files?paged=1&page={page}&page_size=17')
+                        query=f'conversations/{cid}/files?paged=1&page_size=17'
+                        if asset_cursor:query+='&asset_cursor='+asset_cursor
+                        if workspace_cursor:query+='&workspace_cursor='+workspace_cursor
+                        if assets_done:query+='&assets_done=1'
+                        if workspace_done:query+='&workspace_done=1'
+                        result=get(query)
                         assert len(result['assets'])<=17 and len(result['workspace'])<=17
                         assets.extend(result['assets']);files.extend(result['workspace'])
                         if not result['has_more']:break
-                        page+=1
+                        asset_cursor=result.get('next_asset_cursor') or '';workspace_cursor=result.get('next_workspace_cursor') or ''
+                        assets_done=result['assets_done'];workspace_done=result['workspace_done']
+                        pages+=1;assert pages<100
                     assert len(assets)==67 and len(files)==134
-                    checks.append('run IDs and JSON_TABLE workspace/files without full workspace transfer')
+                    checks.append('run IDs and workspace projection cursors without JSON expansion')
                     latest=get(f'conversations/{cid}/history?tail=1');assert len(latest['events'])==200 and latest['last_seq']==451
                     assert latest['context'][0]['seq']==1 and latest['context'][0]['payload']['_turn_status']=='completed'
                     seen={row['seq'] for row in latest['events']};before=latest['first_seq']
@@ -105,14 +114,14 @@ def main():
                     nodes=collect('library/sync-status',key='nodes');assert len([row for row in nodes if row['node'].startswith('pagination-'+uid)])==67
                     assert len(get('library/examples?page_size=2')['items'])<=2
                     checks.append('material file/history/upload/node/example pages')
-                    for path in ('conversations?paged=1&page=-1','conversations?paged=1&page_size=1001',f'conversations/{cid}/files?paged=1&page=0'):
+                    for path in ('conversations?paged=1&page_size=1001','conversations?paged=1&cursor=broken',f'conversations/{cid}/files?paged=1&workspace_cursor=broken'):
                         assert client.get('/api/'+path).status_code==422
                     for path in (f'conversations/{db.ident()}/files?paged=1',f'conversations/{db.ident()}/runs?paged=1'):
                         assert client.get('/api/'+path).status_code==404
                     # Catalog and preset subprocesses use local static files; no model calls.
-                    a=get('studio/catalog?page_size=2&page=1');b=get('studio/catalog?page_size=2&page=2')
+                    a=get('studio/catalog?page_size=2');b=get('studio/catalog?page_size=2&cursor='+a['next_cursor'])
                     assert len(a['results'])==2 and len(b['results'])==2 and a['results']!=b['results']
-                    a=get('studio/presets?paged=1&page_size=2&page=1');b=get('studio/presets?paged=1&page_size=2&page=2')
+                    a=get('studio/presets?paged=1&page_size=2');b=get('studio/presets?paged=1&page_size=2&cursor='+a['next_cursor'])
                     assert len(a['items'])==2 and len(b['items'])==2 and a['items']!=b['items']
                     checks.append('catalog/preset output bounded before subprocess transport; invalid and foreign pages rejected')
             finally:app.dependency_overrides.pop(owner,None)

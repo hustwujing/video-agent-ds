@@ -3,6 +3,10 @@ from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
 CONVERSATION_COPY_MAX_ASSETS|复制对话时允许的附件总数上限，默认 10000；在同一事务内按 200 条分页读取、批量写入，超过上限保留原会话并拒绝本次复制。
+CONVERSATION_WORKSPACE_MAX_FILES|单个对话权威 workspace 允许的文件条目上限，默认 10000；每次变更同步更新分页投影，超过时拒绝整次写入，禁止静默截断。
+CONVERSATION_MATERIAL_REF_LIMIT|单个对话或任务可固定的精确素材版本上限，默认 2000；复制、继承和接力均先检查，防止异常引用把事务与内存放大。
+CONVERSATION_DELETE_BATCH_SIZE|后台软删除一个对话时每个短事务处理的子记录数，默认 500；删除作业按主键游标续跑，不在 API 请求中锁住整段历史。
+APPROVAL_ACTIVE_LIMIT|单个对话当前方案最多保留的待确认或已确认卡片数，默认 64；达到上限时要求先修改方案使旧确认失效，避免一次方案提交无界遍历历史确认。
 VISION_STREAM_ENABLED|图片与视频识别是否请求流式返回，默认 1；根据实际推理／结果片段切换阶段。0 时仅显示识别处理中直到完整结果返回；不把等待响应称为系统排队，不采集或推断外部队列。
 VISION_MAX_OUTPUT_TOKENS|单次图片识别的输出额度，默认 2048 token；部分模型把推理消耗也算入该额度。达到上限且结果未完成会明确失败，不自动重复调用，也不把残缺答案当成功。
 VISION_MAX_RESPONSE_BYTES|单次 VLM 响应流累计字节上限，默认 2 MiB；包括协议元信息与推理片段，逐块计数，推理内容仅统计长度不保存。也约束非流式返回，避免异常上游无限占内存。
@@ -13,17 +17,20 @@ VIDEO_REVIEW_TIMEOUT_SECONDS|视频画面识别的单次请求总时限秒数，
 VIDEO_REVIEW_MAX_OUTPUT_TOKENS|视频检查结构化报告的输出额度，默认 8192 token；可能包含模型推理用量，与单图默认 2048 分开配置。响应仍受 VISION_MAX_RESPONSE_BYTES 的内存预算限制。
 CLI_MAX_OUTPUT_BYTES|可信任务 CLI 子进程 stdout 与 stderr 合计捕获上限，默认 16 MiB；日志边运行边转发，JSON 结果仍保留到完整解析。超限终止本次子进程并标明结果未完整读取，要求按原任务编号核对，避免盲目重复生成。
 LIBRARY_TOTAL_CACHE_MAX_BYTES|本机所有进程素材缓存总预算，默认 200 GiB；下载前通过共享锁和持久预留文件原子核算并发峰值，包含旧进程目录和 staging。活跃预留保守计费，进程退出后自动识别回收；不删除在用版本。
+LIBRARY_CACHE_GC_BATCH_SIZE|每轮本地 SQLite 缓存清理最多检查的 LRU 候选数，默认 100；未清到低水位时留待后续轮次，避免一次扫描全部缓存记录。
+LIBRARY_USAGE_REPAIR_BATCH_SIZE|每个 Indexer 周期最多修复的素材引用计数行数，默认 100；精确引用表仍是审计真相，超出部分顺延，避免长事务。
 BROWSER_BOOTSTRAP_RETRY_MS|页面首次初始化遇 429／503 或网络错误时的退避基准毫秒数，默认 30000；已有成功读取的公共配置会缓存，重试不重复获取。保留首页输入，后台或离线暂停，不重复注册界面事件。首次配置本身不可读时使用代码默认值。
 BROWSER_BOOTSTRAP_RETRY_MAX_MS|首次进入连续失败时的最大退避基准毫秒数，默认 120000，随后加 0–100% 随机抖动；实际等待不短于服务端 Retry-After。
 LIST_PAGE_SIZE|所有可浏览列表的默认单页条数，默认 24；显式提供 page_size 时可覆盖，但不超过 LIST_MAX_PAGE_SIZE。素材馆、会话、方案、目录、预设、文件及各类记录均有分页；文件页面对附件与工作区各应用一次此上限。消息事件仍用 EVENT_BATCH_SIZE。
 LIST_MAX_PAGE_SIZE|浏览列表允许请求的最大单页条数，默认 100；超限 422，不允许一次取全量。新前端读取 /api/limits 的分页配置；单条详情内的素材文件和更新记录也独立分页。
-LIST_MAX_PAGE|普通数字分页允许的最大页码，默认 1000000；防止无效超大 offset。会话前端优先使用服务端游标，事件历史用序号游标。深 offset 仍可能增加 SQL 开销，需要独立环境压测，不能靠此上限证明恒定查询成本。
 BROWSER_HISTORY_MAX_ITEMS|每个已加载会话保留的最近消息条目／事件游标窗口，默认 400；更早内容按需向服务器请求一页，单独显示，不倒退实时事件游标。辅助回执映射也按此规模回收，避免长时间打开持续积累。
 BROWSER_HISTORY_CATCHUP_PAGES|一次恢复前台最多连续补取的事件页数，默认 3；超过仍有积压则改为最近窗口并保留向前翻页入口，避免把整个长历史自动加载。
 BROWSER_RUN_CACHE_LIMIT|单会话浏览器方案详情缓存数，默认 4；旧缓存按请求／插入顺序释放，可重新读取。
 BROWSER_TAB_CACHE_LIMIT|浏览器同时保留完整消息及方案数据的会话数，默认 3（含当前会话）；其他会话仍保留元信息，重新打开后按最近窗口恢复。正在提交／等待提交的草稿暂不回收，另受等待消息上限约束。
 BROWSER_WAITING_MESSAGE_LIMIT|当前浏览器页面同时自动提交或等待空位的消息数，默认 3；超过保留草稿并提示稍后手动重试，不再创建新的自动重试循环。不同浏览器窗口分别计算，服务器账号额度仍跨实例统一。
 SSE_RESERVATION_GRACE_SECONDS|SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。
+SSE_QUOTA_SHARDS|SSE 集群总额投影的固定分片数，默认 8；按随机连接 token 哈希选择，仅降低全局计数锁竞争，不是服务实例编号，也不按分片分配业务余数。
+SSE_REAP_BATCH_SIZE|每次建连或维护事务最多回收的过期 SSE 预留数，默认 200；未处理的过期记录留待后续有界回收，正常断开仍立即释放。
 REDIS_CLUSTER_MODE|Redis 客户端路由方式：0（默认）连接独立 Redis 或提供单入口的托管代理；1 使用 RedisCluster 处理原生集群 MOVED 路由，需 TCP／TLS 地址和可达的节点地址，不能使用 Unix socket。应用脚本相关键使用同一 hash slot，不做跨 slot MULTI；Pub/Sub 仍为普通全局通知。修改后重启服务，不修改托管 Redis 的部署、内存或淘汰策略。
 LIBRARY_ITEM_JSON_BYTES|每个素材包中所有 JSON 文件的合计字节上限，默认 8 MiB；在批量解析前检查，防止很多小 JSON 累加。共享系统资源会作为一份元信息加载，其合计另受 LIBRARY_METADATA_BYTES 限制。
 CLUSTER_RESOURCE_CONNECTION_LIMIT|集群同时进行的资源响应上限，默认 16，按 API 进程数向下均分；文件、下载、运行方案读取从请求开始直到响应体完成／断线才释放，避免慢下载在返回响应头后继续无限积累。满时 503 加 Retry-After；不能占用取消专用额度。份额为 0 会关闭此类读取。
@@ -76,7 +83,7 @@ LIBRARY_ZIP_DIRECTORY_BYTES|ZIP 文件表字节上限，默认 8 MiB；在 zipfi
 STORAGE_REQUIRE_DATA_DISK|默认 1，启动时要求 XIAOBAI_DATA 与根文件系统设备不同；应用运行数据、临时文件和缓存均留在数据盘。0 仅供自知后果的本地开发；不会清理任何系统分区文件。
 STORAGE_MIN_FREE_BYTES|每次受控上传／素材镜像构建预计峰值之外保留的空闲字节数，默认 1 GiB；不够时明确返回容量不足或上报同步错误。它是预检查，不是跨项目文件系统配额，其他程序仍可能同时耗尽磁盘。
 LOG_MAX_BYTES|每个 systemd 服务单元 stdout／stderr 单个日志文件的轮转字节数，默认 4 MiB；服务输出写 XIAOBAI_DATA/logs，超长行按 64 KiB 分段，单次写入可能超过目标最多一段。Nginx 独立轮转也读取此设置，检查间隔见 INGRESS_LOG_ROTATE_SECONDS。
-LOG_BACKUP_COUNT|每单元 stdout／stderr 和项目 Nginx 错误日志的轮转副本数，默认 3；加当前文件通常约 16 MiB／单元。单元身份自动由 systemd 提供，不作为实例专属阈值。
+LOG_BACKUP_COUNT|每个服务角色共享 stdout／stderr 日志和项目 Nginx 错误日志的轮转副本数，默认 3；相同角色进程用文件锁协调，不读取 systemd 实例编号。
 CLUSTER_API_DB_CONNECTION_LIMIT|API 进程持有的 MySQL 连接集群预算，默认 16，向下均分；申请失败立即返回 database_busy／503，不在进程内继续排连接队列。覆盖 SSE、同步线程和普通 API 事务；不包含 Worker、CLI 子进程及运维脚本，不能当作全系统 151 连接的证明。
 CLUSTER_API_DB_CONTROL_RESERVED|API MySQL 总预算中只给取消及单任务状态查询的份额，默认 2；同样向下均分，普通查询和图片不能占用，必须保留至少 1 个普通 SQL 连接。
 LIBRARY_DEFAULT_ADMIN|素材库默认记录管理权限：1（默认）允许已登录用户查询全部上传记录；0 时只有名单用户可查询全部记录。无论此值及管理员名单如何，修改／删除均严格限定原上传者，不能越权；删除始终为软删除。
@@ -146,6 +153,7 @@ PROVIDER_REQUESTS_PER_MINUTE|集群滚动一分钟内允许的新生成提交数
 MEDIA_ADMISSION_SLOTS|旧版兼容参数；当前线程数由 CLUSTER_MEDIA_ADMISSION_SLOTS 计算，此值不再用于线程分配。
 MEDIA_POLL_SLOTS|旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。
+MEDIA_CLAIM_SCAN_LIMIT|一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。
 GENERATION_CONCURRENCY|单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。
 MEDIA_CLAIM_SECONDS|媒体 Worker 的 MySQL 兜底领取间隔秒数，默认 2；提交、取消和任务结束会通过 Redis Stream 立即唤醒所有同类实例。Redis 不可用或通知丢失时，任务仍在 MySQL，并在此间隔内被发现；远端任务到期复查最多额外等待这一间隔。
 DSH_CLAIM_SECONDS|导演 Worker 的 MySQL 兜底领取间隔秒数，默认 5；新轮次和前序轮次结束通过 Redis Stream 立即唤醒。Redis 不可用或通知丢失时，已入库轮次最多额外等待这一间隔。
@@ -178,6 +186,7 @@ SANDBOX_PREPARATION_SECONDS|沙箱从开始分配到完成依赖检查和运行�
 SANDBOX_PREPARATION_RETRIES|确认模型尚未启动时，准备超时后重新创建沙箱的最大次数。
 SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS|宿主 Worker 调用沙箱平台单个 SDK 请求的超时秒数；准备阶段仍受独立墙钟上限保护。
 SANDBOX_MAX_INPUT_FILES|一个沙箱任务显式选择的去重素材文件数量上限，独立于每条消息的附件数量限制。
+SANDBOX_MAX_UPDATES|单个沙箱任务允许追加的用户修改轮次数，默认 1000；达到上限后明确要求结束当前任务并新建任务，防止恢复时无界读取历史更新。
 SANDBOX_MAX_INPUT_BYTES|一个沙箱任务选中的输入素材总字节数上限。
 SANDBOX_CODE_TIMEOUT_SECONDS|沙箱内一次脚本或命令执行的超时秒数。
 SANDBOX_DSH_TIMEOUT_SECONDS|沙箱内一次 DeepSeek 请求的超时秒数；与宿主机导演超时不同。

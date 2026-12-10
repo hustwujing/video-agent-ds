@@ -3,7 +3,6 @@ Description=UpDream Xiaobai local S3 storage
 After=network.target
 
 [Service]
-Environment=XIAOBAI_SERVICE_UNIT=%N
 StandardOutput=null
 StandardError=null
 KillMode=mixed

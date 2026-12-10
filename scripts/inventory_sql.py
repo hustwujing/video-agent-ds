@@ -12,7 +12,7 @@ def inventory(root):
     paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],cwd=root,text=True).splitlines()
     for name in sorted(set(paths)):
         path=root/name
-        if name.startswith(('tests/','deploy/db-audit/')) or path.suffix not in {'.py','.sql'}:continue
+        if not path.is_file() or name.startswith(('tests/','deploy/db-audit/')) or path.suffix not in {'.py','.sql'}:continue
         source=path.read_text();digest=hashlib.sha256(source.encode()).hexdigest()
         if path.suffix=='.sql':
             offset=0

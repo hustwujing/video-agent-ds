@@ -46,28 +46,19 @@ def assert_running(cur, cid, tid, lease, *, with_source=False):
 
 
 def root_turn_id(cur, cid, turn_id):
-    seen = set()
-    while turn_id and turn_id not in seen:
-        seen.add(turn_id)
-        cur.execute("SELECT source,payload FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0", (turn_id, cid))
-        row = cur.fetchone()
-        if not row or row["source"] != "media":
-            return turn_id
-        parent = (decode(row["payload"]) or {}).get("origin_turn_id")
-        if not parent:
-            return turn_id
-        turn_id = parent
-    return turn_id
+    cur.execute('SELECT COALESCE(root_turn_id,id) AS root_turn_id FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(turn_id,cid))
+    row=cur.fetchone();return row['root_turn_id'] if row else turn_id
 
 
 def retire_script_receipts(cur, cid, root):
-    cur.execute("SELECT id,payload FROM turns WHERE conversation_id=%s AND source='media' AND status='queued' AND is_deleted=0",
-                (cid,))
-    for row in cur.fetchall():
+    limit=value('QUEUE_GENERATION_LIMIT')+value('QUEUE_EDITING_LIMIT')
+    cur.execute("SELECT id,payload FROM turns WHERE conversation_id=%s AND root_turn_id=%s AND source='media' AND status='queued' AND is_deleted=0 "
+                "ORDER BY sequence_id LIMIT %s",(cid,root,limit+1))
+    rows=cur.fetchall()
+    if len(rows)>limit:raise RuntimeError('Media continuation projection exceeds admitted queue bounds')
+    for row in rows:
         payload = decode(row["payload"]) or {}
         if payload.get("kind") != "edit_script" or payload.get("continue_after"):
-            continue
-        if root_turn_id(cur, cid, payload.get("origin_turn_id")) != root:
             continue
         cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND status='queued' AND is_deleted=0", (row["id"],))
         if cur.rowcount:
@@ -105,7 +96,7 @@ def claim():
         cur.execute('SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()
         if not row:return None
         cur.execute("SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE", (row["owner_id"],))
-        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
+        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_owner_lease) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
         owner_busy = cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY')
         cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') "

@@ -39,7 +39,7 @@ def window(cid,uid,*,after=0,before=0,tail=False):
     if after<0 or before<0 or (before and after):raise HTTPException(422,'消息分页游标无效')
     size=value('EVENT_BATCH_SIZE');context=[];state=None
     with db.tx() as cur:
-        cur.execute('SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE',(cid,uid));conversation=cur.fetchone()
+        cur.execute('SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0',(cid,uid));conversation=cur.fetchone()
         if not conversation:raise HTTPException(404,'对话不存在')
         cursor=conversation['next_seq']-1
         condition='e.conversation_id=%s AND e.is_deleted=0 AND e.seq<=%s';args=[cid,cursor]
@@ -62,15 +62,16 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('job.started','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
                 if values:
                     marks=','.join(['%s']*len(values))
-                    cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind=%s AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.{field}')) IN ({marks}) ORDER BY e.seq DESC LIMIT %s",(cid,kind,*values,cap))
+                    ref_type='job' if field=='job_id' else 'approval'
+                    cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.ref_type=%s AND e.ref_id IN ({marks}) AND e.kind=%s AND e.is_deleted=0 ORDER BY e.seq DESC LIMIT %s",(cid,ref_type,*values,kind,cap))
                     context.extend(cur.fetchall())
         if tail and jobs:
             for job in jobs:
-                cur.execute(SELECT+"WHERE e.conversation_id=%s AND e.kind='job.progress' AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.job_id'))=%s ORDER BY e.seq DESC LIMIT 1",(cid,job['id']))
+                cur.execute(SELECT+"WHERE e.conversation_id=%s AND e.ref_type='job' AND e.ref_id=%s AND e.kind='job.progress' AND e.is_deleted=0 ORDER BY e.seq DESC LIMIT 1",(cid,job['id']))
                 context.extend(cur.fetchall())
         if ids:
             marks=','.join(['%s']*len(ids))
-            cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind IN ('turn.queued','turn.started') AND e.turn_id IN ({marks}) ORDER BY e.seq LIMIT %s",(cid,*ids,2*(size+value('QUEUE_OWNER_LIMIT')+3)))
+            cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind IN ('turn.queued','turn.started') AND e.turn_id IN ({marks}) AND e.is_deleted=0 ORDER BY e.seq LIMIT %s",(cid,*ids,2*(size+value('QUEUE_OWNER_LIMIT')+3)))
             context.extend(cur.fetchall())
         hydrate(cur,cid,rows+context)
     first=rows[0]['seq'] if rows else before or cursor+1

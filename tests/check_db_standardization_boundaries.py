@@ -61,11 +61,16 @@ with fresh():
 with fresh():
  indexer=material_indexer.Indexer();indexer.acquire();alias=['initial']
  base={'current_revision':1,'search_checksum':'0'*16,'search_document_count':0,'change_id':0}
+ class EmptyProjection:
+  def __len__(self):return 0
+  def batches(self,size):return iter(())
+  def sample(self,size):return []
+  def close(self):pass
  def late_switch(name):
   with db.tx() as c:
    c.execute("UPDATE material_search_index_state SET lease_token='new-owner',lease_until=NOW(6)+INTERVAL 60 SECOND,active_collection='new-leader',state='ready' WHERE scope_key='global'")
   alias[0]=name
- with patch.object(indexer,'snapshot',return_value=(base,[])),patch.object(indexer,'target',return_value=base),patch.object(indexer,'report'), \
+ with patch.object(indexer,'snapshot',return_value=(base,EmptyProjection())),patch.object(indexer,'target',return_value=base),patch.object(indexer,'report'), \
       patch.object(material_search,'has_collection',return_value=False),patch.object(material_search,'create_collection'), \
       patch.object(material_search,'flush'),patch.object(material_search,'collection_count',return_value=0), \
       patch.object(material_search,'collection_checksum',return_value=(0,'0'*16)),patch.object(material_search,'switch_alias',side_effect=late_switch):

@@ -11,7 +11,7 @@
 - 所有列表索引最终以稳定唯一列（通常 `id`）收尾，避免同时间戳漏项或重复。
 - 业务唯一键不依赖软删除的 NULL 巧合；明确设计“删除后是否允许复用同一业务键”。
 
-`shared/schema.sql` 与 `shared/material_schema.sql` 的全部应用表均执行此规范：`turns.sequence_id` 作为既有无业务意义自增聚簇键，其余旧核心表使用 `pk_id`，原业务键保留唯一索引。`scripts/migrate_remaining_risks.py` 只在停写维护屏障内直接迁移，并按旧业务键顺序核对原列摘要；禁止在线随手改主键。
+`shared/schema.sql` 与 `shared/material_schema.sql` 的全部应用表均执行此规范：`turns.sequence_id` 作为既有无业务意义自增聚簇键，其余旧核心表使用 `pk_id` 或 `id`，原业务键保留唯一索引。`scripts/migrate_final_protocol.py` 只在停写维护屏障内对新数据库副本直接迁移，并按旧主键顺序核对原列摘要；禁止在线随手改表。
 
 ## 删除规范
 
@@ -27,7 +27,7 @@
 - 运行路径禁止跨业务表 JOIN。先按索引从一张表取有界 ID，再批量读取并在应用内组装。
 - 禁止 N+1/循环查库。使用有上限的 `IN` 批次或 `executemany`，批大小必须配置或在代码中有明确常量和最坏说明。
 - 禁止无界 `SELECT *`、无界 COUNT/SUM/MAX 和为了分页先加载全量。准入、首页和状态类热点使用事务投影或预计算游标。
-- 当前仅允许两处对主键定位的一行 `conversations.workspace` 做 `JSON_TABLE` 分页；不得扩展为跨行/跨表 JSON 扫描。
+- `conversation_workspace_files` 是权威 workspace JSON 的分页投影；写事务必须同时更新两者。运行路径禁止用 `JSON_TABLE` 或 JSON path 扫描代替可索引明细。
 - 新高基数列表使用 keyset cursor。兼容页码/offset 只能用于有硬页数、页大小和数据规模上限的路径。
 - `LIMIT size+1` 生成 `has_more`；没有业务必要时不计算精确 total。
 
@@ -77,7 +77,7 @@
 - 迁移脚本必须验证源/目标行数、摘要、唯一性、引用、索引和触发器；失败保留备份及归档，不自动删源表。
 - 恢复演练只能写入空测试库，校验每表行数和备份 SHA-256。
 - 同时核对迁移前后原业务字段摘要；对明确允许变化的租约／派生控制字段列出例外，不能把所有差异一概忽略。导出只跳过真正的 STORED/VIRTUAL GENERATED 列，必须保留默认生成的创建／修改时间。
-- 完整备份、索引及触发器安装入口见 `scripts/migrate_remaining_risks.py`。导演投影可从部分状态及墓碑原子重建；已有 V2 数据必须校验，不能仅凭非空就宣布迁移完成。
+- 完整备份、索引、12 个触发器及最终投影安装入口见 `scripts/migrate_final_protocol.py`。导演、媒体、活动、workspace 与 SSE 投影必须从权威表核对；已有数据不能仅凭非空就宣布迁移完成。
 - 大表 DDL 必须评估锁、磁盘翻倍、复制延迟和回退；正式环境需要数据库 owner/DBA 决策。
 
 ## SQLite

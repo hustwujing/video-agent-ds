@@ -5,7 +5,7 @@ from . import db
 
 def approval_context(cur,cid,aid):
     cur.execute("SELECT turn_id,JSON_EXTRACT(payload,'$.at') AS requested_at,UNIX_TIMESTAMP(NOW(6))*1000 AS decided_at "
-                "FROM conversation_events WHERE conversation_id=%s AND kind='approval.required' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.id'))=%s ORDER BY seq DESC LIMIT 1",(cid,aid))
+                "FROM conversation_events WHERE conversation_id=%s AND ref_type='approval' AND ref_id=%s AND kind='approval.required' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,aid))
     row=cur.fetchone()
     if not row:return {}
     requested=db.decode(row['requested_at']) if row.get('requested_at') is not None else None
@@ -16,29 +16,16 @@ def approval_context(cur,cid,aid):
 def origin(cur,cid,source,payload):
     if source=='media':return payload.get('origin_turn_id')
     if source=='approval' and payload.get('id'):
-        cur.execute("SELECT turn_id FROM conversation_events WHERE conversation_id=%s AND kind='approval.required' AND is_deleted=0 "
-                    "AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.id'))=%s ORDER BY seq DESC LIMIT 1",(cid,payload['id']))
+        cur.execute("SELECT turn_id FROM conversation_events WHERE conversation_id=%s AND ref_type='approval' AND ref_id=%s "
+                    "AND kind='approval.required' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,payload['id']))
         row=cur.fetchone();return row['turn_id'] if row else None
     return None
 
 
 def link(cur,cid,tid):
-    initial=tid;seen=set()
-    while tid and tid not in seen:
-        seen.add(tid)
-        cur.execute("SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.root_turn_id')) AS root_turn_id,"
-                    "JSON_EXTRACT(payload,'$.root_queued_at') AS root_queued_at FROM conversation_events "
-                    "WHERE conversation_id=%s AND turn_id=%s AND kind='turn.queued' AND is_deleted=0 ORDER BY seq LIMIT 1",(cid,tid))
-        metadata=cur.fetchone()
-        if metadata and metadata.get('root_turn_id') not in (None,'null',''):
-            queued=db.decode(metadata['root_queued_at']) if metadata.get('root_queued_at') is not None else None
-            return {'root_turn_id':metadata['root_turn_id'],'root_queued_at':queued}
-        cur.execute('SELECT source,payload,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(tid,cid));row=cur.fetchone()
-        if not row:break
-        payload=db.decode(row['payload']);parent=origin(cur,cid,row['source'],payload if isinstance(payload,dict) else {})
-        if not parent:return {'root_turn_id':tid,'root_queued_at':int(row['queued_at']) if row.get('queued_at') is not None else None}
-        tid=parent
-    return {'root_turn_id':initial,'root_queued_at':None}
+    cur.execute('SELECT COALESCE(root_turn_id,id) AS root_turn_id,COALESCE(root_queued_at,UNIX_TIMESTAMP(created_at)*1000) AS root_queued_at '
+                'FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(tid,cid));row=cur.fetchone()
+    return {'root_turn_id':row['root_turn_id'] if row else tid,'root_queued_at':int(row['root_queued_at']) if row and row.get('root_queued_at') is not None else None}
 
 
 def stored(cur,cid,tid,row):

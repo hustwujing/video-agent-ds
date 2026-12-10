@@ -31,4 +31,4 @@
 
 隔离 MySQL 配置为 2 CPU、768 MiB 容器内存、128 MiB buffer pool、151 连接。插入 100100 个活动对话后，投影迁移耗时 14.64 秒、迁移进程最大 RSS 148376 KiB；300 次领取 P50 5.27 ms、P95 6.16 ms、最大 22.74 ms。16 路并发争抢在集群额度 3 下准确领取 3 个，未出现同对话重叠或超领。
 
-上线迁移必须停 API 和全部 Worker，先执行 `scripts/migrate_director_projection.py`。脚本按 `turns.sequence_id` 稳定游标分页读取、应用内选每个对话队首，再批量读取 conversations 和 owner_dispatch，不在运行路径引入 JOIN。迁移数量不一致则回滚数据事务并阻止启动。
+上线迁移必须停 API 和全部 Worker。`scripts/migrate_final_protocol.py` 在新数据库中从权威 turns/conversations 重建导演投影并核对数量；不再保留独立导演迁移入口。迁移不一致时阻止切库，源数据库保持不变。

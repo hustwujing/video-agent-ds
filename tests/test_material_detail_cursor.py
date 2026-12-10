@@ -14,7 +14,8 @@ class MaterialDetailCursor(unittest.TestCase):
             rows=[]
             def execute(self,sql,args=None):
                 if 'FROM material_process_cache_status' in sql:self.rows=[cached]
-                elif 'FROM material_sync_status' in sql:self.rows=[{'node':'node','state':'ready','revision':1}]
+                elif 'COUNT(*) reported' in sql:self.rows=[{'reported':1,'ready':1,'errors':0}]
+                elif 'FROM material_sync_status' in sql:self.rows=[{'node':'node','service':'api','pid':1,'state':'ready','revision':1,'checked_at':datetime(2026,1,1),'error':None}]
                 elif 'FROM material_search_index_state' in sql:self.rows=[{'state':'ready'}]
                 elif 'COUNT(*)' in sql:self.rows=[{'n':2}]
                 else:raise AssertionError(sql)

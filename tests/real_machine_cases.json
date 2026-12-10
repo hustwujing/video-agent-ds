@@ -1,0 +1,2393 @@
+{
+  "schema_version": 1,
+  "existing_cases": 61,
+  "new_cases": 57,
+  "total_cases": 118,
+  "cases": [
+    {
+      "id": "RM-QUEUE-001",
+      "title": "advancing head does not reset queued deadline",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_advancing_head_does_not_reset_queued_deadline",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-002",
+      "title": "claim does not wait while message holds conversation lock",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_claim_does_not_wait_while_message_holds_conversation_lock",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-003",
+      "title": "concurrent claims respect global and owner limits",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_concurrent_claims_respect_global_and_owner_limits",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-004",
+      "title": "expired running lease recovers followup",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_expired_running_lease_recovers_followup",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-005",
+      "title": "expiry bypasses full running quota",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_expiry_bypasses_full_running_quota",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-006",
+      "title": "fairness uses owner then conversation projection",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_fairness_uses_owner_then_conversation_projection",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-007",
+      "title": "heartbeat renews scheduler and authority together",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_heartbeat_renews_scheduler_and_authority_together",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-008",
+      "title": "idle conversation can reactivate soft deleted projection",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_idle_conversation_can_reactivate_soft_deleted_projection",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-009",
+      "title": "same owner can use two slots and release preserves eligibility",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_same_owner_can_use_two_slots_and_release_preserves_eligibility",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-010",
+      "title": "serial order and checkpoint",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_serial_order_and_checkpoint",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-011",
+      "title": "stale projection token rolls back authority renewal",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_stale_projection_token_rolls_back_authority_renewal",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-012",
+      "title": "candidate order matches previous for every role and phase",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_candidate_order_matches_previous_for_every_role_and_phase",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-013",
+      "title": "counts equal joined query and use covering index",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_counts_equal_joined_query_and_use_covering_index",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-014",
+      "title": "generation submit uses conversation owner",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_generation_submit_uses_conversation_owner",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-015",
+      "title": "heartbeat renews authority and scheduler together",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_heartbeat_renews_authority_and_scheduler_together",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-016",
+      "title": "independent connections preserve owner and sandbox limits",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_independent_connections_preserve_owner_and_sandbox_limits",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-017",
+      "title": "media admission uses task owner without join",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_media_admission_uses_task_owner_without_join",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-018",
+      "title": "remote running without worker lease still uses owner slot",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_remote_running_without_worker_lease_still_uses_owner_slot",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-019",
+      "title": "resume running and skip locked",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_resume_running_and_skip_locked",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-020",
+      "title": "sandbox cleanup and expiry rules preserved",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_sandbox_cleanup_and_expiry_rules_preserved",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-021",
+      "title": "submit derives owner and deduplicates",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_submit_derives_owner_and_deduplicates",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-022",
+      "title": "all sources derive owner and replay is idempotent",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_all_sources_derive_owner_and_replay_is_idempotent",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-023",
+      "title": "expired queue rejects but old running does not",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_expired_queue_rejects_but_old_running_does_not",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-024",
+      "title": "internal callbacks do not consume external queue",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_internal_callbacks_do_not_consume_external_queue",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-025",
+      "title": "multi api competition keeps global and owner bounds",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_multi_api_competition_keeps_global_and_owner_bounds",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-QUEUE-026",
+      "title": "projection counts match authority and age uses index",
+      "origin": "existing",
+      "source": "director/media/admission real MySQL",
+      "selector": "test_projection_counts_match_authority_and_age_uses_index",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-001",
+      "title": "backup restore preserves final schema rows and triggers",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_backup_restore_preserves_final_schema_rows_and_triggers",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-002",
+      "title": "conversation deletion is bounded and resumable",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_conversation_deletion_is_bounded_and_resumable",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-003",
+      "title": "every application table has surrogate primary and audit fields",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_every_application_table_has_surrogate_primary_and_audit_fields",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-004",
+      "title": "final migration preserves deployed rows and rebuilds projections",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_final_migration_preserves_deployed_rows_and_rebuilds_projections",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-005",
+      "title": "sse shards are internal and cross limiter quota is global",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_sse_shards_are_internal_and_cross_limiter_quota_is_global",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-006",
+      "title": "usage reconciliation keeps a persistent bounded cursor",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_usage_reconciliation_keeps_a_persistent_bounded_cursor",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FINAL-007",
+      "title": "workspace projection replacement is atomic and bounded",
+      "origin": "existing",
+      "source": "final schema and bounded maintenance real MySQL",
+      "selector": "test_workspace_projection_replacement_is_atomic_and_bounded",
+      "suite_command": "tests/check_remaining_db_risks.py",
+      "impacts": [
+        "mysql",
+        "schema",
+        "sse",
+        "materials",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-HANDOFF-001",
+      "title": "conflicting task id is rejected without overwriting original",
+      "origin": "existing",
+      "source": "cross-worker handoff real MySQL",
+      "selector": "test_conflicting_task_id_is_rejected_without_overwriting_original",
+      "suite_command": "tests/check_distributed_handoffs.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "materials",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-HANDOFF-002",
+      "title": "late acceptance cannot downgrade completed or overwrite final billing",
+      "origin": "existing",
+      "source": "cross-worker handoff real MySQL",
+      "selector": "test_late_acceptance_cannot_downgrade_completed_or_overwrite_final_billing",
+      "suite_command": "tests/check_distributed_handoffs.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "materials",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-HANDOFF-003",
+      "title": "late acceptance records original task after lease takeover",
+      "origin": "existing",
+      "source": "cross-worker handoff real MySQL",
+      "selector": "test_late_acceptance_records_original_task_after_lease_takeover",
+      "suite_command": "tests/check_distributed_handoffs.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "materials",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-HANDOFF-004",
+      "title": "same slug library borrow uses type and exact conversation version",
+      "origin": "existing",
+      "source": "cross-worker handoff real MySQL",
+      "selector": "test_same_slug_library_borrow_uses_type_and_exact_conversation_version",
+      "suite_command": "tests/check_distributed_handoffs.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "materials",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-HANDOFF-005",
+      "title": "stale terminal result still requires current lease",
+      "origin": "existing",
+      "source": "cross-worker handoff real MySQL",
+      "selector": "test_stale_terminal_result_still_requires_current_lease",
+      "suite_command": "tests/check_distributed_handoffs.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "materials",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-001",
+      "title": "database partition and late old worker finish",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_database_partition_and_late_old_worker_finish",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-002",
+      "title": "deleted origin node restores material via http store",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_deleted_origin_node_restores_material_via_http_store",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-003",
+      "title": "http acceptance arrives after real lease takeover",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_http_acceptance_arrives_after_real_lease_takeover",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-004",
+      "title": "kill after upstream acceptance does not submit again",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_kill_after_upstream_acceptance_does_not_submit_again",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-005",
+      "title": "kill during transaction rolls back task and counter",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_kill_during_transaction_rolls_back_task_and_counter",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-006",
+      "title": "killed maintenance owner releases database barrier",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_killed_maintenance_owner_releases_database_barrier",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-007",
+      "title": "killed worker recovers without replaying unknown turn",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_killed_worker_recovers_without_replaying_unknown_turn",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-008",
+      "title": "lost redis notification still discovers sql task",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_lost_redis_notification_still_discovers_sql_task",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-009",
+      "title": "offline maintenance blocks node with independent data root",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_offline_maintenance_blocks_node_with_independent_data_root",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-010",
+      "title": "offline maintenance refuses existing remote reader",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_offline_maintenance_refuses_existing_remote_reader",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-011",
+      "title": "partitioned maintenance cannot resume writes after losing authority",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_partitioned_maintenance_cannot_resume_writes_after_losing_authority",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-012",
+      "title": "paused maintenance cannot revive an expired lease",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_paused_maintenance_cannot_revive_an_expired_lease",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-013",
+      "title": "provider ledger operates through real landlock boundary",
+      "origin": "existing",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
+      "selector": "test_provider_ledger_operates_through_real_landlock_boundary",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "redis",
+        "storage",
+        "maintenance"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-001",
+      "title": "check pagination client.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_pagination_client.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-002",
+      "title": "check material ui info.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_material_ui_info.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-003",
+      "title": "check media refresh.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_media_refresh.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-004",
+      "title": "check waiting client.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_waiting_client.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-005",
+      "title": "check live client.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_live_client.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-006",
+      "title": "check bootstrap wait.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_bootstrap_wait.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-007",
+      "title": "check overload client.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_overload_client.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-008",
+      "title": "check frontend unavailable.cjs",
+      "origin": "existing",
+      "source": "real Chromium product flows",
+      "selector": "check_frontend_unavailable.cjs",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAGE-001",
+      "title": "all cursor sql collections",
+      "origin": "existing",
+      "source": "real MySQL cursor API traversal",
+      "selector": "all_cursor_sql_collections",
+      "suite_command": "tests/run_pagination_check.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "pagination",
+        "browser"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-100K-001",
+      "title": "five authority and projection sets",
+      "origin": "existing",
+      "source": "100k disposable MySQL capacity",
+      "selector": "five_authority_and_projection_sets",
+      "suite_command": "tests/benchmark_db_standardization.py",
+      "impacts": [
+        "mysql",
+        "capacity",
+        "director_scheduler",
+        "media_scheduler",
+        "sse",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MEDIA-RECOVERY-001",
+      "title": "expired first lease becomes continuation work",
+      "origin": "new",
+      "source": "first media lease continuation recovery",
+      "selector": "test_expired_first_lease_becomes_continuation_work",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "media_scheduler",
+        "lease",
+        "provider"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-001",
+      "title": "approval dedupe conflict is rejected by business key",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_approval_dedupe_conflict_is_rejected_by_business_key",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-002",
+      "title": "background job and new user message remain independent",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_background_job_and_new_user_message_remain_independent",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-003",
+      "title": "conversation copy keeps workspace assets and exact material refs",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_conversation_copy_keeps_workspace_assets_and_exact_material_refs",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-004",
+      "title": "idempotent message replay keeps one turn and event",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_idempotent_message_replay_keeps_one_turn_and_event",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-005",
+      "title": "long event window reads tail without loading full history",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_long_event_window_reads_tail_without_loading_full_history",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-006",
+      "title": "root chain survives user media and approval turns",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_root_chain_survives_user_media_and_approval_turns",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-007",
+      "title": "terminal job event carries structured reference",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_terminal_job_event_carries_structured_reference",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-NORMAL-008",
+      "title": "workspace authority and projection switch atomically",
+      "origin": "new",
+      "source": "NormalComplexCases",
+      "selector": "test_workspace_authority_and_projection_switch_atomically",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "normal_flow",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MULTI-001",
+      "title": "cancel and claim race has one authoritative outcome",
+      "origin": "new",
+      "source": "MultiInstanceCases",
+      "selector": "test_cancel_and_claim_race_has_one_authoritative_outcome",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "multiprocess",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MULTI-002",
+      "title": "cross category owner limit is global",
+      "origin": "new",
+      "source": "MultiInstanceCases",
+      "selector": "test_cross_category_owner_limit_is_global",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "multiprocess",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MULTI-003",
+      "title": "projection missing fails closed instead of recreating online",
+      "origin": "new",
+      "source": "MultiInstanceCases",
+      "selector": "test_projection_missing_fails_closed_instead_of_recreating_online",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "multiprocess",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MULTI-004",
+      "title": "two connections claim one media job once",
+      "origin": "new",
+      "source": "MultiInstanceCases",
+      "selector": "test_two_connections_claim_one_media_job_once",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "multiprocess",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-SSE-001",
+      "title": "close and reap race never underflows quota",
+      "origin": "new",
+      "source": "SSEExpansionCases",
+      "selector": "test_close_and_reap_race_never_underflows_quota",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "sse",
+        "mysql",
+        "api"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-SSE-002",
+      "title": "conversation quota applies across limiter objects",
+      "origin": "new",
+      "source": "SSEExpansionCases",
+      "selector": "test_conversation_quota_applies_across_limiter_objects",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "sse",
+        "mysql",
+        "api"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-SSE-003",
+      "title": "expired crash reservation is reaped before admission",
+      "origin": "new",
+      "source": "SSEExpansionCases",
+      "selector": "test_expired_crash_reservation_is_reaped_before_admission",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "sse",
+        "mysql",
+        "api"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-SSE-004",
+      "title": "namespaces have independent cluster quotas",
+      "origin": "new",
+      "source": "SSEExpansionCases",
+      "selector": "test_namespaces_have_independent_cluster_quotas",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "sse",
+        "mysql",
+        "api"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-001",
+      "title": "cache state corruption is quarantined and rebuilt",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_cache_state_corruption_is_quarantined_and_rebuilt",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-002",
+      "title": "media to turn reference handoff preserves usage",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_media_to_turn_reference_handoff_preserves_usage",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-003",
+      "title": "old conversation keeps x after y publish",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_old_conversation_keeps_x_after_y_publish",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-004",
+      "title": "revocation blocks exact version cache resolution",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_revocation_blocks_exact_version_cache_resolution",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-005",
+      "title": "soft delete keeps immutable bound version",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_soft_delete_keeps_immutable_bound_version",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-006",
+      "title": "two indexers and real milvus candidate publish",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_two_indexers_and_real_milvus_candidate_publish",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BOSS-001",
+      "title": "download digest mismatch is rejected",
+      "origin": "new",
+      "source": "BossMediaCases",
+      "selector": "test_download_digest_mismatch_is_rejected",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "storage",
+        "media_preview",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BOSS-002",
+      "title": "missing object does not create partial target",
+      "origin": "new",
+      "source": "BossMediaCases",
+      "selector": "test_missing_object_does_not_create_partial_target",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "storage",
+        "media_preview",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BOSS-003",
+      "title": "object round trip preserves bytes",
+      "origin": "new",
+      "source": "BossMediaCases",
+      "selector": "test_object_round_trip_preserves_bytes",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "storage",
+        "media_preview",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BOSS-004",
+      "title": "preview and original namespaces remain distinct",
+      "origin": "new",
+      "source": "BossMediaCases",
+      "selector": "test_preview_and_original_namespaces_remain_distinct",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "storage",
+        "media_preview",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BOSS-005",
+      "title": "same content uses same immutable object key",
+      "origin": "new",
+      "source": "BossMediaCases",
+      "selector": "test_same_content_uses_same_immutable_object_key",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "storage",
+        "media_preview",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRESSURE-001",
+      "title": "approval active limit returns actionable error",
+      "origin": "new",
+      "source": "PressureExpansionCases",
+      "selector": "test_approval_active_limit_returns_actionable_error",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "capacity",
+        "mysql",
+        "memory"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRESSURE-002",
+      "title": "conversation deletion advances exact batch cursor",
+      "origin": "new",
+      "source": "PressureExpansionCases",
+      "selector": "test_conversation_deletion_advances_exact_batch_cursor",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "capacity",
+        "mysql",
+        "memory"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRESSURE-003",
+      "title": "material reference limit rejects limit plus one without partial write",
+      "origin": "new",
+      "source": "PressureExpansionCases",
+      "selector": "test_material_reference_limit_rejects_limit_plus_one_without_partial_write",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "capacity",
+        "mysql",
+        "memory"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRESSURE-004",
+      "title": "sse reaper processes only configured batch",
+      "origin": "new",
+      "source": "PressureExpansionCases",
+      "selector": "test_sse_reaper_processes_only_configured_batch",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "capacity",
+        "mysql",
+        "memory"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRESSURE-005",
+      "title": "workspace projection accepts configured ten thousand files",
+      "origin": "new",
+      "source": "PressureExpansionCases",
+      "selector": "test_workspace_projection_accepts_configured_ten_thousand_files",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "capacity",
+        "mysql",
+        "memory"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-DEPENDENCY-001",
+      "title": "data disk budget failure is user actionable",
+      "origin": "new",
+      "source": "DependencyFailureCases",
+      "selector": "test_data_disk_budget_failure_is_user_actionable",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "redis",
+        "milvus",
+        "storage",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-DEPENDENCY-002",
+      "title": "reconciliation marker fails closed",
+      "origin": "new",
+      "source": "DependencyFailureCases",
+      "selector": "test_reconciliation_marker_fails_closed",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "redis",
+        "milvus",
+        "storage",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-DEPENDENCY-003",
+      "title": "redis publish failure does not rollback accepted turn",
+      "origin": "new",
+      "source": "DependencyFailureCases",
+      "selector": "test_redis_publish_failure_does_not_rollback_accepted_turn",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "redis",
+        "milvus",
+        "storage",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-DEPENDENCY-004",
+      "title": "search backend failure maps to friendly 503",
+      "origin": "new",
+      "source": "DependencyFailureCases",
+      "selector": "test_search_backend_failure_maps_to_friendly_503",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "redis",
+        "milvus",
+        "storage",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-001",
+      "title": "blueprint missing fields lists exact names",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_blueprint_missing_fields_lists_exact_names",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-002",
+      "title": "broken zip reports recompress guidance",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_broken_zip_reports_recompress_guidance",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-003",
+      "title": "character missing visual domain is specific",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_character_missing_visual_domain_is_specific",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-004",
+      "title": "duplicate search document identifies conflict",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_duplicate_search_document_identifies_conflict",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-005",
+      "title": "duplicate zip entry is rejected",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_duplicate_zip_entry_is_rejected",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-006",
+      "title": "invalid character identifier suggests where chinese belongs",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_invalid_character_identifier_suggests_where_chinese_belongs",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-007",
+      "title": "manifest json syntax and non object are actionable",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_manifest_json_syntax_and_non_object_are_actionable",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-008",
+      "title": "missing referenced file names the file",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_missing_referenced_file_names_the_file",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-009",
+      "title": "multiple manifests requires separate packages",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_multiple_manifests_requires_separate_packages",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-010",
+      "title": "other owner update is denied with uploader guidance",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_other_owner_update_is_denied_with_uploader_guidance",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-011",
+      "title": "oversized json names the limit",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_oversized_json_names_the_limit",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-012",
+      "title": "parent path is rejected as unsafe",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_parent_path_is_rejected_as_unsafe",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-013",
+      "title": "symlink zip entry is rejected",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_symlink_zip_entry_is_rejected",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-014",
+      "title": "unknown schema lists supported schema names",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_unknown_schema_lists_supported_schema_names",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-015",
+      "title": "zip without manifest points to example package",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_zip_without_manifest_points_to_example_package",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UX-001",
+      "title": "complex background return",
+      "origin": "new",
+      "source": "real Chromium complex/error UX",
+      "selector": "complex_background_return",
+      "suite_command": "scripts/run_real_browser_expansion.sh",
+      "impacts": [
+        "browser",
+        "user_visible",
+        "pagination",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UX-002",
+      "title": "invalid material guidance",
+      "origin": "new",
+      "source": "real Chromium complex/error UX",
+      "selector": "invalid_material_guidance",
+      "suite_command": "scripts/run_real_browser_expansion.sh",
+      "impacts": [
+        "browser",
+        "user_visible",
+        "pagination",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UX-003",
+      "title": "mixed media preview",
+      "origin": "new",
+      "source": "real Chromium complex/error UX",
+      "selector": "mixed_media_preview",
+      "suite_command": "scripts/run_real_browser_expansion.sh",
+      "impacts": [
+        "browser",
+        "user_visible",
+        "pagination",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UX-004",
+      "title": "combined cursor exhaustion",
+      "origin": "new",
+      "source": "real Chromium complex/error UX",
+      "selector": "combined_cursor_exhaustion",
+      "suite_command": "scripts/run_real_browser_expansion.sh",
+      "impacts": [
+        "browser",
+        "user_visible",
+        "pagination",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UX-005",
+      "title": "dependency recovery banner",
+      "origin": "new",
+      "source": "real Chromium complex/error UX",
+      "selector": "dependency_recovery_banner",
+      "suite_command": "scripts/run_real_browser_expansion.sh",
+      "impacts": [
+        "browser",
+        "user_visible",
+        "pagination",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    }
+  ]
+}

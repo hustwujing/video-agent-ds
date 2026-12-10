@@ -22,7 +22,6 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.edit_script import build_edit_context, run_edit_script
-from core import edit_queue
 from core.executor import check_updream_auth, create_updream_project, rename_updream_project, run_generation
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media
 from core.orchestrator import DEFAULT_VIDEO_RESOLUTION, _is_concrete_ref, build_ui_view, init_run_plan, list_runs, load_run_state, patch_run_stage
@@ -382,12 +381,7 @@ def main() -> None:
             else:
                 if args.output_target is None:
                     kwargs.update(output_target="post_output", output_ext=args.output_ext or ".mp4")
-                if edit_queue.enabled() and args.conversation_id:
-                    from core.edit_worker import submit
-
-                    _emit(submit(args.conversation_id, args.submission_id, **kwargs))
-                else:
-                    _emit(run_edit_script(**kwargs))
+                _emit(run_edit_script(**kwargs))
     except OperationError as exc:
         _emit({**exc.failure.public(), "type": "OperationError"}, ok=False)
         sys.exit(1)

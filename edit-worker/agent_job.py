@@ -127,8 +127,11 @@ def revisions(job):
     with db.tx() as cur:
         cur.execute("SELECT revision,event_cursor,execution_id,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0", (job["id"],))
         state = cur.fetchone()
-        cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision", (job["id"],))
-        return state, [db.decode(row["payload"]) for row in cur.fetchall()]
+        limit=configured('SANDBOX_MAX_UPDATES')
+        cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision LIMIT %s", (job["id"],limit+1))
+        rows=cur.fetchall()
+        if len(rows)>limit:raise RuntimeError('Sandbox update history exceeds configured bound')
+        return state, [db.decode(row["payload"]) for row in rows]
 
 
 def events(sandbox, job, revision):

@@ -6,11 +6,15 @@
 
 提交前至少执行与改动相关的 [Code Review 清单](docs/checklists/code-review.md)；数据库结构、索引、事务、投影或迁移改动还要执行 [数据库变更清单](docs/checklists/database-change.md)；发布按 [部署清单](docs/checklists/deployment.md) 完成任务检查、配置备份、迁移、服务和线上验收。
 
+本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
+
+真机验证使用 [118 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 57 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复以及 15 条模板／角色／素材错误提示。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 
 队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
 
-集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件。点开素材可查看两个 Indexer、各业务进程 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。
+集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件；Indexer 全量基准另使用一次性临时 SQLite 作为有界构建缓冲，发布或失败后立即删除，它不参与在线检索。点开具体素材后才按游标查看各服务 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。
 
 登录用户可浏览、下载和上传新素材；修改／替换和软删除只能由原上传者执行，管理员也不能越权。系统迁入素材为只读；越权明确返回 403 和原上传者／只读原因，并保存在上传记录中。LIBRARY_DEFAULT_ADMIN 仅控制全部上传记录的查询能力，不绕过归属校验。删除保留记录、BOSS 文件和历史版本。
 
@@ -150,7 +154,7 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 公开仓库包含应用代码、模板引擎、通用配置和模拟模型。模板与角色可按 [模板目录说明](templates/README.md) 添加自有素材。生产素材、运行记录和实际凭证保存在部署环境中。
 
-所有可浏览的资源列表按页读取：会话优先用游标；方案、文件、模板目录、预设、素材、上传／更新记录、素材文件、同步节点和版本引用均有单页上限及翻页入口。消息先加载最近一页，更早消息按需查看；实时游标独立，不因翻旧记录倒退。浏览器限制消息窗口、方案缓存和保留完整数据的会话数。默认 LIST_PAGE_SIZE=24、LIST_MAX_PAGE_SIZE=100，配置说明与验证矩阵见 [分页说明](deploy/PAGINATION.md)。
+所有可浏览的资源列表都使用服务端稳定游标：会话、方案、文件、模板目录、预设、素材、上传／更新记录、素材文件、逐服务同步状态、Indexer 和版本引用均无页码／OFFSET 兼容分支。浏览器只把游标栈显示成“第几页”。消息先加载最近一页，更早消息按需查看；实时游标独立，不因翻旧记录倒退。浏览器限制消息窗口、方案缓存和保留完整数据的会话数。默认 LIST_PAGE_SIZE=24、LIST_MAX_PAGE_SIZE=100，配置说明与验证矩阵见 [分页说明](deploy/PAGINATION.md)。
 
 线上 Redis 为托管集群，本项目不调整其部署、内存上限和淘汰策略。原生 Cluster 路由用 REDIS_CLUSTER_MODE=1，代理入口用 0。SSE 名额由本地份额和 SQL 固定预留保证，Redis 被淘汰或重启不会清空连接额度；应用事件通知和状态缓存仍使用 Redis。
 
@@ -162,11 +166,11 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 导演 Worker 使用 `director_owner_queue → director_conversation_queue` 两级持久投影领取任务，不再聚合活动 turns。提交只锁当前账号投影，领取按 `(eligible,last_started,id)` 保持账号公平，再按账号内队首顺序串行同一对话；过期运行租约通过 `(state,is_deleted,lease_until,id)` 定位并恢复。隔离 MySQL 中 100100 个活动对话实测领取 P50 5.27 ms、P95 6.16 ms，16 路竞争严格受集群并发额度约束。
 
-导演账号与集群占用统计使用 `(lease_until,owner_id)` 索引读取有效租约范围，统计口径和事务锁保持原有实现。性能、额外续租写入开销及迁移顺序见 [占用统计说明](deploy/DIRECTOR_LEASE_INDEX.md)。
+导演账号与集群占用由 `director_owner_queue` 和 `director_queue_usage` 原子计数，不再按活动租约做运行期聚合；心跳在同一事务续权威会话与调度投影，任一 token 不匹配即丢失租约。
 
-媒体任务由服务端保存创建时的 owner_id，并使用 `(owner_id,status)` 索引；领取和账号运行占用直接读取任务表；准入数量读取由任务事务触发器维护的全局／账号计数。等待上游的 running 任务仍占用账号名额。数据补齐、非空约束、并发验证与部署顺序见 [媒体任务归属说明](deploy/MEDIA_TASK_OWNERSHIP.md)。
+媒体任务由服务端保存创建时的 owner_id。`media_owner_usage` 统一统计同账号跨生成／剪辑的运行占用，`media_owner_queue` 保存各类别队首，`media_resource_usage` 保存运行及 cleanup 沙箱占用；领取只检查固定数量候选。等待上游的 running 任务仍占账号名额，权威与投影租约由同一心跳事务续期。准入总量仍由任务触发器维护。
 
-素材任务引用自包含 `conversation_id/ref_type/task_id/item_id/item_version/active`，父任务终态在原事务释放；清理目标版本只做带索引的 `EXISTS ... LIMIT 1`，不再 JOIN turns、media_jobs 或 approvals。`material_version_usage` 用于快速展示，Indexer 每日按自增主键分页核对精确引用并只修复漂移行。本机包清理还需获得 `.lease` 排他锁，不能删除运行任务正在读取的版本。
+素材任务引用自包含 `conversation_id/ref_type/task_id/item_id/item_version/active`，父任务终态在原事务释放；清理目标版本只做带索引的 `EXISTS ... LIMIT 1`，不再 JOIN turns、media_jobs 或 approvals。`material_version_usage` 用于快速展示，Indexer 以持久游标和固定批次逐版本核对精确引用，整轮完成后才更新时间水位，不把全库引用装入内存。本机包清理还需获得 `.lease` 排他锁，不能删除运行任务正在读取的版本。
 
 消息准入由 turns 保存服务端确定的账号归属，`queue_admission_usage` 通过插入／更新／删除触发器与原事务同步计数；等待年龄使用覆盖索引 MIN，不再扫描全部活动任务。低频对账发现漂移后关闭该分类准入，只允许离线修复。按同等业务量比较数据库 CPU、读写和锁等待的结果见 [消息准入压力验证](deploy/TURN_ADMISSION_PRESSURE.md)。
 
@@ -178,14 +182,14 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 首页媒体结果游标随事件事务维护，列表和详情直接读取会话表，避免每次刷新聚合事件历史。完整历史／SSE 游标保留原有用途。读写压力对比、迁移和一致性验证见 [首页结果游标](deploy/HOMEPAGE_RESULT_CURSOR.md)。
 
-当前运行路径已无跨业务表 JOIN；仅两个分页接口使用 `JSON_TABLE` 展开单条对话 workspace，同表媒体计数受 20 条有界队列限制。停写迁移脚本中的 JOIN 不进入在线请求。完整剩余清单、索引范围和未来单对话 10 万文件的升级条件见 [运行期连表与子查询审查](deploy/DB_JOIN_AUDIT.md)。
+当前运行路径已无跨业务表 JOIN，也不再用 `JSON_TABLE` 展开 workspace：独立的 `conversation_workspace_files` 投影按稳定游标浏览，权威 workspace 与投影在原事务同时更新。停写迁移中的关联回填和一致性核对不进入在线请求。完整逐语句索引、最坏行数、锁与分布式契约见 [最终 SQL 审查](deploy/db-audit/FINAL_SQL_REVIEW.csv)。
 
 
 ## 数据保护、迁移与回归
 
 当前项目允许停服升级，不维护旧运行协议兼容分支；现有会话、消息、工作区、任务、素材历史版本和对象原件必须保留。所有数据库迁移先停全部写服务，持 `shared.maintenance.offline()` 本机锁、MySQL 集群维护屏障和迁移命名锁，创建带 SHA-256、逐表行数及业务字段摘要的完整备份。DDL 失败不能用事务 rollback 假装恢复；保留源表／归档和备份，恢复只先写入空隔离库。
 
-本轮最终结构由 `scripts/migrate_remaining_risks.py` 安装并核对：全部应用表以及保留的 V1 归档表使用无业务意义自增聚簇主键、业务唯一键和审计字段；新增准入计数及 6 个事务触发器、沙箱 allocation attempt 账本、数据库跨主机停写屏障、队列年龄／报表／附件分页／历史版本索引。迁移对列、生成表达式、索引属性、辅助表和触发器正文做前后置精确校验，并按旧业务键顺序核对原列摘要。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。
+本轮只保留 `scripts/migrate_final_protocol.py` 作为最终停写迁移入口，不维护旧协议迁移链。它在新数据库副本上增加结构化事件引用、根轮次、workspace／活动／媒体调度／SSE 配额投影、分批软删除和素材引用核对游标，安装 12 个准入与活动触发器，按原列顺序复核逐表行数与 SHA-256；回填显式保留原 `ctime/mtime`。失败时保留源数据库、目标数据库和完整备份，不自动删除。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。
 
 上传完成确认在事务外检查对象，提交时重新校验票据。导演 `asset_list` 使用 `after/limit`，返回 `assets/next_cursor`；复制附件每批 200 条，默认总上限 `CONVERSATION_COPY_MAX_ASSETS=10000`，超限不截断原数据。缓存下载通过跨进程预留控制峰值；登录过期凭证由后台每批最多 500 条清理。存储盘点始终只报告，不能授权删除对象。
 
@@ -193,9 +197,9 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 - `python -m unittest discover -s tests -p 'test_*.py'`：普通单测。
 - `tests/run_mysql_queue_checks.py`：导演、媒体、多 API 准入的独立 MySQL 回归。
-- `tests/check_remaining_db_risks.py`：停写、备份恢复、回滚、引用回填、分页、沙箱迟到返回等专项回归；设置 `XIAOBAI_RUN_MILVUS_TEST=1` 时增加真实 Milvus 隔离 collection 测试。
+- `tests/check_remaining_db_risks.py`：最终结构规范、从当前部署结构直接迁移、原列摘要保留、备份恢复、分批软删除、SSE 跨 API 配额和引用对账游标专项回归。
 - `tests/check_distributed_faults.py`：两个独立进程／数据目录和真实 TCP 故障实验，只使用隔离 MySQL、环回对象存储／供应商替身和测试 Redis，不调用付费服务。
-- `tests/benchmark_db_standardization.py`：10 万活动对话和 1 万素材的隔离负载对照。
+- `tests/benchmark_db_standardization.py`：10 万活动对话、媒体队列、事件和素材投影的隔离负载对照。
 - `scripts/audit_db_projections.py`：部署后只读检查 head/count/token、素材引用和检索版本，不修复、不重放任务。
 
 SQL 测试需要测试服务器的 `MYSQL_ROOT_PASSWORD`，只创建并删除自身的 `xiaobai_claim_check_*` 库；不得指向业务库执行破坏性测试。部署前后的服务、配置、备份、恢复演练与验收必须按 [部署清单](docs/checklists/deployment.md) 执行。

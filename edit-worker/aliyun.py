@@ -10,7 +10,7 @@ from e2b.exceptions import FileNotFoundException, SandboxNotFoundException
 from e2b.sandbox.sandbox_api import SandboxQuery
 
 from core.remote_edit import MAX_INPUT_BYTES, SANDBOX_USER, WORK_DIR, _configuration, _download
-from shared import db, edit_runtime, media, telemetry as obs
+from shared import db, edit_runtime, media, media_queue, telemetry as obs
 from shared.errors import Cancelled, Failure, OperationError, record
 from shared.lease import heartbeat
 from shared.runtime_config import value as configured
@@ -425,3 +425,4 @@ def cleanup():
                 cur.execute("UPDATE media_jobs SET phase=%s,lease=NULL,lease_until=NULL,"
                             "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
                             ("done" if retired else "cleanup", 0 if retired else configured("SANDBOX_CLEANUP_RETRY_SECONDS"), job["id"]))
+                if retired:media_queue.cleanup_done(cur,row)

@@ -1,0 +1,61 @@
+"""Resumable bounded soft deletion for long conversations."""
+
+from . import db
+from .runtime_config import value
+
+TABLES=(
+ ('material_task_refs','id'),('conversation_material_refs','id'),('tool_receipts','pk_id'),
+ ('provider_attempts','pk_id'),('sandbox_agent_updates','pk_id'),('sandbox_agent_jobs','pk_id'),
+ ('conversation_workspace_files','id'),('conversation_events','pk_id'),('approvals','pk_id'),
+ ('media_jobs','pk_id'),('asset_uploads','pk_id'),('assets','pk_id'),('turns','sequence_id'),('conversation_activity_state','id'),
+)
+
+
+def enqueue(cur,conversation_id):
+    cur.execute("INSERT INTO conversation_deletion_jobs(conversation_id) VALUES(%s) ON DUPLICATE KEY UPDATE state='queued',next_at=NOW(6),is_deleted=0,error=NULL",
+                (conversation_id,))
+
+
+def _release_material_batch(cur,table,ids):
+    from .materials import _increment_usage
+    marks=','.join(['%s']*len(ids))
+    fields='item_id,item_version,active' if table=='material_task_refs' else 'item_id,item_version'
+    cur.execute(f'SELECT {fields} FROM {table} WHERE id IN ({marks}) AND is_deleted=0',ids)
+    rows=cur.fetchall()
+    if table=='material_task_refs':
+        active=[(row['item_id'],row['item_version']) for row in rows if row['active']]
+        if active:_increment_usage(cur,active,active=-1)
+        cur.execute(f'UPDATE {table} SET active=0,released_at=COALESCE(released_at,NOW(6)),is_deleted=1,mtime=NOW(6) WHERE id IN ({marks}) AND is_deleted=0',ids)
+    else:
+        retained=[(row['item_id'],row['item_version']) for row in rows]
+        if retained:_increment_usage(cur,retained,retained=-1)
+        cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE id IN ({marks}) AND is_deleted=0',ids)
+
+
+def process_one():
+    batch=value('CONVERSATION_DELETE_BATCH_SIZE')
+    with db.tx() as cur:
+        cur.execute("SELECT id,conversation_id,table_name,last_pk FROM conversation_deletion_jobs WHERE state IN ('queued','running') AND is_deleted=0 "
+                    "AND next_at<=NOW(6) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        job=cur.fetchone()
+        if not job:return False
+        table_name=job['table_name'] or TABLES[0][0]
+        index=next((i for i,(name,_) in enumerate(TABLES) if name==table_name),None)
+        if index is None:raise RuntimeError('Unknown conversation deletion table')
+        table,key=TABLES[index]
+        cur.execute(f'SELECT {key} AS pk FROM {table} WHERE conversation_id=%s AND is_deleted=0 AND {key}>%s ORDER BY {key} LIMIT %s',
+                    (job['conversation_id'],job['last_pk'],batch));rows=cur.fetchall();ids=[row['pk'] for row in rows]
+        if ids:
+            if table in {'material_task_refs','conversation_material_refs'}:_release_material_batch(cur,table,ids)
+            else:
+                marks=','.join(['%s']*len(ids));cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE {key} IN ({marks}) AND is_deleted=0',ids)
+            cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=%s,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",
+                        (table,ids[-1],job['id']))
+            return True
+        if index+1<len(TABLES):
+            cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=0,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",
+                        (TABLES[index+1][0],job['id']))
+        else:
+            cur.execute("UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,mtime=NOW(6) WHERE id=%s",(job['id'],))
+            cur.execute("UPDATE conversations SET deletion_state='deleted',mtime=NOW(6) WHERE id=%s AND is_deleted=1",(job['conversation_id'],))
+        return True

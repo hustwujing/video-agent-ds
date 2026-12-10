@@ -8,6 +8,10 @@ import os
 GROUPS = {
     "Maintenance bounds": (
         ("CONVERSATION_COPY_MAX_ASSETS", 10000, 1, 100000, "Maximum attachments copied atomically, in bounded SQL pages"),
+        ("CONVERSATION_WORKSPACE_MAX_FILES", 10000, 1, 100000, "Maximum files in one authoritative conversation workspace"),
+        ("CONVERSATION_MATERIAL_REF_LIMIT", 2000, 1, 100000, "Maximum exact material versions retained by one conversation"),
+        ("CONVERSATION_DELETE_BATCH_SIZE", 500, 10, 5000, "Rows soft-deleted per conversation cleanup transaction"),
+        ("APPROVAL_ACTIVE_LIMIT", 64, 1, 1000, "Pending or approved confirmations retained per conversation revision"),
     ),
     "Material library": (
         ("CLUSTER_LIBRARY_UPLOAD_CONCURRENCY", 2, 0, 1024, "Concurrent material imports across API processes; equal floor shares"),
@@ -43,6 +47,8 @@ GROUPS = {
         ("LIBRARY_INDEX_PROCESS_STALE_SECONDS", 30, 5, 3600, "Indexer heartbeat age treated as offline in status UI"),
         ("LIBRARY_PACKAGE_CACHE_TTL_SECONDS", 604800, 60, 31536000, "Inactive local package hot-cache lifetime"),
         ("LIBRARY_CACHE_CLEANUP_SECONDS", 60, 5, 86400, "Local package-cache cleanup interval"),
+        ("LIBRARY_CACHE_GC_BATCH_SIZE", 100, 1, 5000, "SQLite LRU candidates examined per cache cleanup batch"),
+        ("LIBRARY_USAGE_REPAIR_BATCH_SIZE", 100, 1, 5000, "Material usage projection repairs allowed per indexer cycle"),
         ("LIBRARY_CACHE_HIGH_WATERMARK_PERCENT", 85, 50, 99, "Package-cache pressure cleanup start percentage"),
         ("LIBRARY_CACHE_LOW_WATERMARK_PERCENT", 70, 10, 98, "Package-cache pressure cleanup target percentage"),
         ("LIBRARY_MAX_PACKAGE_BYTES", 512*1024**2, 1024, 5*1024**3, "Maximum uploaded ZIP bytes"),
@@ -65,7 +71,6 @@ GROUPS = {
     "API and browser": (
         ("LIST_PAGE_SIZE", 24, 1, 1000, "Default rows per browsable list page"),
         ("LIST_MAX_PAGE_SIZE", 100, 1, 1000, "Maximum requested rows per browsable list page"),
-        ("LIST_MAX_PAGE", 1000000, 1, 1000000, "Maximum accepted numeric list page"),
         ("BROWSER_HISTORY_CATCHUP_PAGES", 3, 1, 20, "Maximum sequential catch-up pages before resetting to the recent event window"),
         ("BROWSER_TAB_CACHE_LIMIT", 3, 1, 20, "Browser conversations retaining loaded history/run data; metadata and pending drafts remain"),
         ("BROWSER_WAITING_MESSAGE_LIMIT", 3, 1, 20, "Messages simultaneously waiting for submission in one browser page"),
@@ -89,6 +94,8 @@ GROUPS = {
         ("SSE_OWNER_CONNECTION_LIMIT", 2, 1, 100, "SSE connections per account across API instances"),
         ("SSE_CONVERSATION_CONNECTION_LIMIT", 1, 1, 100, "SSE connections per conversation across API instances"),
         ("SSE_RESERVATION_GRACE_SECONDS", 5, 1, 60, "SQL connection reservation grace beyond full SSE response lifetime; no heartbeat writes"),
+        ("SSE_QUOTA_SHARDS", 8, 1, 1024, "Fixed quota shards selected from reservation token; never an instance identity"),
+        ("SSE_REAP_BATCH_SIZE", 200, 1, 5000, "Expired SSE reservations reconciled per bounded transaction"),
         ("SSE_RETRY_SECONDS", 30, 5, 300, "Retry-After for SSE admission rejection"),
         ("CLUSTER_SSE_CONNECT_RPS", 10, 1, 10000, "Cluster SSE handshake RPS, divided across API processes"),
         ("SSE_CONNECT_IP_RPS", 2, 1, 100, "Legacy ingress per-IP SSE setting; no longer enforced"),
@@ -142,6 +149,7 @@ GROUPS = {
         ("MEDIA_ADMISSION_SLOTS", 2, 0, 128, "Legacy local admission cap; cluster allocation also applies"),
         ("MEDIA_POLL_SLOTS", 4, 0, 128, "Legacy local observation cap; cluster allocation also applies"),
         ("MEDIA_OWNER_CONCURRENCY", 1, 1, 128, "Active media jobs per account"),
+        ("MEDIA_CLAIM_SCAN_LIMIT", 8, 1, 64, "Bounded scheduler candidates checked per media claim"),
         ("GENERATION_CONCURRENCY", 2, 1, 64, "Concurrent shots per generation task"),
         ("MEDIA_CLAIM_SECONDS", 2., .05, 30., "Media queue fallback poll interval; Redis notifications wake workers sooner"),
         ("DSH_CLAIM_SECONDS", 5., .05, 30., "Director queue fallback poll interval; Redis notifications wake workers sooner"),
@@ -187,6 +195,7 @@ GROUPS = {
         ("SANDBOX_PREPARATION_RETRIES", 1, 0, 5, "Fresh-sandbox retries when preparation expires before model execution"),
         ("SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS", 60, 5, 300, "Per-request timeout for the sandbox provider SDK"),
         ("SANDBOX_MAX_INPUT_FILES", 32, 1, 1000, "Distinct selected files per sandbox task"),
+        ("SANDBOX_MAX_UPDATES", 1000, 1, 10000, "Follow-up revisions accepted by one sandbox task"),
         ("SANDBOX_MAX_INPUT_BYTES", 2 * 1024**3, 1, 10 * 1024**3, "Total bytes of staged attachments"),
         ("SANDBOX_CODE_TIMEOUT_SECONDS", 90, 1, 3600, "Time per script in the agent sandbox"),
         ("SANDBOX_DSH_TIMEOUT_SECONDS", 130, 1, 3600, "Sandbox DeepSeek request timeout"),
@@ -325,6 +334,8 @@ def validate():
         raise ValueError('Browser SSE backoff must cover server Retry-After')
     if value('CLUSTER_SSE_CONNECTION_LIMIT')<value('API_INSTANCE_COUNT'):
         raise ValueError('SSE connection budget must cover API process count')
+    if value('CLUSTER_SSE_CONNECTION_LIMIT')<value('SSE_QUOTA_SHARDS'):
+        raise ValueError('SSE quota shards cannot exceed the cluster connection budget')
     if value('DSH_TOOL_TIMEOUT_SECONDS')<=value('VISION_TIMEOUT_SECONDS')+value('DOCUMENT_TIMEOUT_SECONDS'):
         raise ValueError('Director tool timeout must cover document preprocessing and vision timeout')
     if value('DB_MAINTENANCE_LEASE_SECONDS')<=2*value('DB_MAINTENANCE_HEARTBEAT_SECONDS'):

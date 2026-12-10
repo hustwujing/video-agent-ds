@@ -284,8 +284,8 @@ def logout(request: Request, response: Response, uid: str = Depends(owner)):
 
 
 @app.get("/api/conversations")
-def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=None,uid: str = Depends(owner)):
-    size,offset=bounds(page,page_size)
+def conversations(page_size:int=0,paged:bool=False,cursor:str|None=None,uid: str = Depends(owner)):
+    size=bounds(page_size)
     condition='c.owner_id=%s AND c.is_deleted=0';args=[uid]
     if cursor:
         try:
@@ -295,17 +295,16 @@ def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=No
             if timestamp.tzinfo or not re.fullmatch(r'[a-f0-9]{32}',ident):raise ValueError()
         except Exception:raise HTTPException(422,'会话分页游标无效') from None
         condition+=' AND (c.created_at<%s OR (c.created_at=%s AND c.id<%s))';args.extend([timestamp,timestamp,ident])
-    if cursor is not None:offset=0
     with db.tx() as cur:
         cur.execute(
             "SELECT c.id,c.title,c.created_at,c.active_run AS active_run_id,"
             +LATEST_MEDIA_SEQUENCE_SQL+" AS media_seq FROM conversations c WHERE "+condition
-            +" ORDER BY c.created_at DESC,c.id DESC LIMIT %s OFFSET %s",
-            (*args,size+1,offset),
+            +" ORDER BY c.created_at DESC,c.id DESC LIMIT %s",
+            (*args,size+1),
         )
         rows=cur.fetchall()
     if not paged:return rows[:size]
-    result=pack(rows,page,size)
+    result=pack(rows,size)
     if result['has_more']:
         last=rows[size-1]
         result['next_cursor']=base64.urlsafe_b64encode(json.dumps([last['created_at'].isoformat(),last['id']]).encode()).decode().rstrip('=')
@@ -332,6 +331,8 @@ def create(body: Conversation, uid: str = Depends(owner)):
             (cid, uid, body.title, f"session-{cid}", previous.get("workspace"), previous.get("active_run"),previous.get('library_revision')),
         )
         if previous:
+            from shared.workspace_projection import replace as replace_workspace_projection
+            replace_workspace_projection(cur,cid,db.decode(previous.get('workspace')) or {})
             from shared.materials import copy_conversation_refs
             copy_conversation_refs(cur,body.copy_from,cid)
             cur.execute('SELECT id FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(body.copy_from,configured('CONVERSATION_COPY_MAX_ASSETS')+1))
@@ -360,14 +361,11 @@ def message(cid: str, body: Message, uid: str = Depends(owner)):
                     raise HTTPException(422, "该后台 Harness 暂不可用")
                 payload["sandbox_harness"] = body.sandbox_harness
             if body.asset_ids:
-                attachments = []
-                for asset_id in dict.fromkeys(body.asset_ids):
-                    cur.execute("SELECT id,name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
-                                (asset_id, cid))
-                    asset = cur.fetchone()
-                    if not asset:
-                        raise HTTPException(404, "当前对话没有该附件")
-                    attachments.append(asset)
+                asset_ids=list(dict.fromkeys(body.asset_ids));marks=','.join(['%s']*len(asset_ids))
+                cur.execute(f"SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id IN ({marks})",(cid,*asset_ids))
+                found={row['id']:row for row in cur.fetchall()}
+                if len(found)!=len(asset_ids):raise HTTPException(404,"当前对话没有该附件")
+                attachments=[found[asset_id] for asset_id in asset_ids]
                 payload["attachments"] = attachments
             turn = db.enqueue(cur, cid, "user:" + body.request_id, "user", payload)
     except ValueError:
@@ -388,15 +386,12 @@ def event_page(cid, uid, after):
 def activity_snapshot(cid, uid, min_cursor=0):
     def load():
         with db.tx() as cur:
-            row = conversation(cur, cid, uid, lock=True, full=False)
-            cur.execute("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status='running') "
-                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status='running') AS running, "
-                        "EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status='queued') "
-                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status='queued') AS queued",
-                        (cid, cid, cid, cid))
-            state = cur.fetchone()
+            row = conversation(cur, cid, uid, lock=False, full=False)
+            cur.execute('SELECT queued_turns,running_turns,queued_media,running_media FROM conversation_activity_state WHERE conversation_id=%s AND is_deleted=0',(cid,))
+            state = cur.fetchone() or {'queued_turns':0,'running_turns':0,'queued_media':0,'running_media':0}
             return {'owner_id': uid, 'cursor': row['next_seq'] - 1,
-                    'running': bool(state['running']), 'queued': bool(state['queued'])}
+                    'running': bool(state['running_turns'] or state['running_media']),
+                    'queued': bool(state['queued_turns'] or state['queued_media'])}
     try:
         result = live_state.activity(cid, uid, load)
         if result['cursor'] < min_cursor:

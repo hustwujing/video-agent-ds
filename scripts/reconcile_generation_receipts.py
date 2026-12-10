@@ -50,6 +50,8 @@ def main():
             cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND status IN ('pending','approved') LIMIT 1",(args.conversation,))
             if cur.fetchone():raise SystemExit('Open approval exists; refusing repair')
             cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0',(db.encode(updated),args.conversation))
+            from shared.workspace_projection import replace as replace_workspace_projection
+            replace_workspace_projection(cur,args.conversation,updated)
             db.event(cur,args.conversation,'plan.updated',{'run_id':row['active_run'],'action':'receipt_estimate_reconciled'})
         print('Applied local receipt repair; all files and old history preserved')
 

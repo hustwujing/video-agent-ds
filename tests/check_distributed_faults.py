@@ -284,11 +284,12 @@ class DistributedFaults(unittest.TestCase):
         self.director_result(cid,first,second);self.report(real_tcp_partition=True,late_old_finish_rejected=True,quota_drift=False)
 
     def generation(self):
-        from shared import db
+        from shared import db,media_queue
         uid,cid=self.conversation();tid,jid=db.ident(),db.ident()
         with db.tx() as cur:
             cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(tid,cid,uid,tid))
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'run_fault','run_generation',%s,'{}',NOW(6),%s,1)",(jid,cid,uid,tid,jid,tid))
+            cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         return jid
 
     def test_http_acceptance_arrives_after_real_lease_takeover(self):

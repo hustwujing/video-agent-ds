@@ -77,10 +77,11 @@ def recover_expired(cur):
     if not cur.fetchone():return False
     cur.execute("UPDATE director_conversation_queue SET state='ready',lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s AND state='running'",(queue['id'],))
     if not cur.rowcount:return False
-    cur.execute('UPDATE director_owner_queue SET running_count=GREATEST(0,running_count-1),ready_count=ready_count+1,'
-                'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) WHERE id=%s',
-                (value('DIRECTOR_OWNER_CONCURRENCY'),account['id']))
-    cur.execute("UPDATE director_queue_usage SET running_count=GREATEST(0,running_count-1),mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0")
+    if not cur.execute('UPDATE director_owner_queue SET running_count=running_count-1,ready_count=ready_count+1,'
+                'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) WHERE id=%s AND running_count>=1',
+                (value('DIRECTOR_OWNER_CONCURRENCY'),account['id'])):raise RuntimeError('Director owner projection underflow')
+    if not cur.execute("UPDATE director_queue_usage SET running_count=running_count-1,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0 AND running_count>=1"):
+        raise RuntimeError('Director global projection underflow')
     return True
 
 
@@ -91,9 +92,9 @@ def start(cur,account,queue,lease,lease_until):
     if not cur.rowcount:return False
     # MySQL evaluates single-table SET assignments from left to right: eligible
     # must use the already-updated counters, without applying their deltas again.
-    cur.execute('UPDATE director_owner_queue SET ready_count=GREATEST(0,ready_count-1),running_count=running_count+1,'
-                'eligible=(running_count<%s AND ready_count>0),last_started=NOW(),mtime=NOW() WHERE id=%s',
-                (value('DIRECTOR_OWNER_CONCURRENCY'),account['id']))
+    if not cur.execute('UPDATE director_owner_queue SET ready_count=ready_count-1,running_count=running_count+1,'
+                'eligible=(running_count<%s AND ready_count>0),last_started=NOW(),mtime=NOW() WHERE id=%s AND ready_count>=1',
+                (value('DIRECTOR_OWNER_CONCURRENCY'),account['id'])):raise RuntimeError('Director ready projection underflow')
     cur.execute("UPDATE director_queue_usage SET running_count=running_count+1,mtime=NOW(6) WHERE id=%s",(usage['id'],))
     return True
 
@@ -108,10 +109,12 @@ def advance(cur,cid,owner_id,finished_turn):
         cur.execute("UPDATE director_conversation_queue SET head_turn_id=%s,head_sequence_id=%s,state='ready',lease_token=NULL,lease_until=NULL,deadline=%s,mtime=NOW(6) WHERE id=%s",
                     (next_turn['id'],next_turn['sequence_id'],deadline(cur,next_turn),queue['id']))
     else:cur.execute('UPDATE director_conversation_queue SET is_deleted=1,lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s',(queue['id'],))
-    cur.execute('UPDATE director_owner_queue SET running_count=GREATEST(0,running_count-%s),ready_count=GREATEST(0,ready_count+%s),'
-                'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) WHERE id=%s',
-                (int(was_running),ready_delta,value('DIRECTOR_OWNER_CONCURRENCY'),account['id']))
-    cur.execute("UPDATE director_queue_usage SET running_count=GREATEST(0,running_count-%s),mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0",(int(was_running),))
+    if not cur.execute('UPDATE director_owner_queue SET running_count=running_count-%s,ready_count=ready_count+%s,'
+                'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) WHERE id=%s AND running_count>=%s AND ready_count+%s>=0',
+                (int(was_running),ready_delta,value('DIRECTOR_OWNER_CONCURRENCY'),account['id'],int(was_running),ready_delta)):
+        raise RuntimeError('Director owner projection underflow')
+    if was_running and not cur.execute("UPDATE director_queue_usage SET running_count=running_count-1,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0 AND running_count>=1"):
+        raise RuntimeError('Director global projection underflow')
 
 
 def queued_cancel(cur,cid,owner_id,tid):

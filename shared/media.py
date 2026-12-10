@@ -1,7 +1,7 @@
 import os
 import time
 
-from . import db, telemetry as obs, turns, workflow
+from . import db, telemetry as obs, turns, workflow,media_queue
 from .business import checked_id
 from .edit_runtime import script_output
 from .runtime_config import value as configured
@@ -33,6 +33,7 @@ def cancel(cur, cid, jid):
     if job["status"] == "queued":
         cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s AND is_deleted=0",
                     (jid,))
+        media_queue.cancel_queued(cur,job)
         publish(cur, job, "cancelled", {"message": "任务已取消"}, [])
         from .materials import release
         release(cur,'media',jid)
@@ -65,6 +66,7 @@ def pause(job, delay, phase=None, workspace=None, *, collection_retry=False, eve
                     "phase=%s,draft_workspace=COALESCE(%s,draft_workspace),collection_retries=collection_retries+%s "
                     "WHERE id=%s AND is_deleted=0", (delay, phase or row["phase"], db.encode(workspace) if workspace is not None else None,
                                     int(collection_retry), job["id"]))
+        cur.execute('SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0',(job['id'],));media_queue.pause(cur,row,cur.fetchone()['next_at'],phase or row['phase'])
 
 
 def active_media(cur, cid):
@@ -182,10 +184,12 @@ def submit(cid, lease, turn, kind, selected, args):
         from .admission import check
         check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
         jid = db.ident();context=workflow.link(cur,cid,turn)
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,created_at) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6))",
+        wait_seconds=configured('QUEUE_GENERATION_MAX_WAIT_SECONDS' if kind=='run_generation' else 'QUEUE_EDITING_MAX_WAIT_SECONDS')
+        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
                     (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
-                     obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at']))
+                     obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at'],wait_seconds))
+        cur.execute('SELECT id,owner_id,kind,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
                         (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
@@ -202,66 +206,40 @@ def submit(cid, lease, turn, kind, selected, args):
 def claim(role=None, *, admission=None):
     if role not in {None, "generation", "editing"}:
         raise ValueError("Invalid media worker role")
-    owner_limit = configured("MEDIA_OWNER_CONCURRENCY")
-    sandbox_limit = configured("SANDBOX_CAPACITY")
-    role_filter = {"generation": "AND j.kind='run_generation' ",
-                   "editing": "AND j.kind<>'run_generation' "}.get(role, "")
-    phase_filter = {True: "AND j.phase='queued' ", False: "AND j.phase<>'queued' "}.get(admission, "")
-    expired=("(j.status='queued' AND TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)) >= CASE WHEN j.kind='run_generation' THEN "
-             +str(configured('QUEUE_GENERATION_MAX_WAIT_SECONDS'))+' ELSE '+str(configured('QUEUE_EDITING_MAX_WAIT_SECONDS'))+' END)')
     with db.tx() as cur:
-        cur.execute("SELECT j.* FROM media_jobs j "
-                    "WHERE j.is_deleted=0 AND j.status IN ('queued','running') AND (j.next_at<=NOW(6) OR "+expired+") " + role_filter + phase_filter +
-                    "AND (j.lease_until IS NULL OR j.lease_until<=NOW(6)) "
-                    "AND ("+expired+" OR j.status='running' OR (SELECT COUNT(*) FROM media_jobs live "
-                    "FORCE INDEX (ix_media_owner_status) WHERE live.owner_id=j.owner_id AND live.status='running' AND live.is_deleted=0)<%s) "
-                    "AND ("+expired+" OR j.status='running' OR j.kind NOT IN ('agent_edit','edit_script') OR "
-                    "(SELECT COUNT(*) FROM media_jobs occupied WHERE occupied.kind IN ('agent_edit','edit_script') "
-                    "AND occupied.is_deleted=0 AND (occupied.status='running' OR occupied.phase='cleanup'))<%s) "
-                    "ORDER BY "+expired+" DESC,j.next_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED", (owner_limit, sandbox_limit))
-        job = cur.fetchone()
-        if not job:
-            return None
-        cur.changed_conversations.add(job['conversation_id'])
-        cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM media_jobs WHERE id=%s AND is_deleted=0",
-                    (configured("QUEUE_GENERATION_MAX_WAIT_SECONDS" if job["kind"] == "run_generation" else
-                                "QUEUE_EDITING_MAX_WAIT_SECONDS"), job["id"]))
-        if job["status"] == "queued" and cur.fetchone()["expired"]:
-            failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
-            result = {"message": failure.message,"error":failure.public(job['id'])}
-            cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
-                        (db.encode(result), job["id"]))
-            publish(cur, job, "failed", result, [])
-            from .materials import release
-            release(cur,'media',job['id'])
-            return None
-        if job["status"] == "queued":
-            cur.execute("SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE", (job["owner_id"],))
-            cur.execute("SELECT COUNT(*) AS n FROM media_jobs FORCE INDEX (ix_media_owner_status) "
-                        "WHERE owner_id=%s AND status='running' AND is_deleted=0", (job["owner_id"],))
-            if cur.fetchone()["n"] >= owner_limit:
+        media_queue.recover_expired(cur)
+        expired_ids=media_queue.expired(cur,role)
+        candidates=expired_ids+media_queue.candidate(cur,role,admission)
+        seen=set()
+        for job_id in candidates:
+            if job_id in seen:continue
+            seen.add(job_id)
+            cur.execute("SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 AND status IN ('queued','running') "
+                        "AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",(job_id,))
+            job = cur.fetchone()
+            if not job:continue
+            cur.changed_conversations.add(job['conversation_id'])
+            if job["status"] == "queued" and job['id'] in expired_ids:
+                failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
+                result = {"message": failure.message,"error":failure.public(job['id'])}
+                cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
+                            (db.encode(result), job["id"]))
+                media_queue.cancel_queued(cur,job)
+                publish(cur, job, "failed", result, [])
+                from .materials import release
+                release(cur,'media',job['id'])
                 return None
-            if job["kind"] in {"agent_edit", "edit_script"}:
-                cur.execute("SELECT resource FROM media_admission WHERE resource='sandbox' AND is_deleted=0 FOR UPDATE")
-                if cur.fetchone() is None:
-                    raise RuntimeError("Missing sandbox admission row")
-                cur.execute("SELECT COUNT(*) AS n FROM media_jobs WHERE kind IN ('agent_edit','edit_script') AND is_deleted=0 "
-                            "AND (status='running' OR phase='cleanup')")
-                occupied=cur.fetchone()['n']
-                # A late receipt can outlive its terminal job. Retiring attempts
-                # conservatively keep a slot until their original identity is
-                # confirmed dead; duplicate accounting only reduces admission.
-                cur.execute("SELECT id FROM sandbox_allocation_attempts WHERE state='retiring' AND is_deleted=0 LIMIT %s",(sandbox_limit,))
-                if occupied+len(cur.fetchall()) >= sandbox_limit:
-                    return None
-        first_start=job["status"]=="queued"
-        job["recovering"] = job["status"] == "running" and job["lease"] is not None
-        job["lease"] = db.ident()
-        cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,"
-                    "started_at=COALESCE(started_at,NOW(6)) WHERE id=%s AND is_deleted=0", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
-        job.update(workflow.timing(cur,'media_jobs',job['id']));job.update(workflow.stored(cur,job['conversation_id'],job['turn_id'],job))
-        job['first_start']=first_start
-        return job
+            first_start=job["status"]=="queued"
+            job["recovering"] = job["status"] == "running" and job["lease"] is not None
+            job["lease"] = db.ident()
+            cur.execute('SELECT NOW(6)+INTERVAL %s SECOND AS lease_until',(configured('MEDIA_LEASE_SECONDS'),));lease_until=cur.fetchone()['lease_until']
+            if not media_queue.start(cur,job,job['lease'],lease_until):continue
+            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,"
+                        "started_at=COALESCE(started_at,NOW(6)) WHERE id=%s AND is_deleted=0", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
+            job.update(workflow.timing(cur,'media_jobs',job['id']));job.update(workflow.stored(cur,job['conversation_id'],job['turn_id'],job))
+            job['first_start']=first_start
+            return job
+        return None
 
 
 def started(job):
@@ -269,7 +247,7 @@ def started(job):
     with db.tx() as cur:
         cur.execute('SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['conversation_id'],))
         owned(cur,job,lock=True)
-        cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND kind='job.started' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id'))=%s LIMIT 1",(job['conversation_id'],job['id']))
+        cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.started' AND is_deleted=0 LIMIT 1",(job['conversation_id'],job['id']))
         if cur.fetchone():return
         db.event(cur,job['conversation_id'],'job.started',{'job_id':job['id'],'kind':job['kind'],**{key:job.get(key) for key in ('root_turn_id','root_queued_at','queued_at','processing_started_at','queue_wait_ms')}},job['turn_id'])
 
@@ -298,7 +276,7 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
                     summary=counts.setdefault(item['media_kind'],{'completed':0,'pending':0})
                     summary['completed']+=int(item['done'])
                     summary['pending']+=int(item['pending'] and not item['done'])
-            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.progress' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id'))=%s ORDER BY seq DESC LIMIT 1",(cid,job['id']))
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,job['id']))
             latest=cur.fetchone();previous=db.decode(latest['payload']) if latest else {}
             metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.stored(cur,cid,row['turn_id'],row)
             display=workflow.media_phase(stage)
@@ -341,8 +319,7 @@ def inputs_for_cursor(cur, cid, ids):
 
 
 def execution_summary(cur, job, outputs):
-    cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.progress' AND is_deleted=0 "
-                "AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id'))=%s ORDER BY seq DESC LIMIT 400",
+    cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 400",
                 (job["conversation_id"], job["id"]))
     stages = []
     for row in reversed(cur.fetchall()):
@@ -403,6 +380,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             if current["kind"] in {"agent_edit", "edit_script"} and current["allocation_deadline"] and not clean:
                 cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,phase='cancel_cleanup',next_at=NOW(6) WHERE id=%s AND is_deleted=0",
                             (jid,))
+                cur.execute('SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.pause(cur,current,cur.fetchone()['next_at'],'cancel_cleanup')
                 return "cancelling"
             outcome = "cancelled"
             result = {**result, "message": (
@@ -411,16 +389,20 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             )}
         if current["kind"] in {"agent_edit", "edit_script"}:
             result = {**result, "execution": execution_summary(cur, job, outputs)}
+        final_phase="done" if clean or not current["allocation_deadline"] else "cleanup"
         if not cur.execute("UPDATE media_jobs SET status=%s,phase=%s,result=%s,lease=NULL,lease_until=NULL,finished_at=NOW(6), "
                            "next_at=NOW(6) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
-                           (outcome, "done" if clean or not current["allocation_deadline"] else "cleanup",
+                           (outcome, final_phase,
                             db.encode(result), jid, job["lease"])):
             raise db.LeaseLost()
+        media_queue.finish(cur,current,cleanup=final_phase=='cleanup')
         if current["kind"] == "agent_edit":
             from .sandbox_authority import revoke
             revoke(cur,jid)
         if manifest is not None:
             cur.execute("UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0", (db.encode(manifest), cid))
+            from .workspace_projection import replace as replace_workspace_projection
+            replace_workspace_projection(cur,cid,manifest)
         assets = []
         for name, media_type, ref in outputs:
             asset_id = db.ident()
@@ -445,4 +427,5 @@ def retry_remote(job, stage=None):
             db.event(cur, job["conversation_id"], "job.progress", {"job_id":job["id"],"stage":stage}, row["turn_id"])
         cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND "
                     "WHERE id=%s AND is_deleted=0", (configured("MEDIA_RETRY_SECONDS"), job["id"]))
+        cur.execute('SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0',(job['id'],));media_queue.pause(cur,row,cur.fetchone()['next_at'],row['phase'])
         return True
