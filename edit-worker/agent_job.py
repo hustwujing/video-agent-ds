@@ -16,7 +16,8 @@ import httpx
 from e2b import Sandbox
 from e2b.exceptions import FileNotFoundException, RateLimitException, SandboxException, TimeoutException
 
-from aliyun import APP, SANDBOX_USER, WORK_DIR, _configuration, collect, inventory, owned, sandbox_step, stage_runner
+from aliyun import (APP, SANDBOX_USER, WORK_DIR, _configuration, collect, inventory, owned,
+                    preparation_expired, preparation_timeout, sandbox_step, stage_runner)
 from shared import db, media, sandbox_agents, sandbox_issues, telemetry as obs
 from shared.errors import Failure, OperationError
 from shared.objects import ObjectStore
@@ -154,7 +155,7 @@ def allocate(job, release, gateway_host):
     ttl = configured("SANDBOX_TASK_SECONDS") + configured("SANDBOX_TTL_BUFFER_SECONDS")
     if job["phase"] == "queued":
         media.progress(job, "sandbox_allocating")
-        owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + ttl + configured("SANDBOX_ALLOCATION_GRACE_SECONDS")})
+        owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + configured("SANDBOX_PREPARATION_SECONDS")})
         with sandbox_step("allocation"):
             for attempt in range(2):
                 try:
@@ -173,6 +174,8 @@ def allocate(job, release, gateway_host):
         row = owned(jid, lease, {"sandbox_id": sandbox.sandbox_id}, allow_cancelled=True)
         return sandbox, row
     row = owned(jid, lease)
+    if preparation_expired(row):
+        raise preparation_timeout()
     if not row["sandbox_id"]:
         try:
             ids = inventory(jid, opts)
@@ -181,8 +184,7 @@ def allocate(job, release, gateway_host):
         if ids:
             row = owned(jid, lease, {"sandbox_id": ids[0]}, allow_cancelled=True)
         elif int(time.time()) >= row["allocation_deadline"]:
-            raise OperationError(Failure("sandbox_allocation_timeout", "阿里云未确认沙箱已创建", "sandbox_allocation",
-                                         "可重新发起任务", True))
+            raise preparation_timeout()
         else:
             raise allocation_pending()
     with sandbox_step("connection"):

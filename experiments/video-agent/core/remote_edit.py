@@ -17,7 +17,6 @@ from .loader import LIBRARY_ROOT, RUNS_ROOT, TEMPLATES_ROOT, WORKSPACE_ROOT
 from .sandbox_kit.remote_worker import MAX_OUTPUT_BYTES, WORK_DIR
 
 SANDBOX_USER = "updream"
-REQUEST_TIMEOUT = 60
 MAX_INPUT_BYTES = 2 * 1024**3
 ASSET_FIELDS = {
     "bgm_path", "preferred_video", "generated_video", "source_video",
@@ -114,7 +113,7 @@ def _configuration() -> tuple[str, dict[str, Any]]:
         "api_key": config["API_KEY"],
         "api_url": config["API_URL"],
         "domain": os.environ.get(prefix + "DATA_DOMAIN", "").strip() or config["DOMAIN"],
-        "request_timeout": REQUEST_TIMEOUT,
+        "request_timeout": int(os.environ.get("XIAOBAI_SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS", "60")),
     }
 
 

@@ -176,7 +176,9 @@ SANDBOX_CAPACITY|集群 Agent/脚本剪辑沙箱占用上限；运行和尚未�
 VISION_TIMEOUT_SECONDS|宿主机单次图片识别请求总时限秒数，默认 600；连接、上传、流式读取共用此预算，持续心跳不能无限延长。外层工具还须覆盖预处理和回传；不改变生图、生视频任务时限。
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
-SANDBOX_ALLOCATION_GRACE_SECONDS|沙箱分配状态不确定时，额外等待核对的秒数。
+SANDBOX_PREPARATION_SECONDS|沙箱从开始分配到完成依赖检查和运行文件写入的墙钟上限；到期后停止续租并回收旧沙箱。
+SANDBOX_PREPARATION_RETRIES|确认模型尚未启动时，准备超时后重新创建沙箱的最大次数。
+SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS|宿主 Worker 调用沙箱平台单个 SDK 请求的超时秒数；准备阶段仍受独立墙钟上限保护。
 SANDBOX_MAX_INPUT_FILES|一个沙箱任务显式选择的去重素材文件数量上限，独立于每条消息的附件数量限制。
 SANDBOX_MAX_INPUT_BYTES|一个沙箱任务选中的输入素材总字节数上限。
 SANDBOX_CODE_TIMEOUT_SECONDS|沙箱内一次脚本或命令执行的超时秒数。

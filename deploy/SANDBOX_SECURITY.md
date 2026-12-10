@@ -18,3 +18,11 @@
 安全回归覆盖三个 Harness 的实际启动参数、DeepSeek 多修订输入、凭证环境过滤、恶意文件名，以及桥接鉴权替换和路径拒绝。模型是否抵抗攻击需要真实模型用例单独验证，单元回归不代表完全免疫。
 
 部署后，尚未启动执行的新沙箱使用更新后的 runner；已下发的执行继续使用原版本，不会中途替换。
+
+## 准备阶段超时与恢复
+
+- `SANDBOX_PREPARATION_SECONDS` 覆盖沙箱分配、能力检查和运行文件写入的完整墙钟时间。到期后媒体租约停止续期，其他同配置 Worker 可以接管，不依赖实例编号。
+- 接管者必须先删除旧沙箱，并确认 `sandbox_agent_jobs.execution_id` 为空，才可按 `SANDBOX_PREPARATION_RETRIES` 创建新沙箱；模型已经启动的任务禁止自动重跑。
+- 沙箱平台单次 SDK 请求另受 `SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS` 约束。删除失败时任务进入原有清理队列，按 `SANDBOX_CLEANUP_RETRY_SECONDS` 重试，不允许旧沙箱和新沙箱同时执行。
+
+部署代码前执行 `service=api source shared/configure.sh && .venv/bin/python scripts/migrate_sandbox_recovery.py`，为 `media_jobs` 安装并核对 `sandbox_retries`。迁移可重复执行，不修改既有任务状态。

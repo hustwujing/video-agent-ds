@@ -20,7 +20,7 @@ from shared.workspace import asset_filename, hydrate_named, metadata, read_state
 
 import sys
 sys.path.append(str(BUSINESS))
-from aliyun import cleanup, retire
+from aliyun import cleanup, recover_expired_preparation, retire
 import agent_job
 
 log = logging.getLogger("xiaobai.edit")
@@ -170,6 +170,8 @@ def execute(job):
 
 
 def execute_job(job):
+    if recover_expired_preparation(job):
+        return
     return execute_pinned_job(job)
 
 

@@ -2812,6 +2812,7 @@ function progressText(stage) {
     sandbox_allocating: "正在准备处理任务",
     sandbox_observation_retry: "正在重新确认任务进展",
     sandbox_allocation_checking: "正在确认任务是否就绪",
+    sandbox_retrying: "准备时间较长，正在重新安排处理环境",
     sandbox_probing: "正在检查处理准备情况",
     sandbox_input_transfer: "正在准备需要使用的素材",
     sandbox_running: "正在处理画面和声音",

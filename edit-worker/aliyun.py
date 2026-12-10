@@ -72,6 +72,68 @@ def owned(jid, lease, updates=None, *, allow_cancelled=False):
         return row
 
 
+def preparation_expired(job):
+    return (job.get("phase") == "allocating" and job.get("allocation_deadline") is not None
+            and job["allocation_deadline"] <= time.time())
+
+
+def preparation_timeout():
+    return OperationError(Failure(
+        "sandbox_preparation_timeout", "处理环境准备超时", "sandbox_preparation",
+        "系统已停止原环境；达到自动重试上限后可重新发起任务", True,
+    ))
+
+
+def recover_expired_preparation(job):
+    """Retire an expired pre-execution sandbox and atomically queue one fresh attempt."""
+    if job["kind"] not in {"agent_edit", "edit_script"} or not preparation_expired(job):
+        return False
+    with db.tx() as cur:
+        row = media.owned(cur, job, lock=True)
+        if not preparation_expired(row) or row["cancel_requested"]:
+            return False
+        if row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES"):
+            return False
+        if row["kind"] == "agent_edit":
+            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE", (row["id"],))
+            state = cur.fetchone()
+            if state is None or state["execution_id"] is not None:
+                return False
+        sandbox_id = row["sandbox_id"]
+    try:
+        if not retire(row):
+            return False
+    except Exception as error:
+        obs.event("sandbox.preparation_cleanup_failed", error_type=type(error).__name__)
+        return False
+    with db.tx() as cur:
+        row = media.owned(cur, job, lock=True)
+        if (not preparation_expired(row) or row["cancel_requested"] or row["sandbox_id"] != sandbox_id
+                or row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES")):
+            return False
+        if row["kind"] == "agent_edit":
+            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE", (row["id"],))
+            state = cur.fetchone()
+            if state is None or state["execution_id"] is not None:
+                return False
+            from shared.sandbox_authority import revoke
+            revoke(cur, row["id"])
+        attempt = row["sandbox_retries"] + 1
+        db.event(cur, row["conversation_id"], "job.progress", {
+            "job_id": row["id"], "stage": "sandbox_retrying", "attempt": attempt,
+            "max_attempts": configured("SANDBOX_PREPARATION_RETRIES"),
+        }, row["turn_id"])
+        cur.execute(
+            "UPDATE media_jobs SET phase='queued',sandbox_id=NULL,allocation_deadline=NULL,"
+            "execution_deadline=NULL,sandbox_retries=sandbox_retries+1,lease=NULL,lease_until=NULL,"
+            "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+            (configured("MEDIA_RETRY_SECONDS"), row["id"]),
+        )
+        db.wake_media_after_commit(cur, row["id"])
+    obs.event("sandbox.preparation_retried", sandbox_id=sandbox_id, attempt=attempt)
+    return True
+
+
 def inventory(jid, opts):
     pager = Sandbox.list(query=SandboxQuery(metadata={"app": APP, "job_id": jid}), **opts)
     ids = []
@@ -194,7 +256,7 @@ def run(context, files, script, output, *, language, timeout_sec, script_id):
     job = owned(jid, lease)
     if job["phase"] == "queued":
         media.progress(job, "sandbox_allocating")
-        job = owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + ttl + configured("SANDBOX_ALLOCATION_GRACE_SECONDS")})
+        job = owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + configured("SANDBOX_PREPARATION_SECONDS")})
         obs.event("sandbox.create.start", job_id=jid)
         with sandbox_step("allocation"):
             sandbox = Sandbox.create(
@@ -205,6 +267,8 @@ def run(context, files, script, output, *, language, timeout_sec, script_id):
         job = owned(jid, lease, {"sandbox_id": sandbox.sandbox_id}, allow_cancelled=True)
         obs.event("sandbox.create.end", job_id=jid, sandbox_id=sandbox.sandbox_id)
     else:
+        if preparation_expired(job):
+            raise preparation_timeout()
         while not job["sandbox_id"]:
             with sandbox_step("allocation"):
                 matches = inventory(jid, opts)
@@ -212,8 +276,7 @@ def run(context, files, script, output, *, language, timeout_sec, script_id):
                 job = owned(jid, lease, {"sandbox_id": matches[0]})
                 break
             if time.time() >= job["allocation_deadline"]:
-                raise OperationError(Failure("sandbox_allocation_timeout", "等待剪辑沙箱分配超时",
-                                             "sandbox_allocation", "使用排查编号核对原沙箱创建状态"))
+                raise preparation_timeout()
             time.sleep(4)
             job = owned(jid, lease)
         with sandbox_step("connection"):

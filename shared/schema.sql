@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   root_turn_id CHAR(32), root_queued_at BIGINT,
   trace_id CHAR(32), cancel_requested DATETIME(6), collection_retries SMALLINT NOT NULL DEFAULT 0,
+  sandbox_retries SMALLINT NOT NULL DEFAULT 0,
   created_at DATETIME(6), started_at DATETIME(6), finished_at DATETIME(6),
   UNIQUE KEY uk_media_dedupe (conversation_id, dedupe_key),
   KEY ix_media_claim (status, next_at), KEY ix_media_conversation (conversation_id, run_id, status), KEY ix_media_cleanup (phase,kind),

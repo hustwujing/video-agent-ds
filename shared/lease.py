@@ -31,8 +31,19 @@ def heartbeat(table, resource_id, lease):
                     else:
                         renewed = cur.execute(
                             f"UPDATE {table} SET lease_until=NOW(6)+INTERVAL %s SECOND "
-                            "WHERE id=%s AND lease=%s AND lease_until>NOW(6)", (duration, resource_id, lease),
+                            "WHERE id=%s AND lease=%s AND lease_until>NOW(6) "
+                            "AND NOT (phase='allocating' AND allocation_deadline IS NOT NULL "
+                            "AND allocation_deadline<=UNIX_TIMESTAMP())",
+                            (duration, resource_id, lease),
                         )
+                        if not renewed:
+                            cur.execute(
+                                "UPDATE media_jobs SET lease_until=NOW(6) "
+                                "WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND "
+                                "phase='allocating' AND allocation_deadline IS NOT NULL "
+                                "AND allocation_deadline<=UNIX_TIMESTAMP()",
+                                (resource_id, lease),
+                            )
                 if not renewed:
                     break
             except LeaseLost:
