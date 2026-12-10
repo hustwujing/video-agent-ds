@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+service=milvus-local
+source "$root/shared/configure.sh"
+docker_bin=${XIAOBAI_DOCKER_BIN:-}
+if [[ -z "$docker_bin" ]]; then docker_bin=$(command -v docker || true); fi
+[[ -n "$docker_bin" && -x "$docker_bin" ]] || { echo 'Docker binary is unavailable' >&2; exit 1; }
+data_root=${XIAOBAI_MILVUS_LOCAL_ROOT:-$XIAOBAI_DATA/milvus-standalone}
+network=updream-video-ds-milvus
+etcd=updream-video-ds-milvus-etcd
+minio=updream-video-ds-milvus-minio
+server=updream-video-ds-milvus
+etcd_image=${XIAOBAI_MILVUS_ETCD_IMAGE:-quay.io/coreos/etcd:v3.5.25}
+minio_image=${XIAOBAI_MILVUS_MINIO_IMAGE:-docker.m.daocloud.io/milvusdb/minio:RELEASE.2024-12-18T13-15-44Z}
+server_image=${XIAOBAI_MILVUS_IMAGE:-dockerproxy.net/milvusdb/milvus:v2.6.28}
+api_port=${XIAOBAI_MILVUS_LOCAL_PORT:-19530}
+metrics_port=${XIAOBAI_MILVUS_LOCAL_METRICS_PORT:-19091}
+
+exists(){ "$docker_bin" container inspect "$1" >/dev/null 2>&1; }
+start_existing(){
+  local name=$1 expected=$2 actual
+  if ! exists "$name"; then return 1; fi
+  actual=$("$docker_bin" container inspect --format '{{.Config.Image}}' "$name")
+  [[ "$actual" == "$expected" ]] || { echo "$name uses $actual, expected $expected; inspect before replacing" >&2; exit 1; }
+  "$docker_bin" start "$name" >/dev/null
+}
+wait_healthy(){
+  local name=$1 deadline=$((SECONDS+300)) state
+  while (( SECONDS < deadline )); do
+    state=$("$docker_bin" container inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$name" 2>/dev/null || true)
+    [[ "$state" == healthy || "$state" == running ]] && return 0
+    [[ "$state" == exited || "$state" == dead ]] && { "$docker_bin" logs --tail 80 "$name" >&2 || true; return 1; }
+    sleep 1
+  done
+  echo "$name did not become healthy" >&2; return 1
+}
+
+case ${1:-} in
+  start)
+    mkdir -p "$data_root"/{etcd,minio,milvus}
+    "$root/.venv/bin/python" - "$data_root" <<'PY'
+import sys
+from pathlib import Path
+from shared.storage_budget import require_data_path
+require_data_path(Path(sys.argv[1]))
+PY
+    "$docker_bin" network inspect "$network" >/dev/null 2>&1 || "$docker_bin" network create "$network" >/dev/null
+    start_existing "$etcd" "$etcd_image" || "$docker_bin" run -d --name "$etcd" --network "$network" --restart unless-stopped \
+      -v "$data_root/etcd:/etcd" -e ETCD_AUTO_COMPACTION_MODE=revision -e ETCD_AUTO_COMPACTION_RETENTION=1000 \
+      -e ETCD_QUOTA_BACKEND_BYTES=4294967296 -e ETCD_SNAPSHOT_COUNT=50000 "$etcd_image" \
+      etcd -advertise-client-urls=http://$etcd:2379 -listen-client-urls=http://0.0.0.0:2379 --data-dir=/etcd >/dev/null
+    start_existing "$minio" "$minio_image" || "$docker_bin" run -d --name "$minio" --network "$network" --restart unless-stopped \
+      -v "$data_root/minio:/minio_data" -e MINIO_ACCESS_KEY=minioadmin -e MINIO_SECRET_KEY=minioadmin "$minio_image" \
+      minio server /minio_data >/dev/null
+    wait_healthy "$etcd";wait_healthy "$minio"
+    start_existing "$server" "$server_image" || "$docker_bin" run -d --name "$server" --network "$network" --restart unless-stopped \
+      --security-opt seccomp=unconfined -p "127.0.0.1:$api_port:19530" -p "127.0.0.1:$metrics_port:9091" \
+      -v "$data_root/milvus:/var/lib/milvus" -e ETCD_ENDPOINTS="$etcd:2379" -e MINIO_ADDRESS="$minio:9000" -e MQ_TYPE=woodpecker \
+      "$server_image" milvus run standalone >/dev/null
+    wait_healthy "$server"
+    ;;
+  stop)
+    for name in "$server" "$minio" "$etcd"; do if exists "$name"; then "$docker_bin" stop --time 30 "$name" >/dev/null; fi; done
+    ;;
+  status)
+    "$docker_bin" ps -a --filter "name=^/${server}$" --filter "name=^/${minio}$" --filter "name=^/${etcd}$" --format '{{.Names}} {{.Image}} {{.Status}}'
+    ;;
+  *) echo 'Usage: scripts/milvus-local start|stop|status' >&2; exit 2;;
+esac

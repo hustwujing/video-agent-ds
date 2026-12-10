@@ -125,6 +125,33 @@ CREATE TABLE IF NOT EXISTS owner_dispatch (
   owner_id CHAR(32) PRIMARY KEY, last_started DATETIME(6) NOT NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS director_owner_queue (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',ready_count BIGINT NOT NULL DEFAULT 0 COMMENT '可领取对话数',
+ running_count BIGINT NOT NULL DEFAULT 0 COMMENT '运行对话数',eligible TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否进入公平领取索引',last_started DATETIME(6) NOT NULL DEFAULT '1970-01-01' COMMENT '最近领取时间',
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+ PRIMARY KEY(id),
+ UNIQUE KEY uk_director_owner(owner_id),KEY idx_director_owner_ready(eligible,last_started,id),KEY idx_director_owner_mtime(mtime)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演调度账号公平投影';
+
+CREATE TABLE IF NOT EXISTS director_conversation_queue (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL COMMENT '对话业务标识',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',
+ head_turn_id CHAR(32) NOT NULL COMMENT '当前队首 turn',head_sequence_id BIGINT NOT NULL COMMENT '队首全局顺序',state VARCHAR(16) NOT NULL DEFAULT 'ready' COMMENT 'ready/running',
+ deadline DATETIME(6) NULL COMMENT '外部消息最大等待截止',lease_token CHAR(32) NULL COMMENT '运行租约 token',lease_until DATETIME(6) NULL COMMENT '运行租约截止',is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+ PRIMARY KEY(id),
+ UNIQUE KEY uk_director_conversation(conversation_id),
+ KEY idx_director_owner_head(owner_id,state,is_deleted,head_sequence_id,id),
+ KEY idx_director_ready_deadline(state,is_deleted,deadline,id),KEY idx_director_running_lease(state,is_deleted,lease_until,id),KEY idx_director_queue_mtime(mtime)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演调度每对话队首投影';
+
+CREATE TABLE IF NOT EXISTS director_queue_usage (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',scope_key VARCHAR(32) NOT NULL COMMENT '计数作用域',running_count BIGINT NOT NULL DEFAULT 0 COMMENT '集群运行导演轮次',is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+ PRIMARY KEY(id),
+ UNIQUE KEY uk_director_usage(scope_key,is_deleted),KEY idx_director_usage_mtime(mtime)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演集群运行配额投影';
+INSERT IGNORE INTO director_queue_usage(scope_key) VALUES('global');
+
 CREATE TABLE IF NOT EXISTS sse_connections (
  token CHAR(32) PRIMARY KEY, namespace VARCHAR(160) NOT NULL,
  owner_id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL,

@@ -234,15 +234,28 @@ class Tools:
             self.restore_metadata(current["workspace"])
         if name in {"plan_init", "plan_patch"}:
             return self.plan(name, selected, args)
+        if name=='catalog_search':
+            from shared.catalog_gate import gate,Busy
+            from shared.catalog_service import search
+            try:
+                with gate.acquire():return search(args['query'],args.get('types',['blueprint','character']),{},max(1,min(20,args.get('top_k',5))))
+            except Busy as error:raise OperationError(Failure('catalog_busy',str(error),'admission','稍后重新检索素材',True)) from None
+        if name=='catalog_get':
+            from shared.catalog_service import get_located
+            result,item_id,_=get_located(args['type'],checked_id(args['id']))
+            with db.tx() as cur:
+                turns.assert_running(cur,self.cid,self.turn,self.lease)
+                from shared.materials import pin_current
+                item=pin_current(cur,self.cid,'turn',self.turn,item_id)
+            if item:
+                from shared.library_paths import attach_task_refs,current
+                attach_task_refs(current(),'turn',self.turn)
+            return result
+        if name=='editing_presets':
+            from shared.catalog_service import presets
+            return presets(args.get('category'))
         command = [name.replace("_", "-")]
-        if name == "catalog_search":
-            command += ["--query", args["query"], "--types", ",".join(args.get("types", ["blueprint", "character"])),
-                        "--top-k", str(max(1, min(20, args.get("top_k", 5))))]
-        elif name == "catalog_get":
-            command += ["--type", args["type"], "--id", checked_id(args["id"])]
-        elif name == "editing_presets":
-            command += options(args, {"category": "--category"})
-        elif name in {"run_get", "edit_context"}:
+        if name in {"run_get", "edit_context"}:
             if selected:
                 command += ["--run-id", selected]
             if name == "edit_context":
@@ -520,6 +533,8 @@ class Tools:
                         (self.cid,))
             for approval in cur.fetchall():
                 cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s", (approval["id"],))
+                from shared.materials import release
+                release(cur,'approval',approval['id'])
                 db.event(cur, self.cid, "approval.invalidated", {"id": approval["id"], "status": "invalidated"})
             cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
             db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
@@ -618,7 +633,7 @@ class Tools:
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,summary,scope) VALUES (%s,%s,%s,%s,%s,%s)",
                         (approval_id, self.cid, selected, args["phase"], summary, db.encode(scope)))
             from shared.materials import inherit
-            inherit(cur,'turn',self.turn,'approval',approval_id)
+            inherit(cur,'turn',self.turn,'approval',approval_id,self.cid)
             payload = {"id": approval_id, "phase": args["phase"], "run_id": selected, "summary": summary, "quote": quote}
             db.event(cur, self.cid, "approval.required", payload, self.turn)
         return {"approval_id": approval_id, "status": "pending", "quote": quote}

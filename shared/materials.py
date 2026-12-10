@@ -1,5 +1,6 @@
 """MySQL metadata and immutable, content-addressed BOSS material packages."""
 import json
+import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -14,11 +15,44 @@ from .runtime_config import value
 from .settings import DATA
 
 KINDS={'blueprint':'视频模板','character':'角色','squad':'角色小队','shared':'共享资源'}
-FIELDS='id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision'
+WRITE_FIELDS='item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision'
+FIELDS='item_key AS id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision'
 JSON_FIELDS={'tags','metadata','package_ref','preview_ref','file_index'}
 
 
 class MaterialError(ValueError):pass
+
+
+def search_documents(descriptor):
+    metadata=descriptor.get('metadata') or {};kind=descriptor['kind'];documents=[]
+    if kind=='blueprint':
+        retrieval=metadata.get('retrieval') or {}
+        documents.append({'entity_type':'blueprint','id':descriptor['entity_id'],'title':descriptor['title'],'aliases':metadata.get('aliases',[]),
+          'template_category':metadata.get('template_category',''),'source_video_mode':metadata.get('source_video_mode',''),'sound_mode':metadata.get('sound_mode',''),
+          'default_aspect_ratio':metadata.get('default_aspect_ratio'),'safety_risk_tier':metadata.get('safety_risk_tier','standard'),
+          'trigger_scenarios':retrieval.get('trigger_scenarios',[]),'summary':(retrieval.get('trigger_scenarios') or [metadata.get('base_visual_style','')])[0],
+          'negative_boundaries':retrieval.get('negative_boundaries',[]),'required_slots':retrieval.get('required_slots',[]),'tags':retrieval.get('tags',[]),
+          'popularity_prior':float(retrieval.get('popularity_prior',.5)),'variants':metadata.get('variants',{}),'asset_readiness':metadata.get('asset_readiness','placeholder'),
+          'has_local_media':bool(descriptor.get('file_count')),'is_index_only':False,'full_metadata':metadata})
+    elif kind in {'character','squad'}:
+        retrieval=metadata.get('retrieval') or {};name=metadata.get('canonical_name') or descriptor['title']
+        documents.append({'entity_type':'character','id':descriptor['entity_id'],'title':name,'entry_type':metadata.get('entry_type'),
+          'aliases':metadata.get('aliases',[]),'visual_domain':metadata.get('visual_domain',''),'summary':metadata.get('persona_summary') or metadata.get('squad_dynamics') or metadata.get('appearance_features',''),
+          'trigger_scenarios':retrieval.get('trigger_scenarios',[]),'negative_boundaries':retrieval.get('negative_boundaries',[]),'tags':retrieval.get('tags',[]),
+          'popularity_prior':float(retrieval.get('popularity_prior',.7)),'asset_readiness':metadata.get('asset_readiness','placeholder'),
+          'audio_readiness':metadata.get('audio_readiness','missing'),'supports_dub_reshoot':metadata.get('supports_dub_reshoot',False),
+          'member_pack_ids':metadata.get('member_pack_ids',[]),'member_names':[],'is_index_only':False,'full_metadata':metadata})
+    elif kind=='shared':
+        presets=(metadata.get('editing_presets.json') or {}).get('presets',[])
+        for preset in presets:documents.append({'entity_type':'editing_preset','id':preset['preset_id'],'title':preset.get('name',preset['preset_id']),
+          'aliases':[preset.get('name',''),preset['preset_id']],'trigger_scenarios':[preset.get('tagline','')],'negative_boundaries':[],
+          'tags':preset.get('recommended_for',[]),'popularity_prior':.65,'is_index_only':False,'full_metadata':preset})
+        styles=(metadata.get('styles.json') or {}).get('styles',[])
+        for style in styles:documents.append({'entity_type':'style','id':style['style_id'],'title':style.get('name',style['style_id']),
+          'aliases':[style.get('name',''),style.get('visual_domain','')],'visual_domain':style.get('visual_domain',''),
+          'trigger_scenarios':[style.get('prompt_desc','')],'negative_boundaries':[],'tags':[style.get('visual_domain','')],
+          'popularity_prior':.6,'is_index_only':False,'full_metadata':style})
+    return documents
 
 
 def store():
@@ -29,6 +63,36 @@ def store():
 
 def decode(row):
     return {key:db.decode(val) if key in JSON_FIELDS else val for key,val in row.items()}
+
+
+def indexed_document(document):
+    """Return exactly the payload stored in Milvus, excluding package metadata."""
+    return {key:value for key,value in document.items() if key!='full_metadata'}
+
+
+def document_key(document):
+    return str(document['entity_type'])+':'+str(document['id'])
+
+
+def document_hash(document):
+    return hashlib.sha256(db.encode(indexed_document(document)).encode()).hexdigest()
+
+
+def search_projection(descriptor):
+    result=[]
+    for document in descriptor.get('search_documents') or search_documents(descriptor):
+        key=document_key(document)
+        if len(key.encode('utf-8'))>255 or len(str(document['id']).encode('utf-8'))>128:raise MaterialError('素材搜索标识过长，请缩短实体、预设或风格 ID')
+        result.append({'doc_key':key,'entity_type':document['entity_type'],
+                       'entity_id':str(document['id']),'doc_hash':document_hash(document)})
+    if len({row['doc_key'] for row in result})!=len(result):raise MaterialError('素材包内搜索标识重复')
+    return result
+
+
+def xor_checksum(values):
+    checksum=0
+    for value in values:checksum^=int(str(value)[:16],16)
+    return f'{checksum:016x}'
 
 
 def safe_name(name):
@@ -169,36 +233,98 @@ def upload_files(descriptor,archive,folder):
     covers.sort(key=lambda p:('cover' not in p.name and 'three_view' not in p.name,len(p.parts)))
     if covers and covers[0].stat().st_size<=value('LIBRARY_PREVIEW_BYTES'):
         descriptor['preview_ref']={'ref':boss.put(covers[0]),'media_type':{'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'}[covers[0].suffix.lower()]}
+    descriptor['search_documents']=search_documents(descriptor)
     return descriptor
 
 
-def lock_state(cur):
-    cur.execute('SELECT revision FROM material_state WHERE id=1 FOR UPDATE')
-    return cur.fetchone()['revision']
+def locked_state(cur):
+    cur.execute("SELECT * FROM material_release_state WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
+    row=cur.fetchone()
+    if not row:raise RuntimeError('素材库状态尚未初始化')
+    row['kind_counts']=db.decode(row['kind_counts']) or {}
+    return row
+
+
+def lock_state(cur):return locked_state(cur)['current_revision']
 
 
 def snapshot_rows(cur):
-    # Reject before fetchall/JSON decoding can multiply metadata memory.
-    cur.execute("SELECT COUNT(*) AS n,COALESCE(SUM(OCTET_LENGTH(metadata)+OCTET_LENGTH(file_index)+OCTET_LENGTH(tags)+OCTET_LENGTH(package_ref)+COALESCE(OCTET_LENGTH(preview_ref),0)+4096),0) AS bytes FROM material_items WHERE deleted_at IS NULL")
+    """Administrative current projection only; runtime search never calls this."""
+    cur.execute("SELECT item_count FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
     size=cur.fetchone()
-    if size['n']>value('LIBRARY_MAX_ITEMS') or size['bytes']>value('LIBRARY_CATALOG_MAX_BYTES'):
-        raise MaterialError('素材库元信息超过配置容量，本次更新未发布；请联系管理员调整容量')
-    cur.execute('SELECT '+FIELDS+' FROM material_items WHERE deleted_at IS NULL ORDER BY kind,slug')
+    if not size or size['item_count']>value('LIBRARY_MAX_ITEMS'):
+        raise MaterialError('素材数量超过配置容量')
+    cur.execute('SELECT '+FIELDS+' FROM material_items WHERE is_deleted=0 ORDER BY id')
     return [decode(row) for row in cur.fetchall()]
 
 
+def validate_references(cur,descriptor):
+    metadata=descriptor.get('metadata') or {}
+    refs=list(dict.fromkeys([*(metadata.get('member_pack_ids') or []),*(metadata.get('referenced_character_ids') or [])]))
+    if not refs:return
+    if len(refs)>value('LIBRARY_REFERENCE_LIMIT'):raise MaterialError('单个素材引用的角色数量超过上限')
+    marks=','.join(['%s']*len(refs))
+    cur.execute("SELECT entity_id FROM material_items WHERE is_deleted=0 AND kind IN ('character','squad') AND entity_id IN ("+marks+")",refs)
+    found={row['entity_id'] for row in cur.fetchall()}
+    missing=[ref for ref in refs if ref not in found]
+    if missing:raise MaterialError('素材引用了不存在的角色：'+missing[0])
+
+
+def _projection_checksum(rows):return xor_checksum(row['doc_hash'] for row in rows)
+
+
+def update_search_projection(cur,state,item_id,item_version,descriptor):
+    cur.execute('SELECT doc_key,item_id,doc_hash FROM material_search_documents WHERE item_id=%s AND is_deleted=0 FOR UPDATE',(item_id,))
+    old=cur.fetchall();new=search_projection(descriptor) if descriptor else []
+    if len(new)>value('LIBRARY_SEARCH_DOCS_PER_ITEM'):raise MaterialError('单个素材产生的搜索条目过多，请拆分素材包')
+    if new:
+        marks=','.join(['%s']*len(new));cur.execute('SELECT doc_key,item_id FROM material_search_documents WHERE doc_key IN ('+marks+') FOR UPDATE',[row['doc_key'] for row in new])
+        conflicts=[row['doc_key'] for row in cur.fetchall() if row['item_id']!=item_id]
+        if conflicts:raise MaterialError('素材搜索标识与已有素材冲突：'+conflicts[0])
+    cur.execute('UPDATE material_search_documents SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(item_id,))
+    if new:
+        cur.executemany('INSERT INTO material_search_documents(doc_key,item_id,item_version,entity_type,entity_id,doc_hash) VALUES(%s,%s,%s,%s,%s,%s) '
+                        'ON DUPLICATE KEY UPDATE item_version=VALUES(item_version),entity_type=VALUES(entity_type),entity_id=VALUES(entity_id),doc_hash=VALUES(doc_hash),is_deleted=0,mtime=NOW(6)',
+                        [(row['doc_key'],item_id,item_version,row['entity_type'],row['entity_id'],row['doc_hash']) for row in new])
+    checksum=f'{int(state["search_checksum"],16)^int(_projection_checksum(old),16)^int(_projection_checksum(new),16):016x}'
+    count=state['search_document_count']-len(old)+len(new)
+    cur.execute('UPDATE material_release_state SET search_document_count=%s,search_checksum=%s,mtime=NOW(6) WHERE id=%s',(count,checksum,state['id']))
+    state.update(search_document_count=count,search_checksum=checksum)
+    cur.execute('UPDATE material_items SET search_document_count=%s,search_checksum=%s,mtime=NOW(6) WHERE id=%s',(len(new),_projection_checksum(new),item_id))
+
+
+def update_item_count(cur,state,kind,delta):
+    counts=dict(state['kind_counts']);counts[kind]=max(0,int(counts.get(kind,0))+delta)
+    if not counts[kind]:counts.pop(kind,None)
+    total=max(0,int(state['item_count'])+delta)
+    cur.execute('UPDATE material_release_state SET item_count=%s,kind_counts=%s,mtime=NOW(6) WHERE id=%s',(total,db.encode(counts),state['id']))
+    state.update(item_count=total,kind_counts=counts)
+
+
 def record_release(cur,revision):
-    rows=snapshot_rows(cur)
-    characters={r['entity_id'] for r in rows if r['kind'] in ('character','squad')}
-    for row in rows:
-        metadata=row['metadata']
-        refs=metadata.get('member_pack_ids',[])+metadata.get('referenced_character_ids',[])
-        for ref in refs:
-            if ref not in characters:raise MaterialError('素材引用了不存在的角色：'+ref)
-    serialized=db.encode(rows)
-    if len(serialized.encode())>value('LIBRARY_CATALOG_MAX_BYTES'):raise MaterialError('素材库索引超过元信息大小上限，本次更新未发布')
-    cur.execute('INSERT INTO material_releases VALUES(%s,%s,NOW(6))',(revision,serialized))
-    cur.execute('UPDATE material_state SET revision=%s WHERE id=1',(revision,))
+    cur.execute("UPDATE material_release_state SET current_revision=%s,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0",(revision,))
+
+
+def record_item_version(cur,data,item_id,item_version,revision,action='upsert'):
+    cur.execute('SELECT COALESCE(MAX(change_seq),0)+1 AS n FROM material_release_changes WHERE revision=%s',(revision,));sequence=cur.fetchone()['n']
+    if action=='upsert':
+        package=data.get('package_ref') or {}
+        cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256,size_bytes,uploader_id) VALUES(%s,%s,%s,%s,%s,%s,%s)',
+                    (item_id,item_version,revision,db.encode(data),package.get('sha256'),data.get('size_bytes',0),data.get('owner_id')))
+        cur.execute('UPDATE material_field_values SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(item_id,))
+        metadata=data.get('metadata') or {}
+        values=[('kind',data.get('kind')),('readiness',data.get('readiness')),('entity_id',data.get('entity_id')),('slug',data.get('slug'))]
+        values.extend(('tag',tag) for tag in data.get('tags',[]));values.extend(('member_pack_id',ref) for ref in metadata.get('member_pack_ids',[]))
+        values.extend(('referenced_character_id',ref) for ref in metadata.get('referenced_character_ids',[]))
+        cur.executemany('INSERT INTO material_field_values(item_id,item_version,field_id,value_text) VALUES(%s,%s,%s,%s)',
+                        [(item_id,item_version,field,str(field_value)) for field,field_value in values if field_value is not None])
+        cur.execute('INSERT IGNORE INTO material_version_usage(item_id,item_version) VALUES(%s,%s)',(item_id,item_version))
+        files=data.get('file_index') or []
+        if files:
+            cur.executemany('INSERT INTO material_item_files(item_id,item_version,file_seq,path,size_bytes) VALUES(%s,%s,%s,%s,%s)',
+                            [(item_id,item_version,index+1,row['path'],row['size']) for index,row in enumerate(files)])
+    cur.execute('INSERT INTO material_release_changes(revision,change_seq,item_id,item_version,action) VALUES(%s,%s,%s,%s,%s)',
+                (revision,sequence,item_id,item_version,action))
 
 
 def is_admin(cur,uid):
@@ -235,46 +361,64 @@ def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
             result=publish_item(descriptor,uid,bootstrap=bootstrap,cur=cursor,revision=version)
             record_release(cursor,version)
             return result
-    cur.execute('SELECT * FROM material_items WHERE kind=%s AND (slug=%s OR entity_id=%s) FOR UPDATE',
-                (descriptor['kind'],descriptor['slug'],descriptor['entity_id']))
-    old=cur.fetchone()
+    state=locked_state(cur);validate_references(cur,descriptor)
+    descriptor={**descriptor,'search_documents':search_documents(descriptor)}
+    cur.execute('SELECT * FROM material_items WHERE kind=%s AND slug=%s FOR UPDATE',(descriptor['kind'],descriptor['slug']));by_slug=cur.fetchone()
+    cur.execute('SELECT * FROM material_items WHERE kind=%s AND entity_id=%s FOR UPDATE',(descriptor['kind'],descriptor['entity_id']));by_entity=cur.fetchone()
+    if by_slug and by_entity and by_slug['id']!=by_entity['id']:raise MaterialError('素材标识分别命中了两个已有素材，请修改 slug 或实体标识')
+    old=by_slug or by_entity
     if old:
         if not bootstrap and not can_manage(cur,old,uid):raise PermissionError(permission_message(old,'修改'))
         if (old['kind'],old['slug'],old['entity_id'])!=(descriptor['kind'],descriptor['slug'],descriptor['entity_id']):
             raise MaterialError('素材标识与已有目录冲突')
-        ident=old['id']
+        ident=old['item_key']
     else:ident=db.ident()
     if descriptor['kind']=='shared' and not bootstrap and not is_admin(cur,uid):raise PermissionError('共享系统资源由素材库管理员维护')
     data={**descriptor,'id':ident,'owner_id':old['owner_id'] if old else uid,'revision':revision}
-    columns=FIELDS.split(',')
-    params=[db.encode(data.get(k)) if k in JSON_FIELDS and data.get(k) is not None else data.get(k) for k in columns]
-    updates=','.join(k+'=VALUES('+k+')' for k in columns if k not in {'id','owner_id'})
-    cur.execute('INSERT INTO material_items('+FIELDS+') VALUES('+','.join(['%s']*len(columns))+') ON DUPLICATE KEY UPDATE '+updates+',deleted_at=NULL',params)
     actor='系统迁入'
     if uid:
         cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));user=cur.fetchone()
         actor=user['username'] if user else '未知用户'
-    if not old:cur.execute('UPDATE material_items SET created_by_name=%s WHERE id=%s',(actor,ident))
-    cur.execute('UPDATE material_items SET last_uploaded_by=%s WHERE id=%s',(actor,ident))
-    cur.execute('INSERT INTO material_upload_history(id,item_id,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)',
+    columns=WRITE_FIELDS.split(',');params=[]
+    for column in columns:
+        source='id' if column=='item_key' else column;field=data.get(source)
+        params.append(db.encode(field) if column in JSON_FIELDS and field is not None else field)
+    if old:
+        assignments=','.join(column+'=%s' for column in columns if column not in {'item_key','owner_id'})
+        update_params=[params[index] for index,column in enumerate(columns) if column not in {'item_key','owner_id'}]
+        cur.execute('UPDATE material_items SET '+assignments+',last_uploaded_by=%s,is_deleted=0,deleted_at=NULL,mtime=NOW(6) WHERE id=%s',
+                    (*update_params,actor,old['id']))
+        item_id=old['id'];item_version=old['current_version']+1
+    else:
+        cur.execute('INSERT INTO material_items('+WRITE_FIELDS+',created_by_name,last_uploaded_by) VALUES('+','.join(['%s']*len(columns))+',%s,%s)',(*params,actor,actor))
+        item_id=cur.lastrowid;item_version=1
+    cur.execute('UPDATE material_items SET current_version=%s WHERE id=%s',(item_version,item_id))
+    record_item_version(cur,data,item_id,item_version,revision);update_search_projection(cur,state,item_id,item_version,data)
+    if not old or old['is_deleted']:update_item_count(cur,state,data['kind'],1)
+    cur.execute('INSERT INTO material_upload_history(history_key,item_key,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)',
                 (db.ident(),ident,uid,actor,revision,'update' if old else 'import' if bootstrap else 'upload',db.encode(data['package_ref'])))
     return {'id':ident,'revision':revision,'kind':data['kind'],'title':data['title'],'entity_id':data['entity_id']}
 
 
 def remove(ident,uid):
     with db.tx() as cur:
-        revision=lock_state(cur)+1
-        cur.execute('SELECT * FROM material_items WHERE id=%s AND deleted_at IS NULL FOR UPDATE',(ident,));row=cur.fetchone()
+        state=locked_state(cur);revision=state['current_revision']+1
+        cur.execute('SELECT * FROM material_items WHERE item_key=%s AND is_deleted=0 FOR UPDATE',(ident,));row=cur.fetchone()
         if not row:raise FileNotFoundError('素材不存在或已删除')
         if not can_manage(cur,row,uid):raise PermissionError(permission_message(row,'删除'))
         if row['kind']=='shared':raise MaterialError('共享基础资源需要替换更新，不能直接删除')
-        # Current tasks retain the previous immutable release; new releases must
-        # not leave a squad pointing at a deleted character.
-        cur.execute("SELECT title,metadata FROM material_items WHERE kind='squad' AND deleted_at IS NULL AND id<>%s",(ident,))
-        for other in cur.fetchall():
-            if row['entity_id'] in db.decode(other['metadata']).get('member_pack_ids',[]):
-                raise MaterialError('请先修改或删除引用它的小队：'+other['title'])
-        cur.execute('UPDATE material_items SET deleted_at=NOW(6),revision=%s WHERE id=%s',(revision,ident))
+        cur.execute("SELECT item_id FROM material_field_values WHERE field_id IN ('member_pack_id','referenced_character_id') AND is_deleted=0 AND value_text=%s LIMIT 1",(row['entity_id'],));reference=cur.fetchone()
+        if reference:
+            cur.execute('SELECT title FROM material_items WHERE id=%s AND is_deleted=0',(reference['item_id'],));other=cur.fetchone()
+            if other:raise MaterialError('请先修改或删除引用它的素材：'+other['title'])
+        cur.execute('UPDATE material_items SET is_deleted=1,deleted_at=NOW(6),revision=%s,mtime=NOW(6) WHERE id=%s',(revision,row['id']))
+        cur.execute('UPDATE material_field_values SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(row['id'],))
+        update_search_projection(cur,state,row['id'],row['current_version'],None);update_item_count(cur,state,row['kind'],-1)
+        record_item_version(cur,decode({**row,'id':row['item_key']}),row['id'],row['current_version'],revision,'delete')
+        actor='未知用户';cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));account=cur.fetchone()
+        if account:actor=account['username']
+        cur.execute('INSERT INTO material_upload_history(history_key,item_key,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)',
+                    (db.ident(),row['item_key'],uid,actor,revision,'delete',row['package_ref']))
         record_release(cur,revision)
     return {'deleted':True,'revision':revision}
 
@@ -282,45 +426,113 @@ def remove(ident,uid):
 def snapshot(revision=None):
     with db.tx() as cur:
         if revision is None:
-            cur.execute('SELECT revision FROM material_state WHERE id=1');revision=cur.fetchone()['revision']
-        cur.execute('SELECT OCTET_LENGTH(snapshot) AS bytes FROM material_releases WHERE revision=%s',(revision,));size=cur.fetchone()
-        if size and size['bytes']>value('LIBRARY_CATALOG_MAX_BYTES'):raise MaterialError('素材版本元信息超过读取大小上限')
-        cur.execute('SELECT snapshot FROM material_releases WHERE revision=%s',(revision,));row=cur.fetchone()
-        if not row:raise MaterialError('素材版本尚未发布')
-    return revision,db.decode(row['snapshot'])
+            cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");row=cur.fetchone();revision=row['current_revision']
+        cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE release_revision<=%s AND is_deleted=0 ORDER BY item_id,item_version',(revision,))
+        descriptors={(row['item_id'],row['item_version']):db.decode(row['descriptor']) for row in cur.fetchall()}
+        cur.execute('SELECT item_id,item_version,action FROM material_release_changes WHERE revision<=%s AND is_deleted=0 ORDER BY revision,change_seq',(revision,))
+        state={}
+        for change in cur.fetchall():
+            if change['action']=='delete':state.pop(change['item_id'],None)
+            else:
+                descriptor=descriptors.get((change['item_id'],change['item_version']))
+                if descriptor is None:raise MaterialError('素材版本变更缺少对应元信息')
+                state[change['item_id']]={**descriptor,'row_id':change['item_id'],'current_version':change['item_version']}
+    rows=sorted(state.values(),key=lambda row:(row['kind'],row['slug']))
+    if len(rows)>value('LIBRARY_MAX_ITEMS'):
+        raise MaterialError('素材版本元信息超过读取大小上限')
+    return revision,rows
 
 
-def inherit(cur,source_type,source_id,target_type,target_id):
+def _increment_usage(cur,refs,*,active=0,retained=0):
+    if refs:cur.executemany('UPDATE material_version_usage SET active_count=GREATEST(0,active_count+%s),retained_count=GREATEST(0,retained_count+%s),mtime=NOW(6) WHERE item_id=%s AND item_version=%s',
+                            [(active,retained,item_id,item_version) for item_id,item_version in refs])
+
+
+def _insert_task_refs(cur,cid,ref_type,task_id,refs):
+    refs=list(dict.fromkeys((int(item_id),int(version)) for item_id,version in refs))
+    if not refs:return []
+    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND is_deleted=0',(ref_type,task_id));existing={(r['item_id'],r['item_version']) for r in cur.fetchall()}
+    pending=[ref for ref in refs if ref not in existing]
+    if pending:
+        cur.executemany('INSERT INTO material_task_refs(ref_type,task_id,conversation_id,item_id,item_version,active) VALUES(%s,%s,%s,%s,%s,1)',
+                        [(ref_type,task_id,cid,item_id,version) for item_id,version in pending]);_increment_usage(cur,pending,active=1)
+    return pending
+
+
+def inherit(cur,source_type,source_id,target_type,target_id,conversation_id=None):
     if not value('LIBRARY_SYNC_ENABLED'):return
-    lock_state(cur)
-    cur.execute('INSERT IGNORE INTO material_task_refs(ref_type,task_id,revision) '
-                'SELECT %s,%s,revision FROM material_task_refs WHERE ref_type=%s AND task_id=%s',
-                (target_type,target_id,source_type,source_id))
+    cur.execute('SELECT conversation_id,item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id',(source_type,source_id));rows=cur.fetchall()
+    cid=conversation_id or (rows[0]['conversation_id'] if rows else None)
+    if cid:_insert_task_refs(cur,cid,target_type,target_id,[(row['item_id'],row['item_version']) for row in rows])
 
 
-def _reference_branches(*,version=False):
-    # Keep the three kinds in ONE statement/read view. Separate SELECTs under
-    # READ COMMITTED can miss both ends of an atomic media -> turn handoff.
-    # Do not force a driver: active tasks can greatly outnumber references too.
-    sources=(('turn','turns',"'queued','running'"),
-             ('media','media_jobs',"'queued','running'"),
-             ('approval','approvals',"'pending','approved'"))
-    return ["SELECT r.revision FROM "+table+" task JOIN material_task_refs r "
-            "ON r.ref_type='"+kind+"' AND r.task_id=task.id WHERE task.status IN ("+statuses+")"
-            +(" AND r.revision=%s" if version else "") for kind,table,statuses in sources]
+def inherit_conversation(cur,cid,target_type,target_id):
+    if not value('LIBRARY_SYNC_ENABLED'):return
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));rows=cur.fetchall()
+    _insert_task_refs(cur,cid,target_type,target_id,[(row['item_id'],row['item_version']) for row in rows])
+
+
+def release(cur,ref_type,task_id):
+    if not value('LIBRARY_SYNC_ENABLED'):return
+    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 FOR UPDATE',(ref_type,task_id))
+    rows=cur.fetchall()
+    if not rows:return
+    cur.execute('UPDATE material_task_refs SET active=0,released_at=NOW(),mtime=NOW() WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0',(ref_type,task_id))
+    cur.executemany('UPDATE material_version_usage SET active_count=GREATEST(0,active_count-1),mtime=NOW() WHERE item_id=%s AND item_version=%s',
+                    [(row['item_id'],row['item_version']) for row in rows])
+
+
+def _pin_item(cur,cid,ref_type,task_id,item):
+    cur.execute('SELECT item_version FROM conversation_material_refs WHERE conversation_id=%s AND item_id=%s AND is_deleted=0 ORDER BY id LIMIT 1 FOR UPDATE',(cid,item['id']));bound=cur.fetchone()
+    version=bound['item_version'] if bound else item['current_version']
+    cur.execute('SELECT 1 FROM material_revocations WHERE item_id=%s AND (item_version IS NULL OR item_version=%s) AND is_deleted=0 LIMIT 1',(item['id'],version))
+    if cur.fetchone():raise MaterialError('该素材版本已被强制下架，请更换素材')
+    retained=[]
+    if not bound:
+        cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',(cid,item['id'],version));retained=[(item['id'],version)]
+    inserted=_insert_task_refs(cur,cid,ref_type,task_id,[(item['id'],version)]);_increment_usage(cur,retained,retained=1)
+    return version,bool(retained or inserted)
+
+
+def pin_current(cur,cid,ref_type,task_id,item_reference):
+    """Bind current discovery once; an existing conversation remains on X after Y is published."""
+    if not value('LIBRARY_SYNC_ENABLED'):return None
+    if isinstance(item_reference,int):cur.execute('SELECT id,current_version,item_key,kind,slug FROM material_items WHERE id=%s AND is_deleted=0 FOR UPDATE',(item_reference,))
+    else:cur.execute('SELECT id,current_version,item_key,kind,slug FROM material_items WHERE entity_id=%s AND is_deleted=0 FOR UPDATE',(item_reference,))
+    item=cur.fetchone()
+    if not item:raise MaterialError('素材已经删除或不存在：'+str(item_reference))
+    version,_=_pin_item(cur,cid,ref_type,task_id,item)
+    cur.execute("SELECT id,current_version,item_key,kind,slug FROM material_items WHERE kind='shared' AND is_deleted=0 ORDER BY id")
+    for shared in cur.fetchall():_pin_item(cur,cid,ref_type,task_id,shared)
+    return {**item,'bound_version':version}
+
+
+def copy_conversation_refs(cur,source_cid,target_cid):
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(source_cid,));refs=[(row['item_id'],row['item_version']) for row in cur.fetchall()]
+    if not refs:return 0
+    cur.executemany('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',[(target_cid,*ref) for ref in refs]);_increment_usage(cur,refs,retained=1)
+    return len(refs)
+
+
+def release_conversation(cur,cid):
+    cur.execute('SELECT item_id,item_version FROM material_task_refs WHERE conversation_id=%s AND active=1 AND is_deleted=0 FOR UPDATE',(cid,));active=[(row['item_id'],row['item_version']) for row in cur.fetchall()]
+    if active:
+        cur.execute('UPDATE material_task_refs SET active=0,is_deleted=1,released_at=COALESCE(released_at,NOW(6)),mtime=NOW(6) WHERE conversation_id=%s AND active=1 AND is_deleted=0',(cid,))
+        _increment_usage(cur,active,active=-1)
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE',(cid,));retained=[(row['item_id'],row['item_version']) for row in cur.fetchall()]
+    if retained:
+        cur.execute('UPDATE conversation_material_refs SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND is_deleted=0',(cid,));_increment_usage(cur,retained,retained=-1)
 
 
 def active_references(cur,*,limit=None,offset=0):
-    sql=('SELECT revision,COUNT(*) AS n FROM ('+' UNION ALL '.join(_reference_branches())
-         +') refs GROUP BY revision ORDER BY revision DESC')
+    sql=('SELECT item_id,item_version,active_count AS n FROM material_version_usage '
+         'WHERE is_deleted=0 AND active_count>0 ORDER BY active_count DESC,id DESC')
     if limit is None:cur.execute(sql)
     else:cur.execute(sql+' LIMIT %s OFFSET %s',(limit,offset))
-    return {row['revision']:row['n'] for row in cur.fetchall()}
+    return {str(row['item_id'])+':'+str(row['item_version']):row['n'] for row in cur.fetchall()}
 
 
-def has_active_reference(cur,version):
-    """Targeted final GC check, called while holding the material-state lock."""
-    branches=['(SELECT 1 FROM ('+sql+') matched LIMIT 1)' for sql in _reference_branches(version=True)]
-    cur.execute('SELECT EXISTS(SELECT 1 FROM ('+' UNION ALL '.join(branches)
-                +') matches_version LIMIT 1) AS active',(version,version,version))
+def has_active_reference(cur,item_id,item_version):
+    cur.execute('SELECT EXISTS(SELECT 1 FROM material_task_refs WHERE item_id=%s AND item_version=%s '
+                'AND active=1 AND is_deleted=0 LIMIT 1) AS active',(item_id,item_version))
     return bool(cur.fetchone()['active'])

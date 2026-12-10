@@ -77,7 +77,7 @@ const assert=require('node:assert/strict');
   await library.locator('[data-detail-part="files"][data-detail-page="2"]').click();
   await library.waitForFunction(()=>document.querySelector('#detail-files').textContent.includes('第二个文件'));
   assert.doesNotMatch(await library.locator('#detail-files').innerText(),/首个文件/);
-  await library.locator('.upload-history summary').click();
+  await library.locator('.upload-history summary').nth(1).click();
   await library.locator('[data-detail-part="history"][data-detail-page="2"]').click();
   await library.waitForFunction(()=>document.querySelector('#detail-history').textContent.includes('下一页上传者'));
   await library.locator('[data-close="detail"]').click();

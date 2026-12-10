@@ -1,0 +1,294 @@
+"""Milvus material discovery. MySQL remains the only business authority."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from threading import local
+import time
+
+from . import db,materials
+from .runtime_config import value
+from .settings import DATA
+
+SCHEMA_VERSION=1
+ANALYZER_VERSION='chinese-jieba-v1'
+_local=local()
+_FILTER_FIELDS={'entity_type','kind','readiness','has_audio','template_category','source_video_mode','sound_mode','item_id','item_version'}
+
+
+def alias_name():
+    name=os.getenv('XIAOBAI_MILVUS_ALIAS','xiaobai_materials_current')
+    if not name.replace('_','').isalnum() or len(name)>160:raise ValueError('Invalid Milvus alias')
+    return name
+
+
+def token():
+    configured=os.getenv('XIAOBAI_MILVUS_TOKEN_FILE')
+    path=Path(configured) if configured else DATA/'milvus-token'
+    if not path.is_file():return None
+    secret=path.read_text().strip()
+    if not secret or len(secret)>8192 or '\n' in secret:raise RuntimeError('Invalid Milvus token file')
+    return secret
+
+
+def client():
+    instance=getattr(_local,'client',None)
+    if instance is not None:return instance
+    from pymilvus import MilvusClient
+    options={'uri':os.getenv('XIAOBAI_MILVUS_URI','http://127.0.0.1:19530'),
+             'db_name':os.getenv('XIAOBAI_MILVUS_DATABASE','default')}
+    credential=token()
+    if credential:options['token']=credential
+    ca=os.getenv('XIAOBAI_MILVUS_CA_CERT')
+    if ca:options.update(secure=True,server_pem_path=ca,server_name=os.getenv('XIAOBAI_MILVUS_SERVER_NAME'))
+    instance=MilvusClient(**{key:val for key,val in options.items() if val is not None});_local.client=instance
+    return instance
+
+
+def reset_client():
+    instance=getattr(_local,'client',None)
+    if instance is not None:
+        try:instance.close()
+        except Exception:pass
+    _local.client=None
+
+
+def timeout():return value('LIBRARY_SEARCH_TIMEOUT_SECONDS')
+
+
+def health():
+    try:client().list_collections(timeout=timeout());return True
+    except Exception:reset_client();return False
+
+
+def server_version():return client().get_server_version(timeout=timeout())
+
+
+def collection_schema(name):
+    from pymilvus import DataType,Function,FunctionType,MilvusClient
+    schema=MilvusClient.create_schema(auto_id=False,enable_dynamic_field=False)
+    schema.add_field(field_name='doc_key',datatype=DataType.VARCHAR,is_primary=True,max_length=255)
+    schema.add_field(field_name='item_id',datatype=DataType.INT64)
+    schema.add_field(field_name='item_version',datatype=DataType.INT64)
+    schema.add_field(field_name='release_revision',datatype=DataType.INT64)
+    schema.add_field(field_name='entity_type',datatype=DataType.VARCHAR,max_length=32)
+    schema.add_field(field_name='entity_id',datatype=DataType.VARCHAR,max_length=128)
+    schema.add_field(field_name='title',datatype=DataType.VARCHAR,max_length=512)
+    schema.add_field(field_name='search_text',datatype=DataType.VARCHAR,max_length=16384,enable_analyzer=True,
+                     analyzer_params={'type':'chinese'},enable_match=True)
+    schema.add_field(field_name='kind',datatype=DataType.VARCHAR,max_length=32)
+    schema.add_field(field_name='readiness',datatype=DataType.VARCHAR,max_length=64)
+    schema.add_field(field_name='has_audio',datatype=DataType.BOOL)
+    schema.add_field(field_name='template_category',datatype=DataType.VARCHAR,max_length=128)
+    schema.add_field(field_name='source_video_mode',datatype=DataType.VARCHAR,max_length=128)
+    schema.add_field(field_name='sound_mode',datatype=DataType.VARCHAR,max_length=128)
+    schema.add_field(field_name='popularity',datatype=DataType.DOUBLE)
+    schema.add_field(field_name='doc_hash',datatype=DataType.VARCHAR,max_length=64)
+    schema.add_field(field_name='payload',datatype=DataType.JSON)
+    schema.add_field(field_name='sparse',datatype=DataType.SPARSE_FLOAT_VECTOR)
+    schema.add_function(Function(name='material_bm25',function_type=FunctionType.BM25,
+                                 input_field_names=['search_text'],output_field_names=['sparse']))
+    indexes=MilvusClient.prepare_index_params()
+    indexes.add_index(field_name='sparse',index_name='idx_material_bm25',index_type='SPARSE_INVERTED_INDEX',metric_type='BM25')
+    return schema,indexes
+
+
+def create_collection(name):
+    schema,indexes=collection_schema(name)
+    client().create_collection(collection_name=name,schema=schema,index_params=indexes,consistency_level='Strong',timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+    client().load_collection(collection_name=name,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+    deadline=time.monotonic()+value('LIBRARY_INDEX_OPERATION_SECONDS')
+    while time.monotonic()<deadline:
+        state=client().get_load_state(collection_name=name,timeout=timeout())
+        label=str(state.get('state') or state.get('load_state') or '').lower()
+        if 'loaded' in label and 'loading' not in label:return
+        time.sleep(.2)
+    raise TimeoutError('Milvus collection load timed out')
+
+
+def has_collection(name):return client().has_collection(collection_name=name,timeout=timeout())
+
+
+def drop_collection(name):client().drop_collection(collection_name=name,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+
+
+def list_collections():return client().list_collections(timeout=timeout())
+
+
+def switch_alias(collection):
+    aliases=client().list_aliases(timeout=timeout())
+    existing=alias_name() in (aliases if isinstance(aliases,list) else aliases.get('aliases',[]))
+    if existing:client().alter_alias(collection_name=collection,alias=alias_name(),timeout=timeout())
+    else:client().create_alias(collection_name=collection,alias=alias_name(),timeout=timeout())
+
+
+def collection_count(collection):
+    stats=client().get_collection_stats(collection_name=collection,timeout=timeout())
+    return int(stats.get('row_count') or stats.get('rowCount') or 0)
+
+
+def flush(collection):client().flush(collection_name=collection,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+
+
+def get_documents(collection,keys,fields=None):
+    if not keys:return []
+    return client().get(collection_name=collection,ids=list(keys),output_fields=fields or ['doc_key','doc_hash','item_id','item_version'],
+                        consistency_level='Strong',timeout=timeout())
+
+
+def collection_checksum(collection):
+    checksum=0;count=0
+    iterator=client().query_iterator(collection_name=collection,batch_size=value('LIBRARY_INDEX_AUDIT_BATCH_SIZE'),
+                                     filter='',output_fields=['doc_hash'],consistency_level='Strong')
+    try:
+        while rows:=iterator.next():
+            for row in rows:checksum^=int(row['doc_hash'][:16],16);count+=1
+    finally:iterator.close()
+    return count,f'{checksum:016x}'
+
+
+def _text(document,descriptor):
+    values=[document.get('title',''),descriptor.get('title',''),descriptor.get('description',''),*(document.get('aliases') or []),
+            *(document.get('tags') or []),*(document.get('trigger_scenarios') or []),*(document.get('negative_boundaries') or []),
+            document.get('template_category',''),document.get('source_video_mode',''),document.get('sound_mode',''),
+            descriptor.get('entity_id',''),descriptor.get('slug','')]
+    return _varchar(' '.join(str(entry) for entry in values if entry),16384)
+
+
+def _varchar(value,max_bytes):
+    raw=str(value or '').encode('utf-8')
+    return raw[:max_bytes].decode('utf-8','ignore')
+
+
+def index_documents(descriptor,item_id,item_version,revision,allowed_keys=None):
+    result=[];allowed=set(allowed_keys) if allowed_keys is not None else None
+    for raw in descriptor.get('search_documents') or materials.search_documents(descriptor):
+        key=materials.document_key(raw)
+        if allowed is not None and key not in allowed:continue
+        document=materials.indexed_document(raw)
+        result.append({'doc_key':key,'item_id':int(item_id),'item_version':int(item_version),'release_revision':int(revision),
+                       'entity_type':_varchar(document['entity_type'],32),'entity_id':_varchar(document['id'],128),'title':_varchar(document.get('title',''),512),
+                       'search_text':_text(document,descriptor),'kind':_varchar(descriptor.get('kind',''),32),
+                       'readiness':_varchar(descriptor.get('readiness',''),64),'has_audio':bool(document.get('has_audio')),
+                       'template_category':_varchar(document.get('template_category',''),128),
+                       'source_video_mode':_varchar(document.get('source_video_mode',''),128),
+                       'sound_mode':_varchar(document.get('sound_mode',''),128),
+                       'popularity':float(document.get('popularity_prior',.5)),'doc_hash':materials.document_hash(raw),'payload':document})
+    return result
+
+
+def insert(collection,documents):
+    if documents:
+        result=client().insert(collection_name=collection,data=documents,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        if int(result.get('insert_count',-1))!=len(documents):raise RuntimeError('Milvus insert count mismatch')
+
+
+def upsert(collection,documents):
+    if documents:
+        result=client().upsert(collection_name=collection,data=documents,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        if int(result.get('upsert_count',result.get('insert_count',-1)))!=len(documents):raise RuntimeError('Milvus upsert count mismatch')
+
+
+def delete_item(collection,item_id):
+    client().delete(collection_name=collection,filter='item_id == '+str(int(item_id)),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+
+
+def delete_items(collection,item_ids):
+    values=list(dict.fromkeys(int(item_id) for item_id in item_ids))
+    if values:client().delete(collection_name=collection,filter='item_id in ['+','.join(map(str,values))+']',timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+
+
+def _filter(entity_types,filters):
+    clauses=[]
+    if entity_types:
+        allowed=[str(kind) for kind in entity_types if str(kind) in {'blueprint','character','style','editing_preset'}]
+        if not allowed:return 'entity_type == "__none__"'
+        clauses.append('entity_type in ['+','.join(json.dumps(kind,ensure_ascii=False) for kind in allowed)+']')
+    for field,raw in (filters or {}).items():
+        if field not in _FILTER_FIELDS or raw in (None,''):continue
+        if isinstance(raw,bool):value_=str(raw).lower()
+        elif isinstance(raw,(int,float)) and field in {'item_id','item_version'}:value_=str(int(raw))
+        else:value_=json.dumps(str(raw),ensure_ascii=False)
+        clauses.append(field+' == '+value_)
+    return ' and '.join(clauses)
+
+
+def _rows(result):
+    if result and isinstance(result[0],list):return result[0]
+    return result or []
+
+
+def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_item=False):
+    limit=max(1,min(int(limit),value('LIBRARY_SEARCH_CANDIDATES')));where=_filter(entity_types,filters)
+    output=['doc_key','item_id','item_version','entity_type','entity_id','title','kind','readiness','has_audio',
+            'template_category','source_video_mode','sound_mode','popularity','payload']
+    if query.strip():
+        group={'group_by_field':'item_id','group_size':1,'strict_group_size':False} if group_by_item else {}
+        result=client().search(collection_name=alias_name(),data=[query[:1000]],anns_field='sparse',filter=where,
+                               limit=limit,offset=max(0,int(offset)),output_fields=output,
+                               search_params={'metric_type':'BM25'},consistency_level='Strong',timeout=timeout(),**group)
+        hits=_rows(result);entities=[]
+        for hit in hits:
+            entity=dict(hit.get('entity',hit));entity['_milvus_score']=float(hit.get('distance') or hit.get('score') or 0);entities.append(entity)
+    else:
+        entities=client().query(collection_name=alias_name(),filter=where or '',limit=limit,offset=max(0,int(offset)),
+                                output_fields=output,consistency_level='Strong',timeout=timeout())
+        entities=sorted(entities,key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
+    rows=[]
+    for entity in entities:
+        payload=dict(entity.get('payload') or {});payload['_material_item_id']=int(entity['item_id']);payload['_material_item_version']=int(entity['item_version'])
+        payload['_milvus_score']=float(entity.get('_milvus_score') or 0)
+        rows.append(payload)
+    return rows
+
+
+def item_candidates(query,kind='',readiness='',limit=25,offset=0):
+    docs=candidates(query,None,{'kind':kind,'readiness':readiness},limit,offset,group_by_item=True)
+    result=[];seen=set()
+    for doc in docs:
+        item_id=doc['_material_item_id']
+        if item_id in seen:continue
+        seen.add(item_id);result.append(item_id)
+        if len(result)>=limit:break
+    return result
+
+
+def get_document(entity_type,entity_id):
+    key=str(entity_type)+':'+str(entity_id)
+    with db.tx() as cur:
+        cur.execute('SELECT item_id,item_version FROM material_search_documents WHERE doc_key=%s AND is_deleted=0',(key,));projection=cur.fetchone()
+        if not projection:raise KeyError(entity_id)
+        cur.execute('SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',(projection['item_id'],projection['item_version']));row=cur.fetchone()
+    if not row:raise KeyError(entity_id)
+    descriptor=db.decode(row['descriptor'])
+    document=next((dict(doc) for doc in descriptor.get('search_documents') or materials.search_documents(descriptor) if materials.document_key(doc)==key),None)
+    if not document:raise KeyError(entity_id)
+    return document,projection['item_id'],projection['item_version']
+
+
+def current_documents(entity_type,limit,offset=0):
+    """Read exact document details in bounded batches; used for preset detail, not recall."""
+    with db.tx() as cur:
+        cur.execute('SELECT doc_key,item_id,item_version FROM material_search_documents WHERE entity_type=%s AND is_deleted=0 ORDER BY id LIMIT %s OFFSET %s',
+                    (entity_type,int(limit),int(offset)));projection=cur.fetchall()
+        if not projection:return []
+        pairs=list(dict.fromkeys((row['item_id'],row['item_version']) for row in projection));marks=','.join(['(%s,%s)']*len(pairs));args=[entry for pair in pairs for entry in pair]
+        cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0',args)
+        versions={(row['item_id'],row['item_version']):db.decode(row['descriptor']) for row in cur.fetchall()}
+    wanted={row['doc_key'] for row in projection};result=[]
+    for pair,descriptor in versions.items():
+        for document in descriptor.get('search_documents') or materials.search_documents(descriptor):
+            if materials.document_key(document) in wanted:result.append(dict(document))
+    order={row['doc_key']:index for index,row in enumerate(projection)}
+    result.sort(key=lambda row:order[materials.document_key(row)])
+    return result
+
+
+def ready_state(require_current=True):
+    with db.tx() as cur:
+        cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
+        cur.execute("SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
+    ready=bool(release and index and index['state']=='ready' and index['active_collection'] and (not require_current or index['applied_revision']>=release['current_revision']))
+    return {'ready':ready,'current_revision':release['current_revision'] if release else 0,**(index or {})}

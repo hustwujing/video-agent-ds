@@ -42,6 +42,23 @@
 
 MySQL 是任务、事件和检查点引用的权威数据源；Redis 不保存唯一任务副本。Redis 不可用时轻量活动状态返回 503 并退避，运行中的 SSE 仍可按配置补查 MySQL。
 
+## Milvus 素材检索
+
+Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL 的 `material_item_versions`、`material_search_documents` 和 `material_release_changes` 是权威来源；两个相同配置的 `material-indexer` 竞争 MySQL 租约刷新索引。浏览器不直连 Milvus，精确版本执行也不依赖搜索索引。
+
+| 参数 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_MILVUS_URI` | `http://127.0.0.1:19530` | 公司 Milvus 集群或测试 Standalone 的统一客户端地址；所有同类型业务服务和 Indexer 配置相同。 |
+| `XIAOBAI_MILVUS_DATABASE` | `default` | 已授权使用的 Milvus database。Indexer 只在其中创建版本化 collection 和 alias。 |
+| `XIAOBAI_MILVUS_ALIAS` | `xiaobai_materials_current` | 业务查询固定使用的 alias；全量基准验证完成后原子切换，不在调用方保存物理 collection 名。 |
+| `XIAOBAI_MILVUS_TOKEN_FILE` | `.data/milvus-token`；本地无认证可不存在 | 公司集群访问 token 文件，权限设为 0600；凭证不写 runtime.env、不提交。 |
+| `XIAOBAI_MILVUS_CA_CERT` | 未设 | 使用企业 TLS 时的 CA 文件路径。 |
+| `XIAOBAI_MILVUS_SERVER_NAME` | 未设 | 企业 TLS 证书要求独立 server name 时配置。 |
+
+测试环境由 `updream-video-ds-milvus-local.service` 管理 Milvus 2.6.28 Standalone。它使用三个容器但只向 `127.0.0.1` 暴露 Milvus 端口；持久数据写入 `XIAOBAI_MILVUS_LOCAL_ROOT`，默认 `.data/milvus-standalone`。容器镜像层必须位于数据盘容器运行时，不得回退到系统分区。生产接公司集群时不启用此单元。
+
+本地测试服务可配置：`XIAOBAI_DOCKER_BIN`（容器客户端绝对路径）、`XIAOBAI_MILVUS_IMAGE`、`XIAOBAI_MILVUS_ETCD_IMAGE`、`XIAOBAI_MILVUS_MINIO_IMAGE`、`XIAOBAI_MILVUS_LOCAL_ROOT`、`XIAOBAI_MILVUS_LOCAL_PORT` 和 `XIAOBAI_MILVUS_LOCAL_METRICS_PORT`。这些值对两个 Indexer 完全相同；`@1/@2` 只用于 systemd 承载两个进程，应用不读取实例编号。
+
 ## 宿主机导演
 
 建议放在 `.data/dsh-worker.env`，所有导演实例相同。

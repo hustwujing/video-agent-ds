@@ -18,9 +18,14 @@ def cancel(cur, cid, tid):
         return "cancelling"
     if row["status"] == "queued":
         cur.execute("UPDATE turns SET cancel_requested=NOW(6),status='cancelled' WHERE id=%s", (tid,))
+        from .materials import release
+        release(cur,'turn',tid)
         metadata=workflow.timing(cur,'turns',tid);context=workflow.link(cur,cid,tid)
         event(cur,cid,'turn.cancelled',{**stopped(),**context,'queue_wait_ms':metadata.get('queue_wait_ms'),'processing_started_at':None,'processing_elapsed_ms':0},tid)
         obs.event('turn.cancelled',conversation_id=cid,turn_id=tid,queue_wait_ms=metadata.get('queue_wait_ms'),processing_elapsed_ms=0,**context)
+        from . import director_queue
+        cur.execute('SELECT owner_id FROM conversations WHERE id=%s',(cid,));owner_row=cur.fetchone()
+        if owner_row:director_queue.queued_cancel(cur,cid,owner_row['owner_id'],tid)
         return "cancelled"
     cur.execute("UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s", (tid,))
     cur.execute('UPDATE conversations SET director_cancel_requested=NOW(6) WHERE id=%s AND director_turn_id=%s',(cid,tid))
@@ -66,6 +71,11 @@ def retire_script_receipts(cur, cid, root):
             continue
         cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND status='queued'", (row["id"],))
         if cur.rowcount:
+            from .materials import release
+            release(cur,'turn',row['id'])
+            from . import director_queue
+            cur.execute('SELECT owner_id FROM conversations WHERE id=%s',(cid,));owner_row=cur.fetchone()
+            if owner_row:director_queue.queued_cancel(cur,cid,owner_row['owner_id'],row['id'])
             event(cur, cid, "turn.completed", {}, row["id"])
 
 
@@ -86,30 +96,14 @@ def claim():
     from .runtime_config import allocation
     if allocation("CLUSTER_DIRECTOR_CONCURRENCY", "DSH_WORKER_COUNT") == 0:
         return None
-    expired_sql = "(t.status='queued' AND t.source IN ('user','studio','copy','approval') AND t.created_at<NOW(6)-INTERVAL %s SECOND)"
     with tx() as cur:
-        cur.execute(
-            # GROUP BY prevents derived-table merging. Drive the join from this
-            # complete active set, not historical conversations. No early LIMIT:
-            # every eligible owner must participate in the fairness ordering.
-            "SELECT c.* FROM (SELECT conversation_id,MIN(sequence_id) AS sequence_id "
-            "FROM turns FORCE INDEX (ix_turn_queue) WHERE status IN ('queued','running') "
-            "GROUP BY conversation_id) pending "
-            "STRAIGHT_JOIN turns t ON t.sequence_id=pending.sequence_id "
-            "STRAIGHT_JOIN conversations c ON c.id=pending.conversation_id "
-            "LEFT JOIN owner_dispatch fair ON fair.owner_id=c.owner_id "
-            "WHERE (c.lease_until IS NULL OR c.lease_until<=NOW(6)) AND t.status IN ('queued','running') "
-            # The correlated owner value otherwise encourages scanning all of
-            # that owner's history. Bound this read by globally live leases.
-            "AND ((SELECT COUNT(*) FROM conversations busy FORCE INDEX (ix_conversation_lease_owner) WHERE busy.owner_id=c.owner_id "
-            "AND busy.id<>c.id AND busy.lease_until>NOW(6))<%s OR " + expired_sql + ") "
-            "ORDER BY " + expired_sql + " DESC,COALESCE(fair.last_started,'1970-01-01'),t.sequence_id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"
-            ,(value('DIRECTOR_OWNER_CONCURRENCY'),value('QUEUE_MAX_WAIT_SECONDS'),value('QUEUE_MAX_WAIT_SECONDS'))
-        )
-        row = cur.fetchone()
-        if not row:
-            return None
-        cid = row["id"]
+        from . import director_queue
+        director_queue.recover_expired(cur)
+        account,projection=director_queue.select_ready(cur)
+        if not projection:return None
+        cid=projection['conversation_id']
+        cur.execute('SELECT * FROM conversations WHERE id=%s AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE',(cid,));row=cur.fetchone()
+        if not row:return None
         cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
         cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
@@ -120,23 +114,32 @@ def claim():
         # Cancellation can remove the last active task after the candidate set
         # was read. Recheck under the existing conversation/account locks.
         if not turn:
+            director_queue.advance(cur,cid,row['owner_id'],projection['head_turn_id'])
+            return None
+        if turn['id']!=projection['head_turn_id']:
+            director_queue.advance(cur,cid,row['owner_id'],projection['head_turn_id'])
             return None
         cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s",
                     (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
         expired = cur.fetchone()["expired"]
         if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval"} and expired:
             cur.execute("UPDATE turns SET status='failed' WHERE id=%s", (turn["id"],))
+            from .materials import release
+            release(cur,'turn',turn['id'])
             failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
             metadata=workflow.timing(cur,'turns',turn['id']);context=workflow.link(cur,cid,turn['id'])
             event(cur,cid,'turn.failed',{'text':failure.message,'error':failure.public(turn['id']),'queue_wait_ms':metadata.get('queue_wait_ms'),'processing_started_at':None,'processing_elapsed_ms':0,**context},turn['id'])
             obs.event('turn.queue.expired',conversation_id=cid,turn_id=turn['id'],queue_wait_ms=metadata.get('queue_wait_ms'),**context)
             wake_next(cur, cid)
+            director_queue.advance(cur,cid,row['owner_id'],turn['id'])
             return None
         if owner_busy:
             return None
         if turn["status"] == "running":
             state = "cancelled" if turn["cancel_requested"] else "interrupted"
             cur.execute("UPDATE turns SET status=%s WHERE id=%s", (state, turn["id"]))
+            from .materials import release
+            release(cur,'turn',turn['id'])
             interrupted = Failure("turn_interrupted", "处理进程中断", "recovery",
                                   "请重新发送需要处理的消息", False, "unknown")
             event(cur, cid, "turn.cancelled" if state == "cancelled" else "turn.failed",
@@ -144,13 +147,11 @@ def claim():
                                                           "error": interrupted.public(turn["id"])}, turn["id"])
             cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s", (cid,))
             wake_next(cur, cid)
+            director_queue.advance(cur,cid,row['owner_id'],turn['id'])
             return None
         row["lease"] = ident()
-        cur.execute("INSERT INTO media_admission(resource) VALUES ('director-running') ON DUPLICATE KEY UPDATE resource=resource")
-        cur.execute("SELECT resource FROM media_admission WHERE resource='director-running' FOR UPDATE")
-        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE lease_until>NOW(6)")
-        if cur.fetchone()["n"] >= value("CLUSTER_DIRECTOR_CONCURRENCY"):
-            return None
+        cur.execute('SELECT NOW(6)+INTERVAL %s SECOND AS lease_until',(value('DSH_LEASE_SECONDS'),));lease_until=cur.fetchone()['lease_until']
+        if not director_queue.start(cur,account,projection,row['lease'],lease_until):return None
         cur.execute("INSERT INTO owner_dispatch(owner_id,last_started) VALUES (%s,NOW(6)) "
                     "ON DUPLICATE KEY UPDATE last_started=NOW(6)", (row["owner_id"],))
         cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,director_turn_id=%s,director_cancel_requested=NULL WHERE id=%s",
@@ -173,7 +174,11 @@ def finish(conversation, turn, *, checkpoint=None, failure=None):
             cur.execute("UPDATE conversations SET checkpoint=%s WHERE id=%s", (encode(checkpoint), cid))
         status = "cancelled" if cancelled else "failed" if failure else "completed"
         cur.execute("UPDATE turns SET status=%s WHERE id=%s", (status, turn["id"]))
+        from .materials import release
+        release(cur,'turn',turn['id'])
         cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s", (cid,))
+        from . import director_queue
+        director_queue.advance(cur,cid,conversation['owner_id'],turn['id'])
         metrics={key:turn.get(key) for key in ('root_turn_id','root_queued_at','queue_wait_ms','processing_started_at')}
         ended_at=int(ending.get('ended_at') or 0);metrics.update(processing_elapsed_ms=workflow.processing_elapsed(turn,ended_at) if ended_at else None)
         event(cur,cid,'turn.'+status,{**(stopped() if cancelled else failure or {}),**metrics},turn['id'])

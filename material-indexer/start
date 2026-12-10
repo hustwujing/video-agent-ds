@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+service=material-indexer
+source "$root/shared/configure.sh"
+cd -- "$root"
+exec "$root/.venv/bin/python" "$root/scripts/service_runner.py" "$root/.venv/bin/python" "$root/material-indexer/main.py"

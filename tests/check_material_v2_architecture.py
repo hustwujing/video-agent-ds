@@ -1,0 +1,38 @@
+"""Static gates for the single Milvus path and distributed material protocol."""
+
+from pathlib import Path
+import re
+
+from shared.runtime_config import OPTIONS
+from scripts.render_config_reference import DESCRIPTIONS
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def main():
+    assert set(OPTIONS)==set(DESCRIPTIONS)
+    assert not (ROOT/'deploy/updream-video-ds-typesense.service').exists()
+    assert not (ROOT/'scripts/start_typesense.sh').exists()
+    runtime='\n'.join(path.read_text() for path in [ROOT/'shared/material_sync.py',ROOT/'shared/material_search.py',ROOT/'shared/catalog_service.py',ROOT/'experiments/video-agent/core/catalog.py'])
+    for legacy in ('Typesense','typesense','FTS5','fts5','materialize(','ensure_revision(','build_catalog'):
+        assert legacy not in runtime,legacy
+    assert 'Local catalog retrieval was removed' in runtime
+    assert 'pymilvus' in (ROOT/'requirements.txt').read_text()
+    target=(ROOT/'deploy/updream-video-ds-material-indexer.target').read_text()
+    assert 'material-indexer@1.service' in target and 'material-indexer@2.service' in target
+    service=(ROOT/'deploy/updream-video-ds-material-indexer@.service').read_text()
+    assert '%i' not in service and 'XIAOBAI_SERVICE_UNIT=%N' in service
+    materials=(ROOT/'shared/materials.py').read_text();studio=(ROOT/'api/studio.py').read_text()
+    assert not re.search(r'JOIN\s+material_',materials,re.I)
+    assert 'task_id IN (SELECT id FROM' not in studio
+    schema=(ROOT/'shared/material_schema.sql').read_text()
+    tables=re.findall(r'CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\) ENGINE=',schema,re.S)
+    assert tables
+    for name,body in tables:
+        assert re.search(r'\bid BIGINT NOT NULL AUTO_INCREMENT',body),name
+        assert 'PRIMARY KEY (id)' in body or 'PRIMARY KEY(id)' in body,name
+        assert all(field in body for field in ('is_deleted','ctime','mtime')),name
+    print('PASS: one Milvus retrieval path, two identical indexers, no material joins, normalized material DDL, complete config docs')
+
+
+if __name__=='__main__':main()

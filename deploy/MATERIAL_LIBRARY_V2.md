@@ -1,0 +1,90 @@
+# 10 万级素材库与 Milvus 索引
+
+## 权威边界
+
+- MySQL：素材当前投影、不可变 item version、revision change log、Milvus 文档关系、对话／任务精确引用和 usage 计数。
+- BOSS：不可变 ZIP、预览图及原始大图／音频／视频。
+- Milvus：当前可发现素材的中文 BM25 派生索引，可全部从 MySQL 重建。
+- 每个业务进程：独立 `cache-state.sqlite` 与按需包目录，只在任务真正引用 `(item_id,item_version)` 时下载。
+
+项目不再生成整库目录、`catalog_index.json`、SQLite/FTS 搜索库或 Typesense 索引。Fit Check 只重排 Milvus 已召回的有限候选，负责模板负边界和意图冲突，不执行本地全文召回。
+
+## 数据模型
+
+所有新业务表统一使用无业务意义的 `BIGINT AUTO_INCREMENT` 聚簇主键，业务标识单独唯一索引，并包含 `is_deleted/ctime/mtime`。在线删除均为逻辑删除。
+
+- `material_items`：当前版本、所有者、BOSS 引用、当前搜索文档数与摘要。
+- `material_item_versions`：不可变完整描述，唯一键 `(item_id,item_version)`。
+- `material_item_files`：按版本分页读取包内文件，不使用 `JSON_TABLE`。
+- `material_release_changes`：`id` 是增量游标，另保留 `(revision,change_seq)`。
+- `material_search_documents`：当前 `doc_key → item/version/hash` 投影，写入 Milvus 前可校验冲突。
+- `material_release_state`：当前 revision、素材数、搜索文档数、kind 计数和异或摘要；素材馆无需扫描 10 万行做统计。
+- `material_task_refs`：自包含 `conversation_id/ref_type/task_id/item_id/item_version/active`；父任务终态在原事务释放。
+- `conversation_material_refs`：对话长期固定版本。
+- `material_version_usage`：快速计数投影；精确引用表是可审计真相，Indexer 每日分页核对并修复漂移。
+
+## 两个相同配置的 Indexer
+
+测试与生产都部署两个 `material-indexer`。两者没有应用实例编号、没有实例专属额度，读取完全相同配置；进程随机 token 只用于数据库临时租约。
+
+```text
+上传/修改/软删除（MySQL 同一事务）
+  → item version + search projection + release change
+  → 两个 Indexer 竞争 material_search_index_state 租约
+  → 一个 leader 增量 upsert/delete，另一个 standby
+  → leader 异常后租约到期接管
+```
+
+首次没有可用 alias 时，Indexer 必须完成阻断式基准。API／Worker 启动等待 alias 追平；超时退出，不回退到 MySQL `LIKE` 或本地扫描。
+
+## 基准、增量和重建
+
+全量基准先在一个只读 repeatable-read 事务中按自增主键分页捕获 `doc_key/item/version/hash`，随后立即释放数据库连接。描述按 `(item_id,item_version)` 唯一索引分批读取，远端 Milvus 写入期间不持有数据库连接或行锁。
+
+```text
+记录 base revision/change id
+→ 创建版本化 collection
+→ 分批写入并让旧 alias 继续接收增量
+→ 追赶 base 之后的 change log
+→ 校验数量、摘要和主键样本
+→ 原子切换 alias
+→ 保留旧 collection 回滚窗口
+```
+
+默认每 2 秒检查增量、每 30 分钟核对 Milvus 数量／摘要、每 7 天强制重建；累计 5 万变更、删除比例达到 20% 或 schema/analyzer 变化会提前重建。上一次构建未结束时其他实例保持 standby，不堆积第二次构建。失败 collection 不覆盖现有 alias。
+
+## X/Y 版本语义
+
+- 对话首次选择素材 X 后保存 `(item_id,X)`。
+- 同素材发布 Y 后，当前 Milvus 只发现 Y；旧对话继续使用 X，新对话选择 Y。
+- 任务交接在同一 MySQL 事务中先复制精确引用，再释放父任务引用。
+- 普通软删除只阻止新发现；已绑定 X 仍能从 BOSS 恢复。
+- 版权／安全／隐私强制撤销由 `material_revocations` 覆盖历史版本，读取前再次校验。
+
+## 本机缓存
+
+完整包下载到 `package-staging`，校验 BOSS size/SHA256、ZIP 路径和展开限制后原子 rename。`cache-state.sqlite` 只记录缓存状态，不参与搜索；损坏时隔离旧库并从包目录重建。
+
+清理同时满足：数据库不存在 active task ref、本地 `.lease` 可获得排他锁、超过热缓存 TTL 或容量高水位。对话保留但当前没有运行任务的版本可以按 LRU 删除本机副本，后续从 BOSS 精确恢复；MySQL 元信息和 BOSS 原件不删除。
+
+## 素材馆状态
+
+素材卡片保持简洁。点开具体素材显示中央索引 revision、两个 Indexer 的在线／leader／standby／building 状态，以及每个 API、导演、生成、剪辑进程观察到的 revision 和该 item version 的 `not_cached/downloading/ready/error`。不建立“素材数 × 进程数”全矩阵，只在实际缓存某包时稀疏上报。
+
+## 查询和压力边界
+
+- change log：`idx_material_change_cursor(is_deleted,id)`，每批默认最多 500 行；最坏扫描到本批最后 id，不回扫历史。
+- 精确版本：`uk_material_item_version(item_id,item_version)`，每个文档一次唯一索引定位；单批最多 500 对。
+- 当前搜索关系：`uk_material_search_doc_key` 或 `idx_material_search_item(item_id,is_deleted,id)`；单素材最多配置值 5000 条。
+- 清理复查：`idx_material_task_item(item_id,item_version,active,is_deleted,id)`，只查目标版本并 `LIMIT 1`。
+- 素材馆无关键词列表：按 `material_items` 的 `is_deleted/kind/readiness/mtime/id` 覆盖索引分页；关键词走 Milvus，MySQL 只按返回的有界 id 集合回读。
+- Indexer 两副本最多一个执行写入；远端调用不占 MySQL 事务。需要 DBA 参与的只有正式环境停写迁移和未来大表 DDL，不需要为日常增量请求 DBA。
+
+## 直接迁移
+
+环境尚未正式上线，不保留 V1 运行协议。停写并备份后，迁移脚本把 V1 表原子改名为 `_archive_v1`，创建最终表，逐 release 重放全部历史素材，校验当前数量／摘要，再恢复旧会话 run-state 中的精确引用并构建导演队列投影。归档表不删除；任何重放或摘要不一致均阻止新代码启动。
+
+部署顺序固定为：确认 queued/running 任务和有效租约均为 0 → 停 API、导演、生成、剪辑 → 备份 MySQL／环境文件／当前代码 → 安装依赖和最终 systemd 单元 → 执行 `scripts/migrate_materials_v2.py` → 执行 `scripts/backfill_conversation_material_refs.py --apply` → 执行 `scripts/migrate_director_projection.py` → 启动测试 Milvus 或确认公司集群 → 启动 `updream-video-ds-material-indexer.target`（恰好两个进程）→ 等待 alias revision 追平 → 启动 API/Worker → 发布不可变前端并切换 Nginx root。业务服务不能先于首次基准对外 ready。
+
+完整控制参数见 [CONFIGURATION.md](CONFIGURATION.md)，Milvus 地址、凭证和测试 Standalone 见 [SERVICE_CONFIGURATION.md](SERVICE_CONFIGURATION.md)。
+10 万中文 BM25 的建库、顺序延迟和 32 并发实测见 [MATERIAL_SEARCH_BENCHMARK.md](MATERIAL_SEARCH_BENCHMARK.md)。

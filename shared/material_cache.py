@@ -1,0 +1,162 @@
+"""Per-process rebuildable package-cache inventory; never business authority."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import time
+import fcntl
+
+from .library_paths import cache_root
+from .runtime_config import value
+
+SCHEMA_VERSION=1
+_node=None;_service=None;_pid=None
+
+
+def configure_node(node,service,pid):
+    global _node,_service,_pid
+    _node,_service,_pid=node,service,pid
+
+
+def path():return cache_root()/'cache-state.sqlite'
+
+
+def _initialize():
+    root=cache_root();root.mkdir(parents=True,exist_ok=True);(root/'packages').mkdir(exist_ok=True);staging=root/'package-staging';staging.mkdir(exist_ok=True)
+    connection=sqlite3.connect(path(),timeout=5)
+    try:
+        connection.execute('PRAGMA journal_mode=WAL');connection.execute('PRAGMA synchronous=FULL');connection.execute('PRAGMA busy_timeout=5000')
+        connection.executescript('''
+        CREATE TABLE IF NOT EXISTS cache_meta(schema_version INTEGER NOT NULL,reconciled_at INTEGER NOT NULL,total_ready_bytes INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS package_cache(id INTEGER PRIMARY KEY AUTOINCREMENT,item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,
+          content_sha256 TEXT NOT NULL,package_path TEXT NOT NULL,size_bytes INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL,
+          last_access_at INTEGER NOT NULL,download_started_at INTEGER,ready_at INTEGER,retry_after INTEGER,error_code TEXT,error_message TEXT,
+          UNIQUE(item_id,item_version));
+        CREATE INDEX IF NOT EXISTS ix_package_cache_lru ON package_cache(state,last_access_at,id);
+        ''')
+        with connection:
+            connection.execute("UPDATE package_cache SET state='error',error_code='interrupted_download',error_message='进程退出时下载尚未完成',retry_after=? WHERE state='downloading'",(int(time.time()),))
+            connection.execute('DELETE FROM cache_meta')
+            connection.execute('INSERT INTO cache_meta VALUES(?,?,COALESCE((SELECT SUM(size_bytes) FROM package_cache WHERE state=\'ready\'),0))',(SCHEMA_VERSION,int(time.time())))
+            connection.execute('PRAGMA user_version='+str(SCHEMA_VERSION))
+        if connection.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise RuntimeError('cache-state SQLite quick_check failed')
+    finally:connection.close()
+    for child in staging.iterdir():
+        if child.is_dir():shutil.rmtree(child)
+        else:child.unlink()
+    return path()
+
+
+def initialize():
+    try:return _initialize()
+    except sqlite3.DatabaseError:
+        stamp=str(int(time.time()))
+        for suffix in ('','-wal','-shm'):
+            source=Path(str(path())+suffix)
+            if source.exists():os.replace(source,cache_root()/('cache-state.corrupt-'+stamp+suffix))
+        return _initialize()
+
+
+def connect():
+    connection=sqlite3.connect(path(),timeout=5)
+    connection.row_factory=sqlite3.Row;connection.execute('PRAGMA busy_timeout=5000')
+    return connection
+
+
+def report(item_id,item_version,state,last_access,error=None):
+    if not _node:return
+    from . import db
+    with db.tx() as cur:
+        cur.execute('INSERT INTO material_process_cache_status(node,service,pid,item_id,item_version,state,last_access_at,error) '
+                    'VALUES(%s,%s,%s,%s,%s,%s,FROM_UNIXTIME(%s),%s) ON DUPLICATE KEY UPDATE service=VALUES(service),pid=VALUES(pid),'
+                    'state=VALUES(state),last_access_at=VALUES(last_access_at),error=VALUES(error),is_deleted=0,mtime=NOW()',
+                    (_node,_service,_pid,item_id,item_version,state,last_access,error))
+
+
+def ensure(item_id,item_version):
+    """Return an extracted immutable package, downloading exactly once per process."""
+    from . import db,materials
+    from .objects import ObjectStore,digest
+    with db.tx() as cur:
+        cur.execute('SELECT descriptor,content_sha256 FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',(item_id,item_version));row=cur.fetchone()
+        if not row:raise materials.MaterialError('素材版本不存在')
+        cur.execute('SELECT 1 FROM material_revocations WHERE item_id=%s AND (item_version IS NULL OR item_version=%s) AND is_deleted=0 LIMIT 1',(item_id,item_version))
+        if cur.fetchone():raise materials.MaterialError('该素材版本已被强制下架，请更换素材')
+    descriptor=db.decode(row['descriptor']);ref=descriptor['package_ref'];sha=row['content_sha256'] or ref['sha256'];now=int(time.time())
+    from .storage_budget import require_space,tree_bytes
+    needed=int(ref.get('size',0))+int(descriptor.get('size_bytes',0))
+    if tree_bytes(cache_root())+needed>value('LIBRARY_CACHE_MAX_BYTES'):
+        raise materials.MaterialError('本进程素材缓存空间达到上限，请等待未使用缓存清理后重试')
+    if tree_bytes(cache_root().parent)+needed>value('LIBRARY_TOTAL_CACHE_MAX_BYTES'):
+        raise materials.MaterialError('本机素材缓存总预算已满，请等待其他进程缓存清理后重试')
+    require_space(cache_root(),needed)
+    destination=cache_root()/'packages'/str(item_id)/(str(item_version)+'-'+sha)
+    locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
+    with (locks/(str(item_id)+'-'+str(item_version)+'.lock')).open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        with connect() as state:
+            cached=state.execute('SELECT state,package_path,last_access_at FROM package_cache WHERE item_id=? AND item_version=?',(item_id,item_version)).fetchone()
+            if cached and cached['state']=='ready' and Path(cached['package_path']).is_dir() and (Path(cached['package_path'])/'.package.json').is_file():
+                if now-cached['last_access_at']>=60:
+                    with state:state.execute('UPDATE package_cache SET last_access_at=? WHERE item_id=? AND item_version=?',(now,item_id,item_version))
+                    report(item_id,item_version,'ready',now)
+                return Path(cached['package_path'])
+            with state:state.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,state,last_access_at,download_started_at) VALUES(?,?,?,?, 'downloading',?,?) ON CONFLICT(item_id,item_version) DO UPDATE SET content_sha256=excluded.content_sha256,package_path=excluded.package_path,state='downloading',download_started_at=excluded.download_started_at,error_code=NULL,error_message=NULL",
+                                     (item_id,item_version,sha,str(destination),now,now))
+        report(item_id,item_version,'downloading',now)
+        staging=cache_root()/'package-staging'/(str(item_id)+'-'+str(item_version)+'-'+str(os.getpid()))
+        shutil.rmtree(staging,ignore_errors=True);staging.mkdir(parents=True)
+        try:
+            archive=staging/'package.zip';ObjectStore().get(ref,archive)
+            if digest(archive)!={'sha256':sha,'size':ref['size']}:raise materials.MaterialError('素材包校验值不一致')
+            unpacked=staging/'unpacked';unpacked.mkdir();materials.unpack(archive,unpacked)
+            source=unpacked/'files'
+            if not source.is_dir():raise materials.MaterialError('素材包缺少 files 目录')
+            (source/'.package.json').write_text(json.dumps({'item_id':item_id,'item_version':item_version,'content_sha256':sha,'size_bytes':descriptor.get('size_bytes',0)}))
+            (source/'.lease').touch()
+            destination.parent.mkdir(parents=True,exist_ok=True)
+            if destination.exists():shutil.rmtree(destination)
+            os.replace(source,destination)
+            size=descriptor.get('size_bytes',0);now=int(time.time())
+            with connect() as state:
+                with state:state.execute("UPDATE package_cache SET state='ready',size_bytes=?,last_access_at=?,ready_at=?,error_code=NULL,error_message=NULL WHERE item_id=? AND item_version=?",
+                                         (size,now,now,item_id,item_version))
+            report(item_id,item_version,'ready',now);return destination
+        except Exception as error:
+            retry=int(time.time())+60
+            with connect() as state:
+                with state:state.execute("UPDATE package_cache SET state='error',retry_after=?,error_code=?,error_message=? WHERE item_id=? AND item_version=?",
+                                         (retry,type(error).__name__,str(error)[:500],item_id,item_version))
+            report(item_id,item_version,'error',int(time.time()),str(error)[:500]);raise
+        finally:shutil.rmtree(staging,ignore_errors=True)
+
+
+def cleanup():
+    """TTL and pressure LRU cleanup; MySQL active refs and local lease both fence deletion."""
+    from . import db,materials
+    now=int(time.time());limit=value('LIBRARY_CACHE_MAX_BYTES');high=limit*value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT')//100;low=limit*value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')//100
+    with connect() as state:
+        total=state.execute("SELECT COALESCE(SUM(size_bytes),0) FROM package_cache WHERE state='ready'").fetchone()[0]
+        rows=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE state='ready' ORDER BY last_access_at,id").fetchall()
+    for row in rows:
+        expired=now-row['last_access_at']>=value('LIBRARY_PACKAGE_CACHE_TTL_SECONDS')
+        if not expired and total<=high:continue
+        with db.tx() as cur:
+            if materials.has_active_reference(cur,row['item_id'],row['item_version']):continue
+        root=Path(row['package_path']);lease=root/'.lease'
+        try:fd=os.open(lease,os.O_RDONLY)
+        except FileNotFoundError:fd=None
+        try:
+            if fd is not None:
+                try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:continue
+            trash=cache_root()/'package-trash'/(str(row['item_id'])+'-'+str(row['item_version'])+'-'+str(now));trash.parent.mkdir(exist_ok=True)
+            if root.exists():os.replace(root,trash);shutil.rmtree(trash)
+            with connect() as state:
+                with state:state.execute("UPDATE package_cache SET state='absent',size_bytes=0,package_path='',last_access_at=? WHERE item_id=? AND item_version=?",(now,row['item_id'],row['item_version']))
+            total-=row['size_bytes'];report(row['item_id'],row['item_version'],'absent',now)
+            if total<=low and not expired:break
+        finally:
+            if fd is not None:os.close(fd)

@@ -148,14 +148,14 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         "ON DUPLICATE KEY UPDATE id=id",
         (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
     )
-    cur.execute("SELECT id,source,payload,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s",(conversation_id,dedupe_key))
+    cur.execute("SELECT id,source,payload,sequence_id,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s",(conversation_id,dedupe_key))
     turn=cur.fetchone()
     if (turn['source'],decode(turn['payload']))!=(source,payload):raise ValueError('Input idempotency key already used')
     if changed:
         from .materials import inherit
         from . import workflow
-        if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id)
-        if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id)
+        if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id,conversation_id)
+        if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id,conversation_id)
         queued_at=int(turn['queued_at']) if turn.get('queued_at') is not None else int(time.time()*1000)
         parent=workflow.origin(cur,conversation_id,source,payload)
         context=workflow.link(cur,conversation_id,parent) if parent else {'root_turn_id':turn_id,'root_queued_at':queued_at}
@@ -165,6 +165,8 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         if source in {'user','studio'} and dedupe_key.startswith(source+':'):
             client_message_id=dedupe_key.split(':',1)[1];queued['request_id']=client_message_id
         event(cur,conversation_id,'turn.queued',queued,turn_id)
+        from . import director_queue
+        director_queue.enqueue(cur,conversation_id,owner_id,turn)
         wake_after_commit(cur,turn_id)
         obs.event('turn.enqueued',conversation_id=conversation_id,turn_id=turn_id,source=source,queued_at=queued_at,
                   origin_turn_id=parent,client_message_id=client_message_id,**context)

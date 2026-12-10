@@ -12,9 +12,10 @@ def main():
     parser.add_argument('--source',type=Path,default=ROOT/'templates')
     args=parser.parse_args();rows=[]
     with db.tx() as cur:
-        cur.execute('SELECT revision FROM material_state WHERE id=1')
-        if cur.fetchone()['revision']:raise SystemExit('Library already initialized; refusing to overwrite')
-    entries=[(p,None,p.name) for group in ('blueprints','characters') for p in sorted((args.source/group).iterdir()) if (p/'manifest.json').is_file()]
+        cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
+        if cur.fetchone()['current_revision']:raise SystemExit('Library already initialized; refusing to overwrite')
+    # Characters precede squads/blueprints so transactional reference checks succeed.
+    entries=[(p,None,p.name) for group in ('characters','blueprints') for p in sorted((args.source/group).iterdir()) if (p/'manifest.json').is_file()]
     entries += [(args.source/name,'shared',name) for name in ('shared_assets','platform')]
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as temp:
         for index,(folder,kind,slug) in enumerate(entries,1):

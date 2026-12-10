@@ -34,17 +34,27 @@ def main():
             cur.executemany('INSERT INTO conversation_events VALUES(%s,%s,%s,%s,%s)',events)
             for number in range(67):
                 cur.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s)',(db.ident(),cid,f'asset{number:03d}','text/plain',db.encode({'size':number,'sha256':str(number)})))
-            cur.execute('INSERT INTO material_items(id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,owner_id,revision) VALUES(%s,\'character\',%s,%s,\'分页角色\',\'\',\'[]\',\'ready\',\'{}\',\'{}\',%s,67,67,%s,1)',
-                        (material,material,material,db.encode([{'path':f'file{i:03d}','size':i} for i in range(67)]),uid))
+            cur.execute('INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision,created_by_name,last_uploaded_by) '
+                        "VALUES(%s,'character',%s,%s,'分页角色','','[]','ready','{}','{}',NULL,%s,67,67,%s,1,'分页用户','分页用户')",
+                        (material,material,material,db.encode([{'path':f'file{i:03d}','size':i} for i in range(67)]),uid));material_row=cur.lastrowid
+            cur.executemany('INSERT INTO material_item_files(item_id,item_version,file_seq,path,size_bytes) VALUES(%s,1,%s,%s,%s)',
+                            [(material_row,i+1,f'file{i:03d}',i) for i in range(67)])
             for number in range(67):
-                cur.execute("INSERT INTO material_upload_history(id,item_id,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,'分页用户',%s,'upload','{}')",(db.ident(),material,uid,number))
-                cur.execute("INSERT INTO material_upload_attempts(id,actor_id,actor_name,filename,status) VALUES(%s,%s,'分页用户',%s,'completed')",(db.ident(),uid,f'upload{number:03d}.zip'))
-                cur.execute("INSERT INTO material_sync_status(node,service,state,revision) VALUES(%s,'dsh-worker','ready',1)",(f'pagination-{uid}-{number:03d}',))
+                cur.execute("INSERT INTO material_upload_history(history_key,item_key,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,'分页用户',%s,'upload','{}')",(db.ident(),material,uid,number))
+                cur.execute("INSERT INTO material_upload_attempts(attempt_key,actor_id,actor_name,filename,status) VALUES(%s,%s,'分页用户',%s,'completed')",(db.ident(),uid,f'upload{number:03d}.zip'))
+                cur.execute("INSERT INTO material_sync_status(node,service,pid,state,revision) VALUES(%s,'dsh-worker',%s,'ready',1)",(f'pagination-{uid}-{number:03d}',10000+number))
             @contextmanager
             def borrowed():yield cur
+            @contextmanager
+            def catalog_admitted():yield
             app.dependency_overrides[owner]=lambda:uid
             try:
-                with patch('shared.db.tx',borrowed),patch('api.main.request_gate',gate),TestClient(app) as client:
+                catalog_rows=[{'entity_type':'character','id':'char-'+str(i),'title':'角色'+str(i)} for i in range(8)]
+                preset_rows=[{'preset_id':'preset-'+str(i),'name':'预设'+str(i),'recommended_for':[]} for i in range(8)]
+                with patch.dict('os.environ',{'XIAOBAI_LIBRARY_SYNC_ENABLED':'0'}),patch('shared.db.tx',borrowed),patch('api.main.request_gate',gate), \
+                     patch('shared.catalog_gate.gate.acquire',side_effect=catalog_admitted), \
+                     patch('shared.catalog_service.search',side_effect=lambda query,entity_types,filters,top_k,offset:{'results':catalog_rows[offset:offset+top_k],'total':len(catalog_rows)}), \
+                     patch('shared.catalog_service.presets',side_effect=lambda category=None,offset=0,limit=None:preset_rows[offset:offset+(limit or len(preset_rows))]),TestClient(app) as client:
                     def get(path):
                         response=client.get('/api/'+path);assert response.status_code==200,(path,response.status_code,response.text[:500]);return response.json()
                     def collect(path,key='items'):

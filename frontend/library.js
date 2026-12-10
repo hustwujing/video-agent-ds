@@ -22,9 +22,9 @@ async function load(){
   rows=result.items;const count=Object.values(result.counts).reduce((a,b)=>a+b,0);$('#total-nav').textContent=count;
   const stats=$('#stats').children;stats[0].querySelector('strong').textContent=count;stats[1].querySelector('strong').textContent=result.counts.blueprint||0;
   stats[2].querySelector('strong').textContent=(result.counts.character||0)+(result.counts.squad||0);$('#revision').textContent='版本 '+result.revision;
-  $('#collection-title').innerHTML=esc(labels[state.kind]||'全部素材')+` <span>${result.total} 项收藏</span>`;
+  $('#collection-title').innerHTML=esc(labels[state.kind]||'全部素材')+` <span>${result.total!==undefined?result.total+' 项收藏':'第 '+state.page+' 页'}</span>`;
   $('#grid').innerHTML=rows.length?rows.map(card).join(''):'<div class="empty"><strong>这里还没有找到素材</strong>换个关键词，或上传你的第一份创作素材。</div>';
-  $('#pagination').innerHTML=`<button ${state.page<=1?'disabled':''} data-page="${state.page-1}">← 上一页</button><span>${state.page} / ${Math.max(1,Math.ceil(result.total/(result.page_size || pageSize)))}</span><button ${state.page*(result.page_size || pageSize)>=result.total?'disabled':''} data-page="${state.page+1}">下一页 →</button>`;
+  $('#pagination').innerHTML=`<button ${state.page<=1?'disabled':''} data-page="${state.page-1}">← 上一页</button><span>第 ${state.page} 页</span><button ${!result.has_more?'disabled':''} data-page="${state.page+1}">下一页 →</button>`;
  }catch(e){$('#notice').textContent=e.message;$('#grid').innerHTML='<div class="empty"><strong>暂时无法载入素材</strong>请稍后点击刷新。</div>'}
 }
 function deleteButton(r,card=false){return r.can_manage&&r.kind!=='shared'?`<button class="${card?'card-delete':'secondary danger'}" data-delete="${r.id}" aria-label="删除${esc(r.title)}">删除</button>`:''}
@@ -54,13 +54,14 @@ async function detail(id){
  try{
   const r=await api('items/'+id),preview=rows.find(v=>v.id===id)?.preview_url;
   const history=historyRows(r.upload_history||[]);
-  const syncNodes=(r.sync?.nodes||[]).map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'已同步':'未同步'}</b><small>服务版本 ${n.applied_revision} · ${esc(date(n.checked_at))}</small>${n.error?`<p>${esc(n.error)}</p>`:''}</div>`).join('');
+  const packageState={not_cached:'完整包未缓存',downloading:'完整包下载中',ready:'完整包已缓存',error:'完整包缓存失败',absent:'完整包未缓存'};
+  const syncNodes=(r.sync?.nodes||[]).map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'元信息已同步':'元信息未同步'}</b><small>服务版本 ${n.applied_revision} · ${packageState[n.package_state]||esc(n.package_state)} · ${esc(date(n.checked_at))}</small>${n.error||n.package_error?`<p>${esc(n.package_error||n.error)}</p>`:''}</div>`).join('');
   $('#detail-content').dataset.itemId=id;
   $('#detail-content').innerHTML=`<div class="dialog-heading"><div><small>${labels[r.kind]}</small><h2>${esc(r.title)}</h2></div><button data-close="detail" class="icon-button">×</button></div>
   ${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p>
   <div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
   <dl class="upload-meta"><div><dt>首次上传者</dt><dd>${esc(r.created_by_name||'系统迁入')}</dd></div><div><dt>上传时间</dt><dd>${esc(date(r.created_at))}</dd></div><div><dt>最近更新者</dt><dd>${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</dd></div><div><dt>最近更新时间</dt><dd>${esc(date(r.updated_at))}</dd></div></dl>
-  <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div>${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
+  <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div><p class="dialog-copy">中央检索版本 ${r.search_index?.applied_revision||0} · Indexer ${r.search_index?.active_indexers||0}/${r.search_index?.expected_indexers||0}</p>${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
   ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录</summary><div id="detail-history">${history}${detailPager("history",id,r.history_pagination)}</div></details>
   <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div id="detail-files"><div class="file-list">${fileRows(r.file_index)}</div>${detailPager("files",id,r.file_pagination)}</div>
   <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;
@@ -76,8 +77,8 @@ async function upload(files){
   try{uploadedItem=await api('uploads?filename='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'application/zip'},body:f});toast(f.name+' 已入库')}
   catch(e){$('#upload-progress').textContent=f.name+'：'+e.message+'。可下载下方对应示例修改后重试，并在上传记录中查看本次结果。';uploading=false;$('#zip-file').disabled=false;await load();return}
  }
- $('#upload-progress').textContent=`已完成 ${list.length} 个素材包的上传。列表已定位到刚上传的素材，清空搜索可查看全部。`;uploading=false;$('#zip-file').disabled=false;$('#zip-file').value='';
- state={kind:'',q:uploadedItem.entity_id||uploadedItem.title,readiness:'',page:1};$('#search').value=state.q;$('#readiness').value='';document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b.dataset.kind===''));await load();
+ $('#upload-progress').textContent=`已完成 ${list.length} 个素材包的上传。元信息已入库，中央检索会在下一轮增量同步后出现。`;uploading=false;$('#zip-file').disabled=false;$('#zip-file').value='';
+ state={kind:'',q:'',readiness:'',page:1};$('#search').value='';$('#readiness').value='';document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b.dataset.kind===''));await load();if(uploadedItem?.id)await detail(uploadedItem.id);
 }
 
 const exampleNames={blueprint:'视频模板示例',character:'角色示例',squad:'小队示例',shared:'共享素材示例',platform:'适配规则示例'};
@@ -85,28 +86,29 @@ function exampleLinks(){return Object.entries(exampleNames).map(([kind,title])=>
 async function showUploads(page=1){
  try{
   const r=await api('uploads?'+new URLSearchParams({page,page_size:recordPageSize,q:recordsQuery,mine:recordsMine}));
-  $('#upload-records-content').innerHTML=`<div class="dialog-heading"><h2>上传记录 <small>${r.total} 次</small></h2><button data-close="upload-records" class="icon-button">×</button></div><p class="dialog-copy">校验结果会在上传时直接提示，并保留在这里。格式不符可下载对应示例包修改。</p><div class="record-tools"><input id="record-query" placeholder="查找文件名或上传者" value="${esc(recordsQuery)}"><select id="record-scope"><option value="mine" ${recordsMine?'selected':''}>我的上传</option><option value="all" ${!recordsMine?'selected':''}>全部上传</option></select><button class="secondary" data-record-search>查询</button></div><div class="example-links">${exampleLinks()}</div>`+
+  $('#upload-records-content').innerHTML=`<div class="dialog-heading"><h2>上传记录</h2><button data-close="upload-records" class="icon-button">×</button></div><p class="dialog-copy">校验结果会在上传时直接提示，并保留在这里。格式不符可下载对应示例包修改。</p><div class="record-tools"><input id="record-query" placeholder="按文件名前缀查找" value="${esc(recordsQuery)}"><select id="record-scope"><option value="mine" ${recordsMine?'selected':''}>我的上传</option><option value="all" ${!recordsMine?'selected':''}>全部上传</option></select><button class="secondary" data-record-search>查询</button></div><div class="example-links">${exampleLinks()}</div>`+
    (r.items.length?r.items.map(record=>`<article class="upload-record"><header><b>${esc(record.filename)}</b><span>${({completed:'上传成功',failed:'上传失败',receiving:'正在接收',validating:'正在校验',interrupted:'上传中断'})[record.status]||esc(record.status)}</span></header><small>${esc(record.actor_name)} · ${esc(date(record.created_at))} · ${bytes(record.size_bytes)}</small>${record.error?`<p class="record-error">${esc(record.error)}</p><div class="example-links">${exampleLinks()}</div>`:''}<small class="record-id">记录编号 ${esc(record.id)}</small>${record.item_id?`<button class="secondary" data-upload-item="${esc(record.item_id)}">查看素材 ↗</button>`:''}</article>`).join(''):'<p class="dialog-copy">还没有上传记录。</p>')+
-   `<div class="record-pages"><button class="secondary" data-record-page="${page-1}" ${page<=1?'disabled':''}>上一页</button><span>${page} / ${Math.max(1,Math.ceil(r.total/(r.page_size || recordPageSize)))}</span><button class="secondary" data-record-page="${page+1}" ${page*(r.page_size || recordPageSize)>=r.total?'disabled':''}>下一页</button></div>`;
+   `<div class="record-pages"><button class="secondary" data-record-page="${page-1}" ${page<=1?'disabled':''}>上一页</button><span>第 ${page} 页</span><button class="secondary" data-record-page="${page+1}" ${!r.has_more?'disabled':''}>下一页</button></div>`;
   if(!$('#upload-records').open)$('#upload-records').showModal();
  }catch(e){toast(e.message)}
 }
-let syncPages={nodes:1,references:1};
-async function showSync(page=1,referencesPage=1){
+let syncPages={nodes:1,references:1,indexers:1};
+async function showSync(page=1,referencesPage=1,indexersPage=1){
  try{
-  const r=await api('sync-status?'+new URLSearchParams({page,references_page:referencesPage})),active=r.nodes.filter(n=>n.active===undefined||n.active);
+  const r=await api('sync-status?'+new URLSearchParams({page,references_page:referencesPage,indexers_page:indexersPage})),active=r.nodes.filter(n=>n.active===undefined||n.active);
   const summary=Object.entries(r.expected||{}).map(([role,n])=>`<span>${roles[role]||esc(role)} <b>${r.active_counts?.[role]??active.filter(v=>v.service===role).length}/${n}</b></span>`).join('');
   const render=n=>`<div class="sync-node" data-service="${esc(n.service||'')}"><b>${roles[n.service]||'服务进程'} · PID ${n.pid||'—'} <span class="process-state">${!n.active?'未在线':({ready:'检查正常',syncing:'正在检查／同步',skipped:'本轮顺延',error:'同步异常',stopped:'已停止'})[n.state]||'检查正常'}</span></b><small>${esc(n.node)}</small><br>独立素材版本 ${n.revision} · 最近检查 ${esc(date(n.checked_at||n.synced_at))}${n.error?'<p>'+esc(n.error)+'</p>':''}</div>`;
-  $('#sync-content').innerHTML=`<p class="dialog-copy">每个服务进程独立维护缓存，每 ${r.interval_seconds} 秒检查更新。上次同步未结束时顺延，仍有任务引用的旧版本会保留。</p><div class="process-summary">${summary}</div>`+(active.length?active.map(render).join(''):'<p class="dialog-copy">服务尚未上报同步结果。</p>')+(r.nodes.length>active.length?`<details><summary>历史进程（${r.nodes.length-active.length}）</summary>${r.nodes.filter(n=>!n.active).map(render).join('')}</details>`:'')+`<p class="dialog-copy">仍被任务引用的版本：${esc(Object.entries(r.task_references).map(([v,n])=>'版本 '+v+'（'+n+' 项）').join('、')||'无')}</p>`;
-  syncPages={nodes:page,references:referencesPage};
+  const indexers=(r.indexers||[]).map(n=>`<div class="sync-node"><b>素材 Indexer · PID ${n.pid} · ${n.active?({leader:'正在同步',building:'正在重建基准',standby:'热备待命',error:'同步异常'})[n.state]||esc(n.state):'未在线'}</b><small>${esc(n.node)}</small><br>索引版本 ${n.applied_revision} · ${esc(n.active_collection||'尚无基准')} · 最近心跳 ${esc(date(n.heartbeat_at))}${n.error?'<p>'+esc(n.error)+'</p>':''}</div>`).join('');
+  $('#sync-content').innerHTML=`<p class="dialog-copy">每个业务进程独立维护按需包缓存；中央 Milvus 索引由两个相同配置的 Indexer 竞争租约刷新。</p><div class="process-summary">${summary}<span>Indexer <b>${(r.indexers||[]).filter(n=>n.active).length}/${r.expected_indexers||0}</b></span></div><h3>索引刷新服务</h3>${indexers||'<p class="dialog-copy">Indexer 尚未上报。</p>'}<h3>业务服务</h3>`+(active.length?active.map(render).join(''):'<p class="dialog-copy">服务尚未上报同步结果。</p>')+(r.nodes.length>active.length?`<details><summary>历史进程（${r.nodes.length-active.length}）</summary>${r.nodes.filter(n=>!n.active).map(render).join('')}</details>`:'')+`<p class="dialog-copy">仍被任务引用的精确版本：${esc(Object.entries(r.task_references).map(([v,n])=>v+'（'+n+' 项）').join('、')||'无')}</p>`;
+  syncPages={nodes:page,references:referencesPage,indexers:indexersPage};
   const pager=(info,part)=>!info||!(info.page>1||info.has_more)?'':`<div class="record-pages"><button class="secondary" data-sync-part="${part}" data-sync-page="${info.page-1}" ${info.page<=1?'disabled':''}>上一页</button><span>第 ${info.page} 页</span><button class="secondary" data-sync-part="${part}" data-sync-page="${info.page+1}" ${!info.has_more?'disabled':''}>下一页</button></div>`;
-  $('#sync-content').innerHTML+=pager(r.pagination,'nodes')+'<h3>版本引用分页</h3>'+pager(r.references_pagination,'references');
+  $('#sync-content').innerHTML+=pager(r.indexers_pagination,'indexers')+pager(r.pagination,'nodes')+'<h3>版本引用分页</h3>'+pager(r.references_pagination,'references');
   if(!$('#sync').open)$('#sync').showModal();
  }catch(e){toast(e.message)}
 }
 document.addEventListener('click',async e=>{
  const detailButton=e.target.closest('[data-detail-page]');if(detailButton){await detailPage(detailButton.dataset.detailId,detailButton.dataset.detailPart,Number(detailButton.dataset.detailPage));return}
- const syncButton=e.target.closest('[data-sync-page]');if(syncButton){const page=Number(syncButton.dataset.syncPage);await showSync(syncButton.dataset.syncPart==='nodes'?page:syncPages.nodes,syncButton.dataset.syncPart==='references'?page:syncPages.references);return}
+ const syncButton=e.target.closest('[data-sync-page]');if(syncButton){const page=Number(syncButton.dataset.syncPage);await showSync(syncButton.dataset.syncPart==='nodes'?page:syncPages.nodes,syncButton.dataset.syncPart==='references'?page:syncPages.references,syncButton.dataset.syncPart==='indexers'?page:syncPages.indexers);return}
  const close=e.target.closest('[data-close]');if(close){$('#'+close.dataset.close).close();return}
  if(e.target.closest('[data-record-search]')){recordsQuery=$('#record-query').value;recordsMine=$('#record-scope').value==='mine';showUploads(1);return}
  const recordPage=e.target.closest('[data-record-page]');if(recordPage){showUploads(Number(recordPage.dataset.recordPage));return}

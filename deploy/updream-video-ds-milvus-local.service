@@ -1,0 +1,19 @@
+[Unit]
+Description=UpDream Xiaobai local Milvus standalone for test
+After=network-online.target opensandbox-docker.service
+Wants=network-online.target opensandbox-docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/data/wujing02/updream-video-agent-ds
+ExecStart=/data/wujing02/updream-video-agent-ds/scripts/milvus-local start
+ExecStop=/data/wujing02/updream-video-agent-ds/scripts/milvus-local stop
+TimeoutStartSec=600
+TimeoutStopSec=120
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

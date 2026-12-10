@@ -1,0 +1,22 @@
+[Unit]
+Description=UpDream Xiaobai material indexer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=XIAOBAI_SERVICE_UNIT=%N
+StandardOutput=null
+StandardError=null
+KillMode=mixed
+Type=simple
+WorkingDirectory=/data/wujing02/updream-video-agent-ds
+ExecStart=/data/wujing02/updream-video-agent-ds/material-indexer/start
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

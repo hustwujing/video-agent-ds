@@ -1,58 +1,34 @@
-# 导演任务候选查询
+# 10 万活动对话导演调度投影
 
-2026-12-09：导演 Worker 从活动任务集合查找候选，避免空闲领取时逐个检查历史会话。实现见 `shared/turns.py:claim`。
+旧领取 SQL 需要从 `turns` 活动状态聚合每个对话最早任务，再关联 conversations、账号公平状态和运行额度。活动集合达到 10 万后，即使单次返回一条，也会让每次 Worker 领取重复承担大范围聚合和关联压力。
 
-## 查询方式
+当前改为事务内维护两级投影：
 
-1. 使用以 status 开头的 `turns.ix_turn_queue`，读取 queued 和 running 任务。消息准入优化后，该共用索引扩展为 `(status,source,created_at,owner_id,sequence_id)`，见 [准入压力验证](TURN_ADMISSION_PRESSURE.md)。
-2. 按 conversation_id 汇总最小 sequence_id。GROUP BY 保证派生表不会被合并回历史会话扫描；STRAIGHT_JOIN 固定从候选集合开始关联。
-3. 按序号关联任务、按主键关联会话，再关联账号调度记录。
-4. 保留原有租约过滤、账号占用预筛选、排队过期优先、账号公平时间和任务序号排序，最后取一个候选，并对会话执行 `FOR UPDATE OF c SKIP LOCKED`。
+- `director_owner_queue`：每账号 ready/running 数、是否可领取、最近启动时间。
+- `director_conversation_queue`：每个活动对话只保留队首 turn、顺序、deadline 和运行租约。
+- `director_queue_usage`：只维护低频的集群 running 数，不在每条消息提交时更新全局 ready 热点行。
 
-候选汇总没有提前 LIMIT，避免任务较多的账号挡住其他账号。正在运行但租约过期的任务参与候选，继续走原有 interrupted／cancelled 收尾；不会重新执行有未知外部结果的旧轮次。
+消息入库在同一个 MySQL 事务中创建或更新对话队首投影；同一对话后续消息不会增加 owner ready 数。领取流程：
 
-领取后的锁顺序和事务保留：会话 → 账号 → 最早活动轮次 → 集群额度行；账号及集群占用仍在事务内复核。任务开始事件、工作区／checkpoint 恢复、租约、状态更新和后台接续的行为保持一致。候选读取后若最后一个活动任务已取消，行锁下复核为空时直接结束本次领取。
+```text
+恢复一条过期 running 投影
+→ 优先定位一条 deadline 已到期的 ready 对话
+→ 否则按 owner (eligible,last_started,id) 公平选择
+→ 按 owner 内 (head_sequence_id,id) 取队首对话
+→ 锁账号、对话和全局 running 小行复核
+→ 写 conversation lease、turn running、projection running
+```
 
-## 配置与范围
+终态在原 turn 事务里释放素材引用、清除 conversation lease，并把投影推进到下一条 queued turn；没有下一条时逻辑删除投影。Worker 崩溃后，`idx_director_running_lease(state,is_deleted,lease_until,id)` 直接定位过期运行项，先修正 owner/global 计数，再按原 turn 恢复规则标记 interrupted/cancelled。数据库 lease token 仍是唯一 fencing 权威。
 
-候选汇总使用原有活动任务索引；随后占用统计增加了 [租约索引](DIRECTOR_LEASE_INDEX.md)。没有新增表、配置、实例编号或候选数量上限。继续使用：
+主要索引及最坏范围：
 
-| 配置（均带 XIAOBAI_ 前缀） | 含义 |
-| --- | --- |
-| CLUSTER_DIRECTOR_CONCURRENCY | 全集群同时运行的导演轮次上限，数据库事务复核 |
-| DSH_WORKER_COUNT | 同类型导演 Worker 部署数；每实例容量为集群总量除以部署数向下取整 |
-| DIRECTOR_OWNER_CONCURRENCY | 一个账号同时运行的对话数上限 |
-| QUEUE_MAX_WAIT_SECONDS | 用户／方案／复制／确认轮次的最长系统排队时间；过期优先收尾 |
-| DSH_LEASE_SECONDS | 导演执行租约时长 |
-| DSH_CLAIM_SECONDS | 空闲领取的兜底检查间隔，Redis 通知可提前唤醒 |
+- 公平账号：`idx_director_owner_ready(eligible,last_started,id)`，一次读取一行；并发 claim 通过 `FOR UPDATE SKIP LOCKED` 分散到不同账号。
+- 账号内队首：`idx_director_owner_head(owner_id,state,is_deleted,head_sequence_id,id)`，范围等于该账号活动对话数，不扫描历史 turns。
+- 排队过期：`idx_director_ready_deadline(state,is_deleted,deadline,id)`，一次读取最早一行。
+- 租约恢复：`idx_director_running_lease(state,is_deleted,lease_until,id)`，一次读取最早一行。
+- 账号并发和集群并发仍复核 conversations 有效 lease 及 `director_queue_usage`，防止投影漂移突破硬额度。
 
-完整取值范围与其他准入参数见 [CONFIGURATION.md](CONFIGURATION.md)。所有同类型服务配置一致。
+隔离 MySQL 配置为 2 CPU、768 MiB 容器内存、128 MiB buffer pool、151 连接。插入 100100 个活动对话后，投影迁移耗时 14.64 秒、迁移进程最大 RSS 148376 KiB；300 次领取 P50 5.27 ms、P95 6.16 ms、最大 22.74 ms。16 路并发争抢在集群额度 3 下准确领取 3 个，未出现同对话重叠或超领。
 
-候选读取使用活动任务范围，占用统计使用有效租约范围。整个领取事务仍包含配额复核、锁与状态写入，不是常数时间；租约索引的效果及写入开销见 [占用统计说明](DIRECTOR_LEASE_INDEX.md)。
-
-## 验证
-
-生产只对候选 SQL 执行 EXPLAIN，没有执行领取或压测。计划确认 turns 走 ix_turn_queue 的活动状态范围，会话按 PRIMARY／eq_ref 查找。
-
-实际领取、并发和故障恢复测试使用独立 `xiaobai_claim_check_*` 数据库与仅能访问该库的临时账号。数据库文件位于现有 MySQL 的数据盘，临时脚本和输出位于项目 `.data/releases/director-active-queue-20261209/`；测试不启动 Harness，不调用模型／生图／生视频服务。测试结束删除测试库和临时账号。
-
-`tests/check_director_claim.py` 拒绝在应用数据库运行，覆盖 12 项：空队列／历史完成任务、与旧查询完整候选顺序等价、活动及租约索引执行计划、会话串行与 checkpoint、账号公平与无提前截断、账号／集群已满仍回收过期排队任务、运行中租约过期及取消恢复、SKIP LOCKED、候选取消后的复核、8 个独立连接同时领取，以及有效租约计数和事务内计数查询。
-
-并发测试共 8 轮，验证同一会话最多一条运行轮次、同账号上限、集群上限、无重复领取，以及竞争结束后仍可补满可用额度。另运行已有账号并发、A／B Worker 恢复与后台接续、全链路计时回归。
-
-隔离库数据量：5,000 个历史会话、20,000 条已完成任务；活动场景另有 20 个会话、40 条排队任务，均属于一个账号。新旧查询结果一致。各执行五次，只读计时不包含锁等待和后续领取事务：
-
-| 场景／指标 | 旧查询 | 新查询 |
-| --- | ---: | ---: |
-| 空闲查询耗时中位数 | 17.387ms | 0.385ms |
-| 空闲 Handler_read 增量合计 | 30,086 | 4 |
-| 有活动任务耗时中位数 | 51.784ms | 34.113ms |
-| 有活动任务 Handler_read 增量合计 | 130,646 | 100,585 |
-
-Handler_read 是读取操作数，不是唯一行数。上述记录是第一步候选改写、尚未增加租约索引时的基准。活动场景中剩余的历史会话占用扫描随后已通过 [租约索引](DIRECTOR_LEASE_INDEX.md) 优化。合成数据抽样不能作为线上吞吐或 P95 承诺。
-
-## 部署和回退
-
-确认没有正在执行的导演轮次后，逐个重启 3 个导演 Worker，并等待各自素材镜像 ready。API、生成和剪辑服务无需重启。验证实际生效配置一致、镜像状态及领取错误日志；不触发真实生成。
-
-回退只需恢复上一提交的 shared/turns.py 并逐个重启导演 Worker；任务和配置无需数据回滚。新增租约索引可以保留，删除前须先退出使用该索引提示的新进程。
+上线迁移必须停 API 和全部 Worker，先执行 `scripts/migrate_director_projection.py`。脚本按 `turns.sequence_id` 稳定游标分页读取、应用内选每个对话队首，再批量读取 conversations 和 owner_dispatch，不在运行路径引入 JOIN。迁移数量不一致则回滚数据事务并阻止启动。

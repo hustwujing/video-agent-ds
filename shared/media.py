@@ -34,6 +34,8 @@ def cancel(cur, cid, jid):
         cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s",
                     (jid,))
         publish(cur, job, "cancelled", {"message": "任务已取消"}, [])
+        from .materials import release
+        release(cur,'media',jid)
         db.wake_media_after_commit(cur,jid)
         return "cancelled"
     cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),next_at=NOW(6) WHERE id=%s", (jid,))
@@ -175,6 +177,8 @@ def submit(cid, lease, turn, kind, selected, args):
             if not approval or approval["status"] != "approved" or db.decode(approval["scope"]) != scope:
                 raise ValueError("生成需要用户确认当前版本和镜头范围")
             cur.execute("UPDATE approvals SET status='consumed' WHERE id=%s", (approval["id"],))
+            from .materials import release
+            release(cur,'approval',approval['id'])
         from .admission import check
         check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
         jid = db.ident();context=workflow.link(cur,cid,turn)
@@ -186,7 +190,7 @@ def submit(cid, lease, turn, kind, selected, args):
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
                         (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
         from .materials import inherit
-        inherit(cur,'turn',turn,'media',jid)
+        inherit(cur,'turn',turn,'media',jid,cid)
         db.wake_media_after_commit(cur,jid)
         metadata=workflow.timing(cur,"media_jobs",jid)
         obs.event("job.enqueued",conversation_id=cid,turn_id=turn,job_id=jid,kind=kind,queued_at=metadata.get("queued_at"),**context)
@@ -228,6 +232,8 @@ def claim(role=None, *, admission=None):
             cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s",
                         (db.encode(result), job["id"]))
             publish(cur, job, "failed", result, [])
+            from .materials import release
+            release(cur,'media',job['id'])
             return None
         if job["status"] == "queued":
             cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (job["owner_id"],))
@@ -417,6 +423,8 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             assets.append({"id": asset_id, "name": name, "media_type": media_type,
                            "url": f"./api/conversations/{cid}/assets/{asset_id}"})
         publish(cur, job, outcome, result, assets)
+        from .materials import release
+        release(cur,'media',jid)
         return outcome
 
 

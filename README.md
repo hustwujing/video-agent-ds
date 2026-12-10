@@ -2,7 +2,7 @@
 
 队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
 
-集中素材馆入口为 `library.html`：元信息存 MySQL，素材包与预览存 BOSS。每个服务进程使用独立缓存和同步线程，自动识别 PID；点开具体素材可逐个查看 API、导演、生成和剪辑进程是否已经同步该版本，同机多个 Worker 也不共用目录。支持浏览、搜索、筛选、上传、下载、软删除及上传者／时间／更新历史展示。任务引用未释放的版本不清理。上传即时校验并保存分页记录，错误附修改指引，五类示例包可一键下载；成功后自动定位新素材。详见 [MATERIAL_LIBRARY.md](deploy/MATERIAL_LIBRARY.md)。
+集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader 增量同步，另一个热备；首次全量基准、30 分钟一致性核对、7 天周期重建和 alias 原子切换均不依赖实例编号。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件。点开素材可查看两个 Indexer、各业务进程 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。
 
 登录用户可浏览、下载和上传新素材；修改／替换和软删除只能由原上传者执行，管理员也不能越权。系统迁入素材为只读；越权明确返回 403 和原上传者／只读原因，并保存在上传记录中。LIBRARY_DEFAULT_ADMIN 仅控制全部上传记录的查询能力，不绕过归属校验。删除保留记录、BOSS 文件和历史版本。
 
@@ -149,13 +149,13 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 首页按事件类型查询最新媒体结果；状态和历史鉴权只读取必要的对话字段，减少普通进度扫描和工作区 JSON 传输。实测、回归及调度／配额／素材回收的待讨论风险见 [数据库读取优化说明](deploy/READ_QUERY_REVIEW.md)。
 
-导演 Worker 从活动任务索引汇总候选会话，保持最早轮次、账号公平、过期回收及数据库额度复核。执行计划、隔离并发测试、性能对比和剩余统计开销见 [导演候选查询](deploy/DIRECTOR_CLAIM.md)。
+导演 Worker 使用 `director_owner_queue → director_conversation_queue` 两级持久投影领取任务，不再聚合活动 turns。提交只锁当前账号投影，领取按 `(eligible,last_started,id)` 保持账号公平，再按账号内队首顺序串行同一对话；过期运行租约通过 `(state,is_deleted,lease_until,id)` 定位并恢复。隔离 MySQL 中 100100 个活动对话实测领取 P50 5.27 ms、P95 6.16 ms，16 路竞争严格受集群并发额度约束。
 
 导演账号与集群占用统计使用 `(lease_until,owner_id)` 索引读取有效租约范围，统计口径和事务锁保持原有实现。性能、额外续租写入开销及迁移顺序见 [占用统计说明](deploy/DIRECTOR_LEASE_INDEX.md)。
 
 媒体任务由服务端保存创建时的 owner_id，并使用 `(owner_id,status)` 索引；领取、账号占用和媒体准入计数直接读取任务表。等待上游的 running 任务仍占用账号名额。数据补齐、非空约束、并发验证与部署顺序见 [媒体任务归属说明](deploy/MEDIA_TASK_OWNERSHIP.md)。
 
-素材引用通过单条分支 SQL 汇总，清理前只复查目标版本；共享读锁和清理排他锁均校验当前锁文件身份，避免目录重建后保护错对象。引用口径和锁内删除顺序保留，验证与配置说明见 [素材版本清理](deploy/MATERIAL_REFERENCE_GC.md)。
+素材任务引用自包含 `conversation_id/ref_type/task_id/item_id/item_version/active`，父任务终态在原事务释放；清理目标版本只做带索引的 `EXISTS ... LIMIT 1`，不再 JOIN turns、media_jobs 或 approvals。`material_version_usage` 用于快速展示，Indexer 每日按自增主键分页核对精确引用并只修复漂移行。本机包清理还需获得 `.lease` 排他锁，不能删除运行任务正在读取的版本。
 
 消息准入由 turns 保存服务端确定的账号归属，直接用共用队列覆盖索引统计，减少关联、回表和内部回调积压带来的扫描。按同等业务量比较数据库 CPU、读写和锁等待的结果见 [消息准入压力验证](deploy/TURN_ADMISSION_PRESSURE.md)。
 
@@ -166,3 +166,5 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 媒体事件使用应用内相对地址，保证图片、视频和下载在 `/updream-video-agent-ds/` 子路径下访问；旧数据在部署时直接迁移，不保留未上线协议的兼容分支。原因、数据校验和浏览器回归见 [图片／视频子路径预览](deploy/MEDIA_SUBPATH.md)。
 
 首页媒体结果游标随事件事务维护，列表和详情直接读取会话表，避免每次刷新聚合事件历史。完整历史／SSE 游标保留原有用途。读写压力对比、迁移和一致性验证见 [首页结果游标](deploy/HOMEPAGE_RESULT_CURSOR.md)。
+
+当前运行路径已无跨业务表 JOIN；仅两个分页接口使用 `JSON_TABLE` 展开单条对话 workspace，同表媒体计数受 20 条有界队列限制。停写迁移脚本中的 JOIN 不进入在线请求。完整剩余清单、索引范围和未来单对话 10 万文件的升级条件见 [运行期连表与子查询审查](deploy/DB_JOIN_AUDIT.md)。

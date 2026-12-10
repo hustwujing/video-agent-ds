@@ -227,9 +227,6 @@ def main():
                                 active.remove(future)
                                 future.result()
                         if len(active) < capacity and runtime.available():
-                            if configured('LIBRARY_SYNC_ENABLED') and not (library_paths.cache_root()/'current/.release.json').is_file():
-                                stopping.wait(.5)
-                                continue
                             claim = turns.claim()
                             if claim:
                                 active.add(executor.submit(execute, runtime.turn(claim[0]), bridge, *claim))

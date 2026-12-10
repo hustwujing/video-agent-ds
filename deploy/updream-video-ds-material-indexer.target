@@ -1,0 +1,7 @@
+[Unit]
+Description=UpDream Xiaobai two-replica material indexer group
+Wants=updream-video-ds-material-indexer@1.service updream-video-ds-material-indexer@2.service
+After=network-online.target
+
+[Install]
+WantedBy=multi-user.target

@@ -203,9 +203,9 @@ async def invalid_request(request, error):
 
 @app.get("/healthz")
 def health():
-    from shared.library_paths import cache_root
-    if configured('LIBRARY_SYNC_ENABLED') and not (cache_root()/'current/.release.json').is_file():
-        return JSONResponse({'status':'warming','detail':'素材库正在首次同步'},status_code=503)
+    sync=getattr(app.state,'material_sync',None)
+    if configured('LIBRARY_SYNC_ENABLED') and (not sync or not sync.ready.is_set()):
+        return JSONResponse({'status':'warming','detail':'素材检索正在建立基准'},status_code=503)
     with db.tx() as cur:
         cur.execute("SELECT 1")
     return {"status": "ok"}
@@ -328,10 +328,12 @@ def create(body: Conversation, uid: str = Depends(owner)):
     with db.tx() as cur:
         previous = conversation(cur, body.copy_from, uid, lock=True) if body.copy_from else {}
         cur.execute(
-            "INSERT INTO conversations(id,owner_id,title,session_id,workspace,active_run) VALUES (%s,%s,%s,%s,%s,%s)",
-            (cid, uid, body.title, f"session-{cid}", previous.get("workspace"), previous.get("active_run")),
+            "INSERT INTO conversations(id,owner_id,title,session_id,workspace,active_run,library_revision) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (cid, uid, body.title, f"session-{cid}", previous.get("workspace"), previous.get("active_run"),previous.get('library_revision')),
         )
         if previous:
+            from shared.materials import copy_conversation_refs
+            copy_conversation_refs(cur,body.copy_from,cid)
             cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s", (body.copy_from,))
             for row in cur.fetchall():
                 cur.execute("INSERT INTO assets VALUES (%s,%s,%s,%s,%s)",
@@ -514,6 +516,9 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
         db.event(cur,cid,"approval.decided",{"id":approval_id,"status":decision,**context})
         db.enqueue(cur, cid, "approval:" + approval_id, "approval",
                    {"id": approval_id, "status": decision})
+        if decision=='declined':
+            from shared.materials import release
+            release(cur,'approval',approval_id)
     obs.event("approval.decided",conversation_id=cid,approval_id=approval_id,status=decision,**context)
     return {"status": decision}
 

@@ -12,7 +12,7 @@ def main():
             ('squad','squad_dounai_duo','角色小队包示例'),('shared','shared_assets','共享素材包示例'),('platform','platform','模型适配规则示例')]
     for kind,slug,title in wanted:
         with db.tx() as cur:
-            cur.execute('SELECT * FROM material_items WHERE slug=%s AND deleted_at IS NULL',(slug,));raw=cur.fetchone()
+            cur.execute('SELECT * FROM material_items WHERE slug=%s AND is_deleted=0',(slug,));raw=cur.fetchone()
         if not raw:raise RuntimeError('Missing example source '+slug)
         row=materials.decode(raw)
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as t:
@@ -44,7 +44,7 @@ def main():
             ref=materials.store().put(output)
             with db.tx() as cur:
                 cur.execute('INSERT INTO material_examples(kind,title,description,filename,object_ref) VALUES(%s,%s,%s,%s,%s) '
-                            'ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),filename=VALUES(filename),object_ref=VALUES(object_ref)',
+                            'ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),filename=VALUES(filename),object_ref=VALUES(object_ref),is_deleted=0,mtime=NOW(6)',
                             (kind,title,'包含元信息、目录结构、配套文件与填写说明，可下载后修改',kind+'-example.zip',db.encode(ref)))
             print('Published',kind,flush=True)
 

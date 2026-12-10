@@ -10,20 +10,46 @@ GROUPS = {
         ("CLUSTER_LIBRARY_UPLOAD_CONCURRENCY", 2, 0, 1024, "Concurrent material imports across API processes; equal floor shares"),
         ("LIBRARY_TOTAL_CACHE_MAX_BYTES", 200*1024**3, 1024**2, 10*1024**4, "All process material caches under this local parent, including retained dead processes; preflight budget"),
         ("LIBRARY_CACHE_MAX_BYTES", 20*1024**3, 1024**2, 1024**4, "Per-process material cache peak bytes including staging; referenced releases are never deleted to fit"),
-        ("LIBRARY_CATALOG_MAX_BYTES", 16*1024**2, 1024, 256*1024**2, "Serialized complete material metadata snapshot limit"),
-        ("LIBRARY_MAX_ITEMS", 2000, 1, 100000, "Active items per complete material snapshot"),
+        ("LIBRARY_MAX_ITEMS", 100000, 1, 10000000, "Current discoverable material item safety ceiling"),
+        ("LIBRARY_REFERENCE_LIMIT", 1000, 1, 10000, "Maximum referenced character IDs in one material"),
+        ("LIBRARY_SEARCH_DOCS_PER_ITEM", 5000, 1, 10000, "Maximum Milvus documents emitted by one material package"),
+        ("LIBRARY_SEARCH_CANDIDATES", 300, 20, 5000, "Milvus BM25 candidates reranked by deterministic Fit Check"),
+        ("CLUSTER_LIBRARY_SEARCH_RPS", 20, 1, 10000, "Catalog searches per second across API and director processes"),
+        ("CLUSTER_LIBRARY_SEARCH_CONCURRENCY", 8, 1, 256, "Concurrent catalog searches across API and director processes"),
         ("LIBRARY_PATH_MAX_BYTES", 512, 64, 4096, "UTF-8 bytes per ZIP file path"),
         ("LIBRARY_DEFAULT_ADMIN", 1, 0, 1, "All authenticated users may view full upload records; never bypasses mutation ownership"),
         ("LIBRARY_UPLOAD_STALE_SECONDS", 900, 60, 86400, "Unfinished upload record is shown as interrupted after this many seconds"),
         ("LIBRARY_SYNC_ENABLED", 0, 0, 1, "Use centralized material library; enable after initial import"),
         ("LIBRARY_SYNC_SECONDS", 60, 5, 86400, "Material mirror check interval in seconds"),
+        ("LIBRARY_STARTUP_SECONDS", 600, 30, 7200, "Maximum wait for a current Milvus alias and cache-state before process exit"),
+        ("LIBRARY_SEARCH_TIMEOUT_SECONDS", 5., .1, 60., "Milvus health and user-search timeout"),
+        ("LIBRARY_INDEX_POLL_SECONDS", 2., .2, 300., "Material indexer standby and incremental poll interval"),
+        ("LIBRARY_INDEX_ERROR_RETRY_SECONDS", 10., 1., 3600., "Material indexer retry delay after a failed cycle"),
+        ("LIBRARY_INDEX_LEASE_SECONDS", 900, 60, 7200, "MySQL leader lease shared by identical material indexers"),
+        ("LIBRARY_INDEX_OPERATION_SECONDS", 300, 10, 3600, "Milvus collection build/load/write timeout"),
+        ("LIBRARY_INDEX_BUILD_PAGE_SIZE", 500, 10, 5000, "MySQL rows read per full baseline page"),
+        ("LIBRARY_INDEX_CHANGE_BATCH_SIZE", 500, 10, 5000, "MySQL change rows and item IDs processed per incremental batch"),
+        ("LIBRARY_INDEX_WRITE_BATCH_SIZE", 500, 10, 5000, "Milvus documents per insert or upsert request"),
+        ("LIBRARY_INDEX_AUDIT_BATCH_SIZE", 1000, 10, 10000, "Milvus documents read per checksum audit page"),
+        ("LIBRARY_INDEX_CATCHUP_PASSES", 5, 1, 100, "Maximum full-build catch-up passes before deferring alias switch"),
+        ("LIBRARY_INDEX_RECONCILE_SECONDS", 1800, 60, 86400, "Milvus count/checksum reconciliation interval"),
+        ("LIBRARY_USAGE_RECONCILE_SECONDS", 86400, 3600, 604800, "Exact material reference counter reconciliation interval"),
+        ("LIBRARY_INDEX_FULL_REBUILD_SECONDS", 604800, 3600, 31536000, "Maximum seconds between verified full baselines"),
+        ("LIBRARY_INDEX_REBUILD_CHANGE_LIMIT", 50000, 100, 10000000, "Incremental changes that trigger an early full baseline"),
+        ("LIBRARY_INDEX_REBUILD_DELETE_RATIO", .2, 0., 1., "Delete ratio that triggers an early full baseline"),
+        ("LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS", 86400, 60, 31536000, "Rollback grace before an old Milvus collection may be removed"),
+        ("LIBRARY_INDEX_OLD_COLLECTION_LIMIT", 2, 0, 20, "Retired Milvus baselines retained after the grace period"),
+        ("LIBRARY_INDEX_VERIFY_SAMPLES", 20, 1, 1000, "Primary-key samples checked before alias switch"),
+        ("LIBRARY_INDEX_PROCESS_STALE_SECONDS", 30, 5, 3600, "Indexer heartbeat age treated as offline in status UI"),
+        ("LIBRARY_PACKAGE_CACHE_TTL_SECONDS", 604800, 60, 31536000, "Inactive local package hot-cache lifetime"),
+        ("LIBRARY_CACHE_CLEANUP_SECONDS", 60, 5, 86400, "Local package-cache cleanup interval"),
+        ("LIBRARY_CACHE_HIGH_WATERMARK_PERCENT", 85, 50, 99, "Package-cache pressure cleanup start percentage"),
+        ("LIBRARY_CACHE_LOW_WATERMARK_PERCENT", 70, 10, 98, "Package-cache pressure cleanup target percentage"),
         ("LIBRARY_MAX_PACKAGE_BYTES", 512*1024**2, 1024, 5*1024**3, "Maximum uploaded ZIP bytes"),
         ("LIBRARY_MAX_EXPANDED_BYTES", 2*1024**3, 1024, 20*1024**3, "Maximum uncompressed bytes per material package"),
-        ("LIBRARY_MAX_RELEASE_BYTES", 8*1024**3, 1024, 100*1024**3, "Maximum uncompressed bytes per full library revision"),
         ("LIBRARY_ZIP_DIRECTORY_BYTES", 8*1024**2, 1024, 64*1024**2, "ZIP central directory bytes checked before parsing entries"),
         ("LIBRARY_MAX_FILES", 10000, 1, 100000, "Maximum ZIP entries per package"),
         ("LIBRARY_ITEM_JSON_BYTES", 8*1024**2, 1024, 64*1024**2, "Total JSON file bytes per material package before parsing"),
-        ("LIBRARY_JSON_TOTAL_BYTES", 64*1024**2, 1024, 256*1024**2, "Total JSON file bytes per complete material tree before catalog building"),
         ("LIBRARY_METADATA_BYTES", 2*1024**2, 1024, 16*1024**2, "Maximum manifest JSON bytes per item"),
         ("LIBRARY_PREVIEW_BYTES", 8*1024**2, 1024, 64*1024**2, "Maximum preview image bytes"),
     ),
@@ -33,6 +59,7 @@ GROUPS = {
         ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
         ("EDIT_WORKER_COUNT", 2, 0, 64, "Editing worker processes"),
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
+        ("MATERIAL_INDEXER_COUNT", 2, 2, 64, "Identically configured material indexer processes; one lease leader and hot standbys"),
     ),
     "API and browser": (
         ("LIST_PAGE_SIZE", 24, 1, 1000, "Default rows per browsable list page"),
@@ -270,6 +297,10 @@ def validate():
         raise ValueError('Native Redis Cluster requires a redis:// or rediss:// URL')
     if value('LIST_PAGE_SIZE')>value('LIST_MAX_PAGE_SIZE'):
         raise ValueError('Default list page size must fit within maximum page size')
+    if value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')>=value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT'):
+        raise ValueError('Material cache low watermark must be below high watermark')
+    if value('LIBRARY_INDEX_LEASE_SECONDS')<=value('LIBRARY_INDEX_OPERATION_SECONDS'):
+        raise ValueError('Material index lease must exceed one Milvus operation timeout')
     if allocation('CLUSTER_HTTP_CONNECTION_LIMIT','API_INSTANCE_COUNT') < api_capacity()+allocation('CLUSTER_SSE_CONNECTION_LIMIT','API_INSTANCE_COUNT'):
         raise ValueError('API HTTP transport budget must cover API requests plus SSE connections')
     if allocation('CLUSTER_API_CONTROL_RESERVED','API_INSTANCE_COUNT') > allocation('CLUSTER_API_RESERVED_REQUESTS','API_INSTANCE_COUNT'):

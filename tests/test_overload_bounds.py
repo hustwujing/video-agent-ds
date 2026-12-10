@@ -83,28 +83,6 @@ class Bounds(unittest.TestCase):
             with patch('shared.materials.zipfile.ZipFile',side_effect=AssertionError('parsed oversized directory')):
                 with self.assertRaises(materials.MaterialError):materials.unpack(archive,root/'out')
 
-    def test_cache_peak_refuses_before_download_and_keeps_current(self):
-        from shared import material_sync
-        with tempfile.TemporaryDirectory(dir=storage_budget.DATA/'tmp') as tmp:
-            root=Path(tmp);mirror=root/'cache';mirror.mkdir()
-            (mirror/'current-marker').write_bytes(b'x'*1024**2)
-            destination=mirror/'releases/v-next'
-            rows=[{'size_bytes':1024**2,'package_ref':{'size':1024}}]
-            with patch('shared.material_sync.cache_root',return_value=mirror),patch.dict('os.environ',{'XIAOBAI_LIBRARY_CACHE_MAX_BYTES':str(1024**2)}),patch('shared.materials.store',side_effect=AssertionError('download started')):
-                with self.assertRaises(materials.MaterialError):material_sync.materialize(2,rows,destination=destination)
-            self.assertEqual((mirror/'current-marker').stat().st_size,1024**2)
-            self.assertFalse(destination.exists())
-
-    def test_retained_old_process_caches_count_toward_local_total(self):
-        from shared import material_sync
-        with tempfile.TemporaryDirectory(dir=storage_budget.DATA/'tmp') as tmp:
-            base=Path(tmp);mirror=base/'process-current';old=base/'process-old';mirror.mkdir();old.mkdir()
-            (old/'retained.bin').write_bytes(b'x'*(2*1024**2))
-            rows=[{'size_bytes':1024,'package_ref':{'size':1024}}]
-            with patch('shared.material_sync.cache_root',return_value=mirror),patch('shared.material_sync.cache_base',return_value=base),patch.dict('os.environ',{'XIAOBAI_LIBRARY_TOTAL_CACHE_MAX_BYTES':str(1024**2)}),patch('shared.materials.store',side_effect=AssertionError('download started')):
-                with self.assertRaises(materials.MaterialError):material_sync.materialize(2,rows,destination=mirror/'releases/v2')
-            self.assertEqual((old/'retained.bin').stat().st_size,2*1024**2)
-
     def test_body_limit_and_thousand_requests(self):
         from api.main import app
         from api.auth import owner

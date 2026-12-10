@@ -18,7 +18,7 @@ from shared.business import run_cli
 from shared.objects import ObjectStore, REPOSITORY, WORKSPACE, public
 from shared.settings import DATA, ROOT
 from shared.workspace import asset_filename, file_info, workspace_key
-from shared.library_paths import pinned,current,borrow
+from shared.library_paths import current,pinned_conversation,borrow_library_path
 
 router = APIRouter(prefix="/api")
 LIBRARY = ROOT / "templates"
@@ -38,8 +38,10 @@ def asset_paths(value):
     if isinstance(value, list):
         return [asset_paths(item) for item in value]
     if isinstance(value, str):
-        if value.startswith(str(current())+'/'):
-            return 'library:'+value[len(str(current()))+1:]
+        try:bound=current()
+        except RuntimeError:bound=None
+        if bound and value.startswith(str(bound)+'/'):
+            return 'library:'+value[len(str(bound))+1:]
         if value.startswith(WORKSPACE + "/"):
             return "workspace:" + value[len(WORKSPACE) + 1:]
         if value.startswith(str(LIBRARY) + "/"):
@@ -59,29 +61,25 @@ def valid_key(path):
 
 
 @router.get("/studio/catalog")
-@pinned()
 def catalog(q:str="",kind:str="all",page:int=1,page_size:int=0,uid: str = Depends(owner)):
     size,offset=bounds(page,page_size)
     if len(q)>200 or kind not in {"all","character","blueprint","with_audio"}:raise HTTPException(422,"目录筛选无效")
-    with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
-        workspace = Path(temp) / uid
-        workspace.mkdir()
-        result=asset_paths(run_cli(["catalog-search","--query",q,"--types",kind if kind in {'character','blueprint'} else 'character' if kind=='with_audio' else 'blueprint,character',
-                                    "--filters-json",json.dumps({'has_audio':True} if kind=='with_audio' else {}),
-                                    "--top-k",str(size+1),"--offset",str(offset)],workspace))
-        data=pack(result['results'],page,size,total=result.get('total'))
-        return {**data,'results':data['items']}
+    from shared.catalog_gate import gate,Busy
+    from shared.catalog_service import search
+    try:
+        with gate.acquire():result=asset_paths(search(q,[kind] if kind in {'character','blueprint'} else ['character'] if kind=='with_audio' else ['blueprint','character'],
+                                                      {'has_audio':True} if kind=='with_audio' else {},size+1,offset))
+    except Busy as error:raise HTTPException(503,str(error),headers={'Retry-After':'1'}) from None
+    data=pack(result['results'],page,size,total=result.get('total'))
+    return {**data,'results':data['items']}
 
 
 @router.get("/studio/presets")
-@pinned()
 def presets(page:int=1,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
     size,offset=bounds(page,page_size)
-    with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
-        workspace = Path(temp) / uid
-        workspace.mkdir()
-        rows=asset_paths(run_cli(["editing-presets","--offset",str(offset),"--limit",str(size+1)],workspace))
-        return pack(rows,page,size) if paged else rows[:size]
+    from shared.catalog_service import presets as list_presets
+    rows=asset_paths(list_presets(offset=offset,limit=size+1))
+    return pack(rows,page,size) if paged else rows[:size]
 
 
 @router.get("/conversations/{cid}/runs")
@@ -101,7 +99,7 @@ def list_runs(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = De
 def view(cid: str, rid: str, uid: str = Depends(owner)):
     with db.tx() as cur:
         row = conversation(cur, cid, uid)
-    with pinned(row.get('library_revision')):
+    with pinned_conversation(cid):
         return pinned_view(row,cid,rid)
 
 
@@ -123,11 +121,10 @@ def pinned_view(row,cid,rid):
 @router.api_route("/studio/library", methods=["GET", "HEAD"])
 def library(path: str, download: bool = False, conversation_id:str='', uid: str = Depends(owner)):
     key=valid_key(path)
-    version=None
     if conversation_id:
-        with db.tx() as cur:version=conversation(cur,conversation_id,uid).get('library_revision')
-    handle=borrow(version)
-    media_path = (handle.root / key).resolve()
+        with db.tx() as cur:conversation(cur,conversation_id,uid)
+    handle,relative=borrow_library_path(key,conversation_id or None)
+    media_path = (handle.root / relative).resolve()
     kind = mimetypes.guess_type(media_path.name)[0]
     if not media_path.is_relative_to(handle.root.resolve()) or not media_path.is_file():
         handle.close()
@@ -301,6 +298,8 @@ def delete_conversation(cid: str, uid: str = Depends(owner)):
         cleaning = cur.fetchone()
         if row["lease"] or pending or cleaning or media.active_media(cur, cid):
             raise HTTPException(409, "请等当前任务结束后再移除对话")
+        from shared.materials import release_conversation
+        release_conversation(cur,cid)
         for table in ('tool_receipts','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs'):
             cur.execute(f'DELETE FROM {table} WHERE conversation_id=%s',(cid,))
         for table in ("conversation_events", "approvals", "media_jobs", "asset_uploads", "assets", "turns"):

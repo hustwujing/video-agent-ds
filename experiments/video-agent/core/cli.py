@@ -21,7 +21,6 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.catalog import LocalCatalogProvider
 from core.edit_script import build_edit_context, run_edit_script
 from core import edit_queue
 from core.executor import check_updream_auth, create_updream_project, rename_updream_project, run_generation
@@ -204,25 +203,25 @@ def main() -> None:
     p_escript.add_argument("--submission-id", default="")
 
     args = parser.parse_args()
-    cat = LocalCatalogProvider()
-
     try:
         if args.cmd == "catalog-search":
+            from shared.catalog_service import search as catalog_search
             types = [t.strip() for t in args.types.split(",") if t.strip()]
             _emit(
-                cat.search(
+                catalog_search(
                     query=args.query,
                     entity_types=types,
                     filters=_load_json_arg(args.filters_json),
                     top_k=args.top_k,
-                    include_distractors=args.include_distractors,
                     offset=args.offset,
                 )
             )
         elif args.cmd == "catalog-get":
-            _emit(cat.get(args.type, args.id))
+            from shared.catalog_service import get as catalog_get
+            _emit(catalog_get(args.type,args.id))
         elif args.cmd == "editing-presets":
-            rows=cat.list_editing_presets(args.category or None)
+            from shared.catalog_service import presets as catalog_presets
+            rows=catalog_presets(args.category or None)
             _emit(rows[args.offset:args.offset+args.limit] if args.limit else rows[args.offset:])
         elif args.cmd == "auth-status":
             _emit(check_updream_auth())

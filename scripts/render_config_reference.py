@@ -11,7 +11,7 @@ VISION_REVIEW_BATCH_LIMIT|首次 read_file 可声明的图片清单最大数量�
 VIDEO_REVIEW_TIMEOUT_SECONDS|视频画面识别的单次请求总时限秒数，默认 120；不含前面的 FFmpeg 技术检查和视频压缩。流式持续输出也受总时限控制；图片仍用 VISION_TIMEOUT_SECONDS。
 VIDEO_REVIEW_MAX_OUTPUT_TOKENS|视频检查结构化报告的输出额度，默认 8192 token；可能包含模型推理用量，与单图默认 2048 分开配置。响应仍受 VISION_MAX_RESPONSE_BYTES 的内存预算限制。
 CLI_MAX_OUTPUT_BYTES|可信任务 CLI 子进程 stdout 与 stderr 合计捕获上限，默认 16 MiB；日志边运行边转发，JSON 结果仍保留到完整解析。超限终止本次子进程并标明结果未完整读取，要求按原任务编号核对，避免盲目重复生成。
-LIBRARY_TOTAL_CACHE_MAX_BYTES|本机素材缓存父目录的合计构建预算，默认 200 GiB；包含全部进程的独立目录及因任务引用仍保留的已退出进程目录，防止反复部署使这些副本无预算累积。超限拒绝新构建，绝不删在用版本；不共享素材内容。它是并发前的空间预检查，不是原子文件系统配额，多个同时开始的构建可能短暂超出一个批次。
+LIBRARY_TOTAL_CACHE_MAX_BYTES|本机所有服务进程独立按需包缓存的合计预检查预算，默认 200 GiB；包含仍因活动任务保留的已退出进程目录。超限拒绝新下载，不删除在用版本；并发下载可能短暂超过一个批次。
 BROWSER_BOOTSTRAP_RETRY_MS|页面首次初始化遇 429／503 或网络错误时的退避基准毫秒数，默认 30000；已有成功读取的公共配置会缓存，重试不重复获取。保留首页输入，后台或离线暂停，不重复注册界面事件。首次配置本身不可读时使用代码默认值。
 BROWSER_BOOTSTRAP_RETRY_MAX_MS|首次进入连续失败时的最大退避基准毫秒数，默认 120000，随后加 0–100% 随机抖动；实际等待不短于服务端 Retry-After。
 LIST_PAGE_SIZE|所有可浏览列表的默认单页条数，默认 24；显式提供 page_size 时可覆盖，但不超过 LIST_MAX_PAGE_SIZE。素材馆、会话、方案、目录、预设、文件及各类记录均有分页；文件页面对附件与工作区各应用一次此上限。消息事件仍用 EVENT_BATCH_SIZE。
@@ -25,7 +25,6 @@ BROWSER_WAITING_MESSAGE_LIMIT|当前浏览器页面同时自动提交或等待�
 SSE_RESERVATION_GRACE_SECONDS|SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。
 REDIS_CLUSTER_MODE|Redis 客户端路由方式：0（默认）连接独立 Redis 或提供单入口的托管代理；1 使用 RedisCluster 处理原生集群 MOVED 路由，需 TCP／TLS 地址和可达的节点地址，不能使用 Unix socket。应用脚本相关键使用同一 hash slot，不做跨 slot MULTI；Pub/Sub 仍为普通全局通知。修改后重启服务，不修改托管 Redis 的部署、内存或淘汰策略。
 LIBRARY_ITEM_JSON_BYTES|每个素材包中所有 JSON 文件的合计字节上限，默认 8 MiB；在批量解析前检查，防止很多小 JSON 累加。共享系统资源会作为一份元信息加载，其合计另受 LIBRARY_METADATA_BYTES 限制。
-LIBRARY_JSON_TOTAL_BYTES|整棵素材库中 JSON 文件合计字节上限，默认 64 MiB；在解析和构建索引前检查，覆盖时间轴等不直接放入 SQL 元信息的辅助 JSON，避免索引构建累积数 GiB 内存。
 CLUSTER_RESOURCE_CONNECTION_LIMIT|集群同时进行的资源响应上限，默认 16，按 API 进程数向下均分；文件、下载、运行方案读取从请求开始直到响应体完成／断线才释放，避免慢下载在返回响应头后继续无限积累。满时 503 加 Retry-After；不能占用取消专用额度。份额为 0 会关闭此类读取。
 INGRESS_LOG_ROTATE_SECONDS|API 日志监督进程检查项目 Nginx 错误日志大小的间隔秒数，默认 5。超过 LOG_MAX_BYTES 时保留末尾一个文件长度并轮转 LOG_BACKUP_COUNT 份，再截断原文件；两次检查之间可能短暂超限，截断窗口可能丢少量并发日志；API 停机期间不轮转。
 CLUSTER_HTTP_CONNECTION_LIMIT|集群 API HTTP 传输层并发上限，按 API 进程数向下均分，包含 SSE 和保持连接；默认 256。Uvicorn 超限直接返回 503（可能为纯文本、无 Retry-After），浏览器按默认 30 秒退避。必须覆盖 API 并发预算加 SSE 份额；传输层饱和时无法保证取消请求立即到达 API。
@@ -42,9 +41,38 @@ API_JSON_MAX_BYTES|非流式写请求在解析与鉴权前允许读取的最大�
 API_BODY_READ_SECONDS|非流式写请求正文的总接收时限秒数，默认 15；慢速正文返回 408 并释放 API 槽位，不访问数据库。
 API_UPLOAD_SECONDS|原始 ZIP 或附件上传的正文接收时限秒数，默认 600；只限制接收，不中断已开始的校验、BOSS 写入或入库事务；超时 408。
 CLUSTER_LIBRARY_UPLOAD_CONCURRENCY|集群同时处理素材库 ZIP 导入的 API 请求数，默认 2；按 API 进程数向下均分，覆盖接收、校验、完整目录验证到入库。份额为 0 的部署会拒绝导入，应配置总量不小于 API 进程数。超限 503 并带 Retry-After，尚未创建上传记录。
-LIBRARY_CACHE_MAX_BYTES|单个服务进程独立素材缓存的峰值字节预算，默认 20 GiB；按硬链接 inode 去重估算已有缓存，再加完整候选目录和最大下载 ZIP，包含临时构建空间。超限停止切换、保留当前与被引用旧版，不为腾空间删除在用版本。不是宿主机共享预算。
-LIBRARY_CATALOG_MAX_BYTES|整库元信息／历史快照最大序列化字节数，默认 16 MiB；SQL 汇总检查后才取全量数据，发布时再次检查序列化结果；超限更新事务回滚。Python 解码内存仍大于原始 JSON 字节数。
-LIBRARY_MAX_ITEMS|一个完整素材版本的活动条目数上限，默认 2000；发布和构建前检查，不限制保留历史版本的总数量。
+LIBRARY_CACHE_MAX_BYTES|单个服务进程独立按需素材包缓存的峰值字节预算，默认 20 GiB；只缓存任务真正引用的精确 item version，不包含整库副本。超限时仅清理无活动任务引用且没有本地读锁的 LRU 包。
+LIBRARY_MAX_ITEMS|当前可发现素材数的安全上限，默认 100000；历史不可变版本不计入。达到上限时拒绝新增素材，更新已有素材仍可继续。
+LIBRARY_REFERENCE_LIMIT|一个素材元信息最多引用的角色或小队数量，默认 1000；发布前使用单表批量查询校验，防止异常包构造超大 IN 查询。
+LIBRARY_SEARCH_DOCS_PER_ITEM|单个素材包最多生成的 Milvus 文档数，默认 5000；共享包中的预设和风格分别计一条，超过时要求拆包。
+LIBRARY_SEARCH_CANDIDATES|每次 Milvus 中文 BM25 最多召回并交给 Fit Check 的候选数，默认 300；Fit Check 只做负边界和意图冲突判定，不执行本地全文检索。
+CLUSTER_LIBRARY_SEARCH_RPS|API 和导演 Worker 合计的素材检索速率，默认 20 次／秒；按 API_INSTANCE_COUNT + DSH_WORKER_COUNT 向下均分，所有同类型实例配置相同，不积攒突发。
+CLUSTER_LIBRARY_SEARCH_CONCURRENCY|API 和导演 Worker 合计同时执行的 Milvus 查询加 Fit Check 数量，默认 8；按检索进程总数向下均分，用于保护搜索服务和 Python 重排 CPU。
+LIBRARY_STARTUP_SECONDS|业务进程首次等待 Milvus alias 追平 MySQL revision、初始化本机 cache-state SQLite 的最大秒数，默认 600；超时退出，不能领取依赖素材的任务。
+LIBRARY_SEARCH_TIMEOUT_SECONDS|单次 Milvus 健康检查或用户检索超时秒数，默认 5；超时明确返回检索暂不可用，不回退到 MySQL 模糊扫描。
+LIBRARY_INDEX_POLL_SECONDS|两个相同配置的 material-indexer 检查增量和竞争领导租约的间隔，默认 2 秒；热备只做轻量状态读取。
+LIBRARY_INDEX_ERROR_RETRY_SECONDS|Indexer 一轮失败后的重试间隔，默认 10 秒；失败不推进 change id，也不切换 alias。
+LIBRARY_INDEX_LEASE_SECONDS|Indexer 的 MySQL 领导租约时长，默认 900 秒；必须大于一次 Milvus 操作超时。进程使用随机临时 token，不配置实例编号。
+LIBRARY_INDEX_OPERATION_SECONDS|创建、加载、flush 或大批量写 Milvus 的单次超时，默认 300 秒；超时后旧 alias 继续服务。
+LIBRARY_INDEX_BUILD_PAGE_SIZE|全量基准从 MySQL 稳定主键游标读取的单页行数，默认 500；数据库连接仅在分页读取期间持有，远端写入不占连接。
+LIBRARY_INDEX_CHANGE_BATCH_SIZE|一次读取 change log 或替换素材 item id 的上限，默认 500；失败批次按相同主键幂等重试。
+LIBRARY_INDEX_WRITE_BATCH_SIZE|一次 Milvus insert/upsert 的文档数，默认 500；同时限制单请求序列化内存。
+LIBRARY_INDEX_AUDIT_BATCH_SIZE|一致性核对从 Milvus 迭代读取 doc_hash 的单页文档数，默认 1000；不扫描 MySQL 素材正文。
+LIBRARY_INDEX_CATCHUP_PASSES|全量基准构建完成后允许追赶并发增量的最大轮数，默认 5；持续写入无法追平时不切 alias，下一轮重试。
+LIBRARY_INDEX_RECONCILE_SECONDS|Milvus 文档数与异或摘要核对周期，默认 1800 秒；不一致立即请求全量基准重建。
+LIBRARY_USAGE_RECONCILE_SECONDS|精确任务／对话引用与 usage 计数核对周期，默认 86400 秒；按自增主键分页，只更新漂移的计数行。
+LIBRARY_INDEX_FULL_REBUILD_SECONDS|即使增量和核对正常，距离上次全量基准的最长秒数，默认 604800（7 天）；低峰构建新 collection 后原子切 alias。
+LIBRARY_INDEX_REBUILD_CHANGE_LIMIT|基准后累计增量达到此值时提前重建，默认 50000；避免永久依赖长增量链。
+LIBRARY_INDEX_REBUILD_DELETE_RATIO|基准后删除变更占比达到此值时提前重建，默认 0.2；由 0～1 小数配置。
+LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS|旧 Milvus collection 退出 alias 后的最短回滚保留时间，默认 86400 秒；到期前绝不清理。
+LIBRARY_INDEX_OLD_COLLECTION_LIMIT|回滚宽限结束后仍保留的最近旧基准数，默认 2；清理只删除 Milvus 派生索引，不删除 MySQL/BOSS。
+LIBRARY_INDEX_VERIFY_SAMPLES|alias 切换前按主键读取核对的样本数，默认 20；完整数量与摘要另行校验。
+LIBRARY_INDEX_PROCESS_STALE_SECONDS|Indexer 心跳超过此秒数在素材馆显示离线，默认 30；不参与租约判定，领导权只认数据库时间。
+MATERIAL_INDEXER_COUNT|集群 material-indexer 部署进程数，默认且最少 2；所有实例配置完全相同，一个持租约写索引，其余热备，不按编号分额度。
+LIBRARY_PACKAGE_CACHE_TTL_SECONDS|任务释放后完整素材包在本进程保留的热缓存秒数，默认 7 天；没有 active 引用和文件锁后才可按 LRU 清理，MySQL 版本与 BOSS 原件不受影响。
+LIBRARY_CACHE_CLEANUP_SECONDS|每进程检查按需素材包缓存清理的间隔秒数，默认 60；上一轮未结束时跳过，不堆积清理线程。
+LIBRARY_CACHE_HIGH_WATERMARK_PERCENT|本进程缓存达到容量预算的百分比后触发压力清理，默认 85；只清理非 active 包。
+LIBRARY_CACHE_LOW_WATERMARK_PERCENT|压力清理停止的容量百分比，默认 70，必须低于高水位，形成回差避免反复抖动。
 LIBRARY_PATH_MAX_BYTES|ZIP 内单条 UTF-8 相对路径的最大字节数，默认 512；过长立即提示缩短路径，避免空文件和极长文件名放大索引内存。
 LIBRARY_ZIP_DIRECTORY_BYTES|ZIP 文件表字节上限，默认 8 MiB；在 zipfile 建立条目对象前检查尾部目录声明，并再校验真实条目数；不支持多卷或 ZIP64，提示拆包上传。
 STORAGE_REQUIRE_DATA_DISK|默认 1，启动时要求 XIAOBAI_DATA 与根文件系统设备不同；应用运行数据、临时文件和缓存均留在数据盘。0 仅供自知后果的本地开发；不会清理任何系统分区文件。
@@ -59,7 +87,6 @@ LIBRARY_SYNC_ENABLED|集中素材库开关：0 使用原本机模板目录；初
 LIBRARY_SYNC_SECONDS|每个服务进程独立缓存的同步检查间隔秒数；本进程上一轮未结束则跳过顺延，不与其他进程共享缓存；各实例配置相同。
 LIBRARY_MAX_PACKAGE_BYTES|上传 ZIP 包的最大字节数，默认 512 MiB；流式接收时检查，不将整个包载入内存。
 LIBRARY_MAX_EXPANDED_BYTES|单素材包解压后总字节上限，默认 2 GiB；解压前按 ZIP 文件表累计，并检查实际输出大小。
-LIBRARY_MAX_RELEASE_BYTES|一个完整素材版本的解压总字节上限，默认 8 GiB；超限保留现有版本，不激活新目录。
 LIBRARY_MAX_FILES|每个 ZIP 素材包允许的文件表条目总数，包含目录；默认 10000。
 LIBRARY_METADATA_BYTES|单素材 manifest／JSON 数据文件的最大字节数，默认 2 MiB；不限制自动生成的全库索引。
 LIBRARY_PREVIEW_BYTES|自动提取的预览图片最大字节数，默认 8 MiB；超过时仍可上传素材包，但不生成该预览。
