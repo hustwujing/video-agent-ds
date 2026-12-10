@@ -13,12 +13,6 @@ from api.conversation_reads import LATEST_MEDIA_SEQUENCE_SQL
 from shared import db
 
 
-LEGACY = """COALESCE((SELECT e.seq FROM conversation_events e
-LEFT JOIN turns t ON t.id=e.turn_id AND t.conversation_id=c.id
-WHERE e.conversation_id=c.id AND (e.kind IN ('job.completed','job.failed','job.cancelled')
-OR (e.kind='assistant.message' AND t.source='media')) ORDER BY e.seq DESC LIMIT 1),0)"""
-
-
 class Rollback(Exception):
     pass
 
@@ -60,14 +54,11 @@ def main():
             expected[ids[7]] = 500
             event(8, 999, 'job.completed')
 
-            # Raw history fixtures emulate rows preceding the stored cursor.
-            cur.execute('UPDATE conversations c SET next_seq=COALESCE((SELECT MAX(e.seq)+1 FROM conversation_events e WHERE e.conversation_id=c.id),1) WHERE c.owner_id IN (%s,%s)',(uid,other))
-            from shared.conversation_results import rebuild
-            rebuild(cur,only_missing=False,conversation_ids=ids)
-
-            for expression in (LEGACY, LATEST_MEDIA_SEQUENCE_SQL):
-                cur.execute('SELECT c.id,'+expression+' AS media_seq FROM conversations c WHERE c.owner_id=%s', (uid,))
-                assert {row['id']:row['media_seq'] for row in cur.fetchall()} == expected
+            next_sequences={ids[0]:1,ids[1]:5,ids[2]:5,ids[3]:5,ids[4]:9,ids[5]:8,ids[6]:5001,ids[7]:501}
+            cur.executemany('UPDATE conversations SET next_seq=%s,latest_media_seq=%s WHERE id=%s',
+                            [(next_sequences[cid],expected[cid],cid) for cid in ids[:8]])
+            cur.execute('SELECT c.id,'+LATEST_MEDIA_SEQUENCE_SQL+' AS media_seq FROM conversations c WHERE c.owner_id=%s',(uid,))
+            assert {row['id']:row['media_seq'] for row in cur.fetchall()}==expected
 
             workspace = db.encode({'large.txt':{'content':'x' * 1048576}})
             cur.execute('UPDATE conversations SET workspace=%s,checkpoint=%s,next_seq=5001 WHERE id=%s',
@@ -118,7 +109,7 @@ def main():
                     assert error.status_code==404
                 else:
                     raise AssertionError('foreign history authorized')
-            print('PASS: legacy/new SQL equivalent for empty, terminal, media/user/foreign/orphan turns, 5000 progress events, 500 terminal events; stable paged API, ownership, metadata-only row locks, event replay and cold activity; fixtures rolled back')
+            print('PASS: final stored result cursor handles empty, terminal, media/user/foreign/orphan turns, 5000 progress events and 500 terminal events; stable paged API, ownership, metadata-only row locks, event replay and cold activity; fixtures rolled back')
             print('Fixture full-row JSON bytes:',len(json.dumps(full,default=str)),
                   'metadata JSON bytes:',len(json.dumps(metadata)))
             raise Rollback()

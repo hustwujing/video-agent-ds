@@ -90,7 +90,8 @@ LIBRARY_MAX_EXPANDED_BYTES|单素材包解压后总字节上限，默认 2 GiB�
 LIBRARY_MAX_FILES|每个 ZIP 素材包允许的文件表条目总数，包含目录；默认 10000。
 LIBRARY_METADATA_BYTES|单素材 manifest／JSON 数据文件的最大字节数，默认 2 MiB；不限制自动生成的全库索引。
 LIBRARY_PREVIEW_BYTES|自动提取的预览图片最大字节数，默认 8 MiB；超过时仍可上传素材包，但不生成该预览。
-API_INSTANCE_COUNT|集群 API 进程总数；用于均分 API 请求额度，按进程计，不按主机计。
+API_INSTANCE_COUNT|集群 API Worker 进程总数；请求、SQL、SSE 和搜索额度均按此值向下均分。不是 systemd 单元数。
+API_DEPLOYMENT_COUNT|集群 API 服务部署单元数；每个单元内部启动 floor(API_INSTANCE_COUNT / API_DEPLOYMENT_COUNT) 个完全相同的 Uvicorn Worker，余数不分配。当前单机双 API 使用总进程 2、部署数 1；两台机器各一进程时使用总进程 2、部署数 2。
 CLUSTER_SSE_CONNECTION_LIMIT|集群 SSE 长连接总上限，由 MySQL 固定期限预留统一计数；API 先按进程数均分本地上限，不依赖 Redis 键的存活或 Nginx。建立／关闭各一次事务，不高频续期。
 SSE_OWNER_CONNECTION_LIMIT|同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。
 SSE_CONVERSATION_CONNECTION_LIMIT|同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。

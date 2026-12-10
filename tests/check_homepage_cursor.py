@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import pymysql
 from shared import db
-from shared.conversation_results import LEGACY_MEDIA_SEQUENCE_SQL
 import api.main as api
 
 class HomepageCursor(unittest.TestCase):
@@ -38,8 +37,8 @@ class HomepageCursor(unittest.TestCase):
 
     def snapshot(self,cid):
         with db.tx() as cur:
-            cur.execute('SELECT next_seq,latest_media_seq,'+LEGACY_MEDIA_SEQUENCE_SQL+' AS legacy FROM conversations c WHERE id=%s',(cid,))
-            row=cur.fetchone();self.assertEqual(row['latest_media_seq'],row['legacy']);return row
+            cur.execute('SELECT next_seq,latest_media_seq FROM conversations WHERE id=%s',(cid,))
+            return cur.fetchone()
 
     def test_exact_result_kinds_and_payload_cannot_forge_source(self):
         cid,_=self.conversation();user=self.turn(cid);media=self.turn(cid,'media');foreign=self.turn(self.conversation()[0],'media')

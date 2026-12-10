@@ -26,6 +26,13 @@ class CapacityConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 share(8, count)
 
+    def test_api_deployment_derives_identical_local_workers(self):
+        from api.server import main
+        with patch.dict('os.environ',{'XIAOBAI_API_INSTANCE_COUNT':'3','XIAOBAI_API_DEPLOYMENT_COUNT':'2'}),patch('api.server.uvicorn.run') as run:
+            main();self.assertEqual(run.call_args.kwargs['workers'],1)
+        with patch.dict('os.environ',{'XIAOBAI_API_INSTANCE_COUNT':'1','XIAOBAI_API_DEPLOYMENT_COUNT':'2'}):
+            with self.assertRaises(ValueError):validate()
+
     def test_worker_uses_derived_capacity_including_zero(self):
         with patch.dict("os.environ", {"XIAOBAI_GENERATION_WORKER_COUNT": "3",
                                       "XIAOBAI_CLUSTER_MEDIA_ADMISSION_SLOTS": "2",

@@ -55,6 +55,7 @@ GROUPS = {
     ),
     "Deployment": (
         ("API_INSTANCE_COUNT", 1, 1, 1024, "API processes in the cluster"),
+        ("API_DEPLOYMENT_COUNT", 1, 1, 1024, "API service deployment units sharing the cluster process total"),
         ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Legacy ingress deployment count; API admission uses API_INSTANCE_COUNT"),
         ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
         ("EDIT_WORKER_COUNT", 2, 0, 64, "Editing worker processes"),
@@ -297,6 +298,8 @@ def validate():
         raise ValueError('Native Redis Cluster requires a redis:// or rediss:// URL')
     if value('LIST_PAGE_SIZE')>value('LIST_MAX_PAGE_SIZE'):
         raise ValueError('Default list page size must fit within maximum page size')
+    if allocation('API_INSTANCE_COUNT','API_DEPLOYMENT_COUNT')<1:
+        raise ValueError('API process total must allocate at least one worker to every API deployment')
     if value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')>=value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT'):
         raise ValueError('Material cache low watermark must be below high watermark')
     if value('LIBRARY_INDEX_LEASE_SECONDS')<=value('LIBRARY_INDEX_OPERATION_SECONDS'):

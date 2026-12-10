@@ -33,6 +33,10 @@ SSE 连接上限使用共享 MySQL 固定期限预留，Redis 缓存淘汰不改
 所有同类型服务必须使用完全相同的配置，包括总量、部署数及其他控制参数，不配置实例编号。
 现有 `worker_scale.py` 只管理本机 systemd，不能将集群进程数直接用于多台机器的本机扩容。
 
+API 另用 `API_DEPLOYMENT_COUNT` 表示监听服务部署单元数；每个单元内部启动
+`API_INSTANCE_COUNT // API_DEPLOYMENT_COUNT` 个相同 Uvicorn Worker，共享该单元监听端口。
+当前单机双 API 配置为总进程 2、部署数 1；未来两台机器各一进程时，两台都配置总进程 2、部署数 2。
+
 本地阈值公式为 `总量 // 实例数`，余量暂不分配。
 例如集群媒体领取线程为 8、生成服务为 3 个进程，每个都是 2；扩为 4 个进程后仍各为 2。
 允许线程份额为 0，该实例继续处理允许的观察或清理工作，不领取新任务。
@@ -86,11 +90,10 @@ API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权
 
 `/activity` 的会话状态和登录校验均优先读取 Redis。状态缓存由提交事务的事件失效，最长 `LIVE_CACHE_SECONDS` 秒；冷缓存由 Redis 分布式锁保护回查 MySQL，读取期间提交的新事件会阻止旧快照写回。登录缓存最长 `LIVE_AUTH_CACHE_SECONDS` 秒且不超过登录有效期，正常退出会写入撤销标记；数据库外部直接撤销会话最长存在该缓存时间的延迟。Redis 不可用时轻量状态接口返回 503，浏览器退避重试，不逐连接回查 MySQL；普通历史及任务操作仍按既有鉴权读取。SSE 首批事件复用建连时已读取的结果，不再重复查询。
 
-1. 加载服务数据库配置后运行 `PYTHONPATH=. .venv/bin/python scripts/migrate_controls.py`，增加排队时间和公平调度表。
-2. 为同类型服务发布完全相同的总量及部署数配置。旧 EVENT_POLL_SECONDS=0.5、BROWSER_ACTIVITY_POLL_MS=5000 需显式改为 30 和 60000，旧覆盖值会继续生效。
-3. API 保护随服务代码和统一配置发布；现有普通反向代理无需新增限流规则。本次迁移在 API 保护启用后撤回旧 Nginx limit_req、limit_conn 和 503 拦截。仓库中的 render_ingress.py 仅生成本站静态托管、转发和可选准入提示缓存。
-4. 执行 `nginx -t`，协调更新部署数并重启服务、重载入口。本地阈值依赖真实部署数准确；扩容前先向所有实例发布新的统一配置，避免新旧副本数长期混用，MySQL 的任务及上游硬上限独立兜底。
-5. 用 `tests/test_capacity_config.py` 验证分摊，用 `tests/check_admission.py` 验证真实 Redis/MySQL。测试不调用付费生成服务。
+1. 为同类型服务发布完全相同的总量及部署数配置。API 单元按 `API_INSTANCE_COUNT // API_DEPLOYMENT_COUNT` 启动本地 Worker，余数不分配。
+2. API 保护随服务代码和统一配置发布；普通反向代理无需新增限流规则。`render_ingress.py` 只生成本站静态托管、转发和等待提示。
+3. 执行 `nginx -t`，协调更新部署数并重启服务、重载入口。本地阈值依赖真实部署数准确，MySQL 的任务及上游硬上限独立兜底。
+4. 用 `tests/test_capacity_config.py` 验证分摊，用 `tests/check_admission.py` 验证真实 Redis/MySQL。测试不调用付费生成服务。
 
 默认值是保守启动值，不代表已验证十万人承载量。需要在独立环境逐级压测，观察数据库连接数、API P95、队列最老年龄、每分钟完成数后再调整。
 当前等待室采用带抖动的竞争重试；已受理对话按账号最近调度时间公平领取，同一对话保持顺序。等待浏览器尚未持有严格 FIFO 放行票据。

@@ -17,9 +17,9 @@
 
 媒体领取仍有两个 `media_jobs` 同表相关计数：账号 running 数和沙箱 running/cleanup 数。它们都使用任务表自身状态／owner 索引，且生成、剪辑有界队列默认分别最多 20，最坏候选范围受准入上限控制。导演 10 万活动队列已经迁移到两级投影，不使用这种形态。
 
-## 离线 JOIN
+## 离线脚本
 
-`scripts/migrate_controls.py`、`shared/query_state_migration.py` 和 `shared/conversation_results.py` 保留停写窗口中的回填／校验 JOIN。它们不被 API 或 Worker 正常请求调用；部署时服务停止、先备份、执行后核对数量。历史结果 cursor 重建 SQL只用于一次性修复，首页读取使用 conversations 已存 cursor。
+环境尚未正式上线，旧版本兼容回填、结果 cursor 重建和旧控制字段迁移代码已删除，不保留跨表 JOIN。仓库只保留本次直接素材 V2 迁移和导演投影迁移；它们使用单表分页与应用内组装，并已在当前数据上执行完成。
 
 ## 素材路径
 

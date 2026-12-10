@@ -10,7 +10,7 @@
 
 任务归属创建后保持不变。直接写库的维护／测试工具也必须提供正确归属；以后如支持会话转移，需要先明确历史及在途任务归属，再实现一致的转移事务，不能只改会话账号。
 
-新建数据库直接使用带必填字段和索引的 shared/schema.sql。现有数据库通过 scripts/migrate_controls.py 增加临时可空字段、按会话归属补齐、校验缺失／不一致数据，再设为 NOT NULL 并建索引。校验失败明确报错，不删除任务、不擅自重分配已有归属；修复数据后可重跑。迁移连接的元数据锁等待上限为 5 秒。
+数据库已经直接使用带必填字段和索引的最终 `shared/schema.sql`，历史媒体任务 owner 已完成一次性补齐和核对；不保留临时可空字段或旧版兼容迁移路径。
 
 没有新增运行时参数，继续使用 MEDIA_OWNER_CONCURRENCY、SANDBOX_CAPACITY、QUEUE_OWNER_LIMIT、QUEUE_GENERATION_LIMIT、QUEUE_EDITING_LIMIT 及对应最长等待时间，具体含义见 [CONFIGURATION.md](CONFIGURATION.md)。同类型服务配置保持相同。
 

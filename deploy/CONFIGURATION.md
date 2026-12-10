@@ -62,7 +62,8 @@
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
 | --- | ---: | --- | --- | --- |
-| `API_INSTANCE_COUNT` | 1 | 1～1024 | 集群配置／按部署数计算 | 集群 API 进程总数；用于均分 API 请求额度，按进程计，不按主机计。 |
+| `API_INSTANCE_COUNT` | 1 | 1～1024 | 集群配置／按部署数计算 | 集群 API Worker 进程总数；请求、SQL、SSE 和搜索额度均按此值向下均分。不是 systemd 单元数。 |
+| `API_DEPLOYMENT_COUNT` | 1 | 1～1024 | 集群配置／按部署数计算 | 集群 API 服务部署单元数；每个单元内部启动 floor(API_INSTANCE_COUNT / API_DEPLOYMENT_COUNT) 个完全相同的 Uvicorn Worker，余数不分配。当前单机双 API 使用总进程 2、部署数 1；两台机器各一进程时使用总进程 2、部署数 2。 |
 | `INGRESS_INSTANCE_COUNT` | 1 | 1～1024 | 兼容解析，不再限流 | 兼容旧入口配置保留；不参与 API 限速、并发或 SSE 连接份额计算。 |
 | `DSH_WORKER_COUNT` | 3 | 0～64 | 集群配置／按部署数计算 | 集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。 |
 | `EDIT_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。 |

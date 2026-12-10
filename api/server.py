@@ -30,6 +30,7 @@ def main():
     config['loggers']['uvicorn.error']['filters']=['overload']
     uvicorn.run('api.main:app',host=os.getenv('XIAOBAI_API_BIND','127.0.0.1'),port=int(os.getenv('XIAOBAI_API_PORT','3458')),
         access_log=False,log_config=config,
+        workers=allocation('API_INSTANCE_COUNT','API_DEPLOYMENT_COUNT'),
         limit_concurrency=allocation('CLUSTER_HTTP_CONNECTION_LIMIT','API_INSTANCE_COUNT'),
         timeout_keep_alive=value('API_KEEPALIVE_SECONDS'),backlog=value('API_LISTEN_BACKLOG'))
 

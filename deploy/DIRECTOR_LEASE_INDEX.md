@@ -1,6 +1,6 @@
 # 导演账号与集群占用统计
 
-2026-12-09：增加 `conversations.ix_conversation_lease_owner(lease_until,owner_id)`，让导演候选预筛选、账号额度复核和集群额度复核读取有效租约范围。基础建表和 `scripts/migrate_controls.py` 均包含索引；保留现有 owner_id 开头的索引用于其他查询。
+`conversations.ix_conversation_lease_owner(lease_until,owner_id)` 用于账号额度安全复核；最终基础建表直接包含该索引，不保留旧索引迁移脚本。10 万级候选选择已迁移到导演两级投影，详见 `DIRECTOR_CLAIM.md`。
 
 ## 统计口径和事务
 
