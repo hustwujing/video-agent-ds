@@ -247,13 +247,15 @@ class Tools:
                 with gate.acquire():return search(args['query'],args.get('types',['blueprint','character']),{},max(1,min(20,args.get('top_k',5))))
             except Busy as error:raise OperationError(Failure('catalog_busy',str(error),'admission','稍后重新检索素材',True)) from None
         if name=='catalog_get':
-            from shared.catalog_service import get_located
-            result,item_id,_=get_located(args['type'],checked_id(args['id']))
+            from shared.catalog_service import get_located,get_version
+            result,item_id,discovered_version=get_located(args['type'],checked_id(args['id']))
             with db.tx() as cur:
                 turns.assert_running(cur,self.cid,self.turn,self.lease)
                 from shared.materials import pin_current
                 item=pin_current(cur,self.cid,'turn',self.turn,item_id)
             if item:
+                if item['bound_version']!=discovered_version:
+                    result=get_version(args['type'],args['id'],item_id,item['bound_version'])
                 from shared.library_paths import attach_task_refs,current
                 attach_task_refs(current(),'turn',self.turn)
             return result

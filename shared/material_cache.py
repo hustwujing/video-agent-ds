@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import time
 import fcntl
+import uuid
 
 from .library_paths import cache_root
 from .runtime_config import value
@@ -87,22 +88,22 @@ def ensure(item_id,item_version):
     descriptor=db.decode(row['descriptor']);ref=descriptor['package_ref'];sha=row['content_sha256'] or ref['sha256'];now=int(time.time())
     from .storage_budget import require_space,tree_bytes
     needed=int(ref.get('size',0))+int(descriptor.get('size_bytes',0))
-    if tree_bytes(cache_root())+needed>value('LIBRARY_CACHE_MAX_BYTES'):
-        raise materials.MaterialError('本进程素材缓存空间达到上限，请等待未使用缓存清理后重试')
-    if tree_bytes(cache_root().parent)+needed>value('LIBRARY_TOTAL_CACHE_MAX_BYTES'):
-        raise materials.MaterialError('本机素材缓存总预算已满，请等待其他进程缓存清理后重试')
-    require_space(cache_root(),needed)
     destination=cache_root()/'packages'/str(item_id)/(str(item_version)+'-'+sha)
     locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
     with (locks/(str(item_id)+'-'+str(item_version)+'.lock')).open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         with connect() as state:
-            cached=state.execute('SELECT state,package_path,last_access_at FROM package_cache WHERE item_id=? AND item_version=?',(item_id,item_version)).fetchone()
-            if cached and cached['state']=='ready' and Path(cached['package_path']).is_dir() and (Path(cached['package_path'])/'.package.json').is_file():
+            cached=state.execute('SELECT state,package_path,last_access_at,content_sha256 FROM package_cache WHERE item_id=? AND item_version=?',(item_id,item_version)).fetchone()
+            if cached and cached['state']=='ready' and cached['content_sha256']==sha and Path(cached['package_path'])==destination and Path(cached['package_path']).is_dir() and (Path(cached['package_path'])/'.package.json').is_file():
                 if now-cached['last_access_at']>=60:
                     with state:state.execute('UPDATE package_cache SET last_access_at=? WHERE item_id=? AND item_version=?',(now,item_id,item_version))
                     report(item_id,item_version,'ready',now)
                 return Path(cached['package_path'])
+            if tree_bytes(cache_root())+needed>value('LIBRARY_CACHE_MAX_BYTES'):
+                raise materials.MaterialError('本进程素材缓存空间达到上限，请等待未使用缓存清理后重试')
+            if tree_bytes(cache_root().parent)+needed>value('LIBRARY_TOTAL_CACHE_MAX_BYTES'):
+                raise materials.MaterialError('本机素材缓存总预算已满，请等待其他进程缓存清理后重试')
+            require_space(cache_root(),needed)
             with state:state.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,state,last_access_at,download_started_at) VALUES(?,?,?,?, 'downloading',?,?) ON CONFLICT(item_id,item_version) DO UPDATE SET content_sha256=excluded.content_sha256,package_path=excluded.package_path,state='downloading',download_started_at=excluded.download_started_at,error_code=NULL,error_message=NULL",
                                      (item_id,item_version,sha,str(destination),now,now))
         report(item_id,item_version,'downloading',now)
@@ -133,30 +134,62 @@ def ensure(item_id,item_version):
         finally:shutil.rmtree(staging,ignore_errors=True)
 
 
+def lease_package(item_id,item_version):
+    """Close the ensure->open gap against per-entry GC; caller owns the FD."""
+    from .library_paths import same_lease_file
+    for _ in range(3):
+        package=ensure(item_id,item_version)
+        locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
+        with (locks/(str(item_id)+'-'+str(item_version)+'.lock')).open('a') as entry:
+            fcntl.flock(entry,fcntl.LOCK_EX)
+            try:fd=os.open(package/'.lease',os.O_RDONLY)
+            except FileNotFoundError:continue
+            try:
+                fcntl.flock(fd,fcntl.LOCK_SH)
+                if same_lease_file(package,fd):return package,fd
+            except BaseException:
+                os.close(fd);raise
+            os.close(fd)
+    raise FileNotFoundError('素材缓存正在清理，请重试')
+
+
 def cleanup():
-    """TTL and pressure LRU cleanup; MySQL active refs and local lease both fence deletion."""
+    """Serialize GC with readers and reference writers before detaching a package."""
     from . import db,materials
     now=int(time.time());limit=value('LIBRARY_CACHE_MAX_BYTES');high=limit*value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT')//100;low=limit*value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')//100
     with connect() as state:
         total=state.execute("SELECT COALESCE(SUM(size_bytes),0) FROM package_cache WHERE state='ready'").fetchone()[0]
         rows=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE state='ready' ORDER BY last_access_at,id").fetchall()
-    for row in rows:
-        expired=now-row['last_access_at']>=value('LIBRARY_PACKAGE_CACHE_TTL_SECONDS')
+    for snapshot in rows:
+        expired=now-snapshot['last_access_at']>=value('LIBRARY_PACKAGE_CACHE_TTL_SECONDS')
         if not expired and total<=high:continue
         with db.tx() as cur:
-            if materials.has_active_reference(cur,row['item_id'],row['item_version']):continue
-        root=Path(row['package_path']);lease=root/'.lease'
-        try:fd=os.open(lease,os.O_RDONLY)
-        except FileNotFoundError:fd=None
-        try:
-            if fd is not None:
-                try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                except BlockingIOError:continue
-            trash=cache_root()/'package-trash'/(str(row['item_id'])+'-'+str(row['item_version'])+'-'+str(now));trash.parent.mkdir(exist_ok=True)
-            if root.exists():os.replace(root,trash);shutil.rmtree(trash)
+            if materials.has_active_reference(cur,snapshot['item_id'],snapshot['item_version']):continue
+        locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
+        trash=None;fd=None
+        with (locks/(str(snapshot['item_id'])+'-'+str(snapshot['item_version'])+'.lock')).open('a') as entry:
+            fcntl.flock(entry,fcntl.LOCK_EX)
             with connect() as state:
-                with state:state.execute("UPDATE package_cache SET state='absent',size_bytes=0,package_path='',last_access_at=? WHERE item_id=? AND item_version=?",(now,row['item_id'],row['item_version']))
-            total-=row['size_bytes'];report(row['item_id'],row['item_version'],'absent',now)
-            if total<=low and not expired:break
-        finally:
-            if fd is not None:os.close(fd)
+                row=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE item_id=? AND item_version=? AND state='ready'",(snapshot['item_id'],snapshot['item_version'])).fetchone()
+            if not row or row['last_access_at']!=snapshot['last_access_at']:continue
+            root=Path(row['package_path']);packages=(cache_root()/'packages').resolve()
+            if root.is_symlink() or root.resolve()==packages or not root.resolve().is_relative_to(packages):continue
+            try:
+                try:fd=os.open(root/'.lease',os.O_RDONLY)
+                except FileNotFoundError:pass
+                if fd is not None:
+                    try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    except BlockingIOError:continue
+                    from .library_paths import same_lease_file
+                    if not same_lease_file(root,fd):continue
+                with db.tx() as cur:
+                    if materials.has_active_reference(cur,row['item_id'],row['item_version'],lock=True):continue
+                    trash=cache_root()/'package-trash'/uuid.uuid4().hex;trash.parent.mkdir(exist_ok=True)
+                    if root.exists():os.replace(root,trash)
+                    with connect() as state:
+                        with state:state.execute("UPDATE package_cache SET state='absent',size_bytes=0,package_path='',last_access_at=? WHERE item_id=? AND item_version=?",(now,row['item_id'],row['item_version']))
+                total-=row['size_bytes'];report(row['item_id'],row['item_version'],'absent',now)
+            finally:
+                if fd is not None:os.close(fd)
+        if trash is not None:shutil.rmtree(trash,ignore_errors=True)
+        if total<=low and not expired:break

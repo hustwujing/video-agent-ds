@@ -109,7 +109,8 @@ def detail(ident:str,files_page:int=1,history_page:int=1,page_size:int=0,uid:str
     with db.tx() as cur:
         row=item(cur,ident);row['can_manage']=materials.can_manage(cur,row,uid)
         cur.execute('SELECT node,state,last_access_at,error FROM material_process_cache_status WHERE item_id=%s AND item_version=%s AND is_deleted=0',(row['row_id'],row['current_version']))
-        row['sync']=item_sync(row['revision'],active_sync_nodes(cur),cur.fetchall(),details=True)
+        caches=cur.fetchall()
+        row['sync']=item_sync(row['revision'],active_sync_nodes(cur),caches,details=True)
         cur.execute("SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
         cur.execute("SELECT COUNT(*) AS n FROM material_indexer_process_status WHERE is_deleted=0 AND heartbeat_at>NOW(6)-INTERVAL %s SECOND",(value('LIBRARY_INDEX_PROCESS_STALE_SECONDS'),));index['active_indexers']=cur.fetchone()['n']
         index['expected_indexers']=value('MATERIAL_INDEXER_COUNT');row['search_index']=index

@@ -1,0 +1,138 @@
+"""Read-only consistent-snapshot audit of denormalized runtime state.
+
+No repair or user/task replay. Full scans are offline, cursor-paged and never
+part of API/worker request paths. Parameterized business SQL remains untouched.
+"""
+import argparse
+from collections import Counter
+from datetime import timedelta
+import json
+
+from shared import db
+from shared.runtime_config import value
+
+
+def pages(cur,table,fields,where='1=1',args=(),*,key='id',size=500):
+    allowed={'turns','media_jobs','director_conversation_queue','director_owner_queue',
+             'material_task_refs','conversation_material_refs','material_version_usage',
+             'material_search_documents','material_item_versions','material_items','conversations'}
+    if table not in allowed or key not in {'id','sequence_id'}:raise ValueError('Invalid audit table')
+    after='' if table in {'media_jobs','conversations'} else 0
+    while True:
+        cur.execute(f'SELECT {fields} FROM {table} WHERE {key}>%s AND ({where}) ORDER BY {key} LIMIT %s',
+                    (after,*args,size))
+        rows=cur.fetchall()
+        if not rows:return
+        yield from rows
+        after=rows[-1][key]
+
+
+def audit():
+    issues=[];counts={};severities=Counter();sample_limit=100
+    def issue(kind,*,severity='error',**detail):
+        severities[severity]+=1
+        counts[kind]=counts.get(kind,0)+1
+        if sum(x['kind']==kind for x in issues)<sample_limit:issues.append({'kind':kind,'severity':severity,**detail})
+    with db.connect() as connection,connection.cursor() as cur:
+        cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+        cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
+        cur.execute('SELECT NOW(6) AS observed_at');now=cur.fetchone()['observed_at']
+        heads={}
+        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at',"status IN ('queued','running')",key='sequence_id'):
+            heads.setdefault(turn['conversation_id'],turn)
+        conversations={}
+        ids=list(heads)
+        for start in range(0,len(ids),500):
+            batch=ids[start:start+500];marks=','.join(['%s']*len(batch))
+            cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE id IN ('+marks+')',batch)
+            conversations.update({r['id']:r for r in cur.fetchall()})
+        queues={r['conversation_id']:r for r in pages(cur,'director_conversation_queue','id,conversation_id,owner_id,head_turn_id,state,lease_token,lease_until,deadline', 'is_deleted=0')}
+        ready=Counter();running=Counter()
+        for cid,queue in queues.items():
+            (running if queue['state']=='running' else ready)[queue['owner_id']]+=1
+            turn=heads.get(cid);conversation=conversations.get(cid)
+            if not turn or not conversation:
+                issue('queue_without_active_head',conversation_id=cid);continue
+            if queue['head_turn_id']!=turn['id']:issue('queue_head_mismatch',conversation_id=cid)
+            if queue['owner_id']!=conversation['owner_id'] or turn['owner_id']!=conversation['owner_id']:
+                issue('director_owner_mismatch',conversation_id=cid)
+            if queue['state']=='running':
+                if turn['status']!='running':issue('running_projection_without_running_turn',conversation_id=cid)
+                if queue['lease_token']!=conversation['lease'] or queue['lease_until']!=conversation['lease_until']:
+                    issue('director_lease_mismatch',conversation_id=cid)
+            elif turn['source'] in {'user','studio','copy','approval'}:
+                expected=turn['created_at']+timedelta(seconds=value('QUEUE_MAX_WAIT_SECONDS'))
+                if queue['deadline'] is None or abs((queue['deadline']-expected).total_seconds())>1:
+                    issue('queue_deadline_mismatch',conversation_id=cid)
+        for cid in heads:
+            if cid not in queues:issue('active_turn_without_projection',conversation_id=cid)
+        owners=set()
+        for owner in pages(cur,'director_owner_queue','id,owner_id,ready_count,running_count,eligible','is_deleted=0'):
+            uid=owner['owner_id'];owners.add(uid)
+            if owner['ready_count']!=ready[uid] or owner['running_count']!=running[uid]:
+                issue('owner_queue_count_mismatch',owner_id=uid,ready=owner['ready_count'],expected_ready=ready[uid],running=owner['running_count'],expected_running=running[uid])
+            eligible=ready[uid]>0 and running[uid]<value('DIRECTOR_OWNER_CONCURRENCY')
+            if bool(owner['eligible'])!=eligible:issue('owner_eligibility_mismatch',owner_id=uid)
+        for uid in (set(ready)|set(running))-owners:issue('queue_without_owner',owner_id=uid)
+        cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+        usage=cur.fetchone()
+        if not usage or usage['running_count']!=sum(running.values()):issue('global_queue_count_mismatch')
+        for job in pages(cur,'media_jobs','id,owner_id,conversation_id',"status IN ('queued','running')",key='id'):
+            # CHAR(32) key uses the same stable lexical cursor, not OFFSET.
+            if job['conversation_id'] not in conversations:
+                cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE id=%s',(job['conversation_id'],))
+                parent=cur.fetchone()
+                if parent:conversations[job['conversation_id']]=parent
+            else:parent=conversations[job['conversation_id']]
+            if not parent or parent['owner_id']!=job['owner_id']:issue('media_owner_mismatch',job_id=job['id'])
+        for authority in pages(cur,'conversations','id,owner_id,lease,lease_until,director_turn_id','lease IS NOT NULL'):
+            if authority['id'] not in heads:
+                live=authority['lease_until'] is not None and authority['lease_until']>now
+                issue('lease_without_active_turn',severity='error' if live else 'warning',conversation_id=authority['id'])
+        active=Counter();retained=Counter();parents={}
+        for row in pages(cur,'material_task_refs','id,item_id,item_version,ref_type,task_id,conversation_id','active=1 AND is_deleted=0'):
+            active[(row['item_id'],row['item_version'])]+=1
+            parents[(row['ref_type'],row['task_id'])]=row['conversation_id']
+        for ref_type,table in (('turn','turns'),('media','media_jobs'),('approval','approvals')):
+            tasks=[task for kind,task in parents if kind==ref_type]
+            for start in range(0,len(tasks),500):
+                batch=tasks[start:start+500];marks=','.join(['%s']*len(batch))
+                cur.execute('SELECT id,conversation_id,status FROM '+table+' WHERE id IN ('+marks+')',batch)
+                found={row['id']:row for row in cur.fetchall()}
+                for task in batch:
+                    row=found.get(task)
+                    valid={'pending','approved'} if ref_type=='approval' else {'queued','running'}
+                    if not row or row['conversation_id']!=parents[(ref_type,task)]:issue('material_ref_parent_missing_or_wrong',ref_type=ref_type,task_id=task)
+                    elif row['status'] not in valid:issue('material_ref_parent_terminal',ref_type=ref_type,task_id=task,status=row['status'])
+        for row in pages(cur,'conversation_material_refs','id,item_id,item_version','is_deleted=0'):
+            retained[(row['item_id'],row['item_version'])]+=1
+        used=set()
+        for row in pages(cur,'material_version_usage','id,item_id,item_version,active_count,retained_count','is_deleted=0'):
+            key=(row['item_id'],row['item_version']);used.add(key)
+            if row['active_count']!=active[key] or row['retained_count']!=retained[key]:
+                issue('material_usage_mismatch',item_id=key[0],item_version=key[1],active=row['active_count'],expected_active=active[key],retained=row['retained_count'],expected_retained=retained[key])
+        for key in (set(active)|set(retained))-used:issue('material_usage_row_missing',item_id=key[0],item_version=key[1])
+        versions={(r['item_id'],r['item_version']) for r in pages(cur,'material_item_versions','id,item_id,item_version','is_deleted=0')}
+        for key in set(active)|set(retained):
+            if key not in versions:issue('referenced_material_version_missing',item_id=key[0],item_version=key[1])
+        current={r['id']:r['current_version'] for r in pages(cur,'material_items','id,current_version','is_deleted=0')}
+        for row in pages(cur,'material_search_documents','id,item_id,item_version,doc_key','is_deleted=0'):
+            if current.get(row['item_id'])!=row['item_version']:issue('material_search_projection_stale',document=row['doc_key'])
+        cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
+        cur.execute("SELECT applied_revision,state FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
+        lag=max(0,release['current_revision']-index['applied_revision']) if release and index else None
+        connection.rollback()
+    return {'observed_at':str(now),'issue_counts':counts,'error_count':severities['error'],'warning_count':severities['warning'],'issues':issues,'samples_per_kind':sample_limit,
+            'active_heads':len(heads),'active_queues':len(queues),'running':sum(running.values()),
+            'material_active_refs':sum(active.values()),'material_retained_refs':sum(retained.values()),
+            'search_revision_lag':lag,'search_state':index['state'] if index else None}
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--output');args=parser.parse_args()
+    result=audit();text=json.dumps(result,ensure_ascii=False,indent=2)
+    if args.output:
+        from pathlib import Path
+        Path(args.output).write_text(text+'\n')
+    print(text)
+    raise SystemExit(1 if result['error_count'] else 0)

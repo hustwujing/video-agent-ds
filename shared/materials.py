@@ -286,6 +286,12 @@ def update_search_projection(cur,state,item_id,item_version,descriptor):
         cur.executemany('INSERT INTO material_search_documents(doc_key,item_id,item_version,entity_type,entity_id,doc_hash) VALUES(%s,%s,%s,%s,%s,%s) '
                         'ON DUPLICATE KEY UPDATE item_version=VALUES(item_version),entity_type=VALUES(entity_type),entity_id=VALUES(entity_id),doc_hash=VALUES(doc_hash),is_deleted=0,mtime=NOW(6)',
                         [(row['doc_key'],item_id,item_version,row['entity_type'],row['entity_id'],row['doc_hash']) for row in new])
+        # Python/Milvus keys are case-sensitive; MySQL's configured collation
+        # may merge distinct keys. Reject and roll back instead of publishing
+        # an impossible count/checksum and breaking index readiness.
+        cur.execute('SELECT doc_key FROM material_search_documents WHERE item_id=%s AND is_deleted=0',(item_id,))
+        if {row['doc_key'] for row in cur.fetchall()}!={row['doc_key'] for row in new}:
+            raise MaterialError('素材搜索标识在数据库排序规则下发生冲突，请使用互不冲突的标识')
     checksum=f'{int(state["search_checksum"],16)^int(_projection_checksum(old),16)^int(_projection_checksum(new),16):016x}'
     count=state['search_document_count']-len(old)+len(new)
     cur.execute('UPDATE material_release_state SET search_document_count=%s,search_checksum=%s,mtime=NOW(6) WHERE id=%s',(count,checksum,state['id']))
@@ -532,7 +538,12 @@ def active_references(cur,*,limit=None,offset=0):
     return {str(row['item_id'])+':'+str(row['item_version']):row['n'] for row in cur.fetchall()}
 
 
-def has_active_reference(cur,item_id,item_version):
+def has_active_reference(cur,item_id,item_version,*,lock=False):
+    if lock:
+        # Pin/release also writes this immutable version's usage row. Holding it
+        # makes the following committed-reference check stable through GC rename.
+        cur.execute('SELECT id FROM material_version_usage WHERE item_id=%s AND item_version=%s AND is_deleted=0 FOR UPDATE',(item_id,item_version))
+        if not cur.fetchone():return True  # Missing bookkeeping: do not delete.
     cur.execute('SELECT EXISTS(SELECT 1 FROM material_task_refs WHERE item_id=%s AND item_version=%s '
                 'AND active=1 AND is_deleted=0 LIMIT 1) AS active',(item_id,item_version))
     return bool(cur.fetchone()['active'])

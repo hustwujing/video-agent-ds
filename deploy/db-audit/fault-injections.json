@@ -1,0 +1,35 @@
+[
+  {
+    "case": "DBA-016",
+    "reproduced": true,
+    "actual_active": 1,
+    "stored_active": 0,
+    "stored_retained": 0
+  },
+  {
+    "case": "DBA-021",
+    "reproduced": true,
+    "captured_revision": 1,
+    "captured_change_id": 2,
+    "correct_change_boundary": 1
+  },
+  {
+    "case": "DBA-008",
+    "reproduced": true,
+    "bound_version": 1,
+    "returned_title": "Y",
+    "expected_title": "X"
+  },
+  {
+    "case": "DBA-018",
+    "reproduced": true,
+    "error_type": "MaterialError",
+    "cached_file_exists": true
+  },
+  {
+    "case": "DBA-029",
+    "reproduced": true,
+    "expected_documents": 2,
+    "actual_documents": 1
+  }
+]

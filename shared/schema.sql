@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE TABLE IF NOT EXISTS conversations (
   id CHAR(32) PRIMARY KEY, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,
   session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,
-  active_run VARCHAR(80), project_id VARCHAR(80),
+  active_run VARCHAR(80), project_id VARCHAR(80), library_revision BIGINT NULL,
   next_seq BIGINT NOT NULL DEFAULT 1, latest_media_seq BIGINT NOT NULL DEFAULT 0,
   director_turn_id CHAR(32), director_cancel_requested DATETIME(6),
   lease CHAR(32), lease_until DATETIME(6),

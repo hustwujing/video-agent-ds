@@ -222,18 +222,24 @@ def _rows(result):
 
 def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_item=False):
     limit=max(1,min(int(limit),value('LIBRARY_SEARCH_CANDIDATES')));where=_filter(entity_types,filters)
+    # Query the SQL-fenced physical collection. A delayed former leader may
+    # change a remote alias after losing its SQL token; it must not redirect reads.
+    state=ready_state(False)
+    collection=state.get('active_collection')
+    if not collection or state.get('state') not in {'ready','building'}:
+        raise RuntimeError('素材检索尚未准备完成')
     output=['doc_key','item_id','item_version','entity_type','entity_id','title','kind','readiness','has_audio',
             'template_category','source_video_mode','sound_mode','popularity','payload']
     if query.strip():
         group={'group_by_field':'item_id','group_size':1,'strict_group_size':False} if group_by_item else {}
-        result=client().search(collection_name=alias_name(),data=[query[:1000]],anns_field='sparse',filter=where,
+        result=client().search(collection_name=collection,data=[query[:1000]],anns_field='sparse',filter=where,
                                limit=limit,offset=max(0,int(offset)),output_fields=output,
                                search_params={'metric_type':'BM25'},consistency_level='Strong',timeout=timeout(),**group)
         hits=_rows(result);entities=[]
         for hit in hits:
             entity=dict(hit.get('entity',hit));entity['_milvus_score']=float(hit.get('distance') or hit.get('score') or 0);entities.append(entity)
     else:
-        entities=client().query(collection_name=alias_name(),filter=where or '',limit=limit,offset=max(0,int(offset)),
+        entities=client().query(collection_name=collection,filter=where or '',limit=limit,offset=max(0,int(offset)),
                                 output_fields=output,consistency_level='Strong',timeout=timeout())
         entities=sorted(entities,key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
     rows=[]

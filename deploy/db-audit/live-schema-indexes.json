@@ -1,0 +1,653 @@
+[
+  {
+    "table": "material_upload_history",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_history_actor",
+      "idx_material_history_item",
+      "idx_material_history_mtime",
+      "uk_material_history_key"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_history_actor",
+      "idx_material_history_item",
+      "idx_material_history_mtime",
+      "uk_material_history_key"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_upload_attempts",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_upload_actor",
+      "idx_material_upload_actor_file",
+      "idx_material_upload_filename",
+      "idx_material_upload_list",
+      "idx_material_upload_mtime",
+      "idx_material_upload_status",
+      "uk_material_upload_attempt"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_upload_actor",
+      "idx_material_upload_actor_file",
+      "idx_material_upload_filename",
+      "idx_material_upload_list",
+      "idx_material_upload_mtime",
+      "idx_material_upload_status",
+      "uk_material_upload_attempt"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_examples",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_example_list",
+      "idx_material_example_mtime",
+      "uk_material_example_kind"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_example_list",
+      "idx_material_example_mtime",
+      "uk_material_example_kind"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_items",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_kind_list",
+      "idx_material_kind_ready_list",
+      "idx_material_list",
+      "idx_material_mtime",
+      "idx_material_owner",
+      "idx_material_ready_list",
+      "uk_material_entity",
+      "uk_material_item_key",
+      "uk_material_slug"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_kind_list",
+      "idx_material_kind_ready_list",
+      "idx_material_list",
+      "idx_material_mtime",
+      "idx_material_owner",
+      "idx_material_ready_list",
+      "uk_material_entity",
+      "uk_material_item_key",
+      "uk_material_slug"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_item_versions",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_version_mtime",
+      "idx_material_version_release",
+      "uk_material_item_version"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_version_mtime",
+      "idx_material_version_release",
+      "uk_material_item_version"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_item_files",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_file_mtime",
+      "idx_material_file_page",
+      "uk_material_item_file"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_file_mtime",
+      "idx_material_file_page",
+      "uk_material_item_file"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_release_state",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_release_mtime",
+      "uk_material_release_scope"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_release_mtime",
+      "uk_material_release_scope"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_release_changes",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_change_cursor",
+      "idx_material_change_item",
+      "idx_material_change_mtime",
+      "idx_material_change_revision",
+      "uk_material_release_change"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_change_cursor",
+      "idx_material_change_item",
+      "idx_material_change_mtime",
+      "idx_material_change_revision",
+      "uk_material_release_change"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_search_documents",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_search_entity",
+      "idx_material_search_item",
+      "idx_material_search_mtime",
+      "uk_material_search_doc_key"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_search_entity",
+      "idx_material_search_item",
+      "idx_material_search_mtime",
+      "uk_material_search_doc_key"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_search_index_state",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_search_lease",
+      "idx_material_search_mtime",
+      "uk_material_search_scope"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_search_lease",
+      "idx_material_search_mtime",
+      "uk_material_search_scope"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_search_index_builds",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_search_build_mtime",
+      "idx_material_search_build_state",
+      "uk_material_search_collection"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_search_build_mtime",
+      "idx_material_search_build_state",
+      "uk_material_search_collection"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_indexer_process_status",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_indexer_active",
+      "idx_material_indexer_mtime",
+      "uk_material_indexer_node"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_indexer_active",
+      "idx_material_indexer_mtime",
+      "uk_material_indexer_node"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_field_values",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_field_item",
+      "idx_material_field_mtime",
+      "idx_material_field_text"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_field_item",
+      "idx_material_field_mtime",
+      "idx_material_field_text"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_version_usage",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_usage_active",
+      "idx_material_usage_mtime",
+      "uk_material_version_usage"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_usage_active",
+      "idx_material_usage_mtime",
+      "uk_material_version_usage"
+    ],
+    "missing": []
+  },
+  {
+    "table": "conversation_material_refs",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_conversation_material_current",
+      "idx_conversation_material_item",
+      "idx_conversation_material_mtime",
+      "uk_conversation_material_ref"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_conversation_material_current",
+      "idx_conversation_material_item",
+      "idx_conversation_material_mtime",
+      "uk_conversation_material_ref"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_reference_backfill_status",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_backfill_mtime",
+      "idx_material_backfill_state",
+      "uk_material_backfill_conversation"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_backfill_mtime",
+      "idx_material_backfill_state",
+      "uk_material_backfill_conversation"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_task_refs",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_task_active",
+      "idx_material_task_conversation",
+      "idx_material_task_item",
+      "idx_material_task_mtime",
+      "uk_material_task_ref"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_task_active",
+      "idx_material_task_conversation",
+      "idx_material_task_item",
+      "idx_material_task_mtime",
+      "uk_material_task_ref"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_task_ref_history",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_ref_history_mtime",
+      "idx_material_ref_history_revision",
+      "idx_material_ref_history_task"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_ref_history_mtime",
+      "idx_material_ref_history_revision",
+      "idx_material_ref_history_task"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_process_cache_status",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_process_item",
+      "idx_material_process_mtime",
+      "uk_material_process_cache"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_process_item",
+      "idx_material_process_mtime",
+      "uk_material_process_cache"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_revocations",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_revocation_mtime",
+      "idx_material_revoked_item"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_revocation_mtime",
+      "idx_material_revoked_item"
+    ],
+    "missing": []
+  },
+  {
+    "table": "material_sync_status",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_material_sync_active",
+      "idx_material_sync_mtime",
+      "uk_material_sync_node"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_material_sync_active",
+      "idx_material_sync_mtime",
+      "uk_material_sync_node"
+    ],
+    "missing": []
+  },
+  {
+    "table": "accounts",
+    "expected_indexes": [
+      "PRIMARY"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "username"
+    ],
+    "missing": []
+  },
+  {
+    "table": "conversations",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_conversation_lease_owner",
+      "ix_conversation_owner_lease",
+      "ix_owner_created"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_conversation_lease_owner",
+      "ix_conversation_owner_lease",
+      "ix_owner_created",
+      "session_id"
+    ],
+    "missing": []
+  },
+  {
+    "table": "turns",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_turn_active",
+      "ix_turn_conversation",
+      "ix_turn_queue",
+      "uk_turn_dedupe"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_turn_active",
+      "ix_turn_conversation",
+      "ix_turn_queue",
+      "sequence_id",
+      "uk_turn_dedupe"
+    ],
+    "missing": []
+  },
+  {
+    "table": "conversation_events",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_event_kind",
+      "ix_event_turn_kind"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_event_kind",
+      "ix_event_turn_kind"
+    ],
+    "missing": []
+  },
+  {
+    "table": "approvals",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_approval_conv",
+      "ix_approval_status"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_approval_conv",
+      "ix_approval_status"
+    ],
+    "missing": []
+  },
+  {
+    "table": "media_jobs",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_media_claim",
+      "ix_media_cleanup",
+      "ix_media_conversation",
+      "ix_media_owner_status",
+      "uk_media_dedupe"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_media_claim",
+      "ix_media_cleanup",
+      "ix_media_conversation",
+      "ix_media_owner_status",
+      "uk_media_dedupe"
+    ],
+    "missing": []
+  },
+  {
+    "table": "assets",
+    "expected_indexes": [
+      "PRIMARY",
+      "uk_asset_conversation_name"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "uk_asset_conversation_name"
+    ],
+    "missing": []
+  },
+  {
+    "table": "asset_uploads",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_asset_upload_scope"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_asset_upload_scope"
+    ],
+    "missing": []
+  },
+  {
+    "table": "tool_receipts",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_receipt_conversation"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_receipt_conversation"
+    ],
+    "missing": []
+  },
+  {
+    "table": "login_sessions",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_login_expiry"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_login_expiry"
+    ],
+    "missing": []
+  },
+  {
+    "table": "provider_attempts",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_provider_conversation",
+      "ix_provider_created",
+      "ix_provider_state"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_provider_conversation",
+      "ix_provider_created",
+      "ix_provider_state"
+    ],
+    "missing": []
+  },
+  {
+    "table": "edit_runtime_profiles",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_edit_profile_runner"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_edit_profile_runner"
+    ],
+    "missing": []
+  },
+  {
+    "table": "sandbox_agent_jobs",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_agent_conversation"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_agent_conversation"
+    ],
+    "missing": []
+  },
+  {
+    "table": "sandbox_agent_updates",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_agent_update_conversation",
+      "uk_sandbox_update_turn"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_agent_update_conversation",
+      "uk_sandbox_update_turn"
+    ],
+    "missing": []
+  },
+  {
+    "table": "media_admission",
+    "expected_indexes": [
+      "PRIMARY"
+    ],
+    "actual_indexes": [
+      "PRIMARY"
+    ],
+    "missing": []
+  },
+  {
+    "table": "owner_dispatch",
+    "expected_indexes": [
+      "PRIMARY"
+    ],
+    "actual_indexes": [
+      "PRIMARY"
+    ],
+    "missing": []
+  },
+  {
+    "table": "director_owner_queue",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_director_owner_mtime",
+      "idx_director_owner_ready",
+      "uk_director_owner"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_director_owner_mtime",
+      "idx_director_owner_ready",
+      "uk_director_owner"
+    ],
+    "missing": []
+  },
+  {
+    "table": "director_conversation_queue",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_director_owner_head",
+      "idx_director_queue_mtime",
+      "idx_director_ready_deadline",
+      "idx_director_running_lease",
+      "uk_director_conversation"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_director_owner_head",
+      "idx_director_queue_mtime",
+      "idx_director_ready_deadline",
+      "idx_director_running_lease",
+      "uk_director_conversation"
+    ],
+    "missing": []
+  },
+  {
+    "table": "director_queue_usage",
+    "expected_indexes": [
+      "PRIMARY",
+      "idx_director_usage_mtime",
+      "uk_director_usage"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "idx_director_usage_mtime",
+      "uk_director_usage"
+    ],
+    "missing": []
+  },
+  {
+    "table": "sse_connections",
+    "expected_indexes": [
+      "PRIMARY",
+      "ix_sse_conversation",
+      "ix_sse_expiry",
+      "ix_sse_owner",
+      "ix_sse_scope"
+    ],
+    "actual_indexes": [
+      "PRIMARY",
+      "ix_sse_conversation",
+      "ix_sse_expiry",
+      "ix_sse_owner",
+      "ix_sse_scope"
+    ],
+    "missing": []
+  }
+]

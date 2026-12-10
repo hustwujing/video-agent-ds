@@ -1,0 +1,41 @@
+[
+  {
+    "case": "DBA-030",
+    "fixed": true,
+    "fresh_schema_api_create": true
+  },
+  {
+    "case": "DBA-016",
+    "fixed": true,
+    "actual_active": 1,
+    "stored_active": 1,
+    "stored_retained": 1
+  },
+  {
+    "case": "DBA-021",
+    "fixed": true,
+    "captured_revision": 1,
+    "concurrent_latest_revision": 2,
+    "captured_change_id": 1,
+    "correct_change_boundary": 1
+  },
+  {
+    "case": "DBA-008",
+    "fixed": true,
+    "bound_version": 1,
+    "returned_title": "X",
+    "expected_title": "X"
+  },
+  {
+    "case": "DBA-018",
+    "fixed": true,
+    "cached_file_exists": true,
+    "scanned_tree": false
+  },
+  {
+    "case": "DBA-029",
+    "fixed": true,
+    "expected_documents": 0,
+    "actual_documents": 0
+  }
+]

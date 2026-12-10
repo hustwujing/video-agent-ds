@@ -1,0 +1,14 @@
+{
+  "observed_at": "2026-12-10 10:14:06.446577",
+  "issue_counts": {
+    "lease_without_active_turn": 10
+  },
+  "samples_per_kind": 100,
+  "active_heads": 0,
+  "active_queues": 0,
+  "running": 0,
+  "material_active_refs": 0,
+  "material_retained_refs": 164,
+  "search_revision_lag": 0,
+  "search_state": "ready"
+}

@@ -69,10 +69,18 @@ class Indexer:
         return self.current
 
     def target(self):
-        with db.tx() as cur:
-            cur.execute("SELECT current_revision,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
-            cur.execute('SELECT COALESCE(MAX(id),0) AS change_id FROM material_release_changes WHERE is_deleted=0');release['change_id']=cur.fetchone()['change_id']
+        connection=db.connect()
+        try:
+            with connection.cursor() as cur:
+                cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+                cur.execute('START TRANSACTION READ ONLY')
+                cur.execute("SELECT current_revision,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
+                cur.execute('SELECT COALESCE(MAX(id),0) AS change_id FROM material_release_changes WHERE is_deleted=0');release['change_id']=cur.fetchone()['change_id']
+            connection.commit()
             return release
+        except BaseException:
+            connection.rollback();raise
+        finally:connection.close()
 
     def due(self,column,seconds):
         if column not in {'last_reconcile_at','last_usage_reconcile_at','last_full_rebuild_at'}:raise ValueError('Invalid index schedule column')
@@ -271,7 +279,21 @@ class Indexer:
                 key=(row['item_id'],row['item_version']);wanted=(active.get(key,0),retained.get(key,0))
                 if wanted!=(row['active_count'],row['retained_count']):repairs.append((*wanted,row['id']))
             if repairs:
-                with db.tx() as cur:cur.executemany('UPDATE material_version_usage SET active_count=%s,retained_count=%s,mtime=NOW(6) WHERE id=%s',repairs)
+                # The paged scan only discovers candidates. Recount under the
+                # same per-version mutex used by pin/release increments, so a
+                # concurrent business write cannot be overwritten by an old scan.
+                for _,_,ident in repairs:
+                    with db.tx() as cur:
+                        cur.execute('SELECT item_id,item_version FROM material_version_usage WHERE id=%s AND is_deleted=0 FOR UPDATE',(ident,))
+                        version=cur.fetchone()
+                        if not version:continue
+                        pair=(version['item_id'],version['item_version'])
+                        cur.execute('SELECT COUNT(*) AS n FROM material_task_refs WHERE item_id=%s AND item_version=%s AND active=1 AND is_deleted=0',pair)
+                        current_active=cur.fetchone()['n']
+                        cur.execute('SELECT COUNT(*) AS n FROM conversation_material_refs WHERE item_id=%s AND item_version=%s AND is_deleted=0',pair)
+                        current_retained=cur.fetchone()['n']
+                        cur.execute('UPDATE material_version_usage SET active_count=%s,retained_count=%s,mtime=NOW(6) WHERE id=%s',
+                                    (current_active,current_retained,ident))
                 repairs=[]
             cursor=rows[-1]['id']
         with db.tx() as cur:

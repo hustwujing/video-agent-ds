@@ -80,16 +80,18 @@ def bound(root):
 
 def attach_item(root,item_id,item_version):
     from . import db
-    from .material_cache import ensure
+    from .material_cache import lease_package
     with db.tx() as cur:
         cur.execute('SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',(item_id,item_version));row=cur.fetchone()
     if not row:raise RuntimeError('素材版本元信息不存在')
-    descriptor=db.decode(row['descriptor']);package=ensure(item_id,item_version)
-    group='blueprints' if descriptor['kind']=='blueprint' else 'characters' if descriptor['kind'] in {'character','squad'} else ''
-    relative=Path(group)/descriptor['slug'];target=Path(root)/relative;target.parent.mkdir(parents=True,exist_ok=True)
-    if not target.exists():
-        temporary=target.parent/('.link-'+uuid.uuid4().hex);temporary.symlink_to(package);os.replace(temporary,target)
-    fd=os.open(package/'.lease',os.O_RDONLY);fcntl.flock(fd,fcntl.LOCK_SH)
+    descriptor=db.decode(row['descriptor']);package,fd=lease_package(item_id,item_version)
+    try:
+        group='blueprints' if descriptor['kind']=='blueprint' else 'characters' if descriptor['kind'] in {'character','squad'} else ''
+        relative=Path(group)/descriptor['slug'];target=Path(root)/relative;target.parent.mkdir(parents=True,exist_ok=True)
+        if not target.exists():
+            temporary=target.parent/('.link-'+uuid.uuid4().hex);temporary.symlink_to(package);os.replace(temporary,target)
+    except BaseException:
+        os.close(fd);raise
     handles=_package_handles.get()
     if handles is not None:handles.append(fd)
     else:os.close(fd)
@@ -105,7 +107,7 @@ def attach_task_refs(root,ref_type,task_id):
 
 def borrow_library_path(path,cid=None):
     from . import db
-    from .material_cache import ensure
+    from .material_cache import lease_package
     key=Path(path);parts=key.parts
     if len(parts)<2 or parts[0] not in {'blueprints','characters','shared_assets','platform'}:raise FileNotFoundError(path)
     slug=parts[1] if parts[0] in {'blueprints','characters'} else parts[0]
@@ -124,7 +126,7 @@ def borrow_library_path(path,cid=None):
         else:
             cur.execute('SELECT id,current_version FROM material_items WHERE slug=%s AND is_deleted=0',(slug,));row=cur.fetchone();selected=(row['id'],row['current_version']) if row else None
     if not selected:raise FileNotFoundError(path)
-    package=ensure(*selected);fd=os.open(package/'.lease',os.O_RDONLY);fcntl.flock(fd,fcntl.LOCK_SH)
+    package,fd=lease_package(*selected)
     return Pin(package,fd),relative
 
 
@@ -134,7 +136,7 @@ def _view_marker(candidate):
 
 
 def task_view(ref_type,task_id):
-    root=cache_root()/'task-views'/(ref_type+'-'+task_id);candidate=root.parent/('.view-'+uuid.uuid4().hex);candidate.mkdir(parents=True,exist_ok=False);_view_marker(candidate)
+    root=cache_root()/'task-views'/(ref_type+'-'+task_id+'-'+uuid.uuid4().hex);candidate=root.parent/('.view-'+uuid.uuid4().hex);candidate.mkdir(parents=True,exist_ok=False);_view_marker(candidate)
     handles=[];token=_package_handles.set(handles)
     try:attach_task_refs(candidate,ref_type,task_id)
     except BaseException:
@@ -149,7 +151,7 @@ def task_view(ref_type,task_id):
 @contextmanager
 def pinned_conversation(cid):
     from . import db
-    root=cache_root()/'conversation-views'/cid;candidate=root.parent/('.view-'+uuid.uuid4().hex);candidate.mkdir(parents=True);_view_marker(candidate)
+    root=cache_root()/'conversation-views'/(cid+'-'+uuid.uuid4().hex);candidate=root.parent/('.view-'+uuid.uuid4().hex);candidate.mkdir(parents=True);_view_marker(candidate)
     with db.tx() as cur:
         cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));refs=cur.fetchall()
     handles=[];handle_token=_package_handles.set(handles)

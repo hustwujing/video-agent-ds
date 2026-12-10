@@ -1,0 +1,23 @@
+[
+  {
+    "case": "DBA-017",
+    "fixed": true,
+    "active_reference_committed": true,
+    "package_deleted": false
+  },
+  {
+    "case": "DBA-020",
+    "fixed_for_reads": true,
+    "sql_pointer": "new-leader",
+    "external_alias": "xiaobai_materials_s1_r1_0000000000000000",
+    "queried_collection": "new-leader",
+    "external_backend_simulated": true,
+    "stale_sql_write_rejected": true
+  },
+  {
+    "case": "cache-reader-fd",
+    "passed": true,
+    "protected_while_borrowed": true,
+    "collected_after_release": true
+  }
+]

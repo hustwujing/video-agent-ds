@@ -1,0 +1,508 @@
+{
+  "fixture_rows": 100000,
+  "material_rows": 10000,
+  "plans": {
+    "director_owner_ready": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "802.59"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "director_owner_queue",
+            "access_type": "ref",
+            "possible_keys": [
+              "idx_director_owner_ready"
+            ],
+            "key": "idx_director_owner_ready",
+            "used_key_parts": [
+              "eligible"
+            ],
+            "key_length": "1",
+            "ref": [
+              "const"
+            ],
+            "rows_examined_per_scan": 7100,
+            "rows_produced_per_join": 78,
+            "filtered": "1.11",
+            "cost_info": {
+              "read_cost": "92.59",
+              "eval_cost": "7.89",
+              "prefix_cost": "802.59",
+              "data_read_per_join": "14K"
+            },
+            "used_columns": [
+              "id",
+              "owner_id",
+              "ready_count",
+              "running_count",
+              "eligible",
+              "last_started",
+              "is_deleted",
+              "ctime",
+              "mtime"
+            ],
+            "attached_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`director_owner_queue`.`is_deleted` = 0) and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_owner_queue`.`ready_count` > 0) and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_owner_queue`.`running_count` < 2))"
+          }
+        }
+      }
+    },
+    "director_owner_head": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "7.70"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "director_conversation_queue",
+            "access_type": "ref",
+            "possible_keys": [
+              "idx_director_owner_head"
+            ],
+            "key": "idx_director_owner_head",
+            "used_key_parts": [
+              "owner_id",
+              "state",
+              "is_deleted"
+            ],
+            "key_length": "195",
+            "ref": [
+              "const",
+              "const",
+              "const"
+            ],
+            "rows_examined_per_scan": 13,
+            "rows_produced_per_join": 13,
+            "filtered": "100.00",
+            "index_condition": "(`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`owner_id` = '00000000000000000000000000000001')",
+            "cost_info": {
+              "read_cost": "6.40",
+              "eval_cost": "1.30",
+              "prefix_cost": "7.70",
+              "data_read_per_join": "8K"
+            },
+            "used_columns": [
+              "id",
+              "conversation_id",
+              "owner_id",
+              "head_turn_id",
+              "head_sequence_id",
+              "state",
+              "deadline",
+              "lease_token",
+              "lease_until",
+              "is_deleted",
+              "ctime",
+              "mtime"
+            ]
+          }
+        }
+      }
+    },
+    "director_deadline": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "1.19"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "director_conversation_queue",
+            "access_type": "range",
+            "possible_keys": [
+              "idx_director_ready_deadline"
+            ],
+            "key": "idx_director_ready_deadline",
+            "used_key_parts": [
+              "state",
+              "is_deleted",
+              "deadline"
+            ],
+            "key_length": "76",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "index_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`is_deleted` = 0) and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`state` = 'ready') and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`deadline` is not null) and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`deadline` <= <cache>(now(6))))",
+            "cost_info": {
+              "read_cost": "1.10",
+              "eval_cost": "0.10",
+              "prefix_cost": "1.20",
+              "data_read_per_join": "632"
+            },
+            "used_columns": [
+              "id",
+              "owner_id",
+              "state",
+              "deadline",
+              "is_deleted"
+            ]
+          }
+        }
+      }
+    },
+    "director_expired_lease": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "1.19"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "director_conversation_queue",
+            "access_type": "range",
+            "possible_keys": [
+              "idx_director_running_lease"
+            ],
+            "key": "idx_director_running_lease",
+            "used_key_parts": [
+              "state",
+              "is_deleted",
+              "lease_until"
+            ],
+            "key_length": "76",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "index_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`is_deleted` = 0) and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`state` = 'running') and (`xiaobai_claim_check_perf_4ec2a8989c`.`director_conversation_queue`.`lease_until` <= <cache>(now(6))))",
+            "cost_info": {
+              "read_cost": "1.10",
+              "eval_cost": "0.10",
+              "prefix_cost": "1.20",
+              "data_read_per_join": "632"
+            },
+            "used_columns": [
+              "id",
+              "owner_id",
+              "state",
+              "lease_until",
+              "is_deleted"
+            ]
+          }
+        }
+      }
+    },
+    "director_active_owner_leases": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "0.89"
+        },
+        "table": {
+          "table_name": "conversations",
+          "access_type": "range",
+          "possible_keys": [
+            "ix_conversation_lease_owner"
+          ],
+          "key": "ix_conversation_lease_owner",
+          "used_key_parts": [
+            "lease_until"
+          ],
+          "key_length": "9",
+          "rows_examined_per_scan": 3,
+          "rows_produced_per_join": 0,
+          "filtered": "1.67",
+          "using_index": true,
+          "cost_info": {
+            "read_cost": "0.88",
+            "eval_cost": "0.01",
+            "prefix_cost": "0.89",
+            "data_read_per_join": "97"
+          },
+          "used_columns": [
+            "owner_id",
+            "lease_until"
+          ],
+          "attached_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`conversations`.`owner_id` = '00000000000000000000000000000001') and (`xiaobai_claim_check_perf_4ec2a8989c`.`conversations`.`lease_until` > <cache>(now(6))))"
+        }
+      }
+    },
+    "dialogue_admission_aggregate": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "10765.20"
+        },
+        "table": {
+          "table_name": "j",
+          "access_type": "range",
+          "possible_keys": [
+            "ix_turn_queue"
+          ],
+          "key": "ix_turn_queue",
+          "used_key_parts": [
+            "status",
+            "source"
+          ],
+          "key_length": "180",
+          "rows_examined_per_scan": 49562,
+          "rows_produced_per_join": 49562,
+          "filtered": "100.00",
+          "using_index": true,
+          "cost_info": {
+            "read_cost": "5809.00",
+            "eval_cost": "4956.20",
+            "prefix_cost": "10765.20",
+            "data_read_per_join": "74M"
+          },
+          "used_columns": [
+            "owner_id",
+            "source",
+            "status",
+            "created_at"
+          ],
+          "attached_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`j`.`status` in ('queued','running')) and (`xiaobai_claim_check_perf_4ec2a8989c`.`j`.`source` in ('user','studio','copy','approval')))"
+        }
+      }
+    },
+    "material_listing": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "500.75"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "material_items",
+            "access_type": "index",
+            "possible_keys": [
+              "uk_material_slug",
+              "uk_material_entity",
+              "idx_material_list",
+              "idx_material_kind_list",
+              "idx_material_ready_list",
+              "idx_material_kind_ready_list"
+            ],
+            "key": "idx_material_mtime",
+            "used_key_parts": [
+              "mtime",
+              "id"
+            ],
+            "key_length": "16",
+            "rows_examined_per_scan": 800,
+            "rows_produced_per_join": 250,
+            "filtered": "2.50",
+            "backward_index_scan": true,
+            "cost_info": {
+              "read_cost": "0.75",
+              "eval_cost": "25.00",
+              "prefix_cost": "500.75",
+              "data_read_per_join": "677K"
+            },
+            "used_columns": [
+              "id",
+              "item_key",
+              "kind",
+              "title",
+              "readiness",
+              "is_deleted",
+              "mtime"
+            ],
+            "attached_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`material_items`.`readiness` = 'ready') and (`xiaobai_claim_check_perf_4ec2a8989c`.`material_items`.`kind` = 'character') and (`xiaobai_claim_check_perf_4ec2a8989c`.`material_items`.`is_deleted` = 0))"
+          }
+        }
+      }
+    },
+    "material_exact_version": {
+      "query_block": {
+        "select_id": 1,
+        "message": "no matching row in const table"
+      }
+    },
+    "material_files_page": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "0.35"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "material_item_files",
+            "access_type": "ref",
+            "possible_keys": [
+              "uk_material_item_file",
+              "idx_material_file_page"
+            ],
+            "key": "uk_material_item_file",
+            "used_key_parts": [
+              "item_id",
+              "item_version"
+            ],
+            "key_length": "12",
+            "ref": [
+              "const",
+              "const"
+            ],
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.25",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.35",
+              "data_read_per_join": "16K"
+            },
+            "used_columns": [
+              "id",
+              "item_id",
+              "item_version",
+              "file_seq",
+              "path",
+              "size_bytes",
+              "is_deleted"
+            ],
+            "attached_condition": "(`xiaobai_claim_check_perf_4ec2a8989c`.`material_item_files`.`is_deleted` = 0)"
+          }
+        }
+      }
+    },
+    "history_window": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "0.70"
+        },
+        "ordering_operation": {
+          "using_filesort": true,
+          "table": {
+            "table_name": "conversation_events",
+            "access_type": "ref",
+            "possible_keys": [
+              "PRIMARY",
+              "ix_event_turn_kind",
+              "ix_event_kind"
+            ],
+            "key": "ix_event_turn_kind",
+            "used_key_parts": [
+              "conversation_id"
+            ],
+            "key_length": "128",
+            "ref": [
+              "const"
+            ],
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 0,
+            "filtered": "33.33",
+            "index_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`conversation_events`.`conversation_id` = '000000000000000000000000000f4628') and (`xiaobai_claim_check_perf_4ec2a8989c`.`conversation_events`.`seq` > 0))",
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.07",
+              "prefix_cost": "0.70",
+              "data_read_per_join": "271"
+            },
+            "used_columns": [
+              "conversation_id",
+              "seq",
+              "turn_id",
+              "kind",
+              "payload"
+            ]
+          }
+        }
+      }
+    },
+    "media_last24_report": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "1.10"
+        },
+        "table": {
+          "table_name": "media_jobs",
+          "access_type": "ALL",
+          "rows_examined_per_scan": 1,
+          "rows_produced_per_join": 1,
+          "filtered": "100.00",
+          "cost_info": {
+            "read_cost": "1.00",
+            "eval_cost": "0.10",
+            "prefix_cost": "1.10",
+            "data_read_per_join": "2K"
+          },
+          "used_columns": [
+            "kind",
+            "started_at",
+            "finished_at"
+          ],
+          "attached_condition": "((`xiaobai_claim_check_perf_4ec2a8989c`.`media_jobs`.`finished_at` > <cache>((now(6) - interval 24 hour))) and (`xiaobai_claim_check_perf_4ec2a8989c`.`media_jobs`.`started_at` is not null))"
+        }
+      }
+    }
+  },
+  "timings": {
+    "director_owner_ready": {
+      "p50_ms": 0.518,
+      "p95_ms": 0.821,
+      "max_ms": 0.821
+    },
+    "director_owner_head": {
+      "p50_ms": 0.191,
+      "p95_ms": 0.245,
+      "max_ms": 0.245
+    },
+    "director_deadline": {
+      "p50_ms": 0.114,
+      "p95_ms": 0.466,
+      "max_ms": 0.466
+    },
+    "director_expired_lease": {
+      "p50_ms": 0.101,
+      "p95_ms": 0.17,
+      "max_ms": 0.17
+    },
+    "director_active_owner_leases": {
+      "p50_ms": 0.095,
+      "p95_ms": 0.134,
+      "max_ms": 0.134
+    },
+    "dialogue_admission_aggregate": {
+      "p50_ms": 84.75,
+      "p95_ms": 159.602,
+      "max_ms": 159.602
+    },
+    "material_listing": {
+      "p50_ms": 0.346,
+      "p95_ms": 0.499,
+      "max_ms": 0.499
+    },
+    "material_exact_version": {
+      "p50_ms": 0.069,
+      "p95_ms": 0.135,
+      "max_ms": 0.135
+    },
+    "material_files_page": {
+      "p50_ms": 0.099,
+      "p95_ms": 0.312,
+      "max_ms": 0.312
+    },
+    "history_window": {
+      "p50_ms": 0.175,
+      "p95_ms": 0.371,
+      "max_ms": 0.371
+    },
+    "media_last24_report": {
+      "p50_ms": 0.082,
+      "p95_ms": 0.21,
+      "max_ms": 0.21
+    },
+    "claim": {
+      "samples": 120,
+      "p50_ms": 5.964,
+      "p95_ms": 8.054,
+      "max_ms": 22.003
+    }
+  },
+  "load_seconds": 30.929,
+  "parallel_claims": {
+    "competitors": 16,
+    "claimed": 3,
+    "limit": 3
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "case": "DBA-017",
+    "reproduced": true,
+    "active_reference_committed": true,
+    "package_deleted": true
+  },
+  {
+    "case": "DBA-020",
+    "reproduced": true,
+    "sql_pointer": "new-leader",
+    "external_alias": "xiaobai_materials_s1_r1_0000000000000000",
+    "external_backend_simulated": true,
+    "stale_sql_write_rejected": true
+  }
+]
