@@ -1,0 +1,57 @@
+"""Keep the repository engineering contract complete and tied to live code anchors."""
+from pathlib import Path
+import re
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CHAPTERS = [ROOT / "docs" / "standards" / f"{index:02d}-{name}.md" for index, name in enumerate((
+    "architecture", "distributed-protocol", "database", "task-queue", "external-effects",
+    "configuration-capacity", "errors", "observability", "api-frontend", "storage-materials",
+    "security", "testing-release",
+), 1)]
+CHECKLISTS = [ROOT / "docs" / "checklists" / name for name in (
+    "code-review.md", "database-change.md", "deployment.md",
+)]
+
+
+def links(source):
+    for target in re.findall(r"\[[^]]+\]\(([^)]+)\)", source.read_text()):
+        if "://" not in target and not target.startswith("#"):
+            yield (source.parent / target.split("#", 1)[0]).resolve()
+
+
+def main():
+    index = ROOT / "docs" / "CODING_STANDARDS.md"
+    documents = [ROOT / "README.md", ROOT / "AGENTS.md", index, *CHAPTERS, *CHECKLISTS]
+    missing = [str(path.relative_to(ROOT)) for path in documents if not path.is_file()]
+    assert not missing, "Missing engineering contract files: " + ", ".join(missing)
+    broken = [(str(source.relative_to(ROOT)), str(target)) for source in documents for target in links(source)
+              if not target.exists()]
+    assert not broken, "Broken relative documentation links: " + repr(broken)
+    assert "docs/CODING_STANDARDS.md" in (ROOT / "AGENTS.md").read_text()
+    assert "docs/CODING_STANDARDS.md" in (ROOT / "README.md").read_text()
+    body = "\n".join(path.read_text() for path in [index, *CHAPTERS])
+    for phrase in ("MySQL 是", "Redis", "Milvus", "SQLite", "无业务意义", "现状债务",
+                   "side_effect_state", "同类型服务", "数据盘", "不可变"):
+        assert phrase in body, "Engineering contract lost required boundary: " + phrase
+    anchors = {
+        "shared/runtime_config.py": ("def allocation", "def validate"),
+        "shared/db.py": ("def tx", "def event", "def enqueue"),
+        "shared/turns.py": ("def claim", "def finish"),
+        "shared/media.py": ("def claim", "def finish"),
+        "shared/errors.py": ("class Failure", "side_effect_state"),
+        "shared/material_indexer.py": ("class Indexer",),
+        "shared/material_cache.py": ("cache-state.sqlite",),
+        "api/main.py": ("def events", "def message"),
+        "frontend/studio.js": ("visibilitychange", "EventSource"),
+        "scripts/publish_frontend.py": ("exist_ok=False",),
+    }
+    for name, symbols in anchors.items():
+        text = (ROOT / name).read_text()
+        for symbol in symbols:
+            assert symbol in text, f"Documented code anchor disappeared: {name}: {symbol}"
+    print(f"PASS: {len(CHAPTERS)} engineering chapters, {len(CHECKLISTS)} checklists, links and code anchors")
+
+
+if __name__ == "__main__":
+    main()

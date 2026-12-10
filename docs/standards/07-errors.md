@@ -1,0 +1,65 @@
+# 7. 错误模型与用户提示
+
+## 统一错误结构
+
+业务边界使用 `shared.errors.Failure`：
+
+| 字段 | 语义 |
+| --- | --- |
+| `code` | 稳定、机器可判断的 snake_case 错误码 |
+| `message` | 面向用户的简短中文结论 |
+| `phase` | authorization/admission/submission/execution/collection 等失败阶段 |
+| `guidance` | 用户或运维下一步，不写内部堆栈 |
+| `retryable` | 在当前副作用语义下是否允许重试 |
+| `side_effect_state` | none/accepted/completed/unknown |
+| `reference` | trace/task 参考号，用于后台排查 |
+
+新增错误必须复用已有语义或明确增加新 code，禁止用原始异常类型、供应商英文文本或 HTTP 状态代替业务错误码。
+
+## 分类规则
+
+- 401：未登录或登录过期；不能泄露账号是否存在。
+- 403：已知资源但当前用户无权限，明确说明“只能操作自己上传/创建的资源”。
+- 404：对外隐藏外部账号资源存在性时使用。
+- 409：幂等键内容冲突、状态已变化、重复处理不再安全。
+- 413/416/422：大小、范围和输入约束；提示具体可修正字段，不回显敏感正文。
+- 429：当前账号额度，带 `Retry-After`。
+- 503：集群容量或依赖暂不可用，带 `Retry-After`；不等于任务失败。
+- 500：未分类内部异常，公开文本固定且有 reference，细节只进受控日志。
+
+数据库不可用、Redis 不可用、磁盘满、超时和取消统一由 `from_exception()` 映射；调用点不应各自编造不同文案。
+
+## 用户提示
+
+- 文案描述用户所在业务步骤，例如“正在准备处理环境”“正在保存结果”，不要暴露 SQL、SDK、进程、表名或栈。
+- 排队、处理、外部等待、保存和清理要区分；不能把所有长耗时都写成“正在处理”。
+- 中间脚本失败、内部重试和非终态异常不在卡片上显示“失败”；最终成功后不保留红色错误。
+- 最终失败只显示归一化原因、可行动建议和排查编号；后台保存原始 error type、阶段和 attempt。
+- 权限拒绝必须明确，不能静默不显示或返回空列表伪装成功。
+- 上传异步校验必须保留分页上传记录，失败包含字段级原因和示例包下载入口。
+
+## 重试语义
+
+- `retryable=true` 不等于客户端可以立即重复提交；还要检查 `side_effect_state`。
+- 客户端对 429/503 使用服务器 `Retry-After`、随机抖动和同一 request ID；隐藏/离线时暂停。
+- HTTP 超时后，消息提交结果未知时必须使用原 request ID 查询/重试，不能生成新 ID。
+- accepted/completed 只查询或回收原任务；unknown 先对账。
+- 自动重试超过上限后进入明确终态，不能永远显示同一进度。
+
+## 错误持久化与诊断
+
+- 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
+- 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
+- `prepared`、`submitted`、`accepted` 日志不能冒充 `completed`。
+- 可恢复基础设施异常不应破坏已持久化任务；用户提示“稍后刷新原任务”。
+- 错误 reference 必须能关联 trace、conversation、turn/job 和外部 task/execution，但前端无需展示所有内部 ID。
+
+## Review 清单
+
+- 同一错误在 API、Worker、SSE 和刷新恢复后是否保持同一 code/终态？
+- 是否误把未受理、处理中、已受理未知、已完成回收失败混成一个“失败”？
+- 是否会泄露路径、Cookie、token、用户名存在性、供应商正文？
+- retryable 是否与副作用状态一致？
+- 用户是否知道下一步，还是只能看到“系统异常”？
+
+实现锚点：`shared/errors.py`、`api/main.py` 的异常处理器、`shared/business.py`、`frontend/backend.js`。

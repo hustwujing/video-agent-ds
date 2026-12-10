@@ -1,0 +1,65 @@
+# 10. 存储、素材与本地缓存
+
+## 存储边界
+
+- MySQL 保存元信息、版本、引用、发布变更、对象引用和校验摘要。
+- BOSS 保存不可变 ZIP、预览、原始大图/音频/视频和任务产物。
+- Milvus 保存可重建的当前可发现搜索文档。
+- 每个业务进程使用独立包目录和 `cache-state.sqlite`；同机多进程也不共享一份逻辑缓存。
+- 所有数据、临时文件、解压目录、日志和缓存必须位于数据盘，`require_data_disk/require_data_path` 启动失败即退出。
+
+## 素材版本语义
+
+- `material_items` 是当前投影，`material_item_versions` 是不可变版本，`material_release_changes` 是增量水位。
+- 对话首次选中 X 后持久化 `(item_id, X)`；发布 Y 后旧对话继续 X，新检索发现 Y。
+- 任务引用必须保存精确 item/version，不能只保存“当前 revision”再临时解析。
+- 媒体任务交接给 turn 时，事务内先建立新 active 引用，再释放父引用。
+- 普通软删除阻止新发现但不破坏历史绑定；版权/安全/隐私撤销通过 `material_revocations` 覆盖历史。
+
+## 上传与变更
+
+- 上传先创建 attempt 记录，再做格式、路径、清单、大小、hash、引用和预览校验。
+- 成功发布在同一事务写版本、文件明细、搜索文档、release change/state 和上传历史。
+- 失败保留用户可见记录、详细原因和示例包入口；记录列表分页。
+- 修改/替换和软删除只能由原上传者执行；默认管理员权限不绕过归属。
+- 原始包和版本历史不硬删除；需要物理清理必须经过引用/保留策略和审计。
+
+## 搜索与 Indexer
+
+- MySQL 是索引源，Milvus BM25 是唯一在线全文召回；不得回退到本地 FTS、全表 LIKE 或每 Worker 整库索引。
+- 两个配置相同的 Indexer 竞争 MySQL leader 租约；不配置实例编号。
+- 首次无可用索引时阻断 readiness，不能以空搜索结果假装成功启动。
+- 基准使用一致 SQL 快照、独立候选 collection、数量/hash/样本校验后原子切 alias。
+- 发布后的物理 collection 应视为不可变；新变更构建新候选，避免旧 leader 的迟到写污染当前索引。
+- 远端 Milvus 调用期间不持有 MySQL 事务；租约丢失后旧进程不能发布 alias。
+- 定期全量重建、增量/基准阈值、批次和回滚保留均由配置控制。
+
+## 按需包缓存
+
+- 只有任务真正引用精确版本时才下载原始包；十万素材元信息可搜索不等于每进程下载十万包。
+- 下载到唯一 staging，校验 BOSS size/SHA、ZIP 路径、文件数、展开总字节和清单后原子 rename。
+- 已有 ready cache hit 必须重新比对 SQL SHA 和 canonical path；不为命中内容再次预留空间。
+- 下载失败不能覆盖已可用版本，临时目录不能成为 current。
+- 跨进程磁盘预算使用文件锁预留在途字节；检查型“当前大小 + 新包”不足以防并发超额。
+- SQLite 记录 downloading/ready/error、last access 和字节；启动把中断下载标错并 quick_check。
+
+## 引用和 GC
+
+物理删除本地包必须同时满足：
+
+1. SQL 没有 active task ref；usage 计数只作快速判断，精确引用表是审计真相。
+2. 本地 `.lease` 可取得排他锁，且锁文件身份没有被重建替换。
+3. 目标超出 TTL 或容量高水位；按 last access 有界清理到低水位。
+4. 不在下载 staging、原子切换或正在读取中。
+5. 删除前在目标版本锁下再次核对引用，避免检查后新增引用竞态。
+
+清掉本机副本不会删除 MySQL 元信息或 BOSS 原件，后续可按精确版本恢复。
+
+## 素材馆状态
+
+- 列表只展示摘要和中央 readiness；点开具体素材再分页展示文件、历史、引用、Indexer 和进程缓存状态。
+- 不建立“素材数 × 服务进程数”的全矩阵；只有实际缓存某版本的进程稀疏上报。
+- 同步节点总数和当前页节点分开，不能用分页条数冒充部署数。
+- 状态离线判断使用 heartbeat/stale 配置，不因旧进程记录永久显示在线。
+
+实现和容量证据见 [素材 V2](../../deploy/MATERIAL_LIBRARY_V2.md) 与 [搜索基准](../../deploy/MATERIAL_SEARCH_BENCHMARK.md)。

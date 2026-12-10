@@ -1,0 +1,76 @@
+# 5. 外部调用与副作用
+
+## 必须显式描述副作用
+
+所有模型、生成供应商、沙箱、BOSS、Milvus、远程上传/下载调用必须在设计中回答：
+
+- 请求幂等键是什么？
+- 成功回执或远端任务 ID 在哪里持久化？
+- 超时时副作用是 none、accepted、completed 还是 unknown？
+- 进程在写请求后、写回执前退出，恢复者如何查询原操作？
+- 取消和迟到返回如何 fencing？
+
+`Failure.side_effect_state` 是协议字段，不是提示文案。允许值的语义必须稳定，不能把 unknown 当普通 retryable。
+
+## 通用调用顺序
+
+1. 在本地事务创建唯一 attempt/request/execution 记录，提交后再发远程请求。
+2. 远程请求携带稳定幂等键或可查询业务标识。
+3. 获得远端 ID 后立即以 CAS/fencing 写回原 attempt。
+4. 后续轮询只查询该 ID；完成后校验回执、size、hash、revision 和预期交付。
+5. 本地结果事务成功后才发布 completed 事件。
+6. 资源回收失败进入独立 cleanup，不回滚已经交付的业务结果。
+
+远程调用不能放在持锁事务内。需要远程 HEAD/校验时，先无锁读取票据，事务外调用，之后重新锁定并比较票据未变化。
+
+## 当前幂等身份
+
+- 浏览器消息：`request_id → dedupe_key`，同 ID 不同正文返回冲突。
+- 工具调用：turn + call key 的 `tool_receipts`。
+- 生成：job/request key、provider task ID 和 receipt；完成结果按上游 ID 去重。
+- 沙箱：job、attempt、allocation token、execution ID、execution revision 和 capability hash。
+- BOSS：不可变 object ref、size 和 SHA-256。
+- 素材发布：item/version、release revision/change sequence 和 doc hash。
+- Milvus：版本化物理 collection + alias；SQL 保存实际已发布 collection。
+
+## 超时
+
+- 区分 connect、read/write、pool、命令执行和总墙钟。底层 SDK 参数不等于完整业务阶段墙钟。
+- 流式心跳、空帧和状态事件不能无限延长总 deadline。
+- 外层调用超时必须覆盖内层预算并预留回执/清理时间；配置验证应拒绝明显矛盾值。
+- 超时后先停止授权/续租，再按副作用状态决定查询、回收或重试。
+- 超时错误必须保留原 attempt/task ID 供排查和恢复。
+
+## 生成供应商
+
+- `provider_attempts` 在提交前记录状态；accepted/unknown/submitting 都计入在途额度。
+- 无 task ID 的未知提交不能直接重提；先查询供应商可用记录或进入人工核对。
+- credits/费用估算不是账单，不得作为重复扣费判断的唯一依据。
+- 已完成但下载失败只重试产物回收，不创建新版本。
+- 供应商内部排队不展示为“本系统排队”，日志记录为处理阶段。
+
+## 沙箱与模型
+
+- 模型能力令牌绑定 job、execution、harness、model、revision、过期时间和预算。
+- 准备超时只有在 `execution_id` 为空时可重建沙箱；先删除或隔离旧 attempt。
+- 修订更新必须递增 revision；旧执行只能结算它已预留的预算，不能重新获得授权。
+- 沙箱任务必须声明 input mode、result mode 和 expected artifacts；宿主独立核验每个文件。
+- blocked/missing input 不能用占位文件或无关素材伪装成功。
+
+## BOSS 与文件传输
+
+- 上传使用签名意图和短期 ticket；完成确认重新校验归属、过期、size/hash 和票据版本。
+- 下载/导出限制重定向、总字节、socket 超时和总时间；临时文件在数据盘。
+- 先写 staging，校验后原子 rename；失败不能覆盖已可用版本。
+- 公网对象 origin 必须是 HTTPS origin，不允许携带用户信息、路径或查询。
+
+## Milvus
+
+- 远端写入期间不持有 MySQL 事务或 leader 行锁，只周期续短租约。
+- 候选 collection 唯一且未发布；完整校验后原子切 alias。
+- 旧 leader 的迟到 RPC 不得修改当前发布 collection。若外部 API 无 fencing，使用不可变物理 collection 隔离。
+- Milvus 失败不能回退为全表 LIKE 或每进程本地全文扫描。
+
+## 测试
+
+至少注入：连接前失败、写后断连、响应超时、重复回执、迟到成功、取消竞态、结果回收失败、清理失败和进程重启。每种情况断言远端调用次数和本地状态，不只断言 HTTP 状态码。
