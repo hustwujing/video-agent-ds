@@ -174,7 +174,8 @@ def normalize_core(cur):
         cur.execute(statement)
         if created:
             modified='updated_at' if table=='provider_attempts' else 'finished_at' if table=='media_jobs' else created
-            cur.execute('UPDATE `'+table+'` SET ctime=COALESCE(`'+created+'`,ctime),mtime=COALESCE(`'+modified+'`,`'+created+'`,mtime)')
+            preserve=',`updated_at`=`updated_at`' if table=='provider_attempts' else ''
+            cur.execute('UPDATE `'+table+'` SET ctime=COALESCE(`'+created+'`,ctime),mtime=COALESCE(`'+modified+'`,`'+created+'`,mtime)'+preserve)
 
 
 def normalized_sql(value):return re.sub(r'[\s`;()]+','',value.lower().replace('_utf8mb4','').replace("\\'","'"))

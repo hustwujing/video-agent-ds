@@ -250,7 +250,10 @@ class RemainingRisks(unittest.TestCase):
 
     def test_final_migration_preserves_authority_and_is_repeatable(self):
         uid,cid,tid,_=self.conversation();self.turn(uid,cid,tid)
+        provider_job,request_key=db.ident(),db.ident()
         with db.tx() as cur:
+            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state,updated_at,created_at) VALUES(%s,%s,'image','historical','completed','2020-02-03 04:05:06.123456','2020-01-02 03:04:05.654321')",(provider_job,request_key))
+            cur.execute('SELECT created_at,updated_at FROM provider_attempts WHERE job_id=%s AND request_key=%s',(provider_job,request_key));provider_times=cur.fetchone()
             cur.execute('SELECT id,conversation_id,owner_id,dedupe_key,source,payload,sequence_id,status,native_message_id,trace_id,cancel_requested,created_at FROM turns');before=cur.fetchall()
             # Reconstruct the deployed previous schema, including its absence
             # of final indexes, generated category and admission triggers.
@@ -265,6 +268,9 @@ class RemainingRisks(unittest.TestCase):
         self.assertEqual(self.counts()[''],1)
         with db.tx() as cur:
             cur.execute('SELECT id,conversation_id,owner_id,dedupe_key,source,payload,sequence_id,status,native_message_id,trace_id,cancel_requested,created_at FROM turns');self.assertEqual(cur.fetchall(),before)
+            cur.execute('SELECT created_at,updated_at,ctime,mtime FROM provider_attempts WHERE job_id=%s AND request_key=%s',(provider_job,request_key));preserved=cur.fetchone()
+            self.assertEqual(preserved['created_at'],provider_times['created_at']);self.assertEqual(preserved['updated_at'],provider_times['updated_at'])
+            self.assertEqual(preserved['ctime'],provider_times['created_at']);self.assertEqual(preserved['mtime'],provider_times['updated_at'])
             for table,spec in migrate_remaining_risks.CORE_TABLES.items():migrate_remaining_risks.verify_core_table(cur,table,spec)
 
     def test_schema_preflight_rejects_wrong_generated_index_trigger_and_partial_core(self):
