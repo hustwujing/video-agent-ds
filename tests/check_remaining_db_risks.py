@@ -252,6 +252,10 @@ class RemainingRisks(unittest.TestCase):
         uid,cid,tid,_=self.conversation();self.turn(uid,cid,tid)
         provider_job,request_key=db.ident(),db.ident()
         with db.tx() as cur:
+            cur.execute("CREATE TABLE material_examples_archive_v1(kind VARCHAR(24) PRIMARY KEY,title VARCHAR(120) NOT NULL,updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6))")
+            cur.execute("INSERT INTO material_examples_archive_v1(kind,title,updated_at) VALUES('character','legacy','2019-02-03 04:05:06.123456')")
+            cur.execute("CREATE TABLE runtime_calls(token_hash CHAR(64) PRIMARY KEY,conversation_id CHAR(32) NOT NULL,turn_id CHAR(32) NOT NULL,lease CHAR(32) NOT NULL)")
+            cur.execute("INSERT INTO runtime_calls(token_hash,conversation_id,turn_id,lease) VALUES(%s,%s,%s,%s)",('a'*64,cid,tid,'b'*32))
             cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state,updated_at,created_at) VALUES(%s,%s,'image','historical','completed','2020-02-03 04:05:06.123456','2020-01-02 03:04:05.654321')",(provider_job,request_key))
             cur.execute('SELECT created_at,updated_at FROM provider_attempts WHERE job_id=%s AND request_key=%s',(provider_job,request_key));provider_times=cur.fetchone()
             cur.execute('SELECT id,conversation_id,owner_id,dedupe_key,source,payload,sequence_id,status,native_message_id,trace_id,cancel_requested,created_at FROM turns');before=cur.fetchall()
@@ -272,6 +276,11 @@ class RemainingRisks(unittest.TestCase):
             self.assertEqual(preserved['created_at'],provider_times['created_at']);self.assertEqual(preserved['updated_at'],provider_times['updated_at'])
             self.assertEqual(preserved['ctime'],provider_times['created_at']);self.assertEqual(preserved['mtime'],provider_times['updated_at'])
             for table,spec in migrate_remaining_risks.CORE_TABLES.items():migrate_remaining_risks.verify_core_table(cur,table,spec)
+            cur.execute("SELECT kind,title,updated_at,ctime,mtime,is_deleted FROM material_examples_archive_v1 WHERE kind='character'");archive=cur.fetchone()
+            self.assertEqual(archive['title'],'legacy');self.assertEqual(archive['updated_at'],archive['ctime']);self.assertEqual(archive['updated_at'],archive['mtime']);self.assertEqual(archive['is_deleted'],0)
+            for table,(legacy_pk,unique_name,business_key,_,_,_) in migrate_remaining_risks.LEGACY_EXTRA_TABLES.items():
+                cur.execute('SHOW TABLES LIKE %s',(table,))
+                if cur.fetchone():migrate_remaining_risks.verify_core_table(cur,table,(legacy_pk,'pk_id',unique_name,business_key,None))
 
     def test_schema_preflight_rejects_wrong_generated_index_trigger_and_partial_core(self):
         cases=[]
@@ -307,6 +316,11 @@ class RemainingRisks(unittest.TestCase):
         with db.tx() as cur:cur.execute('ALTER TABLE queue_admission_usage DROP COLUMN mtime')
         with maintenance.offline(test_database=True):
             with self.assertRaisesRegex(RuntimeError,'table differs'):migrate_remaining_risks.apply()
+
+    def test_schema_preflight_rejects_partial_legacy_archive(self):
+        with db.tx() as cur:cur.execute("CREATE TABLE runtime_calls(pk_id BIGINT PRIMARY KEY,token_hash CHAR(64) NOT NULL UNIQUE,conversation_id CHAR(32) NOT NULL,turn_id CHAR(32) NOT NULL,lease CHAR(32) NOT NULL)")
+        with maintenance.offline(test_database=True):
+            with self.assertRaisesRegex(RuntimeError,'legacy primary key|Partially migrated'):migrate_remaining_risks.apply()
 
     def test_binlog_trigger_privilege_checked_before_ddl(self):
         with db.tx() as cur:

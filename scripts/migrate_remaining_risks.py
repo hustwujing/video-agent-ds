@@ -28,6 +28,18 @@ CORE_TABLES={
  'sse_connections':(('token',),'pk_id','uk_sse_token',('token',),None),
 }
 
+LEGACY_EXTRA_TABLES={
+ 'material_examples_archive_v1':(('kind',),'uk_material_examples_archive_business',('kind',),'updated_at','updated_at',None),
+ 'material_items_archive_v1':(('id',),'uk_material_items_archive_business',('id',),'created_at','updated_at','deleted_at'),
+ 'material_releases_archive_v1':(('revision',),'uk_material_releases_archive_business',('revision',),'created_at','created_at',None),
+ 'material_state_archive_v1':(('id',),'uk_material_state_archive_business',('id',),None,None,None),
+ 'material_sync_status_archive_v1':(('node',),'uk_material_sync_archive_business',('node',),'checked_at','synced_at',None),
+ 'material_task_refs_archive_v1':(('ref_type','task_id'),'uk_material_refs_archive_business',('ref_type','task_id'),'created_at','created_at',None),
+ 'material_upload_attempts_archive_v1':(('id',),'uk_material_attempts_archive_business',('id',),'created_at','updated_at',None),
+ 'material_upload_history_archive_v1':(('id',),'uk_material_history_archive_business',('id',),'created_at','created_at',None),
+ 'runtime_calls':(('token_hash',),'uk_runtime_calls_token',('token_hash',),None,None,None),
+}
+
 INDEX_CONTRACTS=(
  ('accounts','idx_account_active',('is_deleted','id'),()),
  ('conversations','ix_owner_created',('owner_id','is_deleted','created_at','id'),(('owner_id','created_at'),('owner_id','created_at','id'))),
@@ -158,6 +170,17 @@ def preflight_core(cur):
             raise RuntimeError('Turns sequence identity is not auto-increment')
 
 
+def preflight_legacy_extras(cur):
+    for table,(legacy_pk,unique_name,business_key,_,_,_) in LEGACY_EXTRA_TABLES.items():
+        cur.execute('SHOW TABLES LIKE %s',(table,))
+        if not cur.fetchone():continue
+        spec=(legacy_pk,'pk_id',unique_name,business_key,None);found=columns(cur,table)
+        if target_shape(cur,table,spec):verify_core_table(cur,table,spec);continue
+        if primary(cur,table)!=legacy_pk:raise RuntimeError('Unexpected legacy primary key: '+table+' '+repr(primary(cur,table)))
+        unexpected={'pk_id','is_deleted','ctime','mtime'}&set(found)
+        if unexpected:raise RuntimeError('Partially migrated legacy table: '+table+' '+repr(sorted(unexpected)))
+
+
 def normalize_core(cur):
     audit=("ADD COLUMN is_deleted TINYINT(1) NOT NULL DEFAULT 0,"
            "ADD COLUMN ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),"
@@ -176,6 +199,28 @@ def normalize_core(cur):
             modified='updated_at' if table=='provider_attempts' else 'finished_at' if table=='media_jobs' else created
             preserve=',`updated_at`=`updated_at`' if table=='provider_attempts' else ''
             cur.execute('UPDATE `'+table+'` SET ctime=COALESCE(`'+created+'`,ctime),mtime=COALESCE(`'+modified+'`,`'+created+'`,mtime)'+preserve)
+
+
+def normalize_legacy_extras(cur):
+    audit=("ADD COLUMN is_deleted TINYINT(1) NOT NULL DEFAULT 0,"
+           "ADD COLUMN ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),"
+           "ADD COLUMN mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)")
+    for table,(legacy_pk,unique_name,business_key,created,modified,deleted) in LEGACY_EXTRA_TABLES.items():
+        cur.execute('SHOW TABLES LIKE %s',(table,))
+        if not cur.fetchone():continue
+        spec=(legacy_pk,'pk_id',unique_name,business_key,None)
+        if target_shape(cur,table,spec):continue
+        unique='ADD UNIQUE KEY `'+unique_name+'` ('+','.join('`'+name+'`' for name in business_key)+')'
+        cur.execute('ALTER TABLE `'+table+'` DROP PRIMARY KEY,ADD COLUMN pk_id BIGINT NOT NULL AUTO_INCREMENT FIRST,'+audit+',ADD PRIMARY KEY(pk_id),'+unique)
+        assignments=[]
+        if created:
+            assignments.extend(('ctime=COALESCE(`'+created+'`,ctime)',
+                                'mtime=COALESCE(`'+(modified or created)+'`,`'+created+'`,mtime)'))
+        if deleted:assignments.append('is_deleted=(`'+deleted+'` IS NOT NULL)')
+        if modified:
+            found=columns(cur,table)
+            if 'on update' in found[modified]['Extra'].lower():assignments.append('`'+modified+'`=`'+modified+'`')
+        if assignments:cur.execute('UPDATE `'+table+'` SET '+','.join(assignments))
 
 
 def normalized_sql(value):return re.sub(r'[\s`;()]+','',value.lower().replace('_utf8mb4','').replace("\\'","'"))
@@ -243,12 +288,14 @@ def apply():
         cur.execute('SET SESSION lock_wait_timeout=5')
         require_trigger_privileges(cur)
         preflight_core(cur)
+        preflight_legacy_extras(cur)
         preflight_indexes(cur)
         verify_auxiliary_tables(cur,allow_absent=True)
         legacy=any(not target_shape(cur,table,spec) for table,spec in CORE_TABLES.items())
         verify_triggers(cur,allow_absent=True,allow_legacy=legacy)
         if not verify_generated_column(cur):cur.execute("ALTER TABLE media_jobs ADD COLUMN admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' THEN 'generation' ELSE 'editing' END) STORED")
         normalize_core(cur)
+        normalize_legacy_extras(cur)
         for table in ('turns','media_jobs'):
             for event in ('insert','update','delete'):
                 cur.execute('DROP TRIGGER IF EXISTS queue_usage_'+table+'_'+event)
@@ -257,6 +304,9 @@ def apply():
                 if statement.strip():cur.execute(statement)
         install_indexes(cur)
         for table,spec in CORE_TABLES.items():verify_core_table(cur,table,spec)
+        for table,(legacy_pk,unique_name,business_key,_,_,_) in LEGACY_EXTRA_TABLES.items():
+            cur.execute('SHOW TABLES LIKE %s',(table,))
+            if cur.fetchone():verify_core_table(cur,table,(legacy_pk,'pk_id',unique_name,business_key,None))
         verify_auxiliary_tables(cur)
         verify_generated_column(cur);verify_triggers(cur)
         for table,name,target,_ in INDEX_CONTRACTS:require_index(cur,table,name,target,unique=False)

@@ -1,0 +1,142 @@
+{
+  "physical_hosts": 1,
+  "independent_node_processes": true,
+  "independent_node_data_directories": true,
+  "real_mysql": true,
+  "real_tcp_connection_cuts": true,
+  "paid_cloud_calls": 0,
+  "tests_run": 13,
+  "failures": 0,
+  "errors": 0,
+  "baseline_database_contract": "e0b6e7f with committed fingerprint follow-up bd8306d",
+  "tested_sources_sha256": {
+    "shared/db.py": "bf245021c0dd2f4d2155f4937e0c5fde8933f67af943f68eb3d46cedced40718",
+    "shared/maintenance.py": "89b219a28368a710c2499487337c4accb8968d95755a00e7cb1dfb504ca8191f",
+    "shared/lease.py": "84f3c59958cb40ee81b66e28dcade62c56d77bf9ced342ae5674cf984568fc80",
+    "shared/turns.py": "b0b558a48c62aa1191dbd26c34d031a835126c66dada0eb2cb043e04ae13aa23",
+    "shared/media.py": "de7cceee72a166a31facbc4f83b2b71684f44e39aad15909c6a790a3b9f333de",
+    "shared/provider.py": "51bb51b3b0349f89bdf1d4ce87a638910b2029035f4d375baeeeb74b6c0ccaa0",
+    "shared/library_paths.py": "9a79b5ca904e2e036227615ed890f0ef5c8e8c71d0f1d503dcaa99f27ab26dd7",
+    "shared/objects.py": "8ed38c392e964f33d921627fe497473e61f18296bf7d2c182e5f6cbdd2489348",
+    "experiments/video-agent/core/owner_exec.py": "a12f9477f832991a654e60bc2db915330e810cc4c245f6c78c696ca749bc5500",
+    "tests/distributed_lab.py": "7068d49a50f1607019d7b79a3beb559e942d6fecb9f0444f14684d1b5552d786",
+    "tests/check_distributed_faults.py": "7661d8093daa865bf46bc540fa6aebf46582941448bb18d79839e303100b0a4a"
+  },
+  "negative_controls": {
+    "35f3402_cross_directory_maintenance": "connection incorrectly admitted",
+    "e0b6e7f_landlock_ledger": "PermissionError",
+    "e0b6e7f_lost_maintenance_owner": "stale write committed",
+    "e0b6e7f_paused_expired_owner": "stale write committed"
+  },
+  "cases": [
+    {
+      "case": "test_database_partition_and_late_old_worker_finish",
+      "passed": true,
+      "elapsed_seconds": 3.769,
+      "real_tcp_partition": true,
+      "late_old_finish_rejected": true,
+      "quota_drift": false
+    },
+    {
+      "case": "test_deleted_origin_node_restores_material_via_http_store",
+      "passed": true,
+      "elapsed_seconds": 1.162,
+      "origin_sigkilled_and_deleted": true,
+      "independent_data_roots": true,
+      "real_http_object_transfer": true,
+      "restored_bytes_exact": true
+    },
+    {
+      "case": "test_http_acceptance_arrives_after_real_lease_takeover",
+      "passed": true,
+      "elapsed_seconds": 3.843,
+      "real_delayed_http": true,
+      "submissions": 1,
+      "recovery_polls": 1,
+      "original_task_retained": true
+    },
+    {
+      "case": "test_kill_after_upstream_acceptance_does_not_submit_again",
+      "passed": true,
+      "elapsed_seconds": 3.594,
+      "submissions": 1,
+      "unknown_submission_retried": false,
+      "manual_reconciliation_required": true
+    },
+    {
+      "case": "test_kill_during_transaction_rolls_back_task_and_counter",
+      "passed": true,
+      "elapsed_seconds": 0.485,
+      "uncommitted_worker_sigkilled": true,
+      "task_status_rolled_back": true,
+      "counter_rolled_back": true,
+      "no_stale_row_lock": true
+    },
+    {
+      "case": "test_killed_maintenance_owner_releases_database_barrier",
+      "passed": true,
+      "elapsed_seconds": 30.247,
+      "maintenance_owner_sigkilled": true,
+      "barrier_automatically_released": true,
+      "release_seconds": 29.739,
+      "configured_lease_seconds": 30
+    },
+    {
+      "case": "test_killed_worker_recovers_without_replaying_unknown_turn",
+      "passed": true,
+      "elapsed_seconds": 3.634,
+      "sigkill": true,
+      "unknown_turn_replayed": false,
+      "quota_drift": false
+    },
+    {
+      "case": "test_lost_redis_notification_still_discovers_sql_task",
+      "passed": true,
+      "elapsed_seconds": 0.512,
+      "real_redis_tcp_partition": true,
+      "sql_committed": true,
+      "notification_lost": true,
+      "sql_fallback_seconds": 0.301
+    },
+    {
+      "case": "test_offline_maintenance_blocks_node_with_independent_data_root",
+      "passed": true,
+      "elapsed_seconds": 0.596,
+      "independent_data_roots": true,
+      "new_connections_blocked_during_maintenance": true,
+      "released_after_maintenance": true
+    },
+    {
+      "case": "test_offline_maintenance_refuses_existing_remote_reader",
+      "passed": true,
+      "elapsed_seconds": 1.444,
+      "existing_remote_reader_detected": true,
+      "maintenance_refused": true
+    },
+    {
+      "case": "test_partitioned_maintenance_cannot_resume_writes_after_losing_authority",
+      "passed": true,
+      "elapsed_seconds": 3.53,
+      "real_tcp_partition": true,
+      "old_maintenance_write_rejected": true,
+      "original_data_unchanged": true
+    },
+    {
+      "case": "test_paused_maintenance_cannot_revive_an_expired_lease",
+      "passed": true,
+      "elapsed_seconds": 31.054,
+      "real_sigstop_sigcont": true,
+      "configured_lease_seconds": 30,
+      "expired_owner_write_rejected": true,
+      "original_data_unchanged": true
+    },
+    {
+      "case": "test_provider_ledger_operates_through_real_landlock_boundary",
+      "passed": true,
+      "elapsed_seconds": 0.819,
+      "real_landlock": true,
+      "provider_receipt_persisted": true,
+      "private_host_file_denied": true
+    }
+  ]
+}
