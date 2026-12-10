@@ -76,7 +76,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -89,7 +89,7 @@
               "sequence_id",
               "status"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` in ('queued','running'))"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` in ('queued','running'))"
           }
         }
       }
@@ -127,7 +127,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -141,7 +141,7 @@
               "created_at",
               "started_at"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`status` in ('queued','running'))"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`status` in ('queued','running'))"
           }
         }
       }
@@ -192,7 +192,7 @@
               "conversation_id",
               "status"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`conversation_id` = '0')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`conversation_id` = '0')"
           }
         }
       }
@@ -250,7 +250,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`login_sessions`.`owner_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`login_sessions`.`token_hash` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`login_sessions`.`owner_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`login_sessions`.`token_hash` = '0'))"
         }
       }
     }
@@ -319,7 +319,7 @@
               "id",
               "conversation_id"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`assets`.`conversation_id` = '0')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`assets`.`conversation_id` = '0')"
           }
         }
       }
@@ -357,7 +357,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`assets`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`assets`.`id` > '0'))",
+            "index_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`assets`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`assets`.`id` > '0'))",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -440,7 +440,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`id` = '0')"
         }
       }
     }
@@ -528,7 +528,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`asset_uploads`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`asset_uploads`.`id` = '0')"
         }
       }
     }
@@ -674,7 +674,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_item_files`.`item_id` = 0)",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_item_files`.`item_id` = 0)",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -690,7 +690,7 @@
               "size_bytes",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_item_files`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_item_files`.`is_deleted` = 0)"
           }
         }
       }
@@ -744,7 +744,7 @@
               "is_deleted",
               "ctime"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_upload_history`.`item_key` = '0')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_upload_history`.`item_key` = '0')"
           }
         }
       }
@@ -782,7 +782,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_process_cache_status`.`item_id` = 0)",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_process_cache_status`.`item_id` = 0)",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -888,7 +888,7 @@
             "heartbeat_at",
             "is_deleted"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_indexer_process_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_indexer_process_status`.`heartbeat_at` > <cache>((now(6) - interval 1 second))))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_indexer_process_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_indexer_process_status`.`heartbeat_at` > <cache>((now(6) - interval 1 second))))"
         }
       }
     }
@@ -947,7 +947,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_upload_attempts`.`attempt_key` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_upload_attempts`.`attempt_key` = '0')"
         }
       }
     }
@@ -977,7 +977,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_upload_attempts`.`attempt_key` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_upload_attempts`.`attempt_key` = '0')"
         }
       }
     }
@@ -1097,7 +1097,7 @@
               "checked_at",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_sync_status`.`service` <> '')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_sync_status`.`service` <> '')"
           }
         }
       }
@@ -1156,7 +1156,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`assets`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`assets`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -1233,7 +1233,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`conversation_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`conversation_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -1245,7 +1245,7 @@
             "conversation_id",
             "status"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` in ('queued','running'))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` in ('queued','running'))"
         }
       }
     }
@@ -1280,7 +1280,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`conversation_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`conversation_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -1292,7 +1292,7 @@
             "conversation_id",
             "phase"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`phase` = 'cleanup')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`phase` = 'cleanup')"
         }
       }
     }
@@ -1334,7 +1334,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`owner_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`owner_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0'))"
         }
       }
     }
@@ -1388,7 +1388,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`assets`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`assets`.`id` > '0'))",
+            "index_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`assets`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`assets`.`id` > '0'))",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -1479,7 +1479,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
@@ -1523,7 +1523,7 @@
             "conversation_id",
             "status"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`status` in ('pending','approved')))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`status` in ('pending','approved')))"
         }
       }
     }
@@ -1553,7 +1553,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`id` = '0')"
         }
       }
     }
@@ -1632,7 +1632,7 @@
               "revision",
               "payload"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_updates`.`job_id` = '0')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_updates`.`job_id` = '0')"
           }
         }
       }
@@ -1697,7 +1697,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_jobs`.`job_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_jobs`.`capability_hash` is not null))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_jobs`.`job_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_jobs`.`capability_hash` is not null))"
         }
       }
     }
@@ -1785,7 +1785,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
         }
       }
     }
@@ -1815,7 +1815,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
         }
       }
     }
@@ -1850,7 +1850,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
         }
       }
     }
@@ -1880,7 +1880,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`allocation_token` = '0')"
         }
       }
     }
@@ -1913,7 +1913,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`state` = 'retiring') and (`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`next_cleanup_at` <= <cache>(now(6))))",
+            "index_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`state` = 'retiring') and (`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`next_cleanup_at` <= <cache>(now(6))))",
             "cost_info": {
               "read_cost": "0.61",
               "eval_cost": "0.10",
@@ -1933,7 +1933,7 @@
               "ctime",
               "mtime"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`is_deleted` = 0)"
           }
         }
       }
@@ -1964,7 +1964,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`id` = 0)"
         }
       }
     }
@@ -2017,7 +2017,7 @@
     "status": "explain_unavailable",
     "error_type": "ProgrammingError",
     "error_code": 1146,
-    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_de3d14ca62.edit_job_events' doesn't exist\")"
+    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_95f239d5d2.edit_job_events' doesn't exist\")"
   },
   {
     "id": "SQL-0112",
@@ -2030,7 +2030,7 @@
     "status": "explain_unavailable",
     "error_type": "ProgrammingError",
     "error_code": 1146,
-    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_de3d14ca62.edit_jobs' doesn't exist\")"
+    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_95f239d5d2.edit_jobs' doesn't exist\")"
   },
   {
     "id": "SQL-0114",
@@ -2043,7 +2043,7 @@
     "status": "explain_unavailable",
     "error_type": "ProgrammingError",
     "error_code": 1146,
-    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_de3d14ca62.edit_job_wakeups' doesn't exist\")"
+    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_95f239d5d2.edit_job_wakeups' doesn't exist\")"
   },
   {
     "id": "SQL-0116",
@@ -2051,7 +2051,7 @@
     "status": "explain_unavailable",
     "error_type": "ProgrammingError",
     "error_code": 1146,
-    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_de3d14ca62.edit_job_wakeups' doesn't exist\")"
+    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_95f239d5d2.edit_job_wakeups' doesn't exist\")"
   },
   {
     "id": "SQL-0117",
@@ -2074,7 +2074,7 @@
     "status": "explain_unavailable",
     "error_type": "ProgrammingError",
     "error_code": 1146,
-    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_de3d14ca62.edit_jobs' doesn't exist\")"
+    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_95f239d5d2.edit_jobs' doesn't exist\")"
   },
   {
     "id": "SQL-0121",
@@ -2087,7 +2087,7 @@
     "status": "explain_unavailable",
     "error_type": "ProgrammingError",
     "error_code": 1146,
-    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_de3d14ca62.edit_jobs' doesn't exist\")"
+    "reason": "(1146, \"Table 'xiaobai_claim_check_plans_95f239d5d2.edit_jobs' doesn't exist\")"
   },
   {
     "id": "SQL-0123",
@@ -2161,7 +2161,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_jobs`.`job_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_jobs`.`job_id` = '0')"
         }
       }
     }
@@ -2426,7 +2426,7 @@
               "release_revision",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_item_versions`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_item_versions`.`is_deleted` = 0)"
           }
         }
       }
@@ -2519,7 +2519,7 @@
               "active_run",
               "library_revision"
             ],
-            "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`active_run` is not null) and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`library_revision` is not null))"
+            "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`active_run` is not null) and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`library_revision` is not null))"
           }
         }
       }
@@ -2603,7 +2603,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`item_id` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`item_version` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`item_id` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`item_version` = 0))"
         }
       }
     }
@@ -2682,7 +2682,7 @@
           "used_columns": [
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
         }
       }
     }
@@ -2752,7 +2752,7 @@
             "ctime",
             "mtime"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`slug` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`slug` = '0')"
         }
       }
     }
@@ -2826,7 +2826,7 @@
           "key_length": "128",
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`active_run` is not null) and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`library_revision` is null))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`active_run` is not null) and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`library_revision` is null))"
         }
       }
     }
@@ -2873,7 +2873,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`sequence_id` > 0)",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`sequence_id` > 0)",
             "cost_info": {
               "read_cost": "0.61",
               "eval_cost": "0.10",
@@ -2918,7 +2918,7 @@
           "key_length": "8",
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`is_deleted` = 0)"
         }
       }
     }
@@ -2942,7 +2942,7 @@
           "key_length": "8",
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_owner_queue`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_owner_queue`.`is_deleted` = 0)"
         }
       }
     }
@@ -2989,7 +2989,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`scope_key` = 'global'))"
         }
       }
     }
@@ -3022,7 +3022,7 @@
             "running_count",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_owner_queue`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_owner_queue`.`is_deleted` = 0)"
         }
       }
     }
@@ -3291,7 +3291,7 @@
           "used_columns": [
             "lease_until"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`lease_until` > <cache>(now(6)))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`lease_until` > <cache>(now(6)))"
         }
       }
     }
@@ -3412,7 +3412,7 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`id` = 0)"
         }
       }
     }
@@ -3661,7 +3661,7 @@
             "doc_hash",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`is_deleted` = 0)"
         }
       }
     }
@@ -3825,7 +3825,7 @@
             "doc_hash",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`is_deleted` = 0)"
         }
       }
     }
@@ -3890,8 +3890,8 @@
               ],
               "key_length": "12",
               "ref": [
-                "xiaobai_claim_check_plans_de3d14ca62.i.id",
-                "xiaobai_claim_check_plans_de3d14ca62.i.current_version"
+                "xiaobai_claim_check_plans_95f239d5d2.i.id",
+                "xiaobai_claim_check_plans_95f239d5d2.i.current_version"
               ],
               "rows_examined_per_scan": 1,
               "rows_produced_per_join": 1,
@@ -3908,7 +3908,7 @@
                 "item_version",
                 "is_deleted"
               ],
-              "attached_condition": "(<if>(is_not_null_compl(v), (`xiaobai_claim_check_plans_de3d14ca62`.`v`.`is_deleted` = 0), true) and <if>(is_not_null_compl(v), <if>(found_match(v), false, true), true))"
+              "attached_condition": "(<if>(is_not_null_compl(v), (`xiaobai_claim_check_plans_95f239d5d2`.`v`.`is_deleted` = 0), true) and <if>(is_not_null_compl(v), <if>(found_match(v), false, true), true))"
             }
           }
         ]
@@ -3927,16 +3927,33 @@
   },
   {
     "id": "SQL-0212",
+    "key": "acd745712e006ed90c7a",
+    "status": "explained",
+    "dialect": "mysql",
+    "plan": {
+      "query_block": {
+        "select_id": 1,
+        "message": "No tables used"
+      }
+    }
+  },
+  {
+    "id": "SQL-0213",
+    "key": "fac0d643506c63514ede",
+    "status": "not_applicable_statement_kind"
+  },
+  {
+    "id": "SQL-0214",
     "key": "f34caea4e296cfe32614",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0213",
+    "id": "SQL-0215",
     "key": "0356fb43eeb7489d5f0d",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0214",
+    "id": "SQL-0216",
     "key": "cb114361a3a50b1863df",
     "status": "explained",
     "dialect": "mysql",
@@ -3959,12 +3976,12 @@
     }
   },
   {
-    "id": "SQL-0215",
+    "id": "SQL-0217",
     "key": "0f67919c65281b5b880e",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0216",
+    "id": "SQL-0218",
     "key": "e760b8cf002318b6415c",
     "status": "explained",
     "dialect": "mysql",
@@ -3988,43 +4005,43 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_admission`.`resource` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_admission`.`resource` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0217",
+    "id": "SQL-0219",
     "key": "4304113ce805c0a0bb49",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0218",
+    "id": "SQL-0220",
     "key": "b50f7d892af6eac619ef",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0219",
+    "id": "SQL-0221",
     "key": "af73c60cdb27f76d3e28",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0220",
+    "id": "SQL-0222",
     "key": "a362ec88dd5bfbe50f24",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0221",
+    "id": "SQL-0223",
     "key": "f3112f0c4f036495d0ab",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0222",
+    "id": "SQL-0224",
     "key": "b2055692cb482660bac4",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0223",
+    "id": "SQL-0225",
     "key": "21d48d16b0b5d8261558",
     "status": "explained",
     "dialect": "mysql",
@@ -4048,7 +4065,7 @@
           "rows_examined_per_scan": 3,
           "rows_produced_per_join": 3,
           "filtered": "100.00",
-          "index_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`kind` in ('agent_edit','edit_script')) and (`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`phase` not in ('done','queued')))",
+          "index_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`kind` in ('agent_edit','edit_script')) and (`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`phase` not in ('done','queued')))",
           "cost_info": {
             "read_cost": "1.81",
             "eval_cost": "0.30",
@@ -4069,12 +4086,12 @@
     }
   },
   {
-    "id": "SQL-0224",
+    "id": "SQL-0226",
     "key": "b09e95705966d8f977e8",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0225",
+    "id": "SQL-0227",
     "key": "dfee8b1bc7b305c66e9f",
     "status": "explained",
     "dialect": "mysql",
@@ -4100,7 +4117,7 @@
               "rows_examined_per_scan": 1,
               "rows_produced_per_join": 1,
               "filtered": "100.00",
-              "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`lease_until` <= <cache>(now(6)))",
+              "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`lease_until` <= <cache>(now(6)))",
               "cost_info": {
                 "read_cost": "0.61",
                 "eval_cost": "0.10",
@@ -4112,7 +4129,7 @@
                 "lease",
                 "lease_until"
               ],
-              "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`lease` is not null)"
+              "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`lease` is not null)"
             }
           },
           {
@@ -4131,7 +4148,7 @@
               ],
               "key_length": "128",
               "ref": [
-                "xiaobai_claim_check_plans_de3d14ca62.conversations.id"
+                "xiaobai_claim_check_plans_95f239d5d2.conversations.id"
               ],
               "rows_examined_per_scan": 1,
               "rows_produced_per_join": 1,
@@ -4147,7 +4164,7 @@
                 "conversation_id",
                 "status"
               ],
-              "attached_condition": "(<if>(is_not_null_compl(turns), (`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` in ('queued','running')), true) and <if>(is_not_null_compl(turns), <if>(found_match(turns), false, true), true))"
+              "attached_condition": "(<if>(is_not_null_compl(turns), (`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` in ('queued','running')), true) and <if>(is_not_null_compl(turns), <if>(found_match(turns), false, true), true))"
             }
           }
         ]
@@ -4155,7 +4172,7 @@
     }
   },
   {
-    "id": "SQL-0226",
+    "id": "SQL-0228",
     "key": "e7abbcf644354b48649c",
     "status": "explained",
     "dialect": "mysql",
@@ -4180,33 +4197,33 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`lease` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`lease_until` <= now(6)))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`lease` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`lease_until` <= now(6)))"
         }
       }
     }
   },
   {
-    "id": "SQL-0227",
+    "id": "SQL-0229",
     "key": "d13af5032af2f6f160b2",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0228",
+    "id": "SQL-0230",
     "key": "29440c87fab11f250c0f",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0229",
+    "id": "SQL-0231",
     "key": "c9d981dc5da927bcb751",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0230",
+    "id": "SQL-0232",
     "key": "8098925a5640b03110cf",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0231",
+    "id": "SQL-0233",
     "key": "10373a8df65e1d0b519b",
     "status": "explained",
     "dialect": "mysql",
@@ -4218,7 +4235,7 @@
     }
   },
   {
-    "id": "SQL-0232",
+    "id": "SQL-0234",
     "key": "34981d67feea015b11e0",
     "status": "explained",
     "dialect": "mysql",
@@ -4230,7 +4247,7 @@
     }
   },
   {
-    "id": "SQL-0233",
+    "id": "SQL-0235",
     "key": "2bbce26ee661cb859ac7",
     "status": "explained",
     "dialect": "mysql",
@@ -4242,12 +4259,12 @@
     }
   },
   {
-    "id": "SQL-0234",
+    "id": "SQL-0236",
     "key": "991890ab08cc11ff56bb",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0235",
+    "id": "SQL-0237",
     "key": "b40c0a44a6e8b794b79d",
     "status": "explained",
     "dialect": "mysql",
@@ -4285,13 +4302,13 @@
             "conversation_id",
             "status"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`status` in ('pending','approved')))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`conversation_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`status` in ('pending','approved')))"
         }
       }
     }
   },
   {
-    "id": "SQL-0236",
+    "id": "SQL-0238",
     "key": "6a3b46f490bd79698375",
     "status": "explained",
     "dialect": "mysql",
@@ -4315,38 +4332,38 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0237",
+    "id": "SQL-0239",
     "key": "3ef102e59f581ddf7321",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0238",
+    "id": "SQL-0240",
     "key": "dde1331b952389ffa01c",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0239",
+    "id": "SQL-0241",
     "key": "8073a847c1367746a081",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0240",
+    "id": "SQL-0242",
     "key": "fe2e8acf1251a8f68694",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0241",
+    "id": "SQL-0243",
     "key": "5490327d67f99c663243",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0242",
+    "id": "SQL-0244",
     "key": "f32121643b157ad90996",
     "status": "explained",
     "dialect": "mysql",
@@ -4358,7 +4375,7 @@
     }
   },
   {
-    "id": "SQL-0243",
+    "id": "SQL-0245",
     "key": "b37ff67f61120d0cde9b",
     "status": "explained",
     "dialect": "mysql",
@@ -4384,19 +4401,19 @@
             ],
             "rows_examined_per_scan": 1,
             "filtered": "100.00",
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`login_sessions`.`expires` <= now(6))"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`login_sessions`.`expires` <= now(6))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0244",
+    "id": "SQL-0246",
     "key": "e6007392d05b3fa07849",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0245",
+    "id": "SQL-0247",
     "key": "a1af05e396ea8959b394",
     "status": "explained",
     "dialect": "mysql",
@@ -4408,7 +4425,7 @@
     }
   },
   {
-    "id": "SQL-0246",
+    "id": "SQL-0248",
     "key": "ae6771e79e42d3968f4c",
     "status": "explained",
     "dialect": "mysql",
@@ -4420,7 +4437,7 @@
     }
   },
   {
-    "id": "SQL-0247",
+    "id": "SQL-0249",
     "key": "47262402b38ffc81e6fa",
     "status": "explained",
     "dialect": "mysql",
@@ -4432,7 +4449,7 @@
     }
   },
   {
-    "id": "SQL-0248",
+    "id": "SQL-0250",
     "key": "de6e7005d386616a8ba3",
     "status": "explained",
     "dialect": "mysql",
@@ -4444,7 +4461,7 @@
     }
   },
   {
-    "id": "SQL-0249",
+    "id": "SQL-0251",
     "key": "43b439a00e56bab1f1c3",
     "status": "explained",
     "dialect": "mysql",
@@ -4456,7 +4473,7 @@
     }
   },
   {
-    "id": "SQL-0250",
+    "id": "SQL-0252",
     "key": "08861b068ac01172edfb",
     "status": "explained",
     "dialect": "mysql",
@@ -4490,28 +4507,28 @@
           "used_columns": [
             "state"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`state` in ('submitting','accepted','unknown'))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`state` in ('submitting','accepted','unknown'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0251",
+    "id": "SQL-0253",
     "key": "98982a10402e4e83e4e1",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0252",
+    "id": "SQL-0254",
     "key": "8fdbdc488af0f3b3a765",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0253",
+    "id": "SQL-0255",
     "key": "287b11ceb1a496d79542",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0254",
+    "id": "SQL-0256",
     "key": "5ca7f7f2628e2de4ce78",
     "status": "explained",
     "dialect": "mysql",
@@ -4549,19 +4566,19 @@
               "owner_id",
               "active_count"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`queue_admission_usage`.`id` > 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`queue_admission_usage`.`id` > 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0255",
+    "id": "SQL-0257",
     "key": "2d86e859ba033bd4a12d",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0256",
+    "id": "SQL-0258",
     "key": "1f669848bb47300f1c4e",
     "status": "explained",
     "dialect": "mysql",
@@ -4573,7 +4590,7 @@
     }
   },
   {
-    "id": "SQL-0257",
+    "id": "SQL-0259",
     "key": "e25b7b5083d7ffa78c8d",
     "status": "explained",
     "dialect": "mysql",
@@ -4585,7 +4602,7 @@
     }
   },
   {
-    "id": "SQL-0258",
+    "id": "SQL-0260",
     "key": "049449ace00814ec00d4",
     "status": "explained",
     "dialect": "mysql",
@@ -4597,7 +4614,7 @@
     }
   },
   {
-    "id": "SQL-0259",
+    "id": "SQL-0261",
     "key": "0a6be69b2c237f59f7ba",
     "status": "explained",
     "dialect": "mysql",
@@ -4621,13 +4638,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0260",
+    "id": "SQL-0262",
     "key": "903cc58b11f036c943af",
     "status": "explained",
     "dialect": "mysql",
@@ -4651,18 +4668,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0261",
+    "id": "SQL-0263",
     "key": "f056789cb2f636d03eaf",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0262",
+    "id": "SQL-0264",
     "key": "d168a03f84c65585f8f4",
     "status": "explained",
     "dialect": "mysql",
@@ -4674,7 +4691,7 @@
     }
   },
   {
-    "id": "SQL-0263",
+    "id": "SQL-0265",
     "key": "dc331ad5ed45d1df4cee",
     "status": "explained",
     "dialect": "mysql",
@@ -4686,12 +4703,12 @@
     }
   },
   {
-    "id": "SQL-0264",
+    "id": "SQL-0266",
     "key": "d0cacc2dcea38641f629",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0265",
+    "id": "SQL-0267",
     "key": "bed677df3d5692ce652f",
     "status": "explained",
     "dialect": "mysql",
@@ -4703,7 +4720,7 @@
     }
   },
   {
-    "id": "SQL-0266",
+    "id": "SQL-0268",
     "key": "506137a304a643f80cb4",
     "status": "explained",
     "dialect": "mysql",
@@ -4715,7 +4732,7 @@
     }
   },
   {
-    "id": "SQL-0267",
+    "id": "SQL-0269",
     "key": "476e5d0ec2002e99a222",
     "status": "explained",
     "dialect": "mysql",
@@ -4727,17 +4744,17 @@
     }
   },
   {
-    "id": "SQL-0268",
+    "id": "SQL-0270",
     "key": "45d374bdff6734aa856b",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0269",
+    "id": "SQL-0271",
     "key": "0ebd997f79db860982eb",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0270",
+    "id": "SQL-0272",
     "key": "f06bb77b6e2dd8c54bb6",
     "status": "explained",
     "dialect": "mysql",
@@ -4749,17 +4766,17 @@
     }
   },
   {
-    "id": "SQL-0271",
+    "id": "SQL-0273",
     "key": "9b9b380960ed56e7e5b2",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0272",
+    "id": "SQL-0274",
     "key": "d7ebce81035aed66f3f7",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0273",
+    "id": "SQL-0275",
     "key": "7fbe13c7d8a7fa28d122",
     "status": "explained",
     "dialect": "mysql",
@@ -4783,18 +4800,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_owner_queue`.`owner_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_owner_queue`.`owner_id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0274",
+    "id": "SQL-0276",
     "key": "3dd86dc58643dcba4330",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0275",
+    "id": "SQL-0277",
     "key": "b06552b652b5db1a9c3e",
     "status": "explained",
     "dialect": "mysql",
@@ -4806,17 +4823,17 @@
     }
   },
   {
-    "id": "SQL-0276",
+    "id": "SQL-0278",
     "key": "6cc5a543c8d926c0255c",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0277",
+    "id": "SQL-0279",
     "key": "897bed471b6fbf845d53",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0278",
+    "id": "SQL-0280",
     "key": "fac32091a5cc40ccdbb0",
     "status": "explained",
     "dialect": "mysql",
@@ -4840,18 +4857,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_owner_queue`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_owner_queue`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0279",
+    "id": "SQL-0281",
     "key": "6e874105947547ecba11",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0280",
+    "id": "SQL-0282",
     "key": "b146716805e9ad186dd6",
     "status": "explained",
     "dialect": "mysql",
@@ -4863,7 +4880,7 @@
     }
   },
   {
-    "id": "SQL-0281",
+    "id": "SQL-0283",
     "key": "57798567896636ea6231",
     "status": "explained",
     "dialect": "mysql",
@@ -4889,18 +4906,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`state` = 'running') and (`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`id` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`state` = 'running') and (`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`id` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0282",
+    "id": "SQL-0284",
     "key": "b3608404817625dfe9ba",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0283",
+    "id": "SQL-0285",
     "key": "fd5916f9de1a4b327e03",
     "status": "explained",
     "dialect": "mysql",
@@ -4926,13 +4943,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0284",
+    "id": "SQL-0286",
     "key": "3fc14a3e076f7c23351b",
     "status": "explained",
     "dialect": "mysql",
@@ -4980,7 +4997,7 @@
     }
   },
   {
-    "id": "SQL-0285",
+    "id": "SQL-0287",
     "key": "3c44c28837509fe3cda2",
     "status": "explained",
     "dialect": "mysql",
@@ -5006,18 +5023,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`state` = 'ready') and (`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`id` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`state` = 'ready') and (`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`id` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0286",
+    "id": "SQL-0288",
     "key": "bedef6f533104c215a1d",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0287",
+    "id": "SQL-0289",
     "key": "f8d9a16de5fec2739999",
     "status": "explained",
     "dialect": "mysql",
@@ -5041,13 +5058,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0288",
+    "id": "SQL-0290",
     "key": "d88cdbfb6511c3ea00a5",
     "status": "explained",
     "dialect": "mysql",
@@ -5059,7 +5076,7 @@
     }
   },
   {
-    "id": "SQL-0289",
+    "id": "SQL-0291",
     "key": "20a201553cb778eaa406",
     "status": "explained",
     "dialect": "mysql",
@@ -5091,7 +5108,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -5106,14 +5123,14 @@
               "status",
               "created_at"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` = 'queued')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` = 'queued')"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0290",
+    "id": "SQL-0292",
     "key": "f9a93fe1054b08074732",
     "status": "explained",
     "dialect": "mysql",
@@ -5137,13 +5154,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0291",
+    "id": "SQL-0293",
     "key": "a6fb7aff8a5d7272f693",
     "status": "explained",
     "dialect": "mysql",
@@ -5167,18 +5184,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`director_conversation_queue`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`director_conversation_queue`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0292",
+    "id": "SQL-0294",
     "key": "ad9c9380158f68fc2aa3",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0293",
+    "id": "SQL-0295",
     "key": "49ecafae0a39a6b51dcf",
     "status": "explained",
     "dialect": "mysql",
@@ -5204,13 +5221,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`director_queue_usage`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`director_queue_usage`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0294",
+    "id": "SQL-0296",
     "key": "122a8fe568a2d3380aec",
     "status": "explained",
     "dialect": "mysql",
@@ -5222,7 +5239,7 @@
     }
   },
   {
-    "id": "SQL-0295",
+    "id": "SQL-0297",
     "key": "8401751182618ef56477",
     "status": "explained",
     "dialect": "mysql",
@@ -5264,14 +5281,14 @@
               "capabilities",
               "checked_at"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`edit_runtime_profiles`.`runner` = '0')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`edit_runtime_profiles`.`runner` = '0')"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0296",
+    "id": "SQL-0298",
     "key": "3c6291d7b1ecaff3a7d3",
     "status": "explained",
     "dialect": "mysql",
@@ -5311,13 +5328,13 @@
             "task_id",
             "state"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`state` = 'completed') and (`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`item_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`job_id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`state` = 'completed') and (`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`item_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`job_id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0297",
+    "id": "SQL-0299",
     "key": "065cadfe6afb541c94ba",
     "status": "explained",
     "dialect": "mysql",
@@ -5329,27 +5346,27 @@
     }
   },
   {
-    "id": "SQL-0298",
+    "id": "SQL-0300",
     "key": "0bce330073706b677553",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0299",
+    "id": "SQL-0301",
     "key": "a46ddc1e250d9516ec7c",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0300",
+    "id": "SQL-0302",
     "key": "b48c4919cbc564e84e01",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0301",
+    "id": "SQL-0303",
     "key": "8974cd12ee0d4b458b38",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0302",
+    "id": "SQL-0304",
     "key": "ccd485bf3b783a9942b5",
     "status": "explained",
     "dialect": "mysql",
@@ -5361,7 +5378,7 @@
     }
   },
   {
-    "id": "SQL-0303",
+    "id": "SQL-0305",
     "key": "63b0c491100d98e32e0e",
     "status": "explained",
     "dialect": "mysql",
@@ -5393,7 +5410,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`task_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`task_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -5409,14 +5426,14 @@
               "active",
               "is_deleted"
             ],
-            "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`active` = 1))"
+            "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`active` = 1))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0304",
+    "id": "SQL-0306",
     "key": "455c0d65a14994d24414",
     "status": "explained",
     "dialect": "mysql",
@@ -5446,7 +5463,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -5460,19 +5477,19 @@
               "item_version",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0305",
+    "id": "SQL-0307",
     "key": "dd9c08e6d93d206728e0",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0306",
+    "id": "SQL-0308",
     "key": "bf7ca1a82c528d45cc33",
     "status": "explained",
     "dialect": "mysql",
@@ -5514,13 +5531,13 @@
             "current_version",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`slug` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`slug` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0307",
+    "id": "SQL-0309",
     "key": "dfc6bfb3e36218a3f7a0",
     "status": "explained",
     "dialect": "mysql",
@@ -5550,7 +5567,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -5564,19 +5581,19 @@
               "item_version",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0308",
+    "id": "SQL-0310",
     "key": "cb339b311bf6ea9dd1ee",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0309",
+    "id": "SQL-0311",
     "key": "2f3e089e5db518c3c371",
     "status": "explained",
     "dialect": "mysql",
@@ -5599,18 +5616,18 @@
             "STATE",
             "INFO"
           ],
-          "attached_condition": "((`information_schema`.`PROCESSLIST`.`DB` = 'xiaobai_claim_check_plans_de3d14ca62') and (`information_schema`.`PROCESSLIST`.`ID` <> <cache>(connection_id())))"
+          "attached_condition": "((`information_schema`.`PROCESSLIST`.`DB` = 'xiaobai_claim_check_plans_95f239d5d2') and (`information_schema`.`PROCESSLIST`.`ID` <> <cache>(connection_id())))"
         }
       }
     }
   },
   {
-    "id": "SQL-0310",
+    "id": "SQL-0312",
     "key": "e67b978f3f256d3ca323",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0311",
+    "id": "SQL-0313",
     "key": "d90ee389d95306bb8f52",
     "status": "explained",
     "dialect": "mysql",
@@ -5618,7 +5635,7 @@
       "query_block": {
         "select_id": 1,
         "cost_info": {
-          "query_cost": "226.39"
+          "query_cost": "215.89"
         },
         "nested_loop": [
           {
@@ -5702,9 +5719,9 @@
               "rows_produced_per_join": 176,
               "filtered": "100.00",
               "cost_info": {
-                "read_cost": "22.38",
+                "read_cost": "11.88",
                 "eval_cost": "17.61",
-                "prefix_cost": "41.44",
+                "prefix_cost": "30.94",
                 "data_read_per_join": "5M"
               },
               "used_columns": [
@@ -5743,7 +5760,7 @@
               "cost_info": {
                 "read_cost": "44.04",
                 "eval_cost": "17.61",
-                "prefix_cost": "103.09",
+                "prefix_cost": "92.59",
                 "data_read_per_join": "39K"
               },
               "used_columns": [
@@ -5772,7 +5789,7 @@
               "cost_info": {
                 "read_cost": "44.04",
                 "eval_cost": "17.61",
-                "prefix_cost": "164.74",
+                "prefix_cost": "154.24",
                 "data_read_per_join": "1M"
               },
               "used_columns": [
@@ -5804,7 +5821,7 @@
               "cost_info": {
                 "read_cost": "44.04",
                 "eval_cost": "17.61",
-                "prefix_cost": "226.39",
+                "prefix_cost": "215.89",
                 "data_read_per_join": "81K"
               },
               "used_columns": [
@@ -5821,92 +5838,92 @@
     }
   },
   {
-    "id": "SQL-0312",
+    "id": "SQL-0314",
     "key": "692b6b6859ed34646205",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0313",
+    "id": "SQL-0315",
     "key": "fe222063795e1ed3112a",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0314",
+    "id": "SQL-0316",
     "key": "500ffc7ff865253d7836",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0315",
+    "id": "SQL-0317",
     "key": "61191914cedd658f29e1",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0316",
+    "id": "SQL-0318",
     "key": "43601e8cc9a2e798c352",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0317",
+    "id": "SQL-0319",
     "key": "7f4e9f7d7cc3f9829c21",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0318",
+    "id": "SQL-0320",
     "key": "0633a903a186511dbc50",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0319",
+    "id": "SQL-0321",
     "key": "2a0a0f9b0a5305860ade",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0320",
+    "id": "SQL-0322",
     "key": "87fa67312684148ad9d9",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0321",
+    "id": "SQL-0323",
     "key": "529aa9522eebe2346c7d",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0322",
+    "id": "SQL-0324",
     "key": "176822e2c6a1abcde99f",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0323",
+    "id": "SQL-0325",
     "key": "abea976b0d6c4a43d1f0",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0324",
+    "id": "SQL-0326",
     "key": "2dd9b5f96368d2ccb1e9",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0325",
+    "id": "SQL-0327",
     "key": "0eb6c017225861670f6f",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0326",
+    "id": "SQL-0328",
     "key": "379b1f160bf4c1a26799",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0327",
+    "id": "SQL-0329",
     "key": "35489d68291380591ca5",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0328",
+    "id": "SQL-0330",
     "key": "10ea9dcdc62787a5e052",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0329",
+    "id": "SQL-0331",
     "key": "496e4152006de88e1489",
     "status": "explained",
     "dialect": "sqlite",
@@ -5920,39 +5937,39 @@
     ]
   },
   {
-    "id": "SQL-0330",
+    "id": "SQL-0332",
     "key": "a9e150f8c15c91245bec",
     "status": "explained",
     "dialect": "sqlite",
     "plan": []
   },
   {
-    "id": "SQL-0331",
+    "id": "SQL-0333",
     "key": "aa674ec8c2de6fd56e43",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0332",
+    "id": "SQL-0334",
     "key": "cf0c45a114aed5b2f1b7",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0333",
+    "id": "SQL-0335",
     "key": "ea33ee760544d83e66f6",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0334",
+    "id": "SQL-0336",
     "key": "6b8ad169da083ecd9b05",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0335",
+    "id": "SQL-0337",
     "key": "38e75fc1a214a214c405",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0336",
+    "id": "SQL-0338",
     "key": "06a8e36a284876b30ab7",
     "status": "explained",
     "dialect": "mysql",
@@ -5964,7 +5981,7 @@
     }
   },
   {
-    "id": "SQL-0337",
+    "id": "SQL-0339",
     "key": "3ba4b190c35bfebddd78",
     "status": "explained",
     "dialect": "mysql",
@@ -6007,13 +6024,13 @@
             "item_version",
             "is_deleted"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`item_id` = 0) and ((`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`item_version` is null) or (`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`item_version` = 0)))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`item_id` = 0) and ((`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`item_version` is null) or (`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`item_version` = 0)))"
         }
       }
     }
   },
   {
-    "id": "SQL-0338",
+    "id": "SQL-0340",
     "key": "7db8109ec0228644294f",
     "status": "explained",
     "dialect": "sqlite",
@@ -6027,7 +6044,7 @@
     ]
   },
   {
-    "id": "SQL-0339",
+    "id": "SQL-0341",
     "key": "7fe09d09a169a8b8383b",
     "status": "explained",
     "dialect": "sqlite",
@@ -6041,12 +6058,12 @@
     ]
   },
   {
-    "id": "SQL-0340",
+    "id": "SQL-0342",
     "key": "a08090fdbf96d6f2c559",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0341",
+    "id": "SQL-0343",
     "key": "355a56c8cbadf1f7266f",
     "status": "explained",
     "dialect": "sqlite",
@@ -6060,7 +6077,7 @@
     ]
   },
   {
-    "id": "SQL-0342",
+    "id": "SQL-0344",
     "key": "c1f5707cdbea2a783f1c",
     "status": "explained",
     "dialect": "sqlite",
@@ -6074,7 +6091,7 @@
     ]
   },
   {
-    "id": "SQL-0343",
+    "id": "SQL-0345",
     "key": "90d2063fae833655e6fc",
     "status": "explained",
     "dialect": "sqlite",
@@ -6088,7 +6105,7 @@
     ]
   },
   {
-    "id": "SQL-0344",
+    "id": "SQL-0346",
     "key": "7ebab10fb14105268a35",
     "status": "explained",
     "dialect": "sqlite",
@@ -6102,7 +6119,7 @@
     ]
   },
   {
-    "id": "SQL-0345",
+    "id": "SQL-0347",
     "key": "7d54607afe57d1396517",
     "status": "explained",
     "dialect": "sqlite",
@@ -6116,7 +6133,7 @@
     ]
   },
   {
-    "id": "SQL-0346",
+    "id": "SQL-0348",
     "key": "b58dbc2ead2df07e62c1",
     "status": "explained",
     "dialect": "sqlite",
@@ -6130,12 +6147,12 @@
     ]
   },
   {
-    "id": "SQL-0347",
+    "id": "SQL-0349",
     "key": "463753b3477027d28e32",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0348",
+    "id": "SQL-0350",
     "key": "f0a9ca98599be9606661",
     "status": "explained",
     "dialect": "mysql",
@@ -6159,13 +6176,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_indexer_process_status`.`node` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_indexer_process_status`.`node` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0349",
+    "id": "SQL-0351",
     "key": "180d8f1ce6ca7322baa2",
     "status": "explained",
     "dialect": "mysql",
@@ -6189,23 +6206,23 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0350",
+    "id": "SQL-0352",
     "key": "56adede2adc50fb6aab3",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0351",
+    "id": "SQL-0353",
     "key": "c9a2926cdc86116d2e37",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0352",
+    "id": "SQL-0354",
     "key": "6060027de75859befe8c",
     "status": "explained",
     "dialect": "mysql",
@@ -6266,13 +6283,13 @@
             "ctime",
             "mtime"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0353",
+    "id": "SQL-0355",
     "key": "82ae35d0e4aa524abb9e",
     "status": "explained",
     "dialect": "mysql",
@@ -6296,18 +6313,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0354",
+    "id": "SQL-0356",
     "key": "b6dd72ff3695244adae4",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0355",
+    "id": "SQL-0357",
     "key": "193a378533de6cc293db",
     "status": "explained",
     "dialect": "mysql",
@@ -6368,23 +6385,23 @@
             "ctime",
             "mtime"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0356",
+    "id": "SQL-0358",
     "key": "73b577b57811a689276c",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0357",
+    "id": "SQL-0359",
     "key": "f417043b03a2f818f2fa",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0358",
+    "id": "SQL-0360",
     "key": "7582f252b6ca8c144462",
     "status": "explained",
     "dialect": "mysql",
@@ -6431,7 +6448,7 @@
     }
   },
   {
-    "id": "SQL-0359",
+    "id": "SQL-0361",
     "key": "75f4ec42136dd407f796",
     "status": "explained",
     "dialect": "mysql",
@@ -6443,22 +6460,22 @@
     }
   },
   {
-    "id": "SQL-0360",
+    "id": "SQL-0362",
     "key": "6c833506d68ca0b6ae23",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0361",
+    "id": "SQL-0363",
     "key": "316a9f8bdca950bb72ca",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0362",
+    "id": "SQL-0364",
     "key": "077091bdce4b2a67003a",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0363",
+    "id": "SQL-0365",
     "key": "800d20b9f64baf721318",
     "status": "explained",
     "dialect": "mysql",
@@ -6505,7 +6522,7 @@
     }
   },
   {
-    "id": "SQL-0364",
+    "id": "SQL-0366",
     "key": "5d17979035a30ab689c2",
     "status": "explained",
     "dialect": "mysql",
@@ -6517,7 +6534,7 @@
     }
   },
   {
-    "id": "SQL-0365",
+    "id": "SQL-0367",
     "key": "ea144239d83afb31bf6a",
     "status": "explained",
     "dialect": "mysql",
@@ -6557,24 +6574,24 @@
               "doc_hash",
               "is_deleted"
             ],
-            "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`id` > 0))"
+            "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`id` > 0))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0366",
+    "id": "SQL-0368",
     "key": "1453e409c920931809d9",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0367",
+    "id": "SQL-0369",
     "key": "e49124b275fecabb9b59",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0368",
+    "id": "SQL-0370",
     "key": "1fefc2e3cc86d94a163a",
     "status": "explained",
     "dialect": "mysql",
@@ -6598,13 +6615,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0369",
+    "id": "SQL-0371",
     "key": "eaca8bdac87e3438be9b",
     "status": "explained",
     "dialect": "mysql",
@@ -6629,13 +6646,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_builds`.`state` = 'ready') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_builds`.`collection_name` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_builds`.`state` = 'ready') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_builds`.`collection_name` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0370",
+    "id": "SQL-0372",
     "key": "422a371d265432969893",
     "status": "explained",
     "dialect": "mysql",
@@ -6659,18 +6676,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_builds`.`collection_name` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_builds`.`collection_name` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0371",
+    "id": "SQL-0373",
     "key": "b17adbc5c71a4cad8559",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0372",
+    "id": "SQL-0374",
     "key": "c08343115eb8fb146800",
     "status": "explained",
     "dialect": "mysql",
@@ -6694,13 +6711,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0373",
+    "id": "SQL-0375",
     "key": "1181aa0c12de55944292",
     "status": "explained",
     "dialect": "mysql",
@@ -6729,14 +6746,14 @@
             "rows_examined_per_scan": 1,
             "filtered": "100.00",
             "using_temporary_table": "for update",
-            "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_indexer_process_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_indexer_process_status`.`heartbeat_at` < (now(6) - interval 1 second)))"
+            "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_indexer_process_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_indexer_process_status`.`heartbeat_at` < (now(6) - interval 1 second)))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0374",
+    "id": "SQL-0376",
     "key": "f6debececd8e646ca369",
     "status": "explained",
     "dialect": "mysql",
@@ -6780,14 +6797,14 @@
               "retired_at",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_builds`.`retired_at` < <cache>((now(6) - interval 1 second)))"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_builds`.`retired_at` < <cache>((now(6) - interval 1 second)))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0375",
+    "id": "SQL-0377",
     "key": "12449f74afdcf9a78308",
     "status": "explained",
     "dialect": "mysql",
@@ -6812,18 +6829,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_builds`.`state` = 'retired') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_builds`.`collection_name` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_builds`.`state` = 'retired') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_builds`.`collection_name` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0376",
+    "id": "SQL-0378",
     "key": "82daa99ed350de21305e",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0377",
+    "id": "SQL-0379",
     "key": "3b3a7b916317ec18c47f",
     "status": "explained",
     "dialect": "mysql",
@@ -6853,7 +6870,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`id` > 0)",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`id` > 0)",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -6874,7 +6891,7 @@
     }
   },
   {
-    "id": "SQL-0378",
+    "id": "SQL-0380",
     "key": "70e0532722813e76c188",
     "status": "explained",
     "dialect": "mysql",
@@ -6886,7 +6903,7 @@
     }
   },
   {
-    "id": "SQL-0379",
+    "id": "SQL-0381",
     "key": "cbbd67c5894cce7c9ef6",
     "status": "explained",
     "dialect": "mysql",
@@ -6933,13 +6950,13 @@
             "active",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`item_id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`item_id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0380",
+    "id": "SQL-0382",
     "key": "3c8db5a03a2fa749a5cb",
     "status": "explained",
     "dialect": "mysql",
@@ -6982,13 +6999,13 @@
             "item_version",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`item_id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`item_id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0381",
+    "id": "SQL-0383",
     "key": "77b460a72aa6fc2f7540",
     "status": "explained",
     "dialect": "mysql",
@@ -7012,13 +7029,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0382",
+    "id": "SQL-0384",
     "key": "1c5c54f45835c8e9419a",
     "status": "explained",
     "dialect": "mysql",
@@ -7042,13 +7059,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0383",
+    "id": "SQL-0385",
     "key": "6f3054f7edab5394b48b",
     "status": "explained",
     "dialect": "mysql",
@@ -7072,128 +7089,128 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_index_state`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`lease_token` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_index_state`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0384",
+    "id": "SQL-0386",
     "key": "1e59b37a07c2937c424f",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0385",
+    "id": "SQL-0387",
     "key": "d0168ebcc4bd4faf61f1",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0386",
+    "id": "SQL-0388",
     "key": "90978215093fdfaee1f9",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0387",
+    "id": "SQL-0389",
     "key": "6586bda4441756c67e91",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0388",
+    "id": "SQL-0390",
     "key": "99740b15b3a56e44aec4",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0389",
+    "id": "SQL-0391",
     "key": "e711ae58322d262d95b1",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0390",
+    "id": "SQL-0392",
     "key": "ae0aac94a063fe12f71b",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0391",
+    "id": "SQL-0393",
     "key": "79598f7efb1d69549c2d",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0392",
+    "id": "SQL-0394",
     "key": "19d8a80148e937623df7",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0393",
+    "id": "SQL-0395",
     "key": "e4e23c3e43e8760cf854",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0394",
+    "id": "SQL-0396",
     "key": "10e814cec9f40f88d46c",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0395",
+    "id": "SQL-0397",
     "key": "c8405cdf5e2eff379b40",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0396",
+    "id": "SQL-0398",
     "key": "84af0c04a0c2e854c0fa",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0397",
+    "id": "SQL-0399",
     "key": "144f368680faca0d96ee",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0398",
+    "id": "SQL-0400",
     "key": "970363d804f1cbfd55eb",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0399",
+    "id": "SQL-0401",
     "key": "505858b3d0f18f525029",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0400",
+    "id": "SQL-0402",
     "key": "9186ae0f182665e516bc",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0401",
+    "id": "SQL-0403",
     "key": "72a8d13bbb76a2187e4c",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0402",
+    "id": "SQL-0404",
     "key": "4abe32b7ccc637a902be",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0403",
+    "id": "SQL-0405",
     "key": "09f26f2723b78e089d54",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0404",
+    "id": "SQL-0406",
     "key": "5aa5989b57e94d034655",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0405",
+    "id": "SQL-0407",
     "key": "490d3afee47b3adc1922",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0406",
+    "id": "SQL-0408",
     "key": "4e570bef4ddad817525d",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0407",
+    "id": "SQL-0409",
     "key": "c1da9a34e689060a7681",
     "status": "explained",
     "dialect": "mysql",
@@ -7205,7 +7222,7 @@
     }
   },
   {
-    "id": "SQL-0408",
+    "id": "SQL-0410",
     "key": "01a0588a44e641d8eed0",
     "status": "explained",
     "dialect": "mysql",
@@ -7217,7 +7234,7 @@
     }
   },
   {
-    "id": "SQL-0409",
+    "id": "SQL-0411",
     "key": "79ec9c84c07314c2f4e9",
     "status": "explained",
     "dialect": "mysql",
@@ -7246,7 +7263,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`is_deleted` = 0)",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`is_deleted` = 0)",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -7267,12 +7284,12 @@
     }
   },
   {
-    "id": "SQL-0410",
+    "id": "SQL-0412",
     "key": "f37605431fce5637c176",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0411",
+    "id": "SQL-0413",
     "key": "3eb0ae4edd412499c0c8",
     "status": "explained",
     "dialect": "mysql",
@@ -7317,7 +7334,7 @@
     }
   },
   {
-    "id": "SQL-0412",
+    "id": "SQL-0414",
     "key": "495b291e6b9d88a71bfb",
     "status": "explained",
     "dialect": "mysql",
@@ -7365,7 +7382,7 @@
     }
   },
   {
-    "id": "SQL-0413",
+    "id": "SQL-0415",
     "key": "00b26dc8ea7fd3e456f8",
     "status": "explained",
     "dialect": "mysql",
@@ -7410,12 +7427,12 @@
     }
   },
   {
-    "id": "SQL-0414",
+    "id": "SQL-0416",
     "key": "49131dd845ee5808f171",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0415",
+    "id": "SQL-0417",
     "key": "4b06ff8911d0c8fa5eb1",
     "status": "explained",
     "dialect": "mysql",
@@ -7455,13 +7472,13 @@
             "slug",
             "entity_id"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`slug` = '0') or (`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`entity_id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`slug` = '0') or (`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`entity_id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0416",
+    "id": "SQL-0418",
     "key": "f12c3064ac7a2284b0ca",
     "status": "explained",
     "dialect": "mysql",
@@ -7485,13 +7502,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_process_cache_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_process_cache_status`.`node` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_process_cache_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_process_cache_status`.`node` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0417",
+    "id": "SQL-0419",
     "key": "1a9f9a1dc6f502571b7b",
     "status": "explained",
     "dialect": "mysql",
@@ -7515,18 +7532,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_sync_status`.`node` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_sync_status`.`node` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0418",
+    "id": "SQL-0420",
     "key": "b699ea2a5aae63a02b52",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0419",
+    "id": "SQL-0421",
     "key": "1c4c0fec7f754bfab5af",
     "status": "explained",
     "dialect": "mysql",
@@ -7550,13 +7567,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_process_cache_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_process_cache_status`.`node` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_process_cache_status`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_process_cache_status`.`node` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0420",
+    "id": "SQL-0422",
     "key": "205359c7767bea0ab474",
     "status": "explained",
     "dialect": "mysql",
@@ -7580,13 +7597,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_sync_status`.`node` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_sync_status`.`node` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0421",
+    "id": "SQL-0423",
     "key": "2e126831fe4eb19f1af0",
     "status": "explained",
     "dialect": "mysql",
@@ -7638,7 +7655,7 @@
     }
   },
   {
-    "id": "SQL-0422",
+    "id": "SQL-0424",
     "key": "e037dfcdfcc8124fac6d",
     "status": "explained",
     "dialect": "mysql",
@@ -7683,17 +7700,17 @@
     }
   },
   {
-    "id": "SQL-0423",
+    "id": "SQL-0425",
     "key": "b160400b3ec990225d63",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0424",
+    "id": "SQL-0426",
     "key": "b4413e1f7658415cb9b2",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0425",
+    "id": "SQL-0427",
     "key": "5ef80c906c51a6a8e850",
     "status": "explained",
     "dialect": "mysql",
@@ -7722,7 +7739,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`item_id` = 0)",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`item_id` = 0)",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -7740,12 +7757,12 @@
     }
   },
   {
-    "id": "SQL-0426",
+    "id": "SQL-0428",
     "key": "da06ef8b04a76a681d7c",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0427",
+    "id": "SQL-0429",
     "key": "e70c3a0c1c1a10df445d",
     "status": "explained",
     "dialect": "mysql",
@@ -7772,18 +7789,18 @@
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
           "using_temporary_table": "for update",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`item_id` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`item_id` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0428",
+    "id": "SQL-0430",
     "key": "82f80ca114a8f152bb71",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0429",
+    "id": "SQL-0431",
     "key": "08643fd458cbadd26d2e",
     "status": "explained",
     "dialect": "mysql",
@@ -7812,7 +7829,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_search_documents`.`item_id` = 0)",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_search_documents`.`item_id` = 0)",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -7829,7 +7846,7 @@
     }
   },
   {
-    "id": "SQL-0430",
+    "id": "SQL-0432",
     "key": "df6a79a739d4f45ff80f",
     "status": "explained",
     "dialect": "mysql",
@@ -7853,13 +7870,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_release_state`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_release_state`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0431",
+    "id": "SQL-0433",
     "key": "fbde93846fc0e433e713",
     "status": "explained",
     "dialect": "mysql",
@@ -7883,13 +7900,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0432",
+    "id": "SQL-0434",
     "key": "abcd6d0d8089df035ee1",
     "status": "explained",
     "dialect": "mysql",
@@ -7913,13 +7930,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_release_state`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_release_state`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0433",
+    "id": "SQL-0435",
     "key": "8c392ea66ca2683ea699",
     "status": "explained",
     "dialect": "mysql",
@@ -7945,13 +7962,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_release_state`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_release_state`.`scope_key` = 'global'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_release_state`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_release_state`.`scope_key` = 'global'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0434",
+    "id": "SQL-0436",
     "key": "13ec57808a78abfc223e",
     "status": "explained",
     "dialect": "mysql",
@@ -7963,12 +7980,12 @@
     }
   },
   {
-    "id": "SQL-0435",
+    "id": "SQL-0437",
     "key": "4f63be5a51abe33e11fa",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0436",
+    "id": "SQL-0438",
     "key": "30954b08e98c5b7feae8",
     "status": "explained",
     "dialect": "mysql",
@@ -7993,33 +8010,33 @@
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
           "using_temporary_table": "for update",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`item_id` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`item_id` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0437",
+    "id": "SQL-0439",
     "key": "4d2966c173046a6426b2",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0438",
+    "id": "SQL-0440",
     "key": "50222e65434140214246",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0439",
+    "id": "SQL-0441",
     "key": "e692d47d48fd43c97eb1",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0440",
+    "id": "SQL-0442",
     "key": "3793b16972a3ce97cccb",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0441",
+    "id": "SQL-0443",
     "key": "1ac43c9759a791a8dae5",
     "status": "explained",
     "dialect": "mysql",
@@ -8031,7 +8048,7 @@
     }
   },
   {
-    "id": "SQL-0442",
+    "id": "SQL-0444",
     "key": "6ba77b655981fe01b029",
     "status": "explained",
     "dialect": "mysql",
@@ -8072,13 +8089,13 @@
             "owner_id",
             "created_by_name"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`slug` = '0') or (`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`entity_id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`slug` = '0') or (`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`entity_id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0443",
+    "id": "SQL-0445",
     "key": "a863e90a31f064dc61de",
     "status": "explained",
     "dialect": "mysql",
@@ -8090,7 +8107,7 @@
     }
   },
   {
-    "id": "SQL-0444",
+    "id": "SQL-0446",
     "key": "57fd09e0c2de80a3575d",
     "status": "explained",
     "dialect": "mysql",
@@ -8102,7 +8119,7 @@
     }
   },
   {
-    "id": "SQL-0445",
+    "id": "SQL-0447",
     "key": "121f300b5e7a71e8dd5d",
     "status": "explained",
     "dialect": "mysql",
@@ -8114,17 +8131,17 @@
     }
   },
   {
-    "id": "SQL-0446",
+    "id": "SQL-0448",
     "key": "783f49f56266a76f4c18",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0447",
+    "id": "SQL-0449",
     "key": "70cbadf1ce97fad2ccab",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0448",
+    "id": "SQL-0450",
     "key": "3ea0813b02b190ea7284",
     "status": "explained",
     "dialect": "mysql",
@@ -8148,18 +8165,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0449",
+    "id": "SQL-0451",
     "key": "ff7a9b0a7dc3764abb36",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0450",
+    "id": "SQL-0452",
     "key": "1a705a0bcfca64b4b88f",
     "status": "explained",
     "dialect": "mysql",
@@ -8171,7 +8188,7 @@
     }
   },
   {
-    "id": "SQL-0451",
+    "id": "SQL-0453",
     "key": "b223e1604a2bc2b01f95",
     "status": "explained",
     "dialect": "mysql",
@@ -8197,7 +8214,7 @@
           "rows_examined_per_scan": 2,
           "rows_produced_per_join": 2,
           "filtered": "100.00",
-          "index_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`field_id` in ('member_pack_id','referenced_character_id')))",
+          "index_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`field_id` in ('member_pack_id','referenced_character_id')))",
           "cost_info": {
             "read_cost": "1.21",
             "eval_cost": "0.20",
@@ -8210,13 +8227,13 @@
             "value_text",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`value_text` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`value_text` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0452",
+    "id": "SQL-0454",
     "key": "5807ff99555cbd78b370",
     "status": "explained",
     "dialect": "mysql",
@@ -8228,7 +8245,7 @@
     }
   },
   {
-    "id": "SQL-0453",
+    "id": "SQL-0455",
     "key": "10c5b5d87a0e82079e60",
     "status": "explained",
     "dialect": "mysql",
@@ -8252,13 +8269,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`id` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`id` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0454",
+    "id": "SQL-0456",
     "key": "b9fb92a62717933f78ea",
     "status": "explained",
     "dialect": "mysql",
@@ -8283,13 +8300,13 @@
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
           "using_temporary_table": "for update",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_field_values`.`item_id` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_field_values`.`item_id` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0455",
+    "id": "SQL-0457",
     "key": "7b6b42a2561ff9555984",
     "status": "explained",
     "dialect": "mysql",
@@ -8301,12 +8318,12 @@
     }
   },
   {
-    "id": "SQL-0456",
+    "id": "SQL-0458",
     "key": "c04526cceb021785f168",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0457",
+    "id": "SQL-0459",
     "key": "30b075144efeb2b3366e",
     "status": "explained",
     "dialect": "mysql",
@@ -8351,7 +8368,7 @@
     }
   },
   {
-    "id": "SQL-0458",
+    "id": "SQL-0460",
     "key": "6b0fd2354935e329e76e",
     "status": "explained",
     "dialect": "mysql",
@@ -8393,7 +8410,7 @@
             "used_columns": [
               "id"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`i`.`id` > 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`i`.`id` > 0)"
           },
           "select_list_subqueries": [
             {
@@ -8422,12 +8439,12 @@
                     ],
                     "key_length": "8",
                     "ref": [
-                      "xiaobai_claim_check_plans_de3d14ca62.i.id"
+                      "xiaobai_claim_check_plans_95f239d5d2.i.id"
                     ],
                     "rows_examined_per_scan": 1,
                     "rows_produced_per_join": 1,
                     "filtered": "100.00",
-                    "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`c`.`is_deleted` = 0)",
+                    "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`c`.`is_deleted` = 0)",
                     "cost_info": {
                       "read_cost": "0.25",
                       "eval_cost": "0.10",
@@ -8441,7 +8458,7 @@
                       "item_id",
                       "is_deleted"
                     ],
-                    "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`c`.`revision` <= 0)"
+                    "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`c`.`revision` <= 0)"
                   }
                 }
               }
@@ -8452,17 +8469,17 @@
     }
   },
   {
-    "id": "SQL-0459",
+    "id": "SQL-0461",
     "key": "4bab1fcfc680a0a7a48d",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0460",
+    "id": "SQL-0462",
     "key": "a93435cb0f47c82edcb1",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0461",
+    "id": "SQL-0463",
     "key": "eaf0d89c8977712fcc1e",
     "status": "explained",
     "dialect": "mysql",
@@ -8488,13 +8505,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`item_id` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`item_version` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`item_id` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`item_version` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0462",
+    "id": "SQL-0464",
     "key": "fabebfbdcf91075b58e1",
     "status": "explained",
     "dialect": "mysql",
@@ -8523,7 +8540,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`task_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`task_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -8537,18 +8554,18 @@
             "item_version",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0463",
+    "id": "SQL-0465",
     "key": "e3cce6f8ee1ee9efce3f",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0464",
+    "id": "SQL-0466",
     "key": "7432f5552b776e551134",
     "status": "explained",
     "dialect": "mysql",
@@ -8580,7 +8597,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`task_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`task_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -8597,14 +8614,14 @@
               "active",
               "is_deleted"
             ],
-            "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`active` = 1))"
+            "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`active` = 1))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0465",
+    "id": "SQL-0467",
     "key": "19662c6747e4f7658c0c",
     "status": "explained",
     "dialect": "mysql",
@@ -8634,7 +8651,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -8648,14 +8665,14 @@
               "item_version",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0466",
+    "id": "SQL-0468",
     "key": "6f7936c0fb611e3528dd",
     "status": "explained",
     "dialect": "mysql",
@@ -8685,7 +8702,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`task_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`task_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -8700,13 +8717,13 @@
             "active",
             "is_deleted"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`active` = 1))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`active` = 1))"
         }
       }
     }
   },
   {
-    "id": "SQL-0467",
+    "id": "SQL-0469",
     "key": "1b92d5e00aa16695258b",
     "status": "explained",
     "dialect": "mysql",
@@ -8733,13 +8750,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`active` = 1) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`task_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`ref_type` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`active` = 1) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`task_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`ref_type` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0468",
+    "id": "SQL-0470",
     "key": "6d539e5ef9f48d217491",
     "status": "explained",
     "dialect": "mysql",
@@ -8765,13 +8782,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`item_id` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_version_usage`.`item_version` = 0))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`item_id` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_version_usage`.`item_version` = 0))"
         }
       }
     }
   },
   {
-    "id": "SQL-0469",
+    "id": "SQL-0471",
     "key": "9cabe8c3b07f67235c1a",
     "status": "explained",
     "dialect": "mysql",
@@ -8804,7 +8821,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`item_id` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0'))",
+            "index_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`item_id` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0'))",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -8818,14 +8835,14 @@
               "item_version",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0470",
+    "id": "SQL-0472",
     "key": "57edec71853b8bf8bc70",
     "status": "explained",
     "dialect": "mysql",
@@ -8868,18 +8885,18 @@
             "item_version",
             "is_deleted"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`item_id` = 0) and ((`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`item_version` is null) or (`xiaobai_claim_check_plans_de3d14ca62`.`material_revocations`.`item_version` = 0)))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`item_id` = 0) and ((`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`item_version` is null) or (`xiaobai_claim_check_plans_95f239d5d2`.`material_revocations`.`item_version` = 0)))"
         }
       }
     }
   },
   {
-    "id": "SQL-0471",
+    "id": "SQL-0473",
     "key": "53fe40d59c8d2ca7ab17",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0472",
+    "id": "SQL-0474",
     "key": "634edd7f8ee396afed21",
     "status": "explained",
     "dialect": "mysql",
@@ -8891,7 +8908,7 @@
     }
   },
   {
-    "id": "SQL-0473",
+    "id": "SQL-0475",
     "key": "574ed015e37d36899a79",
     "status": "explained",
     "dialect": "mysql",
@@ -8936,13 +8953,13 @@
             "current_version",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`entity_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`entity_id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0474",
+    "id": "SQL-0476",
     "key": "3202d9a365805ca031ab",
     "status": "explained",
     "dialect": "mysql",
@@ -8990,14 +9007,14 @@
               "current_version",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_items`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_items`.`is_deleted` = 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0475",
+    "id": "SQL-0477",
     "key": "31ab1723569f02f4c5bf",
     "status": "explained",
     "dialect": "mysql",
@@ -9027,7 +9044,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -9041,19 +9058,19 @@
               "item_version",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0476",
+    "id": "SQL-0478",
     "key": "c4b341f14f6eb7c5a43e",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0477",
+    "id": "SQL-0479",
     "key": "a70f19c0f579cd1d9c04",
     "status": "explained",
     "dialect": "mysql",
@@ -9081,7 +9098,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0)",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0)",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -9095,13 +9112,13 @@
             "active",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`conversation_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`conversation_id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0478",
+    "id": "SQL-0480",
     "key": "ab0465637f94f1639de6",
     "status": "explained",
     "dialect": "mysql",
@@ -9127,13 +9144,13 @@
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
           "using_temporary_table": "for update",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`active` = 1) and (`xiaobai_claim_check_plans_de3d14ca62`.`material_task_refs`.`conversation_id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`active` = 1) and (`xiaobai_claim_check_plans_95f239d5d2`.`material_task_refs`.`conversation_id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0479",
+    "id": "SQL-0481",
     "key": "17645042dff85f5f51af",
     "status": "explained",
     "dialect": "mysql",
@@ -9161,7 +9178,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -9174,13 +9191,13 @@
             "item_version",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0480",
+    "id": "SQL-0482",
     "key": "1b7c32309e5d03ff06f7",
     "status": "explained",
     "dialect": "mysql",
@@ -9205,23 +9222,23 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_de3d14ca62`.`conversation_material_refs`.`conversation_id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`is_deleted` = 0) and (`xiaobai_claim_check_plans_95f239d5d2`.`conversation_material_refs`.`conversation_id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0481",
+    "id": "SQL-0483",
     "key": "731be1246eb97eedd73a",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0482",
+    "id": "SQL-0484",
     "key": "86d9319f8cdf55abb9c5",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0483",
+    "id": "SQL-0485",
     "key": "d18feae3406e02735f5f",
     "status": "explained",
     "dialect": "mysql",
@@ -9233,12 +9250,12 @@
     }
   },
   {
-    "id": "SQL-0484",
+    "id": "SQL-0486",
     "key": "2f33ac67d292e3846895",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0485",
+    "id": "SQL-0487",
     "key": "5e82c81c0be96fd4621f",
     "status": "explained",
     "dialect": "mysql",
@@ -9250,7 +9267,7 @@
     }
   },
   {
-    "id": "SQL-0486",
+    "id": "SQL-0488",
     "key": "b8e42008ef43009a41d1",
     "status": "explained",
     "dialect": "mysql",
@@ -9274,13 +9291,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0487",
+    "id": "SQL-0489",
     "key": "445abf76f5ac838192cf",
     "status": "explained",
     "dialect": "mysql",
@@ -9304,18 +9321,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0488",
+    "id": "SQL-0490",
     "key": "0912dce974520a320c3c",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0489",
+    "id": "SQL-0491",
     "key": "24369fe91decc01d5c3c",
     "status": "explained",
     "dialect": "mysql",
@@ -9327,12 +9344,12 @@
     }
   },
   {
-    "id": "SQL-0490",
+    "id": "SQL-0492",
     "key": "12e5486d181c26787276",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0491",
+    "id": "SQL-0493",
     "key": "ee521b168353f8f8a320",
     "status": "explained",
     "dialect": "mysql",
@@ -9361,7 +9378,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`conversation_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`conversation_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -9373,13 +9390,13 @@
             "conversation_id",
             "status"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`status` in ('queued','running'))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`status` in ('queued','running'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0492",
+    "id": "SQL-0494",
     "key": "4cb0423ac9156c6c5b56",
     "status": "explained",
     "dialect": "mysql",
@@ -9391,12 +9408,12 @@
     }
   },
   {
-    "id": "SQL-0493",
+    "id": "SQL-0495",
     "key": "c089eb0808ebeb4dc3b6",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0494",
+    "id": "SQL-0496",
     "key": "aa4d715e3b50267e5a55",
     "status": "explained",
     "dialect": "mysql",
@@ -9408,7 +9425,7 @@
     }
   },
   {
-    "id": "SQL-0495",
+    "id": "SQL-0497",
     "key": "af23c65a0b79e3bf11f5",
     "status": "explained",
     "dialect": "mysql",
@@ -9420,12 +9437,12 @@
     }
   },
   {
-    "id": "SQL-0496",
+    "id": "SQL-0498",
     "key": "5c69fc7758ac053b22e3",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0497",
+    "id": "SQL-0499",
     "key": "9a9d7ae97109458de0c4",
     "status": "explained",
     "dialect": "mysql",
@@ -9449,28 +9466,28 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`approvals`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`approvals`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0498",
+    "id": "SQL-0500",
     "key": "4fd9a0f928c062951d5b",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0499",
+    "id": "SQL-0501",
     "key": "3e43318d44cf8422fabf",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0500",
+    "id": "SQL-0502",
     "key": "b8a51eab751d3ba3fe7f",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0501",
+    "id": "SQL-0503",
     "key": "012f41df2f4bb629d3d7",
     "status": "explained",
     "dialect": "mysql",
@@ -9482,7 +9499,7 @@
     }
   },
   {
-    "id": "SQL-0502",
+    "id": "SQL-0504",
     "key": "46e68bfcf69123b8b508",
     "status": "explained",
     "dialect": "mysql",
@@ -9506,13 +9523,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0503",
+    "id": "SQL-0505",
     "key": "5d7443352b08bfb86e02",
     "status": "explained",
     "dialect": "mysql",
@@ -9524,12 +9541,12 @@
     }
   },
   {
-    "id": "SQL-0504",
+    "id": "SQL-0506",
     "key": "3fb814b8f1322fe35a36",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0505",
+    "id": "SQL-0507",
     "key": "503a771bd1086095c78a",
     "status": "explained",
     "dialect": "mysql",
@@ -9571,12 +9588,12 @@
     }
   },
   {
-    "id": "SQL-0506",
+    "id": "SQL-0508",
     "key": "3922dd6d8eb92313c20b",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0507",
+    "id": "SQL-0509",
     "key": "8fd4b67a49e4920cf109",
     "status": "explained",
     "dialect": "mysql",
@@ -9614,18 +9631,18 @@
             "state",
             "is_deleted"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_allocation_attempts`.`is_deleted` = 0)"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_allocation_attempts`.`is_deleted` = 0)"
         }
       }
     }
   },
   {
-    "id": "SQL-0508",
+    "id": "SQL-0510",
     "key": "bac7d05b2b86de1ec48c",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0509",
+    "id": "SQL-0511",
     "key": "6b6a3e49a4427b920164",
     "status": "explained",
     "dialect": "mysql",
@@ -9637,7 +9654,7 @@
     }
   },
   {
-    "id": "SQL-0510",
+    "id": "SQL-0512",
     "key": "498bd64319468d748440",
     "status": "explained",
     "dialect": "mysql",
@@ -9678,13 +9695,13 @@
             "kind",
             "payload"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversation_events`.`kind` = 'job.started') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversation_events`.`conversation_id` = '0') and (json_unquote(json_extract(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_events`.`payload`,'$.job_id')) = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversation_events`.`kind` = 'job.started') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversation_events`.`conversation_id` = '0') and (json_unquote(json_extract(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_events`.`payload`,'$.job_id')) = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0511",
+    "id": "SQL-0513",
     "key": "d90148a993e0b3860c63",
     "status": "explained",
     "dialect": "mysql",
@@ -9708,13 +9725,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0512",
+    "id": "SQL-0514",
     "key": "da665ce09a04662169f3",
     "status": "explained",
     "dialect": "mysql",
@@ -9726,12 +9743,12 @@
     }
   },
   {
-    "id": "SQL-0513",
+    "id": "SQL-0515",
     "key": "501d23d0ad827c5698cd",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0514",
+    "id": "SQL-0516",
     "key": "7afdb61c67f6e125b9f7",
     "status": "explained",
     "dialect": "mysql",
@@ -9775,24 +9792,24 @@
               "kind",
               "payload"
             ],
-            "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversation_events`.`kind` = 'job.progress') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversation_events`.`conversation_id` = '0') and (json_unquote(json_extract(`xiaobai_claim_check_plans_de3d14ca62`.`conversation_events`.`payload`,'$.job_id')) = '0'))"
+            "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversation_events`.`kind` = 'job.progress') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversation_events`.`conversation_id` = '0') and (json_unquote(json_extract(`xiaobai_claim_check_plans_95f239d5d2`.`conversation_events`.`payload`,'$.job_id')) = '0'))"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0515",
+    "id": "SQL-0517",
     "key": "17e858d0dc2934ed5a50",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0516",
+    "id": "SQL-0518",
     "key": "bbd5300594b6a5fd7682",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0517",
+    "id": "SQL-0519",
     "key": "03ee5af24e44e4956efb",
     "status": "explained",
     "dialect": "mysql",
@@ -9804,7 +9821,7 @@
     }
   },
   {
-    "id": "SQL-0518",
+    "id": "SQL-0520",
     "key": "80304dd46d4b327a6459",
     "status": "explained",
     "dialect": "mysql",
@@ -9816,7 +9833,7 @@
     }
   },
   {
-    "id": "SQL-0519",
+    "id": "SQL-0521",
     "key": "35a3c94fac23f7447f99",
     "status": "explained",
     "dialect": "mysql",
@@ -9840,18 +9857,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`media_jobs`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`media_jobs`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0520",
+    "id": "SQL-0522",
     "key": "ae5a658971b564dea718",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0521",
+    "id": "SQL-0523",
     "key": "35f346803f838b3a4015",
     "status": "explained",
     "dialect": "mysql",
@@ -9875,18 +9892,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0522",
+    "id": "SQL-0524",
     "key": "bf39b7495b60c64fdf5d",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0523",
+    "id": "SQL-0525",
     "key": "27a868f208a000b926f4",
     "status": "explained",
     "dialect": "mysql",
@@ -9898,12 +9915,12 @@
     }
   },
   {
-    "id": "SQL-0524",
+    "id": "SQL-0526",
     "key": "1eaf48fc08c0e0752ba4",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0525",
+    "id": "SQL-0527",
     "key": "2eaa3444741e48ddb243",
     "status": "explained",
     "dialect": "mysql",
@@ -9940,28 +9957,28 @@
             "job_id",
             "project_id"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`job_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`project_id` is not null))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`job_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`project_id` is not null))"
         }
       }
     }
   },
   {
-    "id": "SQL-0526",
+    "id": "SQL-0528",
     "key": "fe43ce1d9ea5b0abcf3e",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0527",
+    "id": "SQL-0529",
     "key": "9d68764376d0d5a5210b",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0528",
+    "id": "SQL-0530",
     "key": "042ec75e23051539d2a8",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0529",
+    "id": "SQL-0531",
     "key": "1a6ee5e72e6b6cbd1390",
     "status": "explained",
     "dialect": "mysql",
@@ -9973,12 +9990,12 @@
     }
   },
   {
-    "id": "SQL-0530",
+    "id": "SQL-0532",
     "key": "4cfff7eab6498708044d",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0531",
+    "id": "SQL-0533",
     "key": "d5c60c260d0736178610",
     "status": "explained",
     "dialect": "mysql",
@@ -9990,7 +10007,7 @@
     }
   },
   {
-    "id": "SQL-0532",
+    "id": "SQL-0534",
     "key": "ebc8abd6039396f40925",
     "status": "explained",
     "dialect": "mysql",
@@ -10024,13 +10041,13 @@
           "used_columns": [
             "state"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`state` in ('submitting','accepted','unknown'))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`state` in ('submitting','accepted','unknown'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0533",
+    "id": "SQL-0535",
     "key": "7ac21c6d319dec8ebba9",
     "status": "explained",
     "dialect": "mysql",
@@ -10064,23 +10081,23 @@
           "used_columns": [
             "created_at"
           ],
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`provider_attempts`.`created_at` >= <cache>((now(6) - interval 1 minute)))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`provider_attempts`.`created_at` >= <cache>((now(6) - interval 1 minute)))"
         }
       }
     }
   },
   {
-    "id": "SQL-0534",
+    "id": "SQL-0536",
     "key": "b4352060eae700feae75",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0535",
+    "id": "SQL-0537",
     "key": "7cb7db6f8c92a1cab754",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0536",
+    "id": "SQL-0538",
     "key": "e3dfd86cb5d5296e8aea",
     "status": "explained",
     "dialect": "mysql",
@@ -10121,14 +10138,14 @@
               "revision",
               "payload"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_updates`.`job_id` = '0')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_updates`.`job_id` = '0')"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0537",
+    "id": "SQL-0539",
     "key": "2c53c3b249ef7306eda5",
     "status": "explained",
     "dialect": "mysql",
@@ -10140,7 +10157,7 @@
     }
   },
   {
-    "id": "SQL-0538",
+    "id": "SQL-0540",
     "key": "3b7b78724048cfdd7065",
     "status": "explained",
     "dialect": "mysql",
@@ -10164,13 +10181,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_jobs`.`job_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_jobs`.`job_id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0539",
+    "id": "SQL-0541",
     "key": "b5d67c8a59fd9b7b32a4",
     "status": "explained",
     "dialect": "mysql",
@@ -10182,12 +10199,12 @@
     }
   },
   {
-    "id": "SQL-0540",
+    "id": "SQL-0542",
     "key": "7e3a11e0d55e0380b12c",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0541",
+    "id": "SQL-0543",
     "key": "9a191f4cc36468b503e9",
     "status": "explained",
     "dialect": "mysql",
@@ -10199,7 +10216,7 @@
     }
   },
   {
-    "id": "SQL-0542",
+    "id": "SQL-0544",
     "key": "6dfbad2f21ede157b825",
     "status": "explained",
     "dialect": "mysql",
@@ -10211,7 +10228,7 @@
     }
   },
   {
-    "id": "SQL-0543",
+    "id": "SQL-0545",
     "key": "f8c088cfbc6db6ee8b9f",
     "status": "explained",
     "dialect": "mysql",
@@ -10235,13 +10252,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_jobs`.`job_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_jobs`.`job_id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0544",
+    "id": "SQL-0546",
     "key": "c323b96b6bb0d85f529a",
     "status": "explained",
     "dialect": "mysql",
@@ -10265,173 +10282,173 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sandbox_agent_jobs`.`job_id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sandbox_agent_jobs`.`job_id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0545",
+    "id": "SQL-0547",
     "key": "c24e274a30fb727e60ac",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0546",
+    "id": "SQL-0548",
     "key": "d9ed909a8370b5eec761",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0547",
+    "id": "SQL-0549",
     "key": "0b10259faeb89efbb92c",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0548",
+    "id": "SQL-0550",
     "key": "3b31397606e172ebf967",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0549",
+    "id": "SQL-0551",
     "key": "2fd1a180ce3e7f9c7dc9",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0550",
+    "id": "SQL-0552",
     "key": "bb3c77af595e223b92cf",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0551",
+    "id": "SQL-0553",
     "key": "e84d0c788413f298f5b6",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0552",
+    "id": "SQL-0554",
     "key": "a2890e61dcf851fdde5c",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0553",
+    "id": "SQL-0555",
     "key": "f251d6b87b071b4b2903",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0554",
+    "id": "SQL-0556",
     "key": "f4dfa2aeebcbcc76e09f",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0555",
+    "id": "SQL-0557",
     "key": "247e81605352c2081936",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0556",
+    "id": "SQL-0558",
     "key": "841c4fe36ebaf8bad461",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0557",
+    "id": "SQL-0559",
     "key": "86e60a822f370746f85e",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0558",
+    "id": "SQL-0560",
     "key": "5d9cae0bb95e54740bd9",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0559",
+    "id": "SQL-0561",
     "key": "69f7595d47e6f84a5a35",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0560",
+    "id": "SQL-0562",
     "key": "db38d19a4754ae2d2932",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0561",
+    "id": "SQL-0563",
     "key": "e71f9394f08fb95bb123",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0562",
+    "id": "SQL-0564",
     "key": "c63df838ee3b4c0bf2d1",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0563",
+    "id": "SQL-0565",
     "key": "751e23ca2c806559df57",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0564",
+    "id": "SQL-0566",
     "key": "c5b6305aa28e840f5fbf",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0565",
+    "id": "SQL-0567",
     "key": "7376ca0e819cb3a73913",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0566",
+    "id": "SQL-0568",
     "key": "3d74dcadb70095672d1a",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0567",
+    "id": "SQL-0569",
     "key": "a732987e6ce487b1a0c8",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0568",
+    "id": "SQL-0570",
     "key": "bd0d07cd8054f5ace6c8",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0569",
+    "id": "SQL-0571",
     "key": "71f217723c08fb4dcea8",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0570",
+    "id": "SQL-0572",
     "key": "bc65c748454d494e10d4",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0571",
+    "id": "SQL-0573",
     "key": "c681fcffa365ef81cc6f",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0572",
+    "id": "SQL-0574",
     "key": "a333a246f4629fb49feb",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0573",
+    "id": "SQL-0575",
     "key": "a9215f37be75a6de2e20",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0574",
+    "id": "SQL-0576",
     "key": "e4b1b0b9dd27bbf5d49b",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0575",
+    "id": "SQL-0577",
     "key": "2ff7fa9932ff7daec85a",
     "status": "ddl_reviewed"
   },
   {
-    "id": "SQL-0576",
+    "id": "SQL-0578",
     "key": "d5476b736b4ca93a451c",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0577",
+    "id": "SQL-0579",
     "key": "5f50604c7e26cacda71f",
     "status": "explained",
     "dialect": "mysql",
@@ -10443,7 +10460,7 @@
     }
   },
   {
-    "id": "SQL-0578",
+    "id": "SQL-0580",
     "key": "bb0dacbc5578dcc6b336",
     "status": "explained",
     "dialect": "mysql",
@@ -10467,13 +10484,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sse_connections`.`expires_at` <= now(6))"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sse_connections`.`expires_at` <= now(6))"
         }
       }
     }
   },
   {
-    "id": "SQL-0579",
+    "id": "SQL-0581",
     "key": "675a407826c640ed3082",
     "status": "explained",
     "dialect": "mysql",
@@ -10503,7 +10520,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`sse_connections`.`expires_at` > <cache>(now(6)))",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`sse_connections`.`expires_at` > <cache>(now(6)))",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -10521,12 +10538,12 @@
     }
   },
   {
-    "id": "SQL-0580",
+    "id": "SQL-0582",
     "key": "1c25ff8fb20447b41727",
     "status": "not_applicable_statement_kind"
   },
   {
-    "id": "SQL-0581",
+    "id": "SQL-0583",
     "key": "b76bad546cb139026f7f",
     "status": "explained",
     "dialect": "mysql",
@@ -10553,13 +10570,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`sse_connections`.`namespace` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`sse_connections`.`token` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`sse_connections`.`namespace` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`sse_connections`.`token` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0582",
+    "id": "SQL-0584",
     "key": "cbab87087b7ef00997e6",
     "status": "explained",
     "dialect": "mysql",
@@ -10571,7 +10588,7 @@
     }
   },
   {
-    "id": "SQL-0583",
+    "id": "SQL-0585",
     "key": "137188499114be23ffe2",
     "status": "explained",
     "dialect": "mysql",
@@ -10595,13 +10612,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0584",
+    "id": "SQL-0586",
     "key": "52f42968d56d4f180300",
     "status": "explained",
     "dialect": "mysql",
@@ -10613,7 +10630,7 @@
     }
   },
   {
-    "id": "SQL-0585",
+    "id": "SQL-0587",
     "key": "f389c49fbece938c124b",
     "status": "explained",
     "dialect": "mysql",
@@ -10637,13 +10654,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0586",
+    "id": "SQL-0588",
     "key": "a9337188923c9ffa1b32",
     "status": "explained",
     "dialect": "mysql",
@@ -10667,18 +10684,18 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`director_turn_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`director_turn_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0587",
+    "id": "SQL-0589",
     "key": "71c01aa3266d7fcc2982",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0588",
+    "id": "SQL-0590",
     "key": "038e5a78cf24a332afa8",
     "status": "explained",
     "dialect": "mysql",
@@ -10690,7 +10707,7 @@
     }
   },
   {
-    "id": "SQL-0589",
+    "id": "SQL-0591",
     "key": "d5ba6a6b27f8768148c9",
     "status": "explained",
     "dialect": "mysql",
@@ -10720,7 +10737,7 @@
           "rows_examined_per_scan": 1,
           "rows_produced_per_join": 1,
           "filtered": "100.00",
-          "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`conversation_id` = '0')",
+          "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`conversation_id` = '0')",
           "cost_info": {
             "read_cost": "0.25",
             "eval_cost": "0.10",
@@ -10734,13 +10751,13 @@
             "payload",
             "status"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` = 'queued') and (`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`source` = 'media'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` = 'queued') and (`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`source` = 'media'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0590",
+    "id": "SQL-0592",
     "key": "3ef40b5e09ccbb1fe884",
     "status": "explained",
     "dialect": "mysql",
@@ -10765,13 +10782,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` = 'queued') and (`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0'))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` = 'queued') and (`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0'))"
         }
       }
     }
   },
   {
-    "id": "SQL-0591",
+    "id": "SQL-0593",
     "key": "33360bde10c06f0b0bba",
     "status": "explained",
     "dialect": "mysql",
@@ -10783,7 +10800,7 @@
     }
   },
   {
-    "id": "SQL-0592",
+    "id": "SQL-0594",
     "key": "de472d0d7b1b722fe465",
     "status": "explained",
     "dialect": "mysql",
@@ -10815,7 +10832,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`conversation_id` = '0')",
+            "index_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`conversation_id` = '0')",
             "cost_info": {
               "read_cost": "0.25",
               "eval_cost": "0.10",
@@ -10828,19 +10845,19 @@
               "sequence_id",
               "status"
             ],
-            "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`status` = 'queued')"
+            "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`status` = 'queued')"
           }
         }
       }
     }
   },
   {
-    "id": "SQL-0593",
+    "id": "SQL-0595",
     "key": "76231c519a70a70dd00e",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0594",
+    "id": "SQL-0596",
     "key": "5d71cade98e242897a92",
     "status": "explained",
     "dialect": "mysql",
@@ -10852,7 +10869,7 @@
     }
   },
   {
-    "id": "SQL-0595",
+    "id": "SQL-0597",
     "key": "5c5e505557f53ac98d8a",
     "status": "explained",
     "dialect": "mysql",
@@ -10864,7 +10881,7 @@
     }
   },
   {
-    "id": "SQL-0596",
+    "id": "SQL-0598",
     "key": "2eefd99e13aaabc096e4",
     "status": "explained",
     "dialect": "mysql",
@@ -10901,18 +10918,18 @@
             "owner_id",
             "lease_until"
           ],
-          "attached_condition": "((`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`owner_id` = '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` <> '0') and (`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`lease_until` > <cache>(now(6))))"
+          "attached_condition": "((`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`owner_id` = '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` <> '0') and (`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`lease_until` > <cache>(now(6))))"
         }
       }
     }
   },
   {
-    "id": "SQL-0597",
+    "id": "SQL-0599",
     "key": "115ebbea147ce678ac83",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0598",
+    "id": "SQL-0600",
     "key": "7853a4dea031e7515e4f",
     "status": "explained",
     "dialect": "mysql",
@@ -10924,7 +10941,7 @@
     }
   },
   {
-    "id": "SQL-0599",
+    "id": "SQL-0601",
     "key": "4d894cc7f4eaad8364c5",
     "status": "explained",
     "dialect": "mysql",
@@ -10948,13 +10965,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0600",
+    "id": "SQL-0602",
     "key": "5af5a2cfb40afe6ec2df",
     "status": "explained",
     "dialect": "mysql",
@@ -10978,13 +10995,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0601",
+    "id": "SQL-0603",
     "key": "b95d72780c0191bd3d14",
     "status": "explained",
     "dialect": "mysql",
@@ -11008,13 +11025,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0602",
+    "id": "SQL-0604",
     "key": "2985bf1b8f3d60d51846",
     "status": "explained",
     "dialect": "mysql",
@@ -11026,12 +11043,12 @@
     }
   },
   {
-    "id": "SQL-0603",
+    "id": "SQL-0605",
     "key": "7500306acdbaa6aea8a5",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0604",
+    "id": "SQL-0606",
     "key": "eee43c74346902c0f9b5",
     "status": "explained",
     "dialect": "mysql",
@@ -11055,13 +11072,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0605",
+    "id": "SQL-0607",
     "key": "0e671347157829398165",
     "status": "explained",
     "dialect": "mysql",
@@ -11085,13 +11102,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0606",
+    "id": "SQL-0608",
     "key": "154bbb32e209571d0119",
     "status": "explained",
     "dialect": "mysql",
@@ -11103,7 +11120,7 @@
     }
   },
   {
-    "id": "SQL-0607",
+    "id": "SQL-0609",
     "key": "a81222ae57a171930c73",
     "status": "explained",
     "dialect": "mysql",
@@ -11127,13 +11144,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0608",
+    "id": "SQL-0610",
     "key": "a5abf02e84103b5b0255",
     "status": "explained",
     "dialect": "mysql",
@@ -11157,13 +11174,13 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`turns`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`turns`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0609",
+    "id": "SQL-0611",
     "key": "8b1526e32448701d2af1",
     "status": "explained",
     "dialect": "mysql",
@@ -11187,28 +11204,28 @@
           ],
           "rows_examined_per_scan": 1,
           "filtered": "100.00",
-          "attached_condition": "(`xiaobai_claim_check_plans_de3d14ca62`.`conversations`.`id` = '0')"
+          "attached_condition": "(`xiaobai_claim_check_plans_95f239d5d2`.`conversations`.`id` = '0')"
         }
       }
     }
   },
   {
-    "id": "SQL-0610",
+    "id": "SQL-0612",
     "key": "891868a5c5f2ccf4aeb1",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0611",
+    "id": "SQL-0613",
     "key": "bafca29920c6afa54a5e",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0612",
+    "id": "SQL-0614",
     "key": "da803c8b631eed0d3b96",
     "status": "dynamic_template_reviewed"
   },
   {
-    "id": "SQL-0613",
+    "id": "SQL-0615",
     "key": "5001778e508e4ad72cf6",
     "status": "explained",
     "dialect": "mysql",
@@ -11220,7 +11237,7 @@
     }
   },
   {
-    "id": "SQL-0614",
+    "id": "SQL-0616",
     "key": "bce1698531a4c73714b7",
     "status": "dynamic_template_reviewed"
   }

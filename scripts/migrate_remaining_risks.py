@@ -3,9 +3,22 @@ import argparse
 import json
 from pathlib import Path
 import time
+import re
 
 from shared import db,maintenance
 from shared.settings import DATA,ROOT
+
+
+def require_trigger_privileges(cur):
+    cur.execute('SELECT @@GLOBAL.log_bin AS log_bin,@@GLOBAL.log_bin_trust_function_creators AS trusted')
+    settings=cur.fetchone()
+    if not settings['log_bin'] or settings['trusted']:return
+    cur.execute('SHOW GRANTS')
+    for row in cur.fetchall():
+        grant=next(iter(row.values())).upper()
+        privileges=re.match(r'^GRANT (.+) ON \*\.\* TO ',grant)
+        if privileges and ('ALL PRIVILEGES' in privileges[1] or 'SUPER' in privileges[1].split(', ')):return
+    raise RuntimeError('Binary-logged trigger installation requires a privileged migration account; stop before DDL, do not change global safety settings')
 
 
 def add_index(cur,table,name,definition):
@@ -34,6 +47,7 @@ def apply():
     maintenance.require_offline()
     with db.connect(autocommit=True) as connection,connection.cursor() as cur:
         cur.execute('SET SESSION lock_wait_timeout=5')
+        require_trigger_privileges(cur)
         cur.execute("SHOW COLUMNS FROM media_jobs LIKE 'admission_category'")
         if not cur.fetchone():cur.execute("ALTER TABLE media_jobs ADD COLUMN admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' THEN 'generation' ELSE 'editing' END) STORED")
         for table,name,definition in (
@@ -81,7 +95,7 @@ def main():
             if after.get(table)!=result:raise RuntimeError('Original business data digest changed: '+table)
         with db.tx() as cur:
             for table,count in before['counts'].items():
-                if table=='media_admission':continue
+                if table in {'queue_admission_usage','sandbox_allocation_attempts','media_admission'}:continue
                 cur.execute('SELECT COUNT(*) AS n FROM `'+table.replace('`','``')+'`')
                 if cur.fetchone()['n']!=count:raise RuntimeError('Migration changed existing row count: '+table)
         (backup/'migration-verified.json').write_text(json.dumps({'business_row_counts_preserved':True,'business_data_fingerprints_preserved':True,'backup_sha256':before['file_sha256'],

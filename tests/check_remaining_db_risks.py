@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import secrets
 from threading import Barrier
 import time
 import unittest
@@ -239,6 +240,37 @@ class RemainingRisks(unittest.TestCase):
         self.assertEqual(self.counts()[''],1)
         with db.tx() as cur:
             cur.execute('SELECT * FROM turns');self.assertEqual(cur.fetchall(),before)
+
+    def test_binlog_trigger_privilege_checked_before_ddl(self):
+        with db.tx() as cur:
+            cur.execute('SELECT @@GLOBAL.log_bin AS enabled,@@GLOBAL.log_bin_trust_function_creators AS trusted')
+            settings=cur.fetchone()
+        if not settings['enabled'] or settings['trusted']:self.skipTest('Server does not restrict binary-logged trigger creation')
+        user='risk_check_'+db.ident()[:12];password=secrets.token_urlsafe(32);created=False
+        try:
+            with self.admin.cursor() as cur:
+                cur.execute("CREATE USER %s@'%%' IDENTIFIED BY %s",(user,password));created=True
+                cur.execute('GRANT ALL PRIVILEGES ON `'+self.name+"`.* TO %s@'%%'",(user,))
+            with maintenance.offline(test_database=True),patch.dict(os.environ,{'XIAOBAI_DB_USER':user,'XIAOBAI_DB_PASSWORD':password}):
+                with self.assertRaisesRegex(RuntimeError,'privileged migration account'):migrate_remaining_risks.apply()
+            with db.tx() as cur:
+                cur.execute('SHOW TRIGGERS');self.assertEqual(len(cur.fetchall()),6)
+        finally:
+            if created:
+                with self.admin.cursor() as cur:cur.execute("DROP USER %s@'%%'",(user,))
+
+    def test_full_offline_entrypoint_verifies_business_rows_after_partial_ddl(self):
+        uid,cid,tid,_=self.conversation();self.turn(uid,cid,tid)
+        with db.tx() as cur:
+            cur.execute("UPDATE turns SET status='completed' WHERE id=%s",(tid,))
+            cur.execute('UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s',(cid,))
+        with tempfile.TemporaryDirectory() as folder:
+            backup=Path(folder)/'backup'
+            with maintenance.offline(test_database=True),patch.object(sys,'argv',['migration','--backup-dir',str(backup)]):
+                migrate_remaining_risks.main()
+            verified=json.loads((backup/'migration-verified.json').read_text())
+            self.assertTrue(verified['business_data_fingerprints_preserved'])
+            self.assertTrue(verified['business_row_counts_preserved'])
 
     def test_background_counter_audit_fails_closed_until_offline_repair(self):
         uid,cid,tid,_=self.conversation();self.turn(uid,cid,tid)

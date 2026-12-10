@@ -92,7 +92,7 @@ flowchart LR
 
 ## 本地试跑
 
-需要 Python 3.12 和 MySQL 8.0.29+（部署验证版本为 8.0.46，支持 `SKIP LOCKED` 和幂等创建触发器）。先创建专用数据库和账号，授予该库所需的读写、DDL 和 TRIGGER 权限，并导入两份 schema。下面使用数据库名 `xiaobai_ds`，数据库端口 `3306`。
+需要 Python 3.12 和 MySQL 8.0.29+（部署验证版本为 8.0.46，支持 `SKIP LOCKED` 和幂等创建触发器）。先创建专用数据库和应用账号；用具备 DDL/TRIGGER 管理权限的迁移账号导入两份 schema，应用使用业务读写账号。开启 binlog 且未信任函数创建者时，安装触发器还需服务器要求的管理权限；迁移会在 DDL 前检查，不能为此放宽全局安全设置。下面使用数据库名 `xiaobai_ds`，数据库端口 `3306`。
 
 ```bash
 git clone https://github.com/hustwujing/video-agent-ds.git
@@ -101,8 +101,8 @@ python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 mkdir -p .data
 cp deploy/runtime.env.example .data/runtime.env
-mysql -h 127.0.0.1 -P 3306 -u video_agent -p xiaobai_ds < shared/schema.sql
-mysql -h 127.0.0.1 -P 3306 -u video_agent -p xiaobai_ds < shared/material_schema.sql
+mysql -h 127.0.0.1 -P 3306 -u migration_admin -p xiaobai_ds < shared/schema.sql
+mysql -h 127.0.0.1 -P 3306 -u migration_admin -p xiaobai_ds < shared/material_schema.sql
 ```
 
 在 `.data/runtime.env` 增加数据库连接配置，把占位密码替换成数据库账号的密码。
