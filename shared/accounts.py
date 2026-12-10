@@ -41,7 +41,7 @@ def create_session(cur, owner_id, token):
 
 def verify(username, password):
     with tx() as cur:
-        cur.execute("SELECT id,password_hash FROM accounts WHERE username=%s", (username,))
+        cur.execute("SELECT id,password_hash FROM accounts WHERE username=%s AND is_deleted=0", (username,))
         row = cur.fetchone()
     salt, expected = (row["password_hash"] if row else "00" * 16 + ":" + "0" * 128).split(":")
     calculated = password_hash(password, bytes.fromhex(salt))

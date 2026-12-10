@@ -17,17 +17,17 @@ def check(cur, category, owner):
     cur.execute("INSERT INTO queue_admission_usage(category,owner_id) VALUES(%s,'') ON DUPLICATE KEY UPDATE id=id",(category,))
     cur.execute("SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id='' FOR UPDATE",(category,))
     total=cur.fetchone()['active_count']
-    cur.execute('SELECT resource FROM media_admission WHERE resource=%s',('queue_corrupt:'+category,))
+    cur.execute('SELECT resource FROM media_admission WHERE resource=%s AND is_deleted=0',('queue_corrupt:'+category,))
     if cur.fetchone():raise RuntimeError('Queue admission projection failed reconciliation; offline repair required')
     cur.execute('SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s',(category,owner))
     personal=cur.fetchone()
     if category=='dialogue':
         oldest=0
         for source in ('user','studio','copy','approval'):
-            cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE status='queued' AND source=%s",(source,))
+            cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s",(source,))
             oldest=max(oldest,cur.fetchone()['oldest'])
     else:
-        cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND status='queued'",(category,))
+        cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND is_deleted=0 AND status='queued'",(category,))
         oldest=cur.fetchone()['oldest']
     counts={'total':total,'personal':personal['active_count'] if personal else 0,'oldest':oldest}
     if counts['total']<0 or counts['personal']<0:raise RuntimeError('Queue admission counters require offline reconciliation')
@@ -41,7 +41,7 @@ def check(cur, category, owner):
         obs.event("admission.rejected",category=category,reason="queue_count_or_age",total=int(counts["total"]),oldest_wait_seconds=counts["oldest"],limit=value("QUEUE_"+category.upper()+"_LIMIT"))
         raise Overloaded()
     if category == "generation":
-        cur.execute("SELECT state FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') LIMIT %s",(value('PROVIDER_INFLIGHT_LIMIT'),))
+        cur.execute("SELECT state FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') AND is_deleted=0 LIMIT %s",(value('PROVIDER_INFLIGHT_LIMIT'),))
         pending=len(cur.fetchall())
         if pending>=value("PROVIDER_INFLIGHT_LIMIT"):
             obs.event("admission.rejected",category=category,reason="generation_inflight",current=int(pending),limit=value("PROVIDER_INFLIGHT_LIMIT"))
@@ -59,7 +59,7 @@ def audit():
         for category,table,condition in (
             ('dialogue','turns',"source IN ('user','studio','copy','approval')"),
             ('generation','media_jobs',"kind='run_generation'"),('editing','media_jobs',"kind<>'run_generation'")):
-            cur.execute('SELECT owner_id,COUNT(*) AS n FROM '+table+" WHERE status IN ('queued','running') AND "+condition+' GROUP BY owner_id')
+            cur.execute('SELECT owner_id,COUNT(*) AS n FROM '+table+" WHERE is_deleted=0 AND status IN ('queued','running') AND "+condition+' GROUP BY owner_id')
             for row in cur.fetchall():expected[(category,row['owner_id'])]=row['n'];expected[(category,'')]+=row['n']
         after=0
         while True:

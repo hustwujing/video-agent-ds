@@ -1,0 +1,379 @@
+"""Multiprocess/TCP fault tests against an owned MySQL DB and loopback services.
+
+No business database writes, paid generation, cloud sandbox, or managed Redis
+mutation. Nodes have different data roots and connect through independent TCP
+proxies. This exercises node boundaries on one physical host, not two hosts.
+"""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import zipfile
+
+import pymysql
+from distributed_lab import Child,HTTPServices,TCPProxy
+
+ROOT=Path(__file__).resolve().parents[1]
+REPORTS=[]
+
+
+def emit(event,**fields):print(json.dumps({'test_event':event,**fields}),flush=True)
+
+
+def worker(mode,args):
+    assert os.getenv('XIAOBAI_DB_NAME','').startswith('xiaobai_claim_check_faultnodes_')
+    from shared import db,media,provider,turns,maintenance
+    if mode=='director':
+        claim=turns.claim();assert claim
+        conversation,turn=claim;emit('claimed',turn_id=turn['id'],lease=conversation['lease'],pid=os.getpid())
+        for command in sys.stdin:
+            if command.strip()=='probe':
+                try:
+                    with db.tx() as cur:cur.execute('SELECT 1')
+                    emit('probe',connected=True)
+                except Exception as error:emit('probe',connected=False,error_type=type(error).__name__)
+            elif command.strip()=='finish':
+                try:turns.finish(conversation,turn);emit('finished',accepted=True)
+                except db.LeaseLost:emit('finished',accepted=False,error_type='LeaseLost')
+                break
+    elif mode=='director_recover':
+        deadline=time.monotonic()+12
+        while time.monotonic()<deadline:
+            claim=turns.claim()
+            if claim:
+                conversation,turn=claim;turns.finish(conversation,turn)
+                emit('recovered',turn_id=turn['id'],pid=os.getpid());return
+            time.sleep(.05)
+        raise AssertionError('Recovery timed out')
+    elif mode in {'provider_submit','provider_recover'}:
+        import urllib.request
+        endpoint=args[0]
+        job=media.claim('generation',admission=mode=='provider_submit');assert job
+        os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
+        if mode=='provider_submit':media.phase(job,'await_provider')
+        emit('claimed',job_id=job['id'],lease=job['lease'],pid=os.getpid())
+        if mode=='provider_recover':assert sys.stdin.readline().strip()=='poll'
+        def runner(command):
+            if 'generate' in command:
+                key=command[command.index('--idempotency-key')+1]
+                request=urllib.request.Request(endpoint+'/submit',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
+            else:request=urllib.request.Request(endpoint+'/task/lab-original-task')
+            with urllib.request.urlopen(request,timeout=18) as response:return json.load(response)
+        command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder']
+        try:
+            result=provider.submit_and_wait(command,'shot_01','primary',runner)
+            if mode=='provider_recover':
+                if result.get('ok'):media.finish(job,result={'task_id':result['data']['task_id']})
+                else:
+                    from shared.errors import provider_failure
+                    failure=provider_failure(result['error']['code'])
+                    media.finish(job,result={'error':failure.public()},failed=True)
+            emit('provider_result',ok=result.get('ok'),error=(result.get('error') or {}).get('code'),task_id=(result.get('data') or {}).get('task_id'))
+        except db.LeaseLost:emit('provider_result',stale=True)
+    elif mode=='material_write':
+        from shared import library_paths,material_cache
+        from shared.objects import ObjectStore
+        cid=args[0];material_cache.initialize()
+        with library_paths.pinned_conversation(cid) as view:
+            physical=(view/'characters/lab/ref.txt').resolve()
+            root=Path(os.environ['XIAOBAI_DATA'])/'workspace';root.mkdir()
+            (root/'state.json').write_text(json.dumps({'local_path':str(physical)}))
+            manifest=ObjectStore().snapshot(root,portable=True)
+            with db.tx() as cur:cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s',(db.encode(manifest),cid))
+            emit('stored',manifest=manifest,physical=str(physical),pid=os.getpid())
+            sys.stdin.readline()
+    elif mode=='material_read':
+        from shared import library_paths,material_cache,task_inputs
+        from shared.objects import ObjectStore
+        cid=args[0];material_cache.initialize()
+        with db.tx() as cur:
+            cur.execute('SELECT workspace FROM conversations WHERE id=%s',(cid,));manifest=db.decode(cur.fetchone()['workspace'])
+        with library_paths.pinned_conversation(cid):
+            root=Path(os.environ['XIAOBAI_DATA'])/'workspace';root.mkdir()
+            ObjectStore().hydrate(manifest,root,portable=True)
+            path=Path(json.loads((root/'state.json').read_text())['local_path'])
+            selected=task_inputs.material_file('characters/lab/ref.txt')
+            assert path.resolve()==selected
+            emit('material_read',sha256=hashlib.sha256(path.read_bytes()).hexdigest(),path=str(path),pid=os.getpid())
+    elif mode=='waiter':
+        from shared.turn_ready import Waiter
+        waiter=Waiter();emit('waiting',pid=os.getpid())
+        try:
+            assert sys.stdin.readline().strip()=='go'
+            started=time.monotonic();deadline=started+8
+            waiter.wait()
+            while time.monotonic()<deadline:
+                claim=turns.claim()
+                if claim:
+                    conversation,turn=claim;turns.finish(conversation,turn)
+                    emit('claimed_fallback',turn_id=turn['id'],seconds=time.monotonic()-started);return
+                waiter.wait()
+            raise AssertionError('SQL fallback failed')
+        finally:waiter.close()
+    elif mode=='maintenance':
+        with maintenance.offline(test_database=True):
+            emit('maintenance_entered');assert sys.stdin.readline().strip()=='release'
+        emit('maintenance_released')
+    elif mode=='reader':
+        with db.connect() as connection:
+            emit('reader_held');assert sys.stdin.readline().strip()=='release'
+        emit('reader_released')
+    elif mode=='uncommitted':
+        with db.connect() as connection,connection.cursor() as cur:
+            cur.execute("UPDATE turns SET status='completed' WHERE id=%s",(args[0],))
+            emit('uncommitted');sys.stdin.readline()
+    elif mode=='read_turn':
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM turns WHERE id=%s FOR UPDATE NOWAIT',(args[0],));status=cur.fetchone()['status']
+            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id='' FOR UPDATE NOWAIT");count=cur.fetchone()['active_count']
+        emit('read_turn',status=status,active_count=count)
+    elif mode=='probe':
+        emit('probe_ready')
+        for command in sys.stdin:
+            if command.strip()!='connect':break
+            try:
+                with db.tx() as cur:cur.execute('SELECT 1')
+                emit('connected',allowed=True)
+            except Exception as error:emit('connected',allowed=False,error_type=type(error).__name__)
+    else:raise ValueError('Unknown worker mode')
+
+
+class DistributedFaults(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ddl=[(ROOT/file).read_text() for file in ('shared/schema.sql','shared/material_schema.sql')]
+
+    def setUp(self):
+        from shared import db
+        self.original=dict(os.environ);self.cleanups=[];self.children=[];self.created=False
+        self.temp=tempfile.TemporaryDirectory(dir=Path(os.environ.get('XIAOBAI_DATA',ROOT/'.data'))/'tmp',prefix='distributed-faults-')
+        self.root=Path(self.temp.name);self.name='xiaobai_claim_check_faultnodes_'+db.ident()[:10]
+        self.admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),port=int(os.getenv('XIAOBAI_DB_PORT','13307')),
+            user='root',password=os.environ['MYSQL_ROOT_PASSWORD'],autocommit=True)
+        with self.admin.cursor() as cur:cur.execute('CREATE DATABASE `'+self.name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+        self.created=True
+        os.environ.update(XIAOBAI_DB_NAME=self.name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],XIAOBAI_REDIS_URL='',XIAOBAI_LIBRARY_SYNC_ENABLED='0')
+        with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+            for source in self.ddl:
+                for sql in source.split(';'):
+                    if sql.strip():cur.execute(sql)
+        self.http=HTTPServices();self.cleanups.append(self.http.close)
+        self.proxy_a=TCPProxy(os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),int(os.getenv('XIAOBAI_DB_PORT','13307')))
+        self.proxy_b=TCPProxy(os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),int(os.getenv('XIAOBAI_DB_PORT','13307')))
+        self.cleanups.extend((self.proxy_a.close,self.proxy_b.close))
+        self.started=time.monotonic()
+
+    def tearDown(self):
+        for child in reversed(self.children):child.close()
+        for cleanup in reversed(self.cleanups):cleanup()
+        if self.created:
+            with self.admin.cursor() as cur:cur.execute('DROP DATABASE `'+self.name+'`')
+        self.admin.close();self.temp.cleanup();os.environ.clear();os.environ.update(self.original)
+
+    def report(self,**fields):
+        item={'case':self._testMethodName,'passed':True,'elapsed_seconds':round(time.monotonic()-self.started,3),**fields}
+        REPORTS.append(item);print(json.dumps(item),flush=True)
+
+    def environment(self,node,**extra):
+        data=self.root/node;data.mkdir(exist_ok=True);(data/'tmp').mkdir(exist_ok=True)
+        proxy=self.proxy_a if node=='node-a' else self.proxy_b
+        env={k:v for k,v in os.environ.items() if k in {'PATH','LANG','LC_ALL','TZ','SSL_CERT_FILE','SSL_CERT_DIR'}}
+        env.update(PYTHONPATH=str(ROOT),PYTHONUNBUFFERED='1',XIAOBAI_DATA=str(data),
+            XIAOBAI_DB_HOST='127.0.0.1',XIAOBAI_DB_PORT=str(proxy.port),XIAOBAI_DB_NAME=self.name,
+            XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=self.original['MYSQL_ROOT_PASSWORD'],XIAOBAI_SERVICE='fault-test',
+            XIAOBAI_REDIS_URL='',XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_DSH_WORKER_COUNT='2',
+            XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='2',XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='2',XIAOBAI_DIRECTOR_OWNER_CONCURRENCY='1',
+            XIAOBAI_DSH_LEASE_SECONDS='3',XIAOBAI_MEDIA_LEASE_SECONDS='3',XIAOBAI_LEASE_HEARTBEAT_SECONDS='1',
+            XIAOBAI_DSH_CLAIM_SECONDS='.2',XIAOBAI_MEDIA_CLAIM_SECONDS='.2',XIAOBAI_DB_CONNECT_TIMEOUT='1',XIAOBAI_DB_READ_TIMEOUT='2',XIAOBAI_DB_WRITE_TIMEOUT='2')
+        env.update(extra);return env
+
+    def node(self,name,mode,*args,**extra):
+        child=Child(Path(__file__),self.environment(name,**extra),mode,*args);self.children.append(child);return child
+
+    def conversation(self):
+        from shared import db
+        uid,cid=db.ident(),db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'fault-'+uid))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace) VALUES(%s,%s,'fault',%s,'{}')",(cid,uid,cid))
+        return uid,cid
+
+    def dialogue(self):
+        from shared import db
+        uid,cid=self.conversation()
+        with db.tx() as cur:
+            first=db.enqueue(cur,cid,'user:first','user',{'text':'first'})
+            second=db.enqueue(cur,cid,'user:second','user',{'text':'second'})
+        return cid,first,second
+
+    def wait_expired(self,table,identifier):
+        from shared import db
+        self.assertIn(table,{'conversations','media_jobs'})
+        deadline=time.monotonic()+8
+        while time.monotonic()<deadline:
+            with db.tx() as cur:
+                cur.execute('SELECT lease_until<=NOW(6) AS expired FROM '+table+' WHERE id=%s',(identifier,))
+                if cur.fetchone()['expired']:return
+            time.sleep(.05)
+        raise AssertionError('Real lease clock did not expire')
+
+    def director_result(self,cid,first,second):
+        from shared import db
+        with db.tx() as cur:
+            cur.execute('SELECT id,status FROM turns WHERE conversation_id=%s',(cid,));states={r['id']:r['status'] for r in cur.fetchall()}
+            self.assertEqual(states,{first:'interrupted',second:'completed'})
+            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global'");self.assertEqual(cur.fetchone()['running_count'],0)
+            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id=''");self.assertEqual(cur.fetchone()['active_count'],0)
+            cur.execute("SELECT turn_id,COUNT(*) AS n FROM conversation_events WHERE conversation_id=%s AND kind='turn.started' GROUP BY turn_id",(cid,))
+            self.assertEqual({r['turn_id']:r['n'] for r in cur.fetchall()},{first:1,second:1})
+
+    def test_killed_worker_recovers_without_replaying_unknown_turn(self):
+        cid,first,second=self.dialogue();a=self.node('node-a','director');a.receive('claimed');a.kill()
+        self.assertEqual(a.process.returncode,-signal.SIGKILL)
+        self.wait_expired('conversations',cid)
+        b=self.node('node-b','director_recover');self.assertEqual(b.receive('recovered')['turn_id'],second)
+        self.director_result(cid,first,second);self.report(sigkill=True,unknown_turn_replayed=False,quota_drift=False)
+
+    def test_database_partition_and_late_old_worker_finish(self):
+        cid,first,second=self.dialogue();a=self.node('node-a','director');a.receive('claimed')
+        self.proxy_a.partition();a.send('probe');self.assertFalse(a.receive('probe')['connected'])
+        self.wait_expired('conversations',cid)
+        b=self.node('node-b','director_recover');b.receive('recovered')
+        self.proxy_a.heal();a.send('finish');self.assertFalse(a.receive('finished')['accepted'])
+        self.director_result(cid,first,second);self.report(real_tcp_partition=True,late_old_finish_rejected=True,quota_drift=False)
+
+    def generation(self):
+        from shared import db
+        uid,cid=self.conversation();tid,jid=db.ident(),db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(tid,cid,uid,tid))
+            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'run_fault','run_generation',%s,'{}',NOW(6),%s,1)",(jid,cid,uid,tid,jid,tid))
+        return jid
+
+    def test_http_acceptance_arrives_after_real_lease_takeover(self):
+        from shared import db
+        jid=self.generation();self.http.release.clear()
+        a=self.node('node-a','provider_submit',self.http.url);a.receive('claimed');self.assertTrue(self.http.accepted.wait(5))
+        self.wait_expired('media_jobs',jid)
+        b=self.node('node-b','provider_recover',self.http.url);b.receive('claimed')
+        self.http.release.set();self.assertTrue(a.receive('provider_result')['stale'])
+        b.send('poll');self.assertTrue(b.receive('provider_result')['ok'])
+        with db.tx() as cur:
+            cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s',(jid,));self.assertEqual(cur.fetchone(),{'task_id':'lab-original-task','state':'completed'})
+            cur.execute('SELECT status FROM media_jobs WHERE id=%s',(jid,));self.assertEqual(cur.fetchone()['status'],'completed')
+        self.assertEqual(self.http.posts,1);self.assertEqual(self.http.polls,1)
+        self.report(real_delayed_http=True,submissions=1,recovery_polls=1,original_task_retained=True)
+
+    def test_kill_after_upstream_acceptance_does_not_submit_again(self):
+        from shared import db
+        jid=self.generation();self.http.release.clear()
+        a=self.node('node-a','provider_submit',self.http.url);a.receive('claimed');self.assertTrue(self.http.accepted.wait(5));a.kill()
+        self.wait_expired('media_jobs',jid)
+        b=self.node('node-b','provider_recover',self.http.url);b.receive('claimed');b.send('poll')
+        result=b.receive('provider_result');self.assertEqual(result['error'],'SUBMISSION_UNKNOWN');self.assertEqual(self.http.posts,1)
+        with db.tx() as cur:
+            cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s',(jid,));record=cur.fetchone()
+        self.assertIsNone(record['task_id']);self.assertIn(record['state'],{'submitting','unknown'})
+        self.http.release.set();self.report(submissions=1,unknown_submission_retried=False,manual_reconciliation_required=True)
+
+    def test_deleted_origin_node_restores_material_via_http_store(self):
+        from shared import db
+        from shared.objects import ObjectStore
+        _,cid=self.conversation();content=b'exact immutable version one';archive=self.root/'package.zip'
+        with zipfile.ZipFile(archive,'w') as package:package.writestr('files/ref.txt',content)
+        storage={'XIAOBAI_S3_BUCKET':'fault-lab','XIAOBAI_S3_ENDPOINT':self.http.url,'AWS_ACCESS_KEY_ID':'lab-only',
+            'AWS_SECRET_ACCESS_KEY':'lab-only','AWS_DEFAULT_REGION':'us-east-1','AWS_EC2_METADATA_DISABLED':'true',
+            'AWS_REQUEST_CHECKSUM_CALCULATION':'when_required','AWS_RESPONSE_CHECKSUM_VALIDATION':'when_required'}
+        from unittest.mock import patch
+        with patch.dict(os.environ,storage):ref=ObjectStore().put(archive)
+        descriptor={'kind':'character','slug':'lab','package_ref':ref,'size_bytes':len(content)}
+        with db.tx() as cur:
+            cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,revision) VALUES(%s,'character','lab','lab','lab','','[]','ready','{}',%s,'[]',1,%s,1)",(db.ident(),db.encode(ref),len(content)))
+            item=cur.lastrowid
+            cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256) VALUES(%s,1,1,%s,%s)',(item,db.encode(descriptor),ref['sha256']))
+            cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,1)',(cid,item))
+            cur.execute('INSERT INTO material_version_usage(item_id,item_version,retained_count) VALUES(%s,1,1)',(item,))
+        a=self.node('node-a','material_write',cid,XIAOBAI_LIBRARY_SYNC_ENABLED='1',**storage);stored=a.receive('stored')
+        self.assertIn('process-',stored['physical']);a.kill();shutil.rmtree(self.root/'node-a')
+        b=self.node('node-b','material_read',cid,XIAOBAI_LIBRARY_SYNC_ENABLED='1',**storage);restored=b.receive('material_read')
+        self.assertEqual(restored['sha256'],hashlib.sha256(content).hexdigest());self.assertNotIn('/node-a/',restored['path'])
+        self.report(origin_sigkilled_and_deleted=True,independent_data_roots=True,real_http_object_transfer=True,restored_bytes_exact=True)
+
+    def test_lost_redis_notification_still_discovers_sql_task(self):
+        from shared import db
+        from redis import Redis
+        log=(self.root/'redis.log').open('w');port_socket=__import__('socket').socket();port_socket.bind(('127.0.0.1',0));port=port_socket.getsockname()[1];port_socket.close()
+        process=subprocess.Popen(['/usr/bin/redis-server','--bind','127.0.0.1','--port',str(port),'--save','','--appendonly','no','--dir',str(self.root)],stdout=log,stderr=log)
+        def stop():
+            if process.poll() is None:process.terminate();process.wait(timeout=5)
+            log.close()
+        self.cleanups.append(stop);redis=Redis(host='127.0.0.1',port=port,socket_timeout=1)
+        for _ in range(100):
+            try:
+                if redis.ping():break
+            except Exception:time.sleep(.02)
+        self.assertEqual(int(redis.info('server')['process_id']),process.pid)
+        proxy=TCPProxy('127.0.0.1',port);self.cleanups.append(proxy.close)
+        b=self.node('node-b','waiter',XIAOBAI_REDIS_URL='redis://127.0.0.1:'+str(proxy.port),XIAOBAI_REDIS_CLUSTER_MODE='0')
+        b.receive('waiting');proxy.partition()
+        uid,cid=self.conversation()
+        from unittest.mock import patch
+        with patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'redis://127.0.0.1:'+str(proxy.port),'XIAOBAI_REDIS_CLUSTER_MODE':'0'}):
+            with db.tx() as cur:tid=db.enqueue(cur,cid,'user:lost-notification','user',{'text':'fixture'})
+        b.send('go');claimed=b.receive('claimed_fallback');self.assertEqual(claimed['turn_id'],tid);self.assertLess(claimed['seconds'],5)
+        self.assertGreaterEqual(claimed['seconds'],.15)
+        self.report(real_redis_tcp_partition=True,sql_committed=True,notification_lost=True,sql_fallback_seconds=round(claimed['seconds'],3))
+
+    def test_offline_maintenance_blocks_node_with_independent_data_root(self):
+        a=self.node('node-a','maintenance');a.receive('maintenance_entered')
+        b=self.node('node-b','probe');b.receive('probe_ready');b.send('connect')
+        blocked=b.receive('connected');a.send('release');a.receive('maintenance_released')
+        self.assertFalse(blocked['allowed'],'Node with another local filesystem bypassed the maintenance barrier')
+        b.send('connect');self.assertTrue(b.receive('connected')['allowed'])
+        self.report(independent_data_roots=True,new_connections_blocked_during_maintenance=True,released_after_maintenance=True)
+
+    def test_offline_maintenance_refuses_existing_remote_reader(self):
+        b=self.node('node-b','reader');b.receive('reader_held')
+        a=self.node('node-a','maintenance');failure=a.receive('error')
+        self.assertIn('Other SQL clients',failure['message'])
+        b.send('release');b.receive('reader_released')
+        self.report(existing_remote_reader_detected=True,maintenance_refused=True)
+
+    def test_killed_maintenance_owner_releases_database_barrier(self):
+        a=self.node('node-a','maintenance');a.receive('maintenance_entered');a.kill()
+        b=self.node('node-b','probe');b.receive('probe_ready');b.send('connect')
+        self.assertTrue(b.receive('connected')['allowed'])
+        self.report(maintenance_owner_sigkilled=True,barrier_automatically_released=True)
+
+    def test_kill_during_transaction_rolls_back_task_and_counter(self):
+        cid,first,second=self.dialogue()
+        a=self.node('node-a','uncommitted',first);a.receive('uncommitted');a.kill()
+        b=self.node('node-b','read_turn',first);row=b.receive('read_turn')
+        self.assertEqual(row['status'],'queued');self.assertEqual(row['active_count'],2)
+        self.report(uncommitted_worker_sigkilled=True,task_status_rolled_back=True,counter_rolled_back=True,no_stale_row_lock=True)
+
+
+if __name__=='__main__':
+    if len(sys.argv)>2 and sys.argv[1]=='--worker':
+        try:worker(sys.argv[2],sys.argv[3:])
+        except BaseException as error:
+            emit('error',error_type=type(error).__name__,message=str(error)[:250]);raise
+    else:
+        output=None
+        if '--output' in sys.argv:
+            position=sys.argv.index('--output');output=Path(sys.argv[position+1]);del sys.argv[position:position+2]
+        result=unittest.main(verbosity=2,exit=False).result
+        if output:
+            output.parent.mkdir(parents=True,exist_ok=True)
+            output.write_text(json.dumps({'physical_hosts':1,'independent_node_processes':True,'real_mysql_and_tcp_faults':True,
+                'paid_provider_calls':0,'cases':REPORTS,'tests_run':result.testsRun,'failures':len(result.failures),'errors':len(result.errors)},indent=2)+'\n')
+        raise SystemExit(0 if result.wasSuccessful() else 1)

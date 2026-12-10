@@ -124,9 +124,9 @@ def prepare_inputs(sandbox, job, spec, store, manifest, *, previous=()):
 
 def revisions(job):
     with db.tx() as cur:
-        cur.execute("SELECT revision,event_cursor,execution_id,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s", (job["id"],))
+        cur.execute("SELECT revision,event_cursor,execution_id,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0", (job["id"],))
         state = cur.fetchone()
-        cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s ORDER BY revision", (job["id"],))
+        cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision", (job["id"],))
         return state, [db.decode(row["payload"]) for row in cur.fetchall()]
 
 
@@ -298,7 +298,7 @@ def run(job, workspace, store, manifest):
         with db.tx() as cur:
             media.owned(cur, job, lock=True)
             cur.execute("UPDATE sandbox_agent_jobs SET execution_revision=revision,execution_id=NULL,capability_hash=NULL "
-                        "WHERE job_id=%s AND execution_revision=%s", (jid, revision))
+                        "WHERE job_id=%s AND execution_revision=%s AND is_deleted=0", (jid, revision))
         raise media.AwaitRemote("await_sandbox", 0, event_stage="agent_applying_update")
     if receipt.get("exit_code") != 0:
         obs.event("sandbox.agent_failed", error_type=receipt.get("error_type"))

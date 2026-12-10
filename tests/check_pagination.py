@@ -18,7 +18,7 @@ def main():
     checks=[]
     try:
         with db.tx() as cur:
-            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'pagination-'+uid[:10]))
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'pagination-'+uid[:10]))
             conversation_ids=[]
             for _ in range(67):
                 ident=db.ident();conversation_ids.append(ident)
@@ -31,9 +31,9 @@ def main():
             events=[(cid,1,tid,'turn.queued',db.encode({'source':'user','text':'长会话的原问题'}))]
             events.extend((cid,seq,tid,'turn.progress',db.encode({'stage':'working','message':'进度'+str(seq)})) for seq in range(2,451))
             events.append((cid,451,tid,'assistant.message',db.encode({'text':'最新回答'})))
-            cur.executemany('INSERT INTO conversation_events VALUES(%s,%s,%s,%s,%s)',events)
+            cur.executemany('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES(%s,%s,%s,%s,%s)',events)
             for number in range(67):
-                cur.execute('INSERT INTO assets VALUES(%s,%s,%s,%s,%s)',(db.ident(),cid,f'asset{number:03d}','text/plain',db.encode({'size':number,'sha256':str(number)})))
+                cur.execute('INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,%s,%s,%s)',(db.ident(),cid,f'asset{number:03d}','text/plain',db.encode({'size':number,'sha256':str(number)})))
             cur.execute('INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision,created_by_name,last_uploaded_by) '
                         "VALUES(%s,'character',%s,%s,'分页角色','','[]','ready','{}','{}',NULL,%s,67,67,%s,1,'分页用户','分页用户')",
                         (material,material,material,db.encode([{'path':f'file{i:03d}','size':i} for i in range(67)]),uid));material_row=cur.lastrowid

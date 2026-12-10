@@ -141,7 +141,7 @@ def item_history(ident:str,page:int=1,page_size:int=0,uid:str=Depends(owner)):
 def upload_record(uid,filename):
     ident=db.ident()
     with db.tx() as cur:
-        cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));row=cur.fetchone()
+        cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0',(uid,));row=cur.fetchone()
         cur.execute("INSERT INTO material_upload_attempts(attempt_key,actor_id,actor_name,filename,status) VALUES(%s,%s,%s,%s,'receiving')",(ident,uid,row['username'] if row else '未知用户',filename))
     return ident
 

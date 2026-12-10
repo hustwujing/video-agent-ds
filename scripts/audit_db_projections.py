@@ -38,7 +38,7 @@ def audit():
         cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
         cur.execute('SELECT NOW(6) AS observed_at');now=cur.fetchone()['observed_at']
         heads={};admission_counts=Counter()
-        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at',"status IN ('queued','running')",key='sequence_id'):
+        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
             heads.setdefault(turn['conversation_id'],turn)
             if turn['source'] in {'user','studio','copy','approval'}:
                 admission_counts[('dialogue','')]+=1;admission_counts[('dialogue',turn['owner_id'])]+=1
@@ -46,7 +46,7 @@ def audit():
         ids=list(heads)
         for start in range(0,len(ids),500):
             batch=ids[start:start+500];marks=','.join(['%s']*len(batch))
-            cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE id IN ('+marks+')',batch)
+            cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE is_deleted=0 AND id IN ('+marks+')',batch)
             conversations.update({r['id']:r for r in cur.fetchall()})
         queues={r['conversation_id']:r for r in pages(cur,'director_conversation_queue','id,conversation_id,owner_id,head_turn_id,state,lease_token,lease_until,deadline', 'is_deleted=0')}
         ready=Counter();running=Counter()
@@ -79,12 +79,12 @@ def audit():
         cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
         usage=cur.fetchone()
         if not usage or usage['running_count']!=sum(running.values()):issue('global_queue_count_mismatch')
-        for job in pages(cur,'media_jobs','id,owner_id,conversation_id,kind',"status IN ('queued','running')",key='id'):
+        for job in pages(cur,'media_jobs','id,owner_id,conversation_id,kind',"is_deleted=0 AND status IN ('queued','running')",key='id'):
             category='generation' if job['kind']=='run_generation' else 'editing'
             admission_counts[(category,'')]+=1;admission_counts[(category,job['owner_id'])]+=1
             # CHAR(32) key uses the same stable lexical cursor, not OFFSET.
             if job['conversation_id'] not in conversations:
-                cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE id=%s',(job['conversation_id'],))
+                cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE id=%s AND is_deleted=0',(job['conversation_id'],))
                 parent=cur.fetchone()
                 if parent:conversations[job['conversation_id']]=parent
             else:parent=conversations[job['conversation_id']]
@@ -94,7 +94,7 @@ def audit():
             if usage['active_count']!=expected:issue('admission_count_mismatch',category=key[0],owner_id=key[1],stored=usage['active_count'],expected=expected)
         for key,count in admission_counts.items():
             if count:issue('admission_count_missing',category=key[0],owner_id=key[1],expected=count)
-        for authority in pages(cur,'conversations','id,owner_id,lease,lease_until,director_turn_id','lease IS NOT NULL'):
+        for authority in pages(cur,'conversations','id,owner_id,lease,lease_until,director_turn_id','is_deleted=0 AND lease IS NOT NULL'):
             if authority['id'] not in heads:
                 live=authority['lease_until'] is not None and authority['lease_until']>now
                 issue('lease_without_active_turn',severity='error' if live else 'warning',conversation_id=authority['id'])

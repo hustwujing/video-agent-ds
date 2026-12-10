@@ -24,7 +24,7 @@ class WorkerWakeupHistory(unittest.TestCase):
                 cur.execute('DELETE FROM '+table)
         self.uid=db.ident();self.cid=db.ident();self.tid=db.ident();self.aid=db.ident()
         with db.tx() as cur:
-            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(self.uid,'wake-'+self.uid[:12]))
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(self.uid,'wake-'+self.uid[:12]))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'wake history',%s)",(self.cid,self.uid,self.cid))
             cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','running')",(self.tid,self.cid,self.uid,self.tid))
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,status,summary,scope) VALUES(%s,%s,'run','generate','pending','fixture','{}')",(self.aid,self.cid))

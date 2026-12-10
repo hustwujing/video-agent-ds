@@ -51,7 +51,7 @@ def sandbox_step(step):
 
 def owned(jid, lease, updates=None, *, allow_cancelled=False, expected_attempt=None):
     with db.tx() as cur:
-        cur.execute("SELECT * FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) FOR UPDATE", (jid, lease))
+        cur.execute("SELECT * FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE", (jid, lease))
         row = cur.fetchone()
         if row is None:
             raise db.LeaseLost()
@@ -67,14 +67,14 @@ def owned(jid, lease, updates=None, *, allow_cancelled=False, expected_attempt=N
                 allocation=cur.fetchone()
                 if not allocation or allocation['state']!='active':raise db.LeaseLost()
             assignments = ",".join(field + "=%s" for field in updates)
-            cur.execute("UPDATE media_jobs SET " + assignments + " WHERE id=%s", (*updates.values(), jid))
+            cur.execute("UPDATE media_jobs SET " + assignments + " WHERE id=%s AND is_deleted=0", (*updates.values(), jid))
             row.update(updates)
             if row['kind']=='agent_edit' and {'sandbox_id','execution_deadline'} & set(updates):
                 from shared.sandbox_authority import revoke
                 if row['status']!='running' or row['cancel_requested'] or not row['sandbox_id']:
                     revoke(cur,jid)
                 else:
-                    cur.execute('UPDATE sandbox_agent_jobs SET auth_expires_at=%s WHERE job_id=%s AND capability_hash IS NOT NULL',(row['execution_deadline'],jid))
+                    cur.execute('UPDATE sandbox_agent_jobs SET auth_expires_at=%s WHERE job_id=%s AND capability_hash IS NOT NULL AND is_deleted=0',(row['execution_deadline'],jid))
         return row
 
 
@@ -101,7 +101,7 @@ def recover_expired_preparation(job):
         if row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES"):
             return False
         if row["kind"] == "agent_edit":
-            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE", (row["id"],))
+            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (row["id"],))
             state = cur.fetchone()
             if state is None or state["execution_id"] is not None:
                 return False
@@ -118,7 +118,7 @@ def recover_expired_preparation(job):
                 or row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES")):
             return False
         if row["kind"] == "agent_edit":
-            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE", (row["id"],))
+            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (row["id"],))
             state = cur.fetchone()
             if state is None or state["execution_id"] is not None:
                 return False
@@ -132,7 +132,7 @@ def recover_expired_preparation(job):
         cur.execute(
             "UPDATE media_jobs SET phase='queued',sandbox_id=NULL,allocation_deadline=NULL,"
             "execution_deadline=NULL,sandbox_retries=sandbox_retries+1,lease=NULL,lease_until=NULL,"
-            "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+            "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
             (configured("MEDIA_RETRY_SECONDS"), row["id"]),
         )
         db.wake_media_after_commit(cur, row["id"])
@@ -196,7 +196,7 @@ def stage_runner(sandbox, template):
     capabilities.update(source="aliyun", verified=True, template=template, runner=version)
     with db.tx() as cur:
         cur.execute("INSERT INTO edit_runtime_profiles(template,runner,capabilities) VALUES(%s,%s,%s) "
-                    "ON DUPLICATE KEY UPDATE capabilities=%s,checked_at=NOW(6)",
+                    "ON DUPLICATE KEY UPDATE capabilities=%s,checked_at=NOW(6),is_deleted=0",
                     (template, version, db.encode(capabilities), db.encode(capabilities)))
     obs.event("sandbox.capabilities", runner=version, template=template)
     return capabilities
@@ -404,14 +404,14 @@ def cleanup():
     cleanup_attempts()
     with db.tx() as cur:
         cur.execute("SELECT id,sandbox_id,allocation_deadline,sandbox_retries FROM media_jobs "
-                    "WHERE phase='cleanup' AND next_at<=NOW(6) AND (lease_until IS NULL OR lease_until<=NOW(6)) "
+                    "WHERE phase='cleanup' AND is_deleted=0 AND next_at<=NOW(6) AND (lease_until IS NULL OR lease_until<=NOW(6)) "
                     "ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED")
         job = cur.fetchone()
         if not job:
             return
         job["lease"] = db.ident()
         cur.execute("UPDATE media_jobs SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND "
-                    "WHERE id=%s", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
+                    "WHERE id=%s AND is_deleted=0", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
     with heartbeat("media_jobs", job["id"], job["lease"]) as check:
         try:
             retired = retire(job)
@@ -423,5 +423,5 @@ def cleanup():
             row = media.owned(cur, job, lock=True)
             if row["phase"] == "cleanup":
                 cur.execute("UPDATE media_jobs SET phase=%s,lease=NULL,lease_until=NULL,"
-                            "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+                            "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
                             ("done" if retired else "cleanup", 0 if retired else configured("SANDBOX_CLEANUP_RETRY_SECONDS"), job["id"]))

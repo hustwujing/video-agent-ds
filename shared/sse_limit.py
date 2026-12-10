@@ -45,10 +45,10 @@ class Limiter:
             with db.tx() as cur:
                 # Admission is serialized; only tiny, bounded connection records
                 # are counted, never the durable conversation/event history.
-                cur.execute("INSERT INTO media_admission(resource) VALUES('sse') ON DUPLICATE KEY UPDATE resource=resource")
-                cur.execute("SELECT resource FROM media_admission WHERE resource='sse' FOR UPDATE")
+                cur.execute("INSERT INTO media_admission(resource) VALUES('sse') ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
+                cur.execute("SELECT resource FROM media_admission WHERE resource='sse' AND is_deleted=0 FOR UPDATE")
                 cur.execute('DELETE FROM sse_connections WHERE expires_at<=NOW(6) LIMIT %s',(value('EVENT_BATCH_SIZE'),))
-                cur.execute('SELECT COUNT(*) AS total,COALESCE(SUM(owner_id=%s),0) AS owner,COALESCE(SUM(conversation_id=%s),0) AS conversation FROM sse_connections WHERE namespace=%s AND expires_at>NOW(6)',(owner,conversation,self.namespace))
+                cur.execute('SELECT COUNT(*) AS total,COALESCE(SUM(owner_id=%s),0) AS owner,COALESCE(SUM(conversation_id=%s),0) AS conversation FROM sse_connections WHERE namespace=%s AND expires_at>NOW(6) AND is_deleted=0',(owner,conversation,self.namespace))
                 counts=cur.fetchone()
                 for field,limit in (('cluster',self.cluster),('owner',self.owner),('conversation',self.conversation)):
                     if counts['total' if field=='cluster' else field]>=limit:raise Rejected(field)

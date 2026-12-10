@@ -286,7 +286,7 @@ def logout(request: Request, response: Response, uid: str = Depends(owner)):
 @app.get("/api/conversations")
 def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=None,uid: str = Depends(owner)):
     size,offset=bounds(page,page_size)
-    condition='c.owner_id=%s';args=[uid]
+    condition='c.owner_id=%s AND c.is_deleted=0';args=[uid]
     if cursor:
         try:
             if len(cursor)>512:raise ValueError()
@@ -316,7 +316,7 @@ def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=No
 @app.get('/api/conversations/{cid}')
 def conversation_info(cid:str,uid:str=Depends(owner)):
     with db.tx() as cur:
-        cur.execute('SELECT id,title,created_at,active_run AS active_run_id,latest_media_seq AS media_seq FROM conversations WHERE id=%s AND owner_id=%s',(cid,uid))
+        cur.execute('SELECT id,title,created_at,active_run AS active_run_id,latest_media_seq AS media_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0',(cid,uid))
         row=cur.fetchone()
     if not row:raise HTTPException(404,'对话不存在')
     return row
@@ -334,12 +334,12 @@ def create(body: Conversation, uid: str = Depends(owner)):
         if previous:
             from shared.materials import copy_conversation_refs
             copy_conversation_refs(cur,body.copy_from,cid)
-            cur.execute('SELECT id FROM assets WHERE conversation_id=%s ORDER BY id LIMIT %s',(body.copy_from,configured('CONVERSATION_COPY_MAX_ASSETS')+1))
+            cur.execute('SELECT id FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(body.copy_from,configured('CONVERSATION_COPY_MAX_ASSETS')+1))
             if len(cur.fetchall())>configured('CONVERSATION_COPY_MAX_ASSETS'):
                 raise HTTPException(422,'当前对话附件数量超过复制上限，请分批整理后复制')
             after=''
             while True:
-                cur.execute('SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id>%s ORDER BY id LIMIT 200',(body.copy_from,after))
+                cur.execute('SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT 200',(body.copy_from,after))
                 assets=cur.fetchall()
                 if not assets:break
                 cur.executemany('INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,%s,%s,%s)',
@@ -362,7 +362,7 @@ def message(cid: str, body: Message, uid: str = Depends(owner)):
             if body.asset_ids:
                 attachments = []
                 for asset_id in dict.fromkeys(body.asset_ids):
-                    cur.execute("SELECT id,name,media_type FROM assets WHERE id=%s AND conversation_id=%s",
+                    cur.execute("SELECT id,name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
                                 (asset_id, cid))
                     asset = cur.fetchone()
                     if not asset:
@@ -379,7 +379,7 @@ def event_page(cid, uid, after):
     with db.tx() as cur:
         conversation(cur, cid, uid, full=False)
         cur.execute(
-            "SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND seq>%s "
+            "SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND is_deleted=0 AND seq>%s "
             "ORDER BY seq LIMIT %s", (cid, after, configured("EVENT_BATCH_SIZE")),
         )
         return [{**row, "payload": db.decode(row["payload"])} for row in cur.fetchall()]
@@ -389,10 +389,10 @@ def activity_snapshot(cid, uid, min_cursor=0):
     def load():
         with db.tx() as cur:
             row = conversation(cur, cid, uid, lock=True, full=False)
-            cur.execute("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND status='running') "
-                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND status='running') AS running, "
-                        "EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND status='queued') "
-                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND status='queued') AS queued",
+            cur.execute("SELECT EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status='running') "
+                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status='running') AS running, "
+                        "EXISTS(SELECT 1 FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status='queued') "
+                        "OR EXISTS(SELECT 1 FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status='queued') AS queued",
                         (cid, cid, cid, cid))
             state = cur.fetchone()
             return {'owner_id': uid, 'cursor': row['next_seq'] - 1,
@@ -510,7 +510,7 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
         raise HTTPException(400, "确认选项无效")
     with db.tx() as cur:
         conversation(cur, cid, uid, lock=True)
-        cur.execute("SELECT status FROM approvals WHERE id=%s AND conversation_id=%s FOR UPDATE", (approval_id, cid))
+        cur.execute("SELECT status FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE", (approval_id, cid))
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "确认单不存在")
@@ -518,7 +518,7 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
             return {"status": decision}
         if row["status"] != "pending":
             raise HTTPException(409, "确认单已处理")
-        cur.execute("UPDATE approvals SET status=%s WHERE id=%s", (decision, approval_id))
+        cur.execute("UPDATE approvals SET status=%s WHERE id=%s AND is_deleted=0", (decision, approval_id))
         context=workflow.approval_context(cur,cid,approval_id)
         db.event(cur,cid,"approval.decided",{"id":approval_id,"status":decision,**context})
         db.enqueue(cur, cid, "approval:" + approval_id, "approval",
@@ -579,11 +579,11 @@ def complete_asset_upload(cid: str, aid: str, uid: str = Depends(owner)):
     # Remote HEAD may block; do it before acquiring conversation/ticket locks.
     with db.tx() as cur:
         conversation(cur, cid, uid)
-        cur.execute("SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s", (aid, cid))
+        cur.execute("SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0", (aid, cid))
         asset = cur.fetchone()
         if asset:
             return {"id": aid, **asset}
-        cur.execute("SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6)",
+        cur.execute("SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) AND is_deleted=0",
                     (aid, cid))
         ticket = cur.fetchone()
         if not ticket:
@@ -591,10 +591,10 @@ def complete_asset_upload(cid: str, aid: str, uid: str = Depends(owner)):
     ref = ObjectStore("bos").verify_upload(db.decode(ticket["object_ref"]), ticket["media_type"])
     with db.tx() as cur:
         conversation(cur,cid,uid,lock=True)
-        cur.execute('SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s',(aid,cid))
+        cur.execute('SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',(aid,cid))
         existing=cur.fetchone()
         if existing:return {'id':aid,**existing}
-        cur.execute('SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) FOR UPDATE',(aid,cid))
+        cur.execute('SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) AND is_deleted=0 FOR UPDATE',(aid,cid))
         current=cur.fetchone()
         if not current:raise HTTPException(404,'上传链接无效或已过期')
         if any(current[k]!=ticket[k] for k in ('name','media_type','object_ref','expires_at')):
@@ -627,7 +627,7 @@ def import_asset(cid: str, body: RemoteImport, uid: str = Depends(owner)):
 def export_asset(cid: str, asset_id: str, body: RemoteFile, uid: str = Depends(owner)):
     with db.tx() as cur:
         conversation(cur, cid, uid)
-        cur.execute("SELECT object_ref,media_type FROM assets WHERE id=%s AND conversation_id=%s", (asset_id, cid))
+        cur.execute("SELECT object_ref,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0", (asset_id, cid))
         row = cur.fetchone()
     if not row:
         raise HTTPException(404, "素材不存在")
@@ -665,7 +665,7 @@ def download(cid: str, asset_id: str, request: Request, download: bool = False, 
              uid: str = Depends(owner)):
     with db.tx() as cur:
         conversation(cur, cid, uid)
-        cur.execute("SELECT name,media_type,object_ref FROM assets WHERE id=%s AND conversation_id=%s", (asset_id, cid))
+        cur.execute("SELECT name,media_type,object_ref FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0", (asset_id, cid))
         row = cur.fetchone()
     if not row:
         raise HTTPException(404, "素材不存在")
@@ -705,7 +705,7 @@ def image_preview(cid, asset_id, uid, ref):
     with db.tx() as cur:
         conversation(cur, cid, uid, lock=True)
         cur.execute("UPDATE assets SET object_ref=JSON_SET(object_ref, '$.image_preview', CAST(%s AS JSON)) "
-                    "WHERE id=%s AND conversation_id=%s",
+                    "WHERE id=%s AND conversation_id=%s AND is_deleted=0",
                     (db.encode({"object_ref": preview, "media_type": "image/jpeg"}), asset_id, cid))
         if not cur.rowcount:
             raise HTTPException(404, "素材不存在")

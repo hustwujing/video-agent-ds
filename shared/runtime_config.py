@@ -220,6 +220,9 @@ GROUPS = {
         ("DB_CONNECT_TIMEOUT", 5, 1, 120, "MySQL connection timeout"),
         ("DB_READ_TIMEOUT", 8, 1, 600, "MySQL read timeout"),
         ("DB_WRITE_TIMEOUT", 8, 1, 600, "MySQL write timeout"),
+        ("DB_MAINTENANCE_LEASE_SECONDS", 120, 30, 3600, "Cluster database maintenance barrier lease"),
+        ("DB_MAINTENANCE_HEARTBEAT_SECONDS", 10, 1, 300, "Cluster database maintenance barrier renewal interval"),
+        ("DB_MAINTENANCE_DRAIN_SECONDS", 60, 1, 600, "Maximum wait for existing database clients to drain"),
         ("UPLOAD_URL_TTL_SECONDS", 900, 10, 604800, "Signed upload URL lifetime"),
         ("DOWNLOAD_URL_TTL_SECONDS", 900, 10, 604800, "Signed download URL lifetime"),
         ("OBJECT_STREAM_CHUNK_BYTES", 1024 * 1024, 4096, 16 * 1024**2, "Bytes per streamed object chunk"),
@@ -324,6 +327,8 @@ def validate():
         raise ValueError('SSE connection budget must cover API process count')
     if value('DSH_TOOL_TIMEOUT_SECONDS')<=value('VISION_TIMEOUT_SECONDS')+value('DOCUMENT_TIMEOUT_SECONDS'):
         raise ValueError('Director tool timeout must cover document preprocessing and vision timeout')
+    if value('DB_MAINTENANCE_LEASE_SECONDS')<=2*value('DB_MAINTENANCE_HEARTBEAT_SECONDS'):
+        raise ValueError('Database maintenance lease must exceed two heartbeat intervals')
 
 
 def main():

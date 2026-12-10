@@ -54,13 +54,13 @@ try:
  'director_owner_head':("SELECT * FROM director_conversation_queue FORCE INDEX(idx_director_owner_head) WHERE owner_id=%s AND state='ready' AND is_deleted=0 ORDER BY head_sequence_id,id LIMIT 1",(uid,)),
  'director_deadline':("SELECT id,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_ready_deadline) WHERE state='ready' AND is_deleted=0 AND deadline IS NOT NULL AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1",()),
  'director_expired_lease':("SELECT id,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1",()),
- 'director_active_owner_leases':("SELECT COUNT(*) n FROM conversations FORCE INDEX(ix_conversation_lease_owner) WHERE owner_id=%s AND lease_until>NOW(6)",(uid,)),
- 'dialogue_admission_aggregate':("SELECT COUNT(*) total,COALESCE(SUM(j.owner_id=%s),0) personal,MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) oldest FROM turns j FORCE INDEX(ix_turn_queue) WHERE j.status IN ('queued','running') AND j.source IN ('user','studio','copy','approval')",(uid,)),
+ 'director_active_owner_leases':("SELECT COUNT(*) n FROM conversations FORCE INDEX(ix_conversation_lease_owner) WHERE owner_id=%s AND is_deleted=0 AND lease_until>NOW(6)",(uid,)),
+ 'dialogue_admission_aggregate':("SELECT COUNT(*) total,COALESCE(SUM(j.owner_id=%s),0) personal,MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) oldest FROM turns j FORCE INDEX(ix_turn_queue) WHERE j.is_deleted=0 AND j.status IN ('queued','running') AND j.source IN ('user','studio','copy','approval')",(uid,)),
  'material_listing':("SELECT id,item_key,title FROM material_items WHERE is_deleted=0 AND kind=%s AND readiness=%s ORDER BY mtime DESC,id DESC LIMIT %s OFFSET %s",('character','ready',25,0)),
  'material_exact_version':("SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0",(1,1)),
  'material_files_page':("SELECT path,size_bytes FROM material_item_files WHERE item_id=%s AND item_version=%s AND is_deleted=0 ORDER BY file_seq,id LIMIT %s OFFSET %s",(1,1,25,0)),
- 'history_window':("SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND seq>%s ORDER BY seq LIMIT %s",(cid,0,200)),
- 'media_last24_report':("SELECT kind,started_at,finished_at FROM media_jobs WHERE finished_at>NOW(6)-INTERVAL 24 HOUR AND started_at IS NOT NULL",()),
+ 'history_window':("SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND is_deleted=0 AND seq>%s ORDER BY seq LIMIT %s",(cid,0,200)),
+ 'media_last24_report':("SELECT kind,started_at,finished_at FROM media_jobs WHERE finished_at>NOW(6)-INTERVAL 24 HOUR AND is_deleted=0 AND started_at IS NOT NULL",()),
  }
  with db.connect() as conn,conn.cursor() as c:
   for label,(sql,args) in queries.items():

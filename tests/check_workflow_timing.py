@@ -14,7 +14,7 @@ def main():
     uid,cid=(db.ident() for _ in range(2));original_turn_value=turns.value
     try:
         with db.tx() as cur:
-            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'workflow-'+uid[:10]))
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'workflow-'+uid[:10]))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'workflow fixture',%s)",(cid,uid,cid))
             execute=cur.execute
             def scoped(sql,args=None):
@@ -22,8 +22,8 @@ def main():
                     assert 'WHERE (c.lease_until' in sql
                     sql=sql.replace('WHERE (c.lease_until','WHERE c.id=%s AND (c.lease_until',1);args=(cid,*(args or ()))
                 elif sql.endswith('FOR UPDATE OF j SKIP LOCKED'):
-                    assert 'WHERE j.status IN' in sql
-                    sql=sql.replace('WHERE j.status IN','WHERE j.conversation_id=%s AND j.status IN',1);args=(cid,*(args or ()))
+                    assert 'WHERE j.is_deleted=0 AND j.status IN' in sql
+                    sql=sql.replace('WHERE j.is_deleted=0 AND j.status IN','WHERE j.conversation_id=%s AND j.is_deleted=0 AND j.status IN',1);args=(cid,*(args or ()))
                 return execute(sql,args)
             @contextmanager
             def borrowed():yield cur
@@ -34,7 +34,7 @@ def main():
                 assert turn['id']==root and turn['root_turn_id']==root
                 assert turn['queue_wait_ms']>=20,turn
                 aid=db.ident()
-                cur.execute("INSERT INTO approvals VALUES(%s,%s,'run','design','pending','确认生成','{}')",(aid,cid))
+                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,status,summary,scope) VALUES(%s,%s,'run','design','pending','确认生成','{}')",(aid,cid))
                 db.event(cur,cid,'approval.required',{'id':aid,'summary':'确认生成','root_turn_id':root},root)
                 turns.finish(conversation,turn)
                 confirmation=workflow.approval_context(cur,cid,aid);assert confirmation['root_turn_id']==root and confirmation['confirmation_wait_ms'] is not None

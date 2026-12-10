@@ -246,6 +246,9 @@
 | `DB_CONNECT_TIMEOUT` | 5 | 1～120 | 单连接／单次传输或解析 | 新建 MySQL 连接的超时秒数。 |
 | `DB_READ_TIMEOUT` | 8 | 1～600 | 单连接／单次传输或解析 | 一次 MySQL 读取操作的超时秒数。 |
 | `DB_WRITE_TIMEOUT` | 8 | 1～600 | 单连接／单次传输或解析 | 一次 MySQL 写入操作的超时秒数。 |
+| `DB_MAINTENANCE_LEASE_SECONDS` | 120 | 30～3600 | 单连接／单次传输或解析 | 跨主机数据库停写屏障的租约秒数；维护进程异常退出后自动过期。 |
+| `DB_MAINTENANCE_HEARTBEAT_SECONDS` | 10 | 1～300 | 单连接／单次传输或解析 | 数据库维护屏障续租间隔；必须小于租约的一半。 |
+| `DB_MAINTENANCE_DRAIN_SECONDS` | 60 | 1～600 | 单连接／单次传输或解析 | 设置维护屏障后等待其他数据库连接退出的最长秒数。 |
 | `UPLOAD_URL_TTL_SECONDS` | 900 | 10～604800 | 单连接／单次传输或解析 | 对象存储签名上传地址的有效秒数。 |
 | `DOWNLOAD_URL_TTL_SECONDS` | 900 | 10～604800 | 单连接／单次传输或解析 | 对象存储签名下载地址的有效秒数。 |
 | `OBJECT_STREAM_CHUNK_BYTES` | 1048576 | 4096～16777216 | 单连接／单次传输或解析 | API 流式传输对象时每个数据块的字节数。 |

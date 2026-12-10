@@ -22,7 +22,7 @@ def main():
         with db.tx() as cur:
             uid, other = db.ident(), db.ident()
             for ident in (uid, other):
-                cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')", (ident, 'read-'+ident))
+                cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')", (ident, 'read-'+ident))
             ids = [db.ident() for _ in range(9)]
             expected = dict.fromkeys(ids[:8], 0)
             for i, cid in enumerate(ids):
@@ -33,7 +33,7 @@ def main():
                 cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,%s,'{}','completed',c.owner_id FROM conversations c WHERE c.id=%s", (tid,cid,tid,source,cid))
 
             def event(index, seq, kind, tid=None):
-                cur.execute('INSERT INTO conversation_events VALUES(%s,%s,%s,%s,\'{}\')', (ids[index],seq,tid,kind))
+                cur.execute('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES(%s,%s,%s,%s,\'{}\')', (ids[index],seq,tid,kind))
 
             for i, kind in enumerate(('job.completed','job.failed','job.cancelled'), 1):
                 event(i, 3, kind)  # NULL turn is allowed and must still count.
@@ -47,9 +47,9 @@ def main():
             expected[ids[4]] = 4
             event(5, 7, 'job.failed', db.ident())  # Orphan terminal still counts.
             expected[ids[5]] = 7
-            cur.executemany('INSERT INTO conversation_events VALUES(%s,%s,NULL,\'turn.progress\',\'{}\')',
+            cur.executemany('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES(%s,%s,NULL,\'turn.progress\',\'{}\')',
                             [(ids[6], seq) for seq in range(1,5001)])
-            cur.executemany('INSERT INTO conversation_events VALUES(%s,%s,NULL,\'job.completed\',\'{}\')',
+            cur.executemany('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES(%s,%s,NULL,\'job.completed\',\'{}\')',
                             [(ids[7], seq) for seq in range(1,501)])
             expected[ids[7]] = 500
             event(8, 999, 'job.completed')
@@ -76,7 +76,7 @@ def main():
                     def fetchone(self):
                         return cur.fetchone()
                 assert conversation(Capture(),ids[6],uid,lock=lock,full=False) == metadata
-                assert statements == ['SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s'+(' FOR UPDATE' if lock else '')]
+                assert statements == ['SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0'+(' FOR UPDATE' if lock else '')]
                 try:
                     conversation(cur,ids[6],other,lock=lock,full=False)
                 except HTTPException as error:

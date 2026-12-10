@@ -28,11 +28,11 @@ class BatchQueryState(unittest.TestCase):
         settings=patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'','XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
         settings.start();self.addCleanup(settings.stop)
         with db.tx() as cur:
-            for table in ('material_task_refs','provider_attempts','tool_receipts','sandbox_agent_updates','sandbox_agent_jobs','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
+            for table in ('material_task_refs','provider_attempts','tool_receipts','sandbox_agent_updates','sandbox_agent_jobs','sandbox_allocation_attempts','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
                 cur.execute('DELETE FROM '+table)
-            cur.execute("INSERT INTO media_admission VALUES('sandbox')")
+            cur.execute("INSERT INTO media_admission(resource) VALUES('sandbox')")
         self.uid=db.ident()
-        with db.tx() as cur:cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(self.uid,'batch-'+self.uid))
+        with db.tx() as cur:cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(self.uid,'batch-'+self.uid))
 
     def conversation(self):
         cid=db.ident()
@@ -45,6 +45,7 @@ class BatchQueryState(unittest.TestCase):
         with db.tx() as cur:
             cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(tid,cid,self.uid,tid))
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,sandbox_id,execution_deadline,lease,lease_until,created_at) VALUES(%s,%s,%s,%s,'','agent_edit',%s,%s,'running','executing','fixture-sandbox',UNIX_TIMESTAMP()+3600,%s,NOW(6)+INTERVAL 1 HOUR,NOW(6))",(jid,cid,self.uid,tid,jid,db.encode(payload),lease))
+            cur.execute("INSERT INTO sandbox_allocation_attempts(job_id,attempt_no,allocation_token,sandbox_id,state,expires_at) VALUES(%s,0,%s,'fixture-sandbox','active',UNIX_TIMESTAMP()+3600)",(jid,db.ident()))
             cur.execute('INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES(%s,%s,%s,100000)',(jid,cid,requests))
             cur.execute('SELECT * FROM media_jobs WHERE id=%s FOR UPDATE',(jid,));row=cur.fetchone()
             sandbox_authority.bind(cur,row,{'execution_id':execution,'capability':token,**payload},0)
@@ -153,6 +154,7 @@ class BatchQueryState(unittest.TestCase):
         with db.tx() as cur:
             self.assertFalse(turns.control_state(cur,cid,tid)['cancel_requested'])
             cur.execute('UPDATE conversations SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE id=%s',(cid,))
+            cur.execute('UPDATE director_conversation_queue SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE conversation_id=%s AND state=\'running\'',(cid,))
         with db.tx() as cur:self.assertFalse(turns.control_state(cur,cid,tid)['active'])
         self.assertIsNone(turns.claim())
         with db.tx() as cur:self.assertIsNone(turns.control_state(cur,cid,tid))
@@ -172,8 +174,8 @@ class BatchQueryState(unittest.TestCase):
         delete_conversation(jobs[0]['conversation_id'],self.uid)
         with db.tx() as cur:
             for table in ('tool_receipts','provider_attempts','sandbox_agent_jobs','sandbox_agent_updates'):
-                cur.execute('SELECT COUNT(*) AS n FROM '+table+' WHERE conversation_id=%s',(jobs[0]['conversation_id'],));self.assertEqual(cur.fetchone()['n'],0)
-                cur.execute('SELECT COUNT(*) AS n FROM '+table+' WHERE conversation_id=%s',(jobs[1]['conversation_id'],));self.assertEqual(cur.fetchone()['n'],1)
+                cur.execute('SELECT COUNT(*) AS total,SUM(is_deleted=0) AS live FROM '+table+' WHERE conversation_id=%s',(jobs[0]['conversation_id'],));self.assertEqual(cur.fetchone(),{'total':1,'live':0})
+                cur.execute('SELECT COUNT(*) AS total,SUM(is_deleted=0) AS live FROM '+table+' WHERE conversation_id=%s',(jobs[1]['conversation_id'],));self.assertEqual(cur.fetchone(),{'total':1,'live':1})
             cur.execute('SELECT COUNT(*) AS n FROM tool_receipts WHERE turn_id=%s',(orphan,));self.assertEqual(cur.fetchone()['n'],1)
 
     def test_http_invalid_model_uncharged_and_stream_settlement(self):

@@ -337,7 +337,7 @@ def is_admin(cur,uid):
     if value('LIBRARY_DEFAULT_ADMIN'):return True
     names={v.strip() for v in os.getenv('XIAOBAI_LIBRARY_ADMIN_USERS','').split(',') if v.strip()}
     if not names:return False
-    cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));row=cur.fetchone()
+    cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0',(uid,));row=cur.fetchone()
     return bool(row and row['username'] in names)
 
 
@@ -383,7 +383,7 @@ def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
     data={**descriptor,'id':ident,'owner_id':old['owner_id'] if old else uid,'revision':revision}
     actor='系统迁入'
     if uid:
-        cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));user=cur.fetchone()
+        cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0',(uid,));user=cur.fetchone()
         actor=user['username'] if user else '未知用户'
     columns=WRITE_FIELDS.split(',');params=[]
     for column in columns:
@@ -421,7 +421,7 @@ def remove(ident,uid):
         cur.execute('UPDATE material_field_values SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(row['id'],))
         update_search_projection(cur,state,row['id'],row['current_version'],None);update_item_count(cur,state,row['kind'],-1)
         record_item_version(cur,decode({**row,'id':row['item_key']}),row['id'],row['current_version'],revision,'delete')
-        actor='未知用户';cur.execute('SELECT username FROM accounts WHERE id=%s',(uid,));account=cur.fetchone()
+        actor='未知用户';cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0',(uid,));account=cur.fetchone()
         if account:actor=account['username']
         cur.execute('INSERT INTO material_upload_history(history_key,item_key,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)',
                     (db.ident(),row['item_key'],uid,actor,revision,'delete',row['package_ref']))

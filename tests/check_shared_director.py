@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from model_stub import Model
 from check_shared_runtime import Store
-from shared import db
+from shared import db,director_queue
 from mcp import Bridge, Handler
 from shared_runtime import Pool
 
@@ -25,13 +25,14 @@ def main():
     owner=db.ident(); cids=[db.ident() for _ in range(4)]
     store=Store()
     with db.tx() as cur:
-        cur.execute("INSERT INTO accounts VALUES (%s,%s,'unused')",(owner,'shared-worker-'+owner[:10]))
+        cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,'unused')",(owner,'shared-worker-'+owner[:10]))
         for cid in cids:
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES (%s,%s,'shared worker check',%s)",
                         (cid,owner,'session-'+cid))
     try:
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,{
-            'DEEPSEEK_BASE_URL':f'http://127.0.0.1:{model.server_port}','DEEPSEEK_API_KEY':'local-stub-only'}), \
+            'DEEPSEEK_BASE_URL':f'http://127.0.0.1:{model.server_port}','DEEPSEEK_API_KEY':'local-stub-only',
+            'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY':'100','XIAOBAI_DIRECTOR_OWNER_CONCURRENCY':'100'}), \
             patch.object(worker,'ObjectStore',return_value=store):
             root=Path(temp)
             with Bridge(str(root/'mcp.sock'),Handler) as bridge:
@@ -41,8 +42,14 @@ def main():
                     def run(cid):
                         lease=db.ident(); tid=db.ident()
                         with db.tx() as cur:
-                            cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",(lease,cid))
-                            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user',%s,'running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,db.encode({'text':'conversation-anchor report-progress'}),cid))
+                            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,owner_id) SELECT %s,%s,%s,'user',%s,c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,db.encode({'text':'conversation-anchor report-progress'}),cid))
+                            cur.execute('SELECT * FROM turns WHERE id=%s',(tid,));pending=cur.fetchone();director_queue.enqueue(cur,cid,owner,pending)
+                            account=director_queue.owner(cur,owner,lock=True)
+                            cur.execute('SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE',(cid,));queue=cur.fetchone()
+                            cur.execute('SELECT NOW(6)+INTERVAL 1 HOUR AS lease_until');lease_until=cur.fetchone()['lease_until']
+                            assert director_queue.start(cur,account,queue,lease,lease_until)
+                            cur.execute("UPDATE conversations SET lease=%s,lease_until=%s,director_turn_id=%s WHERE id=%s",(lease,lease_until,tid,cid))
+                            cur.execute("UPDATE turns SET status='running' WHERE id=%s",(tid,))
                             cur.execute('SELECT * FROM conversations WHERE id=%s',(cid,)); conversation=cur.fetchone()
                             cur.execute('SELECT * FROM turns WHERE id=%s',(tid,)); turn=cur.fetchone()
                         worker.execute(pool.turn(conversation),bridge,conversation,turn)

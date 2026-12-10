@@ -19,7 +19,7 @@ def bundle():
 def profile():
     _, version = bundle()
     with db.tx() as cur:
-        cur.execute("SELECT capabilities FROM edit_runtime_profiles WHERE runner=%s ORDER BY checked_at DESC LIMIT 1",
+        cur.execute("SELECT capabilities FROM edit_runtime_profiles WHERE runner=%s AND is_deleted=0 ORDER BY checked_at DESC LIMIT 1",
                     (version,))
         row = cur.fetchone()
     return db.decode(row["capabilities"]) if row else {"source": "aliyun", "verified": False, "runner": version}

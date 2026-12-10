@@ -194,7 +194,7 @@ class Tools:
                 from shared import media
                 job_id = checked_id(args["job_id"])
                 if name == "cancel_sandbox_task":
-                    cur.execute("SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit'",
+                    cur.execute("SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit' AND is_deleted=0",
                                 (job_id, self.cid))
                     return {"status": media.cancel(cur, self.cid, job_id) if cur.fetchone() else "closed"}
                 instruction = args["instruction"].strip()
@@ -243,13 +243,13 @@ class Tools:
             if not isinstance(after,str) or (after and (len(after)!=32 or any(c not in '0123456789abcdef' for c in after))):raise ValueError('素材分页游标无效')
             if type(size) is not int or not 1<=size<=200:raise ValueError('素材分页数量须为 1–200')
             with db.tx() as cur:
-                cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND id>%s ORDER BY id LIMIT %s", (self.cid,after,size+1))
+                cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s", (self.cid,after,size+1))
                 rows=cur.fetchall()
             return {'assets':[{**row,'url':f"./api/conversations/{self.cid}/assets/{row['id']}"} for row in rows[:size]],
                     'next_cursor':rows[size-1]['id'] if len(rows)>size else None}
         if name == "job_status":
             with db.tx() as cur:
-                cur.execute("SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s",
+                cur.execute("SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
                             (args["job_id"], self.cid))
                 row = cur.fetchone()
             if not row:
@@ -303,7 +303,7 @@ class Tools:
         if bool(aid) == bool(path):
             raise ValueError("请选择一个附件 ID 或工作区相对路径")
         if aid:
-            cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s",
+            cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0",
                         (self.cid, checked_id(aid)))
             row = cur.fetchone()
             if row is None:
@@ -461,7 +461,7 @@ class Tools:
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             for aid in dict.fromkeys(asset_ids):
-                cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s",
+                cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0",
                             (self.cid, aid))
                 asset = cur.fetchone()
                 if not asset:
@@ -497,7 +497,7 @@ class Tools:
             if active_media(cur, self.cid):
                 raise ValueError("请等当前媒体任务结束后再修改计划")
             key = db.fingerprint([name, args])
-            cur.execute("SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s", (self.turn, key))
+            cur.execute("SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s AND is_deleted=0", (self.turn, key))
             receipt = cur.fetchone()
             if receipt:
                 return db.decode(receipt["result"])
@@ -554,12 +554,12 @@ class Tools:
             if (db.decode(current["workspace"]) or {}) != self.manifest or active_media(cur, self.cid):
                 raise ValueError("工作区已更新，请重新读取计划后再修改")
             from shared.library_paths import revision
-            cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s",
+            cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0",
                         (db.encode(manifest), selected, revision(),self.cid))
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved')",
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0",
                         (self.cid,))
             for approval in cur.fetchall():
-                cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s", (approval["id"],))
+                cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s AND is_deleted=0", (approval["id"],))
                 from shared.materials import release
                 release(cur,'approval',approval['id'])
                 db.event(cur, self.cid, "approval.invalidated", {"id": approval["id"], "status": "invalidated"})
@@ -578,7 +578,7 @@ class Tools:
             approval = None
             if action == "revise_approval":
                 cur.execute("SELECT id,status,run_id,phase,scope,summary FROM approvals "
-                            "WHERE id=%s AND conversation_id=%s", (checked_id(args["approval_id"]), self.cid))
+                            "WHERE id=%s AND conversation_id=%s AND is_deleted=0", (checked_id(args["approval_id"]), self.cid))
                 approval = cur.fetchone()
                 if not approval or approval["run_id"] != selected or approval["status"] != "pending":
                     raise ValueError("这张确认卡已经失效，请刷新方案")
@@ -652,7 +652,7 @@ class Tools:
             scope = {"workspace": db.fingerprint(db.decode(row["workspace"])),
                      "shot_ids": sorted(set(args.get("shot_ids", [])))}
             cur.execute("SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND run_id=%s AND phase=%s "
-                        "AND status IN ('pending','approved')", (self.cid, selected, args["phase"]))
+                        "AND status IN ('pending','approved') AND is_deleted=0", (self.cid, selected, args["phase"]))
             for item in cur.fetchall():
                 if db.decode(item["scope"]) == scope:
                     return {"approval_id": item["id"], "status": item["status"], "quote": quote}

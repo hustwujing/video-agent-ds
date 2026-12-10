@@ -27,7 +27,7 @@ def model_for(choice):
 
 
 def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, extra=None):
-    cur.execute("SELECT m.status,m.cancel_requested,m.payload,m.draft_workspace FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s "
+    cur.execute("SELECT m.status,m.cancel_requested,m.payload,m.draft_workspace FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s AND m.is_deleted=0 "
                 "AND m.kind='agent_edit' FOR UPDATE", (job_id, cid))
     job = cur.fetchone()
     if not job or job["status"] not in ("queued", "running") or job["cancel_requested"]:
@@ -42,7 +42,7 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
         from .task_contract import normalize_request, input_refs
         from .task_inputs import resolve
         selected_refs = input_refs(base)
-        cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s ORDER BY revision', (job_id,))
+        cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision', (job_id,))
         for row in cur.fetchall():
             previous_update = db.decode(row['payload'])
             selected_refs.extend(input_refs(previous_update))
@@ -56,14 +56,14 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
         # Updates add inputs; older selected inputs remain available in the same sandbox.
         payload['input_mode'] = 'selected' if input_refs(effective) else 'none'
     payload = db.encode(payload)
-    cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s", (job_id, turn))
+    cur.execute("SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s AND is_deleted=0", (job_id, turn))
     previous = cur.fetchone()
     if previous:
         if db.decode(previous["payload"]) != db.decode(payload):
             raise ValueError("本轮已更新过这个任务")
         return {"status": "accepted", "job_id": job_id, "revision": previous["revision"]}
-    cur.execute("UPDATE sandbox_agent_jobs SET revision=revision+1 WHERE job_id=%s", (job_id,))
-    cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s", (job_id,))
+    cur.execute("UPDATE sandbox_agent_jobs SET revision=revision+1 WHERE job_id=%s AND is_deleted=0", (job_id,))
+    cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0", (job_id,))
     revision = cur.fetchone()["revision"]
     cur.execute("INSERT INTO sandbox_agent_updates(job_id,revision,turn_id,payload,conversation_id) VALUES (%s,%s,%s,%s,%s)", (job_id, revision, turn, payload,cid))
     db.event(cur,cid,"job.update_queued",{"job_id":job_id,"revision":revision},turn)
@@ -75,11 +75,11 @@ def commit_events(job, events):
     if not events:
         return
     with db.tx() as cur:
-        cur.execute("SELECT id FROM conversations WHERE id=%s FOR UPDATE", (job["conversation_id"],))
+        cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (job["conversation_id"],))
         row = media.owned(cur, job, lock=True)
         if row["cancel_requested"]:
             return
-        cur.execute("SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE", (job["id"],))
+        cur.execute("SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
         cursor = cur.fetchone()["event_cursor"]
         text = ""
         for event in events:
@@ -105,4 +105,4 @@ def commit_events(job, events):
         if text:
             db.event(cur, job["conversation_id"], "job.text",
                      {"job_id": job["id"], "revision": events[-1]["revision"], "text": text}, job["turn_id"])
-        cur.execute("UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s", (cursor, job["id"]))
+        cur.execute("UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s AND is_deleted=0", (cursor, job["id"]))

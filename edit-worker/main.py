@@ -193,7 +193,7 @@ def execute_pinned_job(job):
         prior = db.decode(job["draft_workspace"]) or {}
         try:
             with db.tx() as cur:
-                cur.execute("SELECT workspace FROM conversations WHERE id=%s", (job["conversation_id"],))
+                cur.execute("SELECT workspace FROM conversations WHERE id=%s AND is_deleted=0", (job["conversation_id"],))
                 visible = db.decode(cur.fetchone()["workspace"]) or {}
             if job["phase"] == "cancel_cleanup":
                 try:

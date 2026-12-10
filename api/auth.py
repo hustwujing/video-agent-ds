@@ -12,7 +12,7 @@ def owner(request: Request):
     token = request.cookies.get(COOKIE)
     if token and len(token) < 100:
         with db.tx() as cur:
-            cur.execute("SELECT owner_id,UNIX_TIMESTAMP(expires) AS expires_at FROM login_sessions WHERE token_hash=%s AND expires>NOW(6)",
+            cur.execute("SELECT owner_id,UNIX_TIMESTAMP(expires) AS expires_at FROM login_sessions WHERE token_hash=%s AND expires>NOW(6) AND is_deleted=0",
                         (accounts.token_hash(token),))
             row = cur.fetchone()
         if row:
@@ -38,7 +38,7 @@ def live_owner(request: Request):
 def conversation(cur, cid, uid, *, lock=False, full=True):
     """Check ownership, retaining the same row lock for metadata-only callers."""
     columns = "*" if full else "id,next_seq"
-    query = f"SELECT {columns} FROM conversations WHERE id=%s AND owner_id=%s"
+    query = f"SELECT {columns} FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0"
     cur.execute(query + (" FOR UPDATE" if lock else ""), (cid, uid))
     row = cur.fetchone()
     if not row:

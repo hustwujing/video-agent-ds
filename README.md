@@ -181,17 +181,18 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 ## 数据保护、迁移与回归
 
-当前项目允许停服升级，不维护旧运行协议兼容分支；现有会话、消息、工作区、任务、素材历史版本和对象原件必须保留。所有数据库迁移先停全部写服务，持 `shared.maintenance.offline()` 排他维护锁，创建带 SHA-256、逐表行数及业务字段摘要的完整备份。DDL 失败不能用事务 rollback 假装恢复；保留源表／归档和备份，恢复只先写入空隔离库。
+当前项目允许停服升级，不维护旧运行协议兼容分支；现有会话、消息、工作区、任务、素材历史版本和对象原件必须保留。所有数据库迁移先停全部写服务，持 `shared.maintenance.offline()` 本机锁、MySQL 集群维护屏障和迁移命名锁，创建带 SHA-256、逐表行数及业务字段摘要的完整备份。DDL 失败不能用事务 rollback 假装恢复；保留源表／归档和备份，恢复只先写入空隔离库。
 
-本轮最终结构由 `scripts/migrate_remaining_risks.py` 安装并核对：新增准入计数及 6 个事务触发器、沙箱 allocation attempt 账本、队列年龄／报表／附件分页／历史版本索引。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。模型 token 仍按同一 job 跨用户修订累计，执行授权与结果写入独立校验修订和租约。
+本轮最终结构由 `scripts/migrate_remaining_risks.py` 安装并核对：全部应用表使用无业务意义自增聚簇主键、业务唯一键和审计字段；新增准入计数及 6 个事务触发器、沙箱 allocation attempt 账本、数据库跨主机停写屏障、队列年龄／报表／附件分页／历史版本索引。迁移对列、生成表达式、索引属性、辅助表和触发器正文做前后置精确校验，并按旧业务键顺序核对原列摘要。沙箱创建前持久化 allocation token，迟到回执和清理只属于原分配；未确认的原分配保留容量，不直接重提。
 
 上传完成确认在事务外检查对象，提交时重新校验票据。导演 `asset_list` 使用 `after/limit`，返回 `assets/next_cursor`；复制附件每批 200 条，默认总上限 `CONVERSATION_COPY_MAX_ASSETS=10000`，超限不截断原数据。缓存下载通过跨进程预留控制峰值；登录过期凭证由后台每批最多 500 条清理。存储盘点始终只报告，不能授权删除对象。
 
-发布操作、14 项风险处理、恢复步骤及代价见 [统一整改记录](deploy/DB_RISK_REMEDIATION.md)。最终逐条 SQL 证据见 [整改清单](deploy/db-audit/REMEDIATION_SQL_REVIEW.csv)。核心验证入口：
+发布操作、14 项风险处理、恢复步骤及代价见 [统一整改记录](deploy/DB_RISK_REMEDIATION.md)。最终逐条 SQL 证据见 [整改清单](deploy/db-audit/FINAL_SQL_REVIEW.csv)。核心验证入口：
 
 - `python -m unittest discover -s tests -p 'test_*.py'`：普通单测。
 - `tests/run_mysql_queue_checks.py`：导演、媒体、多 API 准入的独立 MySQL 回归。
 - `tests/check_remaining_db_risks.py`：停写、备份恢复、回滚、引用回填、分页、沙箱迟到返回等专项回归；设置 `XIAOBAI_RUN_MILVUS_TEST=1` 时增加真实 Milvus 隔离 collection 测试。
+- `tests/check_distributed_faults.py`：两个独立进程／数据目录和真实 TCP 故障实验，只使用隔离 MySQL、环回对象存储／供应商替身和测试 Redis，不调用付费服务。
 - `tests/benchmark_db_standardization.py`：10 万活动对话和 1 万素材的隔离负载对照。
 - `scripts/audit_db_projections.py`：部署后只读检查 head/count/token、素材引用和检索版本，不修复、不重放任务。
 

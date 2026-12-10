@@ -43,7 +43,7 @@ def receipt_fields(data):
 def recorded_project(job):
     with db.tx() as cur:
         media.owned(cur, job)
-        cur.execute("SELECT project_id FROM provider_attempts WHERE job_id=%s AND project_id IS NOT NULL LIMIT 1",
+        cur.execute("SELECT project_id FROM provider_attempts WHERE job_id=%s AND project_id IS NOT NULL AND is_deleted=0 LIMIT 1",
                     (job["id"],))
         row = cur.fetchone()
     return row["project_id"] if row else None
@@ -55,7 +55,7 @@ def remember(job, key, *, task_id=None, state, error=None, receipt=None):
             # Acceptance is a receipt for the original durable request, not
             # authorization for the expired worker to advance the current job.
             # Keep it even after takeover, so recovery can query the same task.
-            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE',(job['id'],key))
+            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0 FOR UPDATE',(job['id'],key))
             attempt=cur.fetchone()
             if not attempt:raise db.LeaseLost()
             if ((attempt['task_id'] is not None and str(attempt['task_id'])!=str(task_id)) or attempt['state']=='rejected'):
@@ -66,27 +66,27 @@ def remember(job, key, *, task_id=None, state, error=None, receipt=None):
             patch={k:v for k,v in (receipt or {}).items() if not terminal or k not in previous}
             next_state='accepted' if attempt['state'] in {'submitting','unknown'} else attempt['state']
             cur.execute('UPDATE provider_attempts SET task_id=COALESCE(task_id,%s),state=%s,'
-                        'receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s',
+                        'receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s AND is_deleted=0',
                         (str(task_id),next_state,db.encode(patch),job['id'],key))
             return
         media.owned(cur, job, lock=True)
         cur.execute("UPDATE provider_attempts SET task_id=COALESCE(%s,task_id),state=%s,error_code=%s,"
                     "receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) "
-                    "WHERE job_id=%s AND request_key=%s", (task_id, state, error, db.encode(receipt or {}), job["id"], key))
+                    "WHERE job_id=%s AND request_key=%s AND is_deleted=0", (task_id, state, error, db.encode(receipt or {}), job["id"], key))
 
 
 def attempts(job):
     with db.tx() as cur:
         media.owned(cur, job)
         cur.execute("SELECT item_id,media_kind,task_id,state,error_code,receipt FROM provider_attempts "
-                    "WHERE job_id=%s ORDER BY item_id, request_key", (job["id"],))
+                    "WHERE job_id=%s AND is_deleted=0 ORDER BY item_id, request_key", (job["id"],))
         return [{**row, "receipt": db.decode(row["receipt"]) or {}} for row in cur.fetchall()]
 
 
 def pending_attempts(job):
     with db.tx() as cur:
         media.owned(cur, job)
-        cur.execute("SELECT state,COUNT(*) AS n FROM provider_attempts WHERE job_id=%s "
+        cur.execute("SELECT state,COUNT(*) AS n FROM provider_attempts WHERE job_id=%s AND is_deleted=0 "
                     "AND state IN ('submitting','unknown','accepted') GROUP BY state", (job["id"],))
         return {row["state"]: row["n"] for row in cur.fetchall()}
 
@@ -101,19 +101,19 @@ def submit_and_wait(cmd, item_id, tier, runner):
         capacity_reason=None;capacity_count=None;capacity_limit=None
         with db.tx() as cur:
             row = media.owned(cur, job, lock=True)
-            cur.execute("SELECT task_id,state,error_code,project_id,receipt,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS attempt_age_ms FROM provider_attempts WHERE job_id=%s AND request_key=%s",
+            cur.execute("SELECT task_id,state,error_code,project_id,receipt,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS attempt_age_ms FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0",
                         (job["id"], key))
             recorded = cur.fetchone()
             if recorded is None:
                 if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
                     return response("GENERATION_NOT_SUBMITTED")
-                cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource")
-                cur.execute("SELECT resource FROM media_admission WHERE resource='provider' FOR UPDATE")
-                cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown')")
+                cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
+                cur.execute("SELECT resource FROM media_admission WHERE resource='provider' AND is_deleted=0 FOR UPDATE")
+                cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') AND is_deleted=0")
                 capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_INFLIGHT_LIMIT')
                 if capacity_count>=capacity_limit:capacity_reason='inflight'
                 else:
-                    cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE")
+                    cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE AND is_deleted=0")
                     capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_REQUESTS_PER_MINUTE')
                     if capacity_count>=capacity_limit:capacity_reason='submission_rate'
                 if not capacity_reason:

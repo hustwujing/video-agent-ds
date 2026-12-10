@@ -53,11 +53,11 @@ class MediaClaim(unittest.TestCase):
             for table in ('material_task_refs','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs',
                           'conversation_events','media_jobs','turns','conversations','owner_dispatch','accounts','media_admission'):
                 cur.execute('DELETE FROM '+table)
-            cur.execute("INSERT INTO media_admission VALUES('sandbox')")
+            cur.execute("INSERT INTO media_admission(resource) VALUES('sandbox')")
 
     def owner(self):
         uid=db.ident()
-        with db.tx() as cur:cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'media-'+uid))
+        with db.tx() as cur:cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'media-'+uid))
         return uid
 
     def conversation(self,owner):
@@ -90,7 +90,7 @@ class MediaClaim(unittest.TestCase):
         owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
         scope={'workspace':db.fingerprint({}),'shot_ids':['shot_01']}
         with db.tx() as cur:
-            cur.execute("INSERT INTO approvals VALUES(%s,%s,'run','design','approved','approved',%s)",(aid,cid,db.encode(scope)))
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,status,summary,scope) VALUES(%s,%s,'run','design','approved','approved',%s)",(aid,cid,db.encode(scope)))
         result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['shot_01']})
         with db.tx() as cur:
             cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(result['job_id'],))

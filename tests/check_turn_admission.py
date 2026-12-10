@@ -28,7 +28,7 @@ class TurnAdmission(unittest.TestCase):
 
     def owner(self):
         uid=db.ident()
-        with db.tx() as cur:cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'admission-'+uid))
+        with db.tx() as cur:cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'admission-'+uid))
         return uid
 
     def conversation(self,uid):

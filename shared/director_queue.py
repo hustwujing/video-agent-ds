@@ -12,7 +12,7 @@ def deadline(cur,turn):
     if created is None and turn.get('queued_at') is not None:
         created=datetime.fromtimestamp(float(turn['queued_at'])/1000,timezone.utc).replace(tzinfo=None)
     if created is None:
-        cur.execute('SELECT created_at FROM turns WHERE id=%s',(turn['id'],))
+        cur.execute('SELECT created_at FROM turns WHERE id=%s AND is_deleted=0',(turn['id'],))
         created=cur.fetchone()['created_at']
     return created+timedelta(seconds=value('QUEUE_MAX_WAIT_SECONDS'))
 
@@ -102,7 +102,7 @@ def advance(cur,cid,owner_id,finished_turn):
     account=owner(cur,owner_id,lock=True)
     cur.execute('SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE',(cid,));queue=cur.fetchone()
     if not queue:return
-    cur.execute("SELECT id,sequence_id,source,created_at FROM turns WHERE conversation_id=%s AND status='queued' ORDER BY sequence_id LIMIT 1 FOR UPDATE",(cid,));next_turn=cur.fetchone()
+    cur.execute("SELECT id,sequence_id,source,created_at FROM turns WHERE conversation_id=%s AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1 FOR UPDATE",(cid,));next_turn=cur.fetchone()
     was_running=queue['state']=='running';was_ready=queue['state']=='ready';ready_delta=(1 if next_turn else 0)-int(was_ready)
     if next_turn:
         cur.execute("UPDATE director_conversation_queue SET head_turn_id=%s,head_sequence_id=%s,state='ready',lease_token=NULL,lease_until=NULL,deadline=%s,mtime=NOW(6) WHERE id=%s",

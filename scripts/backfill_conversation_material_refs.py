@@ -50,7 +50,7 @@ def backfill(apply=False):
         if shared_ids:
             marks=','.join(['%s']*len(shared_ids));cur.execute('SELECT item_id,item_version,release_revision FROM material_item_versions WHERE item_id IN ('+marks+') AND is_deleted=0 ORDER BY item_id,release_revision',shared_ids)
             for shared_row in cur.fetchall():shared.setdefault(shared_row['item_id'],[]).append((shared_row['release_revision'],shared_row['item_id'],shared_row['item_version']))
-        cur.execute('SELECT id,active_run,library_revision,workspace FROM conversations WHERE active_run IS NOT NULL AND library_revision IS NOT NULL ORDER BY id')
+        cur.execute('SELECT id,active_run,library_revision,workspace FROM conversations WHERE is_deleted=0 AND active_run IS NOT NULL AND library_revision IS NOT NULL ORDER BY id')
         conversations=cur.fetchall()
     store=ObjectStore();report=[];pending=[]
     with tempfile.TemporaryDirectory(dir=DATA/'tmp',prefix='material-ref-backfill-') as temporary:
@@ -78,7 +78,7 @@ def backfill(apply=False):
             cur.execute('SELECT COUNT(*) AS n FROM conversation_material_refs')
             if cur.fetchone()['n']:raise RuntimeError('Conversation material refs already populated')
             for row,selected,status,error in pending:
-                cur.execute('SELECT active_run,library_revision,workspace FROM conversations WHERE id=%s FOR UPDATE',(row['id'],))
+                cur.execute('SELECT active_run,library_revision,workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE',(row['id'],))
                 current=cur.fetchone()
                 if (not current or current['active_run']!=row['active_run'] or current['library_revision']!=row['library_revision']
                         or db.fingerprint(db.decode(current['workspace']))!=db.fingerprint(db.decode(row['workspace']))):

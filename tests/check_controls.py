@@ -41,7 +41,7 @@ def main():
         assert client.post("/api/login",json=account).status_code == 200
         stop = client.post(f"/api/conversations/{cid}/turns/{tid}/cancel")
         assert stop.json()["status"] == "cancelling" and stop.headers["x-trace-id"]
-        assert turns.finish({"id":cid,"lease":lease},{"id":tid},checkpoint={"discard":"yes"}) == "cancelled"
+        assert turns.finish({"id":cid,"lease":lease,"owner_id":uid},{"id":tid},checkpoint={"discard":"yes"}) == "cancelled"
         with db.tx() as cur:
             cur.execute("SELECT checkpoint FROM conversations WHERE id=%s",(cid,))
             assert cur.fetchone()["checkpoint"] is None

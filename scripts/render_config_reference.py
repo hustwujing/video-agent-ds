@@ -201,6 +201,9 @@ DSH_PROXY_POOL_SECONDS|导演模型转发器等待 HTTP 连接池可用连接的
 DB_CONNECT_TIMEOUT|新建 MySQL 连接的超时秒数。
 DB_READ_TIMEOUT|一次 MySQL 读取操作的超时秒数。
 DB_WRITE_TIMEOUT|一次 MySQL 写入操作的超时秒数。
+DB_MAINTENANCE_LEASE_SECONDS|跨主机数据库停写屏障的租约秒数；维护进程异常退出后自动过期。
+DB_MAINTENANCE_HEARTBEAT_SECONDS|数据库维护屏障续租间隔；必须小于租约的一半。
+DB_MAINTENANCE_DRAIN_SECONDS|设置维护屏障后等待其他数据库连接退出的最长秒数。
 UPLOAD_URL_TTL_SECONDS|对象存储签名上传地址的有效秒数。
 DOWNLOAD_URL_TTL_SECONDS|对象存储签名下载地址的有效秒数。
 OBJECT_STREAM_CHUNK_BYTES|API 流式传输对象时每个数据块的字节数。

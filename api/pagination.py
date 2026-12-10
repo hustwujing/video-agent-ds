@@ -18,5 +18,5 @@ def pack(rows,page,size,*,total=None):
 
 def authorize(cur,cid,uid):
     # Avoid retrieving a potentially large workspace merely to list its keys.
-    cur.execute('SELECT id FROM conversations WHERE id=%s AND owner_id=%s',(cid,uid))
+    cur.execute('SELECT id FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0',(cid,uid))
     if not cur.fetchone():raise HTTPException(404,'对话不存在')

@@ -28,10 +28,10 @@ def main():
         with patch('shared.db.tx',borrowed),patch.object(task_inputs,'current',return_value=library), \
              patch('shared.library_paths.current',return_value=library), \
              patch.dict('os.environ',{'XIAOBAI_SANDBOX_HARNESSES':'deepseek','XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'fixture'}):
-            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'protocol-'+uid[:12]))
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'protocol-'+uid[:12]))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until,workspace) VALUES(%s,%s,'protocol fixture',%s,%s,NOW(6)+INTERVAL 1 HOUR,%s)",(cid,uid,cid,lease,db.encode(manifest)))
             cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
-            cur.execute("INSERT INTO assets VALUES(%s,%s,'private.bin','application/octet-stream',%s)",(aid,other,db.encode({'sha256':'a'*64,'size':4})))
+            cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'private.bin','application/octet-stream',%s)",(aid,other,db.encode({'sha256':'a'*64,'size':4})))
             conversation={'id':cid,'lease':lease};turn={'id':tid}
             tools=Tools(conversation,turn,root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
             tools.request={'sandbox_harness':'deepseek'}

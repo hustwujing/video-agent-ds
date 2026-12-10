@@ -10,7 +10,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from shared import task_contract as contract, task_inputs
+from shared import library_paths, task_contract as contract, task_inputs
 from shared.errors import OperationError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,8 +70,7 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); (root/'lib').mkdir(); (root/'secret').write_text('secret')
             (root/'lib'/'escape').symlink_to(root/'secret')
-            with patch.object(task_inputs, 'current', return_value=root/'lib'), self.assertRaises(OperationError):
-                task_inputs.material_file('escape')
+            with library_paths.bound(root/'lib'), self.assertRaises(OperationError):task_inputs.material_file('escape')
 
     def test_context_refs_are_transferable_and_legacy_tips_are_removed(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -80,7 +79,7 @@ class ContractTests(unittest.TestCase):
                         'bgm_path': '{template-repository}/templates/sound.wav',
                         'tips': ['OUTPUT_PATH'], 'capabilities': {'ffmpeg': 'yes'}}
             manifest = {'takes/a.mp4': {'size': 5, 'sha256': 'abc'}}
-            with patch.object(task_inputs, 'current', return_value=root):
+            with library_paths.bound(root):
                 described = task_inputs.describe(metadata, manifest)
                 spec = request(input_mode='selected', input_refs=described['inputs'])
                 resolved = task_inputs.resolve(spec, 'scope', manifest)
@@ -126,7 +125,7 @@ class HostTests(unittest.TestCase):
             library=root/'material';library.mkdir();(library/'audio.bin').write_bytes(b'material bytes')
             refs.append({'ref':'material:audio.bin','role':'sound'})
             sandbox=types.SimpleNamespace(files=Files())
-            with patch.object(task_inputs,'current',return_value=library),patch.object(agent_job,'DATA',root):
+            with library_paths.bound(library),patch.object(agent_job,'DATA',root):
                 (root/'tmp').mkdir()
                 staged=agent_job.prepare_inputs(sandbox,{'conversation_id':'scope'},request(input_mode='selected',input_refs=refs),store,manifest)
             self.assertEqual(len(staged),9)

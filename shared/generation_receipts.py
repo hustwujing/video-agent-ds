@@ -11,7 +11,7 @@ def committed_result(item,kind):
         # Backward compatibility for checkpoints saved before job markers existed.
         from . import db
         with db.tx() as cur:
-            cur.execute("SELECT task_id FROM provider_attempts WHERE job_id=%s AND item_id=%s AND state='completed'",
+            cur.execute("SELECT task_id FROM provider_attempts WHERE job_id=%s AND item_id=%s AND state='completed' AND is_deleted=0",
                         (job,item.get('shot_id') if kind=='video' else item.get('design_id')))
             ids={r['task_id'] for r in cur.fetchall()}
         matches=[t for t in takes if t.get('task_id') in ids]

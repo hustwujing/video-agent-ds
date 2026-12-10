@@ -22,7 +22,7 @@ def heartbeat(table, resource_id, lease):
                         cur.execute('SELECT NOW(6)+INTERVAL %s SECOND AS until_at',(duration,))
                         until_at=cur.fetchone()['until_at']
                         renewed=cur.execute('UPDATE conversations SET lease_until=%s '
-                            'WHERE id=%s AND lease=%s AND lease_until>NOW(6)',(until_at,resource_id,lease))
+                            'WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0',(until_at,resource_id,lease))
                         if renewed:
                             cur.execute("UPDATE director_conversation_queue SET lease_until=%s,mtime=NOW(6) "
                                 "WHERE conversation_id=%s AND lease_token=%s AND state='running' AND is_deleted=0",
@@ -31,7 +31,7 @@ def heartbeat(table, resource_id, lease):
                     else:
                         renewed = cur.execute(
                             f"UPDATE {table} SET lease_until=NOW(6)+INTERVAL %s SECOND "
-                            "WHERE id=%s AND lease=%s AND lease_until>NOW(6) "
+                            "WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 "
                             "AND NOT (phase='allocating' AND allocation_deadline IS NOT NULL "
                             "AND allocation_deadline<=UNIX_TIMESTAMP())",
                             (duration, resource_id, lease),
@@ -41,7 +41,7 @@ def heartbeat(table, resource_id, lease):
                                 "UPDATE media_jobs SET lease_until=NOW(6) "
                                 "WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND "
                                 "phase='allocating' AND allocation_deadline IS NOT NULL "
-                                "AND allocation_deadline<=UNIX_TIMESTAMP()",
+                                "AND allocation_deadline<=UNIX_TIMESTAMP() AND is_deleted=0",
                                 (resource_id, lease),
                             )
                 if not renewed:

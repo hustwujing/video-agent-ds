@@ -143,7 +143,7 @@ def execute_turn(runtime, bridge, conversation, turn):
                     check()
                     with db.tx() as cur:
                         cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='agent_edit' "
-                                    "AND status IN ('queued','running')", (cid,))
+                                    "AND status IN ('queued','running') AND is_deleted=0", (cid,))
                         active = cur.fetchone()
                     from shared.task_contract import director_input
                     request = director_input(turns.input_text(turn, active["id"] if active else None))

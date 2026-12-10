@@ -34,7 +34,7 @@ def main():
     owner = db.ident()
     cids = [db.ident() for _ in range(8)]
     with db.tx() as cur:
-        cur.execute("INSERT INTO accounts VALUES (%s,%s,'unused')", (owner, 'admission-' + owner[:12]))
+        cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,'unused')", (owner, 'admission-' + owner[:12]))
         for cid in cids:
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until) VALUES (%s,%s,'admission test',%s,%s,NOW(6)+INTERVAL 1 HOUR)",
                         (cid, owner, cid, db.ident()))

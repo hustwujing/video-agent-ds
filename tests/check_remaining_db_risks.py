@@ -63,6 +63,28 @@ class RemainingRisks(unittest.TestCase):
             cur.execute('SELECT owner_id,active_count FROM queue_admission_usage WHERE category=%s',(category,))
             return {r['owner_id']:r['active_count'] for r in cur.fetchall()}
 
+    def test_every_application_table_has_surrogate_primary_and_audit_fields(self):
+        with db.tx() as cur:
+            cur.execute("SHOW FULL TABLES WHERE Table_type='BASE TABLE'");tables=[next(iter(row.values())) for row in cur.fetchall()]
+            for table in tables:
+                cur.execute('SHOW COLUMNS FROM `'+table+'`');columns={row['Field']:row for row in cur.fetchall()}
+                cur.execute("SHOW INDEX FROM `"+table+"` WHERE Key_name='PRIMARY'");primary=sorted(cur.fetchall(),key=lambda row:row['Seq_in_index'])
+                self.assertEqual(len(primary),1,table)
+                key=primary[0]['Column_name'];self.assertIn('auto_increment',columns[key]['Extra'],table)
+                self.assertTrue({'is_deleted','ctime','mtime'}<=set(columns),table)
+
+    def downgrade_core_schema(self,cur):
+        for table in ('turns','media_jobs'):
+            for event in ('insert','update','delete'):cur.execute('DROP TRIGGER queue_usage_'+table+'_'+event)
+        for table,spec in migrate_remaining_risks.CORE_TABLES.items():
+            legacy_pk,target_pk,unique_name,business_key,_=spec
+            business=','.join('`'+field+'`' for field in business_key)
+            if target_pk=='sequence_id':
+                cur.execute('ALTER TABLE `turns` DROP PRIMARY KEY,DROP INDEX `'+unique_name+'`,DROP COLUMN is_deleted,DROP COLUMN ctime,DROP COLUMN mtime,ADD PRIMARY KEY(`id`),ADD UNIQUE KEY `sequence_id`(`sequence_id`)')
+            else:
+                extra=',DROP INDEX `idx_account_active`' if table=='accounts' else ''
+                cur.execute('ALTER TABLE `'+table+'` DROP PRIMARY KEY,DROP INDEX `'+unique_name+'`'+extra+',DROP COLUMN pk_id,DROP COLUMN is_deleted,DROP COLUMN ctime,DROP COLUMN mtime,ADD PRIMARY KEY('+business+')')
+
     def test_counter_lifecycle_owner_change_internal_and_rollback(self):
         uid,cid,tid,_=self.conversation();self.turn(uid,cid,tid)
         self.assertEqual(self.counts(),{'':1,uid:1})
@@ -109,6 +131,10 @@ class RemainingRisks(unittest.TestCase):
         with maintenance.offline(test_database=True):
             result=subprocess.run([sys.executable,'-c','from shared import db; db.connect()'],cwd=ROOT,capture_output=True,text=True,timeout=10)
             self.assertNotEqual(result.returncode,0);self.assertIn('offline maintenance',result.stderr)
+            with tempfile.TemporaryDirectory() as other_host:
+                env={**os.environ,'XIAOBAI_DATA':other_host}
+                remote=subprocess.run([sys.executable,'-c','from shared import db; db.connect()'],cwd=ROOT,env=env,capture_output=True,text=True,timeout=10)
+                self.assertNotEqual(remote.returncode,0);self.assertIn('cluster maintenance',remote.stderr)
         with db.tx() as cur:cur.execute('SELECT 1')
 
     def test_backup_restore_preserves_rows_json_binary_and_triggers(self):
@@ -225,11 +251,10 @@ class RemainingRisks(unittest.TestCase):
     def test_final_migration_preserves_authority_and_is_repeatable(self):
         uid,cid,tid,_=self.conversation();self.turn(uid,cid,tid)
         with db.tx() as cur:
-            cur.execute('SELECT * FROM turns');before=cur.fetchall()
+            cur.execute('SELECT id,conversation_id,owner_id,dedupe_key,source,payload,sequence_id,status,native_message_id,trace_id,cancel_requested,created_at FROM turns');before=cur.fetchall()
             # Reconstruct the deployed previous schema, including its absence
             # of final indexes, generated category and admission triggers.
-            for table in ('turns','media_jobs'):
-                for event in ('insert','update','delete'):cur.execute('DROP TRIGGER queue_usage_'+table+'_'+event)
+            self.downgrade_core_schema(cur)
             cur.execute('DROP TABLE queue_admission_usage')
             cur.execute('DROP TABLE sandbox_allocation_attempts')
             cur.execute('ALTER TABLE media_jobs DROP INDEX ix_media_admission_age,DROP INDEX ix_media_finished,DROP COLUMN admission_category')
@@ -239,7 +264,43 @@ class RemainingRisks(unittest.TestCase):
         with maintenance.offline(test_database=True):migrate_remaining_risks.apply();migrate_remaining_risks.apply()
         self.assertEqual(self.counts()[''],1)
         with db.tx() as cur:
-            cur.execute('SELECT * FROM turns');self.assertEqual(cur.fetchall(),before)
+            cur.execute('SELECT id,conversation_id,owner_id,dedupe_key,source,payload,sequence_id,status,native_message_id,trace_id,cancel_requested,created_at FROM turns');self.assertEqual(cur.fetchall(),before)
+            for table,spec in migrate_remaining_risks.CORE_TABLES.items():migrate_remaining_risks.verify_core_table(cur,table,spec)
+
+    def test_schema_preflight_rejects_wrong_generated_index_trigger_and_partial_core(self):
+        cases=[]
+        with db.tx() as cur:
+            cur.execute('ALTER TABLE media_jobs DROP INDEX ix_media_admission_age,ADD UNIQUE KEY ix_media_admission_age(admission_category,status,created_at)')
+        with maintenance.offline(test_database=True):
+            with self.assertRaisesRegex(RuntimeError,'index differs'):migrate_remaining_risks.apply()
+        cases.append('index')
+        with db.tx() as cur:
+            cur.execute('ALTER TABLE media_jobs DROP INDEX ix_media_admission_age,ADD KEY ix_media_admission_age(admission_category,status,created_at)')
+            cur.execute("ALTER TABLE media_jobs MODIFY COLUMN admission_category VARCHAR(16) GENERATED ALWAYS AS ('editing') STORED")
+        with maintenance.offline(test_database=True):
+            with self.assertRaisesRegex(RuntimeError,'generated admission'):migrate_remaining_risks.apply()
+        cases.append('generated')
+        with db.tx() as cur:
+            cur.execute("ALTER TABLE media_jobs MODIFY COLUMN admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' THEN 'generation' ELSE 'editing' END) STORED")
+            cur.execute('DROP TRIGGER queue_usage_turns_insert')
+            cur.execute("CREATE TRIGGER queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW INSERT INTO media_admission(resource) VALUES('wrong')")
+        with maintenance.offline(test_database=True):
+            with self.assertRaisesRegex(RuntimeError,'trigger differs'):migrate_remaining_risks.apply()
+        cases.append('trigger')
+        with db.tx() as cur:
+            cur.execute('DROP TRIGGER queue_usage_turns_insert')
+            statement=next(sql for sql in (ROOT/'shared/schema.sql').read_text().split(';') if sql.strip().startswith('CREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert'))
+            cur.execute(statement)
+            cur.execute('ALTER TABLE accounts DROP COLUMN mtime')
+        with maintenance.offline(test_database=True):
+            with self.assertRaisesRegex(RuntimeError,'Unexpected legacy primary key|Partially migrated|not in final shape'):migrate_remaining_risks.apply()
+        cases.append('partial-core')
+        self.assertEqual(cases,['index','generated','trigger','partial-core'])
+
+    def test_schema_preflight_rejects_partial_auxiliary_table(self):
+        with db.tx() as cur:cur.execute('ALTER TABLE queue_admission_usage DROP COLUMN mtime')
+        with maintenance.offline(test_database=True):
+            with self.assertRaisesRegex(RuntimeError,'table differs'):migrate_remaining_risks.apply()
 
     def test_binlog_trigger_privilege_checked_before_ddl(self):
         with db.tx() as cur:
@@ -264,6 +325,7 @@ class RemainingRisks(unittest.TestCase):
         with db.tx() as cur:
             cur.execute("UPDATE turns SET status='completed' WHERE id=%s",(tid,))
             cur.execute('UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s',(cid,))
+            self.downgrade_core_schema(cur)
         with tempfile.TemporaryDirectory() as folder:
             backup=Path(folder)/'backup'
             with maintenance.offline(test_database=True),patch.object(sys,'argv',['migration','--backup-dir',str(backup)]):

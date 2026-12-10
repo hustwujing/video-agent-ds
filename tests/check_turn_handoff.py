@@ -23,14 +23,14 @@ def main():
         def borrowed():yield cur
         with patch.object(cur,'execute',fixture_execute),patch('shared.db.tx',borrowed),patch('shared.turns.tx',borrowed), \
              patch('shared.turns.value',side_effect=lambda name:10000 if name=='CLUSTER_DIRECTOR_CONCURRENCY' else original_value(name)):
-            cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'handoff-'+uid[:12]))
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'handoff-'+uid[:12]))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'handoff check',%s)",(cid,uid,cid))
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,owner_id) SELECT %s,%s,%s,'user','{}',c.owner_id FROM conversations c WHERE c.id=%s",(first,cid,first,cid))
+            first=db.enqueue(cur,cid,'user:'+first,'user',{})
             a,turn_a=turns.claim()
             assert turn_a['id']==first
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,lease,lease_until) VALUES(%s,%s,%s,%s,'run','video_read',%s,'{}','running',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,cid,uid,first,db.fingerprint(jid),lease))
             turns.finish(a,turn_a,checkpoint={'saved_by':'A'})
-            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,owner_id) SELECT %s,%s,%s,'user','{}',c.owner_id FROM conversations c WHERE c.id=%s",(second,cid,second,cid))
+            second=db.enqueue(cur,cid,'user:'+second,'user',{})
             b,turn_b=turns.claim()
             assert turn_b['id']==second and db.decode(b['checkpoint'])=={'saved_by':'A'}
             job={'id':jid,'conversation_id':cid,'lease':lease,'kind':'video_read','turn_id':first,'run_id':'run'}

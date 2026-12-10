@@ -27,7 +27,7 @@ def main():
         if materials.lock_state(cur):raise RuntimeError('Library was initialized by another process')
         for row in rows:materials.publish_item(row,None,bootstrap=True,cur=cur,revision=1)
         materials.record_release(cur,1)
-        cur.execute('UPDATE conversations SET library_revision=1 WHERE active_run IS NOT NULL AND library_revision IS NULL')
+        cur.execute('UPDATE conversations SET library_revision=1 WHERE is_deleted=0 AND active_run IS NOT NULL AND library_revision IS NULL')
     print('Imported',len(rows),'material packs as atomic revision 1')
 
 

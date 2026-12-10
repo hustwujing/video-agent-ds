@@ -11,7 +11,7 @@
 - 所有列表索引最终以稳定唯一列（通常 `id`）收尾，避免同时间戳漏项或重复。
 - 业务唯一键不依赖软删除的 NULL 巧合；明确设计“删除后是否允许复用同一业务键”。
 
-`shared/material_schema.sql` 和导演投影表是当前正例。`accounts`、`conversations`、`turns`、`media_jobs`、`conversation_events` 等旧表仍存在业务/复合主键和缺少统一审计字段的债务。新代码禁止复制；改造它们必须做停写迁移和分布式协议回归，不能在线随手改主键。
+`shared/schema.sql` 与 `shared/material_schema.sql` 的全部应用表均执行此规范：`turns.sequence_id` 作为既有无业务意义自增聚簇键，其余旧核心表使用 `pk_id`，原业务键保留唯一索引。`scripts/migrate_remaining_risks.py` 只在停写维护屏障内直接迁移，并按旧业务键顺序核对原列摘要；禁止在线随手改主键。
 
 ## 删除规范
 
@@ -70,7 +70,7 @@
 
 ## DDL 与迁移
 
-- 项目尚未正式上线不等于可以丢数据。允许直接迁移最终结构，但必须先停全部写服务、获取 `shared.maintenance.offline()` 排他锁并生成校验备份。
+- 项目尚未正式上线不等于可以丢数据。允许直接迁移最终结构，但必须先停全部写服务、获取 `shared.maintenance.offline()` 本机锁与 MySQL 集群维护屏障并生成校验备份。
 - 迁移前检查所有 queued/running、有效租约和外部在途任务；不能只看某个 Worker 是否停止。
 - DDL 前核验触发器及 binlog 要求的管理权限；迁移账号与运行账号分离，不通过放宽 `log_bin_trust_function_creators` 等全局设置绕过权限。
 - DDL 会隐式提交，不能宣称后续 DML rollback 能撤销 RENAME/ALTER。

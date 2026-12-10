@@ -34,7 +34,7 @@ def grant(token, harness):
     digest = sha256(token.encode()).hexdigest()
     with db.tx() as cur:
         cur.execute('SELECT auth_harness,auth_model FROM sandbox_agent_jobs WHERE job_id=%s AND execution_id=%s '
-                    'AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP()', (job_id, execution_id, digest))
+                    'AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0', (job_id, execution_id, digest))
         row = cur.fetchone()
     if not row or row['auth_harness']!=harness or not row['auth_model']:
         raise HTTPException(401, "invalid_capability")
@@ -44,7 +44,7 @@ def grant(token, harness):
 def reserve(job_id, execution_id, digest, input_tokens, maximum, *, count_only=False):
     with db.tx() as cur:
         cur.execute("SELECT requests_left,tokens_left FROM sandbox_agent_jobs "
-                    "WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP() "
+                    "WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0 "
                     "FOR UPDATE", (job_id, execution_id, digest))
         budget = cur.fetchone()
         if budget is None:
@@ -62,7 +62,7 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, count_only=F
             maximum = min(maximum, remaining_output)
             amount = input_tokens + maximum
         cur.execute("UPDATE sandbox_agent_jobs SET requests_left=requests_left-1,tokens_left=tokens_left-%s "
-                    "WHERE job_id=%s", (amount, job_id))
+                    "WHERE job_id=%s AND is_deleted=0", (amount, job_id))
         return amount, maximum
 
 
@@ -128,7 +128,7 @@ def settle(job_id, reserved, actual):
     if actual is None or not reserved or actual == reserved:
         return
     with db.tx() as cur:
-        cur.execute("UPDATE sandbox_agent_jobs SET tokens_left=GREATEST(0,tokens_left+%s) WHERE job_id=%s",
+        cur.execute("UPDATE sandbox_agent_jobs SET tokens_left=GREATEST(0,tokens_left+%s) WHERE job_id=%s AND is_deleted=0",
                     (reserved - actual, job_id))
 
 

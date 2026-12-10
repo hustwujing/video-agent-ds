@@ -18,7 +18,7 @@ def hydrate(cur,cid,rows):
     turns={}
     if turn_ids:
         marks=','.join(['%s']*len(turn_ids))
-        cur.execute(f'SELECT id,status FROM turns WHERE conversation_id=%s AND id IN ({marks})',(cid,*turn_ids))
+        cur.execute(f'SELECT id,status FROM turns WHERE conversation_id=%s AND is_deleted=0 AND id IN ({marks})',(cid,*turn_ids))
         turns={row['id']:row['status'] for row in cur.fetchall()}
     approval_ids=set()
     for row in rows:
@@ -29,7 +29,7 @@ def hydrate(cur,cid,rows):
     approvals={}
     if approval_ids:
         marks=','.join(['%s']*len(approval_ids))
-        cur.execute(f'SELECT id,status FROM approvals WHERE conversation_id=%s AND id IN ({marks})',(cid,*approval_ids))
+        cur.execute(f'SELECT id,status FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND id IN ({marks})',(cid,*approval_ids))
         approvals={row['id']:row['status'] for row in cur.fetchall()}
     for row in rows:
         row['approval_status']=approvals.get(row['_payload'].get('id'))
@@ -39,10 +39,10 @@ def window(cid,uid,*,after=0,before=0,tail=False):
     if after<0 or before<0 or (before and after):raise HTTPException(422,'消息分页游标无效')
     size=value('EVENT_BATCH_SIZE');context=[];state=None
     with db.tx() as cur:
-        cur.execute('SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s FOR UPDATE',(cid,uid));conversation=cur.fetchone()
+        cur.execute('SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE',(cid,uid));conversation=cur.fetchone()
         if not conversation:raise HTTPException(404,'对话不存在')
         cursor=conversation['next_seq']-1
-        condition='e.conversation_id=%s AND e.seq<=%s';args=[cid,cursor]
+        condition='e.conversation_id=%s AND e.is_deleted=0 AND e.seq<=%s';args=[cid,cursor]
         descending=tail or bool(before)
         if before:condition+=' AND e.seq<%s';args.append(before)
         elif not tail:condition+=' AND e.seq>%s';args.append(after)
@@ -54,10 +54,10 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             # Control state is bounded by admitted account work, independently of
             # event history. There is no full-history replay on initial loading.
             cap=value('QUEUE_OWNER_LIMIT')+3
-            cur.execute("SELECT id,status FROM turns WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",(cid,cap))
+            cur.execute("SELECT id,status FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",(cid,cap))
             active_turns=cur.fetchall();ids.update(row['id'] for row in active_turns)
-            cur.execute("SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
+            cur.execute("SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
             state={'turns':active_turns,'jobs':jobs,'approvals':approvals}
             for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('job.started','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
                 if values:

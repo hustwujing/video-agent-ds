@@ -31,7 +31,7 @@ def descriptor(title='X'):
 def fixture():
  uid,cid,tid,lease=[db.ident() for _ in range(4)]
  with db.tx() as c:
-  c.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(uid,'audit-'+uid))
+  c.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'audit-'+uid))
   c.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until) VALUES(%s,%s,'fixture',%s,'{}',%s,NOW(6)+INTERVAL 1 HOUR)",(cid,uid,cid,lease))
   c.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','running')",(tid,cid,uid,tid))
  materials.publish_item(descriptor(),uid)

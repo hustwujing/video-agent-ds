@@ -9,7 +9,7 @@ def stopped():
 
 
 def cancel(cur, cid, tid):
-    cur.execute("SELECT status,cancel_requested FROM turns WHERE id=%s AND conversation_id=%s FOR UPDATE",
+    cur.execute("SELECT status,cancel_requested FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
                 (tid, cid))
     row = cur.fetchone()
     if row is None or row["status"] not in {"queued", "running"}:
@@ -17,18 +17,18 @@ def cancel(cur, cid, tid):
     if row["cancel_requested"]:
         return "cancelling"
     if row["status"] == "queued":
-        cur.execute("UPDATE turns SET cancel_requested=NOW(6),status='cancelled' WHERE id=%s", (tid,))
+        cur.execute("UPDATE turns SET cancel_requested=NOW(6),status='cancelled' WHERE id=%s AND is_deleted=0", (tid,))
         from .materials import release
         release(cur,'turn',tid)
         metadata=workflow.timing(cur,'turns',tid);context=workflow.link(cur,cid,tid)
         event(cur,cid,'turn.cancelled',{**stopped(),**context,'queue_wait_ms':metadata.get('queue_wait_ms'),'processing_started_at':None,'processing_elapsed_ms':0},tid)
         obs.event('turn.cancelled',conversation_id=cid,turn_id=tid,queue_wait_ms=metadata.get('queue_wait_ms'),processing_elapsed_ms=0,**context)
         from . import director_queue
-        cur.execute('SELECT owner_id FROM conversations WHERE id=%s',(cid,));owner_row=cur.fetchone()
+        cur.execute('SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0',(cid,));owner_row=cur.fetchone()
         if owner_row:director_queue.queued_cancel(cur,cid,owner_row['owner_id'],tid)
         return "cancelled"
-    cur.execute("UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s", (tid,))
-    cur.execute('UPDATE conversations SET director_cancel_requested=NOW(6) WHERE id=%s AND director_turn_id=%s',(cid,tid))
+    cur.execute("UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s AND is_deleted=0", (tid,))
+    cur.execute('UPDATE conversations SET director_cancel_requested=NOW(6) WHERE id=%s AND director_turn_id=%s AND is_deleted=0',(cid,tid))
     context=workflow.link(cur,cid,tid)
     event(cur,cid,'turn.cancel_requested',context,tid)
     obs.event('turn.cancel.requested',conversation_id=cid,turn_id=tid,**context)
@@ -38,7 +38,7 @@ def cancel(cur, cid, tid):
 def assert_running(cur, cid, tid, lease, *, with_source=False):
     fence(cur, cid, lease)
     fields='cancel_requested,source' if with_source else 'cancel_requested'
-    cur.execute('SELECT '+fields+' FROM turns WHERE id=%s AND conversation_id=%s', (tid, cid))
+    cur.execute('SELECT '+fields+' FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0', (tid, cid))
     row = cur.fetchone()
     if row is not None and row["cancel_requested"]:
         raise Cancelled()
@@ -49,7 +49,7 @@ def root_turn_id(cur, cid, turn_id):
     seen = set()
     while turn_id and turn_id not in seen:
         seen.add(turn_id)
-        cur.execute("SELECT source,payload FROM turns WHERE id=%s AND conversation_id=%s", (turn_id, cid))
+        cur.execute("SELECT source,payload FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0", (turn_id, cid))
         row = cur.fetchone()
         if not row or row["source"] != "media":
             return turn_id
@@ -61,7 +61,7 @@ def root_turn_id(cur, cid, turn_id):
 
 
 def retire_script_receipts(cur, cid, root):
-    cur.execute("SELECT id,payload FROM turns WHERE conversation_id=%s AND source='media' AND status='queued'",
+    cur.execute("SELECT id,payload FROM turns WHERE conversation_id=%s AND source='media' AND status='queued' AND is_deleted=0",
                 (cid,))
     for row in cur.fetchall():
         payload = decode(row["payload"]) or {}
@@ -69,18 +69,18 @@ def retire_script_receipts(cur, cid, root):
             continue
         if root_turn_id(cur, cid, payload.get("origin_turn_id")) != root:
             continue
-        cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND status='queued'", (row["id"],))
+        cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND status='queued' AND is_deleted=0", (row["id"],))
         if cur.rowcount:
             from .materials import release
             release(cur,'turn',row['id'])
             from . import director_queue
-            cur.execute('SELECT owner_id FROM conversations WHERE id=%s',(cid,));owner_row=cur.fetchone()
+            cur.execute('SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0',(cid,));owner_row=cur.fetchone()
             if owner_row:director_queue.queued_cancel(cur,cid,owner_row['owner_id'],row['id'])
             event(cur, cid, "turn.completed", {}, row["id"])
 
 
 def wake_next(cur, cid):
-    cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status='queued' ORDER BY sequence_id LIMIT 1", (cid,))
+    cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1", (cid,))
     pending = cur.fetchone()
     if pending:
         wake_after_commit(cur, pending["id"])
@@ -88,7 +88,7 @@ def wake_next(cur, cid):
 
 def control_state(cur,cid,tid):
     cur.execute('SELECT director_cancel_requested AS cancel_requested,lease,lease_until>NOW(6) AS active '
-                'FROM conversations WHERE id=%s AND director_turn_id=%s',(cid,tid))
+                'FROM conversations WHERE id=%s AND director_turn_id=%s AND is_deleted=0',(cid,tid))
     return cur.fetchone()
 
 
@@ -102,13 +102,13 @@ def claim():
         account,projection=director_queue.select_ready(cur)
         if not projection:return None
         cid=projection['conversation_id']
-        cur.execute('SELECT * FROM conversations WHERE id=%s AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()
+        cur.execute('SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()
         if not row:return None
-        cur.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (row["owner_id"],))
-        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE owner_id=%s AND id<>%s AND lease_until>NOW(6)",
+        cur.execute("SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE", (row["owner_id"],))
+        cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_lease_owner) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
         owner_busy = cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY')
-        cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND status IN ('queued','running') "
+        cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') "
                     "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
         turn = cur.fetchone()
         # Cancellation can remove the last active task after the candidate set
@@ -119,11 +119,11 @@ def claim():
         if turn['id']!=projection['head_turn_id']:
             director_queue.advance(cur,cid,row['owner_id'],projection['head_turn_id'])
             return None
-        cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s",
+        cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s AND is_deleted=0",
                     (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
         expired = cur.fetchone()["expired"]
         if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval"} and expired:
-            cur.execute("UPDATE turns SET status='failed' WHERE id=%s", (turn["id"],))
+            cur.execute("UPDATE turns SET status='failed' WHERE id=%s AND is_deleted=0", (turn["id"],))
             from .materials import release
             release(cur,'turn',turn['id'])
             failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
@@ -137,7 +137,7 @@ def claim():
             return None
         if turn["status"] == "running":
             state = "cancelled" if turn["cancel_requested"] else "interrupted"
-            cur.execute("UPDATE turns SET status=%s WHERE id=%s", (state, turn["id"]))
+            cur.execute("UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0", (state, turn["id"]))
             from .materials import release
             release(cur,'turn',turn['id'])
             interrupted = Failure("turn_interrupted", "处理进程中断", "recovery",
@@ -145,7 +145,7 @@ def claim():
             event(cur, cid, "turn.cancelled" if state == "cancelled" else "turn.failed",
                   stopped() if state == "cancelled" else {"text": interrupted.message,
                                                           "error": interrupted.public(turn["id"])}, turn["id"])
-            cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s", (cid,))
+            cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0", (cid,))
             wake_next(cur, cid)
             director_queue.advance(cur,cid,row['owner_id'],turn['id'])
             return None
@@ -153,10 +153,10 @@ def claim():
         cur.execute('SELECT NOW(6)+INTERVAL %s SECOND AS lease_until',(value('DSH_LEASE_SECONDS'),));lease_until=cur.fetchone()['lease_until']
         if not director_queue.start(cur,account,projection,row['lease'],lease_until):return None
         cur.execute("INSERT INTO owner_dispatch(owner_id,last_started) VALUES (%s,NOW(6)) "
-                    "ON DUPLICATE KEY UPDATE last_started=NOW(6)", (row["owner_id"],))
-        cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,director_turn_id=%s,director_cancel_requested=NULL WHERE id=%s",
+                    "ON DUPLICATE KEY UPDATE last_started=NOW(6),is_deleted=0", (row["owner_id"],))
+        cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,director_turn_id=%s,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0",
                     (row["lease"], value("DSH_LEASE_SECONDS"),turn['id'], cid))
-        cur.execute("UPDATE turns SET status='running' WHERE id=%s", (turn["id"],))
+        cur.execute("UPDATE turns SET status='running' WHERE id=%s AND is_deleted=0", (turn["id"],))
         turn.update(workflow.timing(cur,'turns',turn['id']));turn.update(workflow.link(cur,cid,turn['id']))
         event(cur,cid,'turn.started',{'source':turn['source'],**{key:turn.get(key) for key in ('queued_at','processing_started_at','queue_wait_ms','root_turn_id','root_queued_at')},'at':turn['processing_started_at']},turn['id'])
         return row, turn
@@ -166,17 +166,17 @@ def finish(conversation, turn, *, checkpoint=None, failure=None):
     cid, lease = conversation["id"], conversation["lease"]
     with tx() as cur:
         fence(cur, cid, lease)
-        cur.execute("SELECT cancel_requested,UNIX_TIMESTAMP(NOW(6))*1000 AS ended_at FROM turns WHERE id=%s AND conversation_id=%s FOR UPDATE",
+        cur.execute("SELECT cancel_requested,UNIX_TIMESTAMP(NOW(6))*1000 AS ended_at FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
                     (turn["id"], cid))
         ending=cur.fetchone();cancelled=bool(ending["cancel_requested"])
         if checkpoint is not None and not cancelled:
             from .db import encode
-            cur.execute("UPDATE conversations SET checkpoint=%s WHERE id=%s", (encode(checkpoint), cid))
+            cur.execute("UPDATE conversations SET checkpoint=%s WHERE id=%s AND is_deleted=0", (encode(checkpoint), cid))
         status = "cancelled" if cancelled else "failed" if failure else "completed"
-        cur.execute("UPDATE turns SET status=%s WHERE id=%s", (status, turn["id"]))
+        cur.execute("UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0", (status, turn["id"]))
         from .materials import release
         release(cur,'turn',turn['id'])
-        cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s", (cid,))
+        cur.execute("UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0", (cid,))
         from . import director_queue
         director_queue.advance(cur,cid,conversation['owner_id'],turn['id'])
         metrics={key:turn.get(key) for key in ('root_turn_id','root_queued_at','queue_wait_ms','processing_started_at')}

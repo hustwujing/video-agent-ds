@@ -16,7 +16,7 @@ def main():
     parser.add_argument('conversation');parser.add_argument('--apply',action='store_true');parser.add_argument('--backup',type=Path)
     args=parser.parse_args()
     with db.tx() as cur:
-        cur.execute('SELECT workspace,active_run FROM conversations WHERE id=%s',(args.conversation,));row=cur.fetchone()
+        cur.execute('SELECT workspace,active_run FROM conversations WHERE id=%s AND is_deleted=0',(args.conversation,));row=cur.fetchone()
         if not row:raise SystemExit('Conversation not found')
     manifest=db.decode(row['workspace']);name='runs/'+row['active_run']+'/run_state.json';store=ObjectStore()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as temp:
@@ -42,14 +42,14 @@ def main():
         target=Path(temp)/'after.json';target.write_text(json.dumps(state,ensure_ascii=False,indent=2))
         updated={**manifest,name:store.put(target)}
         with db.tx() as cur:
-            cur.execute('SELECT workspace FROM conversations WHERE id=%s FOR UPDATE',(args.conversation,));current=cur.fetchone()
+            cur.execute('SELECT workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE',(args.conversation,));current=cur.fetchone()
             if db.decode(current['workspace'])!=manifest:raise SystemExit('Conversation changed; refusing repair')
             for table in ('turns','media_jobs'):
-                cur.execute("SELECT id FROM "+table+" WHERE conversation_id=%s AND status IN ('queued','running') LIMIT 1",(args.conversation,))
+                cur.execute("SELECT id FROM "+table+" WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') LIMIT 1",(args.conversation,))
                 if cur.fetchone():raise SystemExit('Active work exists; refusing repair')
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') LIMIT 1",(args.conversation,))
+            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND status IN ('pending','approved') LIMIT 1",(args.conversation,))
             if cur.fetchone():raise SystemExit('Open approval exists; refusing repair')
-            cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s',(db.encode(updated),args.conversation))
+            cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0',(db.encode(updated),args.conversation))
             db.event(cur,args.conversation,'plan.updated',{'run_id':row['active_run'],'action':'receipt_estimate_reconciled'})
         print('Applied local receipt repair; all files and old history preserved')
 

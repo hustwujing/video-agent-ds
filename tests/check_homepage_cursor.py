@@ -23,7 +23,7 @@ class HomepageCursor(unittest.TestCase):
             for table in ('material_task_refs','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts'):
                 cur.execute('DELETE FROM '+table)
         self.uid=db.ident()
-        with db.tx() as cur:cur.execute("INSERT INTO accounts VALUES(%s,%s,'unused')",(self.uid,'cursor-'+self.uid))
+        with db.tx() as cur:cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(self.uid,'cursor-'+self.uid))
 
     def conversation(self):
         cid=db.ident();lease=db.ident()

@@ -74,6 +74,12 @@ def connect(*, autocommit=False):
             read_timeout=value("DB_READ_TIMEOUT"), write_timeout=value("DB_WRITE_TIMEOUT"),
             init_command="SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
         )
+        from .maintenance import reject_if_blocked
+        try:
+            reject_if_blocked(connection)
+            if not autocommit:connection.rollback()  # End the guard read before callers choose isolation.
+        except BaseException:
+            connection.close();raise
         return connection
     except BaseException:
         release_all()
@@ -118,17 +124,17 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
     media_result = kind in {'job.completed','job.failed','job.cancelled'}
     if kind=='assistant.message' and turn_id:
         if turn_source is None:
-            cur.execute('SELECT source FROM turns WHERE id=%s AND conversation_id=%s',(turn_id,conversation))
+            cur.execute('SELECT source FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(turn_id,conversation))
             origin=cur.fetchone();turn_source=origin['source'] if origin else None
         media_result = turn_source=='media'
     cur.changed_conversations.add(conversation)
-    cur.execute("SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s FOR UPDATE", (conversation,))
+    cur.execute("SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (conversation,))
     row=cur.fetchone();seq=row['next_seq']
     payload={"at":int(row.get('event_at') or time.time()*1000),**{key:obs.context.get()[key] for key in ("root_turn_id","root_queued_at") if obs.context.get().get(key) is not None},**payload}
     if media_result:
-        cur.execute('UPDATE conversations SET next_seq=next_seq+1,latest_media_seq=%s WHERE id=%s',(seq,conversation))
+        cur.execute('UPDATE conversations SET next_seq=next_seq+1,latest_media_seq=%s WHERE id=%s AND is_deleted=0',(seq,conversation))
     else:
-        cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s", (conversation,))
+        cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s AND is_deleted=0", (conversation,))
     cur.execute(
         "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES (%s,%s,%s,%s,%s)",
         (conversation, seq, turn_id, kind, encode(payload)),
@@ -139,14 +145,14 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
 def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
     external = source in {"user", "studio", "copy", "approval"}
     if external:
-        cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",
+        cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",
                     (conversation_id, dedupe_key))
         existing = cur.fetchone()
         if existing:
             if (existing["source"], decode(existing["payload"])) != (source, payload):
                 raise ValueError("Input idempotency key already used")
             return existing["id"]
-    cur.execute("SELECT owner_id FROM conversations WHERE id=%s", (conversation_id,))
+    cur.execute("SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0", (conversation_id,))
     conversation = cur.fetchone()
     if not conversation:
         raise ValueError("对话不存在")
@@ -159,7 +165,7 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         "ON DUPLICATE KEY UPDATE id=id",
         (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident()),
     )
-    cur.execute("SELECT id,source,payload,sequence_id,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s",(conversation_id,dedupe_key))
+    cur.execute("SELECT id,source,payload,sequence_id,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",(conversation_id,dedupe_key))
     turn=cur.fetchone()
     if (turn['source'],decode(turn['payload']))!=(source,payload):raise ValueError('Input idempotency key already used')
     if changed:
@@ -190,7 +196,7 @@ class LeaseLost(RuntimeError):
 
 def fence(cur, conversation, lease):
     cur.execute(
-        "SELECT * FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6) FOR UPDATE",
+        "SELECT * FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
         (conversation, lease),
     )
     row = cur.fetchone()

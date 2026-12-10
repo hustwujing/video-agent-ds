@@ -89,7 +89,7 @@ def list_runs(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = De
         authorize(cur,cid,uid)
         cur.execute("SELECT SUBSTRING_INDEX(SUBSTRING(k.path,6),'/',1) AS run_id FROM conversations c "
                     "JOIN JSON_TABLE(COALESCE(JSON_KEYS(c.workspace),JSON_ARRAY()), '$[*]' COLUMNS(path VARCHAR(4096) PATH '$')) k "
-                    "WHERE c.id=%s AND k.path REGEXP '^runs/[^/]+/run_state[.]json$' "
+                    "WHERE c.id=%s AND c.is_deleted=0 AND k.path REGEXP '^runs/[^/]+/run_state[.]json$' "
                     "ORDER BY run_id COLLATE utf8mb4_bin DESC LIMIT %s OFFSET %s",(cid,size+1,offset))
         rows=cur.fetchall()
     return pack(rows,page,size) if paged else rows[:size]
@@ -197,11 +197,11 @@ def list_files(cid: str,page:int=1,page_size:int=0,paged:bool=False,uid: str = D
     size,offset=bounds(page,page_size)
     with db.tx() as cur:
         authorize(cur,cid,uid)
-        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s ORDER BY name,id LIMIT %s OFFSET %s",(cid,size+1,offset))
+        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY name,id LIMIT %s OFFSET %s",(cid,size+1,offset))
         assets=cur.fetchall()
         cur.execute("SELECT k.path,JSON_EXTRACT(c.workspace,CONCAT('$.',JSON_QUOTE(k.path))) AS ref FROM conversations c "
                     "JOIN JSON_TABLE(COALESCE(JSON_KEYS(c.workspace),JSON_ARRAY()),'$[*]' COLUMNS(path VARCHAR(4096) PATH '$')) k "
-                    "WHERE c.id=%s ORDER BY k.path COLLATE utf8mb4_bin LIMIT %s OFFSET %s",(cid,size+1,offset))
+                    "WHERE c.id=%s AND c.is_deleted=0 ORDER BY k.path COLLATE utf8mb4_bin LIMIT %s OFFSET %s",(cid,size+1,offset))
         files=cur.fetchall()
     more=len(assets)>size or len(files)>size
     result={'workspace':[file_info(row['path'],db.decode(row['ref'])) for row in files[:size]],
@@ -239,12 +239,12 @@ def action(cid: str, body: StudioAction, uid: str = Depends(owner)):
 def turn_status(cid: str, tid: str, uid: str = Depends(owner)):
     with db.tx() as cur:
         conversation(cur, cid, uid)
-        cur.execute("SELECT status FROM turns WHERE id=%s AND conversation_id=%s", (tid, cid))
+        cur.execute("SELECT status FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0", (tid, cid))
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "找不到该操作")
         if row["status"] in {"failed", "interrupted", "cancelled"}:
-            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND turn_id=%s "
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND turn_id=%s AND is_deleted=0 "
                         "AND kind IN ('turn.failed','turn.cancelled') ORDER BY seq DESC LIMIT 1", (cid, tid))
             failure = cur.fetchone()
             if failure:
@@ -281,7 +281,7 @@ def job_status(cid: str, jid: str, uid: str = Depends(owner)):
     with db.tx() as cur:
         conversation(cur, cid, uid)
         cur.execute("SELECT status,phase,kind,cancel_requested,result FROM media_jobs "
-                    "WHERE id=%s AND conversation_id=%s", (jid, cid))
+                    "WHERE id=%s AND conversation_id=%s AND is_deleted=0", (jid, cid))
         job = cur.fetchone()
         if not job:
             raise HTTPException(404, "找不到该媒体任务")
@@ -292,17 +292,17 @@ def job_status(cid: str, jid: str, uid: str = Depends(owner)):
 def delete_conversation(cid: str, uid: str = Depends(owner)):
     with db.tx() as cur:
         row = conversation(cur, cid, uid, lock=True)
-        cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status IN ('queued','running') LIMIT 1", (cid,))
+        cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1", (cid,))
         pending = cur.fetchone()
-        cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND phase='cleanup' LIMIT 1", (cid,))
+        cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND phase='cleanup' AND is_deleted=0 LIMIT 1", (cid,))
         cleaning = cur.fetchone()
         if row["lease"] or pending or cleaning or media.active_media(cur, cid):
             raise HTTPException(409, "请等当前任务结束后再移除对话")
         from shared.materials import release_conversation
         release_conversation(cur,cid)
         for table in ('tool_receipts','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs'):
-            cur.execute(f'DELETE FROM {table} WHERE conversation_id=%s',(cid,))
+            cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND is_deleted=0',(cid,))
         for table in ("conversation_events", "approvals", "media_jobs", "asset_uploads", "assets", "turns"):
-            cur.execute(f"DELETE FROM {table} WHERE conversation_id=%s", (cid,))
-        cur.execute("DELETE FROM conversations WHERE id=%s AND owner_id=%s", (cid, uid))
+            cur.execute(f"UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND is_deleted=0", (cid,))
+        cur.execute("UPDATE conversations SET is_deleted=1,mtime=NOW(6) WHERE id=%s AND owner_id=%s AND is_deleted=0", (cid, uid))
     return {"id": cid}
