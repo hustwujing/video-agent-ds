@@ -18,6 +18,8 @@ class IdenticalServiceUnits(unittest.TestCase):
             self.assertNotIn('%N',template)
             self.assertNotIn('RUNTIME_DIRECTORY',template)
             self.assertNotIn('--clear-local',template)
+            self.assertEqual((ROOT/'deploy'/f'updream-video-ds-{role}.service').stat().st_mode & 0o777,0o644)
+            self.assertEqual((ROOT/'deploy'/f'updream-video-ds-{role}@.service').stat().st_mode & 0o777,0o644)
 
 
 if __name__=='__main__':unittest.main()
