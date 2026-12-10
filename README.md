@@ -6,6 +6,8 @@
 
 提交前至少执行与改动相关的 [Code Review 清单](docs/checklists/code-review.md)；数据库结构、索引、事务、投影或迁移改动还要执行 [数据库变更清单](docs/checklists/database-change.md)；发布按 [部署清单](docs/checklists/deployment.md) 完成任务检查、配置备份、迁移、服务和线上验收。
 
+各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
+
 队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
 
 集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件。点开素材可查看两个 Indexer、各业务进程 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。

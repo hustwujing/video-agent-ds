@@ -22,7 +22,8 @@ def links(source):
 
 def main():
     index = ROOT / "docs" / "CODING_STANDARDS.md"
-    documents = [ROOT / "README.md", ROOT / "AGENTS.md", index, *CHAPTERS, *CHECKLISTS]
+    scoped_guides = sorted(ROOT.glob("*/AGENTS.md"))
+    documents = [ROOT / "README.md", ROOT / "AGENTS.md", index, *CHAPTERS, *CHECKLISTS, *scoped_guides]
     missing = [str(path.relative_to(ROOT)) for path in documents if not path.is_file()]
     assert not missing, "Missing engineering contract files: " + ", ".join(missing)
     broken = [(str(source.relative_to(ROOT)), str(target)) for source in documents for target in links(source)
@@ -30,6 +31,9 @@ def main():
     assert not broken, "Broken relative documentation links: " + repr(broken)
     assert "docs/CODING_STANDARDS.md" in (ROOT / "AGENTS.md").read_text()
     assert "docs/CODING_STANDARDS.md" in (ROOT / "README.md").read_text()
+    for guide in scoped_guides:
+        targets = set(links(guide))
+        assert ROOT / 'AGENTS.md' in targets and index in targets, f"Missing shared contract links: {guide.relative_to(ROOT)}"
     body = "\n".join(path.read_text() for path in [index, *CHAPTERS])
     for phrase in ("MySQL 是", "Redis", "Milvus", "SQLite", "无业务意义", "现状债务",
                    "side_effect_state", "同类型服务", "数据盘", "不可变"):
@@ -50,7 +54,7 @@ def main():
         text = (ROOT / name).read_text()
         for symbol in symbols:
             assert symbol in text, f"Documented code anchor disappeared: {name}: {symbol}"
-    print(f"PASS: {len(CHAPTERS)} engineering chapters, {len(CHECKLISTS)} checklists, links and code anchors")
+    print(f"PASS: {len(CHAPTERS)} engineering chapters, {len(CHECKLISTS)} checklists, {len(scoped_guides)} scoped guides, links and code anchors")
 
 
 if __name__ == "__main__":

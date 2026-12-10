@@ -1,0 +1,24 @@
+# 生成与剪辑 Worker 开发约束
+
+本文件适用于 `edit-worker/`，同时覆盖生成角色。先读[根约束](../AGENTS.md)与[统一规范](../docs/CODING_STANDARDS.md)，重点参考[任务状态机](../docs/standards/04-task-queue.md)、[外部副作用](../docs/standards/05-external-effects.md)、[存储](../docs/standards/10-storage-materials.md)。
+
+## 职责与入口
+
+- [main.py](main.py) 共用媒体执行入口；生成服务通过 `XIAOBAI_MEDIA_WORKER_ROLE=generation` 启用角色，见[部署单元](../deploy/updream-video-ds-generation-worker.service)。不另建重复的 generation-worker 实现。
+- [aliyun.py](aliyun.py) 管沙箱分配与回收；[agent_job.py](agent_job.py) 管 Harness 执行；[shared/media.py](../shared/media.py) 是媒体状态协议；[provider.py](../shared/provider.py) 是生成回执与对账入口。
+- 新提交、观察远端任务和清理使用各自池及预算；等待远端的 running 任务仍计入账号占用。
+
+## 必守协议
+
+- 每次领取、更新、取消、完成均校验 lease；Agent 编辑还要校验 revision/execution。产物、事件、workspace 和引用在原完成事务提交。
+- 远程创建前持久化 allocation attempt/token，查询与清理绑定原身份。旧返回只登记原 attempt，不能挂到新尝试。
+- 未知分配保留容量；清理失败持久退避。准备超时仅在未开始 execution、原尝试已安全处理后允许有限重试。
+- 生成 accepted/unknown 只能查询原请求；已完成但回收失败只重试回收。同一 provider task_id 的交付去重，估算 credits 不称为实际账单。
+- 宿主独立核验输入、receipt 和交付文件；缺少素材或验收未通过不能伪装成功。取消保留已经取得的有效产物。
+- 只准备当前任务需要的文件；临时数据位于数据盘，不能清理其他任务目录或 BOSS 原件。
+
+## 验证与排障
+
+- 使用[隔离队列回归](../tests/run_mysql_queue_checks.py)、[准备恢复](../tests/test_sandbox_recovery.py)、[生成回执](../tests/test_generation_receipts.py)、[任务契约](../tests/test_task_contract.py)、[专项故障回归](../tests/check_remaining_db_risks.py)。
+- 云沙箱／生成的真实联调有外部副作用；先用 SDK 替身和独立 SQL 验证调用次数、迟到结果、取消与回收，再做受控联调。
+- 排障按 job→phase/lease→attempt/execution→provider receipt→产物串联；卡在 cleanup 与仍在业务执行分开判断，禁止为释放名额盲目重提。
