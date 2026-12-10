@@ -22,7 +22,9 @@ def links(source):
 
 def main():
     index = ROOT / "docs" / "CODING_STANDARDS.md"
-    scoped_guides = sorted(ROOT.glob("*/AGENTS.md"))
+    # Deployment workspaces may have private .w/AGENTS.md instructions. Those
+    # files are not repository service guides and must remain outside this gate.
+    scoped_guides = sorted(path for path in ROOT.glob("*/AGENTS.md") if not path.parent.name.startswith('.'))
     documents = [ROOT / "README.md", ROOT / "AGENTS.md", index, *CHAPTERS, *CHECKLISTS, *scoped_guides]
     missing = [str(path.relative_to(ROOT)) for path in documents if not path.is_file()]
     assert not missing, "Missing engineering contract files: " + ", ".join(missing)
