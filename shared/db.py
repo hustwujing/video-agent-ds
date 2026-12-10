@@ -94,12 +94,23 @@ def wake_after_commit(cur, turn_id):
     cur.ready_turns.add(turn_id)
 
 
-def event(cur, conversation, kind, payload, turn_id=None):
+def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
+    # turn_source is trusted server metadata, not a field from the event payload.
+    # The director supplies its already fenced turn; other callers resolve it.
+    media_result = kind in {'job.completed','job.failed','job.cancelled'}
+    if kind=='assistant.message' and turn_id:
+        if turn_source is None:
+            cur.execute('SELECT source FROM turns WHERE id=%s AND conversation_id=%s',(turn_id,conversation))
+            origin=cur.fetchone();turn_source=origin['source'] if origin else None
+        media_result = turn_source=='media'
     cur.changed_conversations.add(conversation)
     cur.execute("SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s FOR UPDATE", (conversation,))
     row=cur.fetchone();seq=row['next_seq']
     payload={"at":int(row.get('event_at') or time.time()*1000),**{key:obs.context.get()[key] for key in ("root_turn_id","root_queued_at") if obs.context.get().get(key) is not None},**payload}
-    cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s", (conversation,))
+    if media_result:
+        cur.execute('UPDATE conversations SET next_seq=next_seq+1,latest_media_seq=%s WHERE id=%s',(seq,conversation))
+    else:
+        cur.execute("UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s", (conversation,))
     cur.execute(
         "INSERT INTO conversation_events VALUES (%s,%s,%s,%s,%s)",
         (conversation, seq, turn_id, kind, encode(payload)),

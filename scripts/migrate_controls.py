@@ -2,6 +2,7 @@
 from shared.db import connect
 
 COLUMNS = {
+    "conversations": {"latest_media_seq": "BIGINT NULL DEFAULT NULL"},
     "turns": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
               "created_at": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"},
     "media_jobs": {"owner_id": "CHAR(32) NULL", "trace_id": "CHAR(32) NULL", "cancel_requested": "DATETIME(6) NULL",
@@ -51,6 +52,14 @@ with connect(autocommit=True) as db, db.cursor() as cur:
         for column, spec in additions.items():
             if column not in names:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
+
+    # Nullable until reconstruction completes: a failed/partial migration must
+    # retry instead of treating an uninitialized cursor as a valid zero.
+    cur.execute("SHOW COLUMNS FROM conversations LIKE 'latest_media_seq'")
+    if cur.fetchone()['Null']=='YES':
+        from shared.conversation_results import rebuild
+        rebuild(cur)
+        cur.execute('ALTER TABLE conversations MODIFY COLUMN latest_media_seq BIGINT NOT NULL DEFAULT 0, ALGORITHM=INPLACE, LOCK=NONE')
 
     # Pause API, director and media writers before ownership migrations. Never
     # silently assign an orphan or move a task to a different account.

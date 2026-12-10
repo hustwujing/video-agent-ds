@@ -60,8 +60,9 @@ def adapt_events(conversation, turn, check):
         else:
             public_kind, payload = "turn.progress", {"status": "working"}
         with db.tx() as cur:
-            turns.assert_running(cur, cid, turn_id, conversation["lease"])
-            db.event(cur, cid, public_kind, payload, turn_id)
+            current=turns.assert_running(cur, cid, turn_id, conversation["lease"],with_source=True)
+            if current is None:raise db.LeaseLost()
+            db.event(cur, cid, public_kind, payload, turn_id,turn_source=current['source'])
 
     return notify
 

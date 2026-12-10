@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   id CHAR(32) PRIMARY KEY, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,
   session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,
   active_run VARCHAR(80), project_id VARCHAR(80),
-  next_seq BIGINT NOT NULL DEFAULT 1, lease CHAR(32), lease_until DATETIME(6),
+  next_seq BIGINT NOT NULL DEFAULT 1, latest_media_seq BIGINT NOT NULL DEFAULT 0,
+  lease CHAR(32), lease_until DATETIME(6),
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY ix_owner_created (owner_id, created_at), KEY ix_conversation_owner_lease (owner_id, lease_until),
   KEY ix_conversation_lease_owner (lease_until, owner_id)

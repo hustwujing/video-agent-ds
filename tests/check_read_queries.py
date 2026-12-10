@@ -60,6 +60,11 @@ def main():
             expected[ids[7]] = 500
             event(8, 999, 'job.completed')
 
+            # Raw history fixtures emulate rows preceding the stored cursor.
+            cur.execute('UPDATE conversations c SET next_seq=COALESCE((SELECT MAX(e.seq)+1 FROM conversation_events e WHERE e.conversation_id=c.id),1) WHERE c.owner_id IN (%s,%s)',(uid,other))
+            from shared.conversation_results import rebuild
+            rebuild(cur,only_missing=False,conversation_ids=ids)
+
             for expression in (LEGACY, LATEST_MEDIA_SEQUENCE_SQL):
                 cur.execute('SELECT c.id,'+expression+' AS media_seq FROM conversations c WHERE c.owner_id=%s', (uid,))
                 assert {row['id']:row['media_seq'] for row in cur.fetchall()} == expected

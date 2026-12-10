@@ -29,12 +29,14 @@ def cancel(cur, cid, tid):
     return "cancelling"
 
 
-def assert_running(cur, cid, tid, lease):
+def assert_running(cur, cid, tid, lease, *, with_source=False):
     fence(cur, cid, lease)
-    cur.execute("SELECT cancel_requested FROM turns WHERE id=%s AND conversation_id=%s", (tid, cid))
+    fields='cancel_requested,source' if with_source else 'cancel_requested'
+    cur.execute('SELECT '+fields+' FROM turns WHERE id=%s AND conversation_id=%s', (tid, cid))
     row = cur.fetchone()
     if row is not None and row["cancel_requested"]:
         raise Cancelled()
+    if with_source:return row
 
 
 def root_turn_id(cur, cid, turn_id):

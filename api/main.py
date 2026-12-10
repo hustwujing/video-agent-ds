@@ -316,7 +316,7 @@ def conversations(page:int=1,page_size:int=0,paged:bool=False,cursor:str|None=No
 @app.get('/api/conversations/{cid}')
 def conversation_info(cid:str,uid:str=Depends(owner)):
     with db.tx() as cur:
-        cur.execute('SELECT id,title,created_at,active_run AS active_run_id,next_seq-1 AS media_seq FROM conversations WHERE id=%s AND owner_id=%s',(cid,uid))
+        cur.execute('SELECT id,title,created_at,active_run AS active_run_id,latest_media_seq AS media_seq FROM conversations WHERE id=%s AND owner_id=%s',(cid,uid))
         row=cur.fetchone()
     if not row:raise HTTPException(404,'对话不存在')
     return row
