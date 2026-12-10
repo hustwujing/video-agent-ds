@@ -53,6 +53,11 @@ class DirectorClaim(unittest.TestCase):
         turns.finish(conversation,turn,checkpoint={'saved':'latest'})
         conversation,turn=turns.claim();self.assertEqual(turn['id'],second);self.assertEqual(db.decode(conversation['checkpoint']),{'saved':'latest'})
 
+    def test_idle_conversation_can_reactivate_soft_deleted_projection(self):
+        cid=self.conversation();first=self.turn(cid);conversation,turn=turns.claim();self.assertEqual(turn['id'],first);turns.finish(conversation,turn)
+        with db.tx() as cur:cur.execute('SELECT is_deleted FROM director_conversation_queue WHERE conversation_id=%s',(cid,));self.assertEqual(cur.fetchone()['is_deleted'],1)
+        second=self.turn(cid);conversation,turn=turns.claim();self.assertEqual(turn['id'],second);turns.finish(conversation,turn)
+
     def test_fairness_uses_owner_then_conversation_projection(self):
         old,new=self.owner(),self.owner();old_cid=self.conversation(old);new_cid=self.conversation(new);self.turn(old_cid);self.turn(new_cid)
         with db.tx() as cur:

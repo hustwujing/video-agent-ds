@@ -15,9 +15,15 @@ def owner(cur,owner_id,*,lock=False,skip_locked=False):
 def enqueue(cur,cid,owner_id,turn):
     owner(cur,owner_id,lock=True)
     deadline=('NOW(6)+INTERVAL '+str(value('QUEUE_MAX_WAIT_SECONDS'))+' SECOND' if turn['source'] in EXTERNAL else 'NULL')
-    cur.execute('INSERT IGNORE INTO director_conversation_queue(conversation_id,owner_id,head_turn_id,head_sequence_id,deadline) '
-                'VALUES(%s,%s,%s,%s,'+deadline+')',(cid,owner_id,turn['id'],turn['sequence_id']))
-    if not cur.rowcount:return False
+    cur.execute('SELECT id,is_deleted FROM director_conversation_queue WHERE conversation_id=%s FOR UPDATE',(cid,));existing=cur.fetchone()
+    if existing and not existing['is_deleted']:return False
+    if existing:
+        cur.execute("UPDATE director_conversation_queue SET owner_id=%s,head_turn_id=%s,head_sequence_id=%s,state='ready',deadline="+deadline+","
+                    "lease_token=NULL,lease_until=NULL,is_deleted=0,mtime=NOW(6) WHERE id=%s",
+                    (owner_id,turn['id'],turn['sequence_id'],existing['id']))
+    else:
+        cur.execute('INSERT INTO director_conversation_queue(conversation_id,owner_id,head_turn_id,head_sequence_id,deadline) '
+                    'VALUES(%s,%s,%s,%s,'+deadline+')',(cid,owner_id,turn['id'],turn['sequence_id']))
     cur.execute('UPDATE director_owner_queue SET ready_count=ready_count+1,eligible=(running_count<%s),mtime=NOW() WHERE owner_id=%s',
                 (value('DIRECTOR_OWNER_CONCURRENCY'),owner_id))
     return True
