@@ -34,7 +34,7 @@
     "material_validation_copy": "15 invalid material cases + 5 Chromium UX cases passed",
     "milvus_coverage_upgrade": "real local isolated collection/alias create, insert, query, switch and cleanup passed",
     "normal_flow_upgrade": "media claim, completion, continuation turn and concurrent new user message passed",
-    "unit_and_static_gates": "103 unit tests, Python/JavaScript compile, coding standards and SQL hash gate passed"
+    "unit_and_static_gates": "105 unit tests, 27 real-MySQL queue cases, Python/JavaScript compile, coding standards and SQL hash gate passed"
   },
   "raw_results": ".data/real-machine-all.json (private, not committed)"
 }
