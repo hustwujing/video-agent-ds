@@ -5260,6 +5260,51 @@ body {background: #171717}
   padding: 0;
   line-height: 1.5;
 }
+.progress-steps {
+  list-style: none;
+  margin: 10px 0 12px;
+  padding: 0 0 0 5px;
+  color: #96969d;
+  font-size: 11px;
+}
+.progress-steps li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0 7px 16px;
+}
+.progress-steps li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #57575f;
+}
+.progress-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 14px;
+  bottom: -1px;
+  width: 1px;
+  background: #3b3b41;
+}
+.progress-steps li.current {
+  color: #ededf0;
+}
+.progress-steps li.current::before {
+  background: #f2b84b;
+  box-shadow: 0 0 0 3px #f2b84b22;
+}
+.progress-steps small {
+  flex: none;
+  color: #6f6f76;
+  font-family: ui-monospace, Menlo, monospace;
+}
 
 /* Catalog & Settings sheets inside #layer */
 .sheet-search {

@@ -1377,7 +1377,7 @@ function renderProgressCardsHtml(tab, jobs) {
       const shotsTag = job.shot_ids?.length ? ` · ${job.shot_ids.map(progressTarget).filter(Boolean).join("、")}` : "";
       const prog = job.total_count > 0 ? ` (${job.completed_count || 0}/${job.total_count})` : "";
       const logs = (job.progress_log || []).length
-        ? `<details class="progress-logs"><summary>实时日志（${job.progress_log.length} 条）</summary><ul>${job.progress_log.map((p) => `<li>${esc(p.message)}</li>`).join("")}</ul></details>`
+        ? `<ol class="progress-steps" aria-label="处理步骤">${job.progress_log.map((p,index,list) => `<li${index===list.length-1 ? ' class="current" aria-current="step"' : ''}><span>${esc(p.message)}</span>${p.at ? `<small>${new Date(p.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small>` : ''}</li>`).join("")}</ol>`
         : "";
       return `<div class="entry" data-render-key="job-${esc(job.job_id)}"><article class="gate-card progress" data-live-job="${esc(job.job_id)}" data-job-card="${esc(job.job_id)}">
         ${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ""}
@@ -1423,6 +1423,18 @@ function taskClock(data) {
   if(started) return `${data.queue_wait_ms!=null ? '系统排队 '+(data.queue_wait_ms<1000?'不到1秒':fmtClock(data.queue_wait_ms/1000))+' · ' : ''}已处理 <span data-progress-since="${esc(started)}">${fmtClock(Math.max(0,(Date.now()-started)/1000))}</span>`;
   const queued=data.queued_at;
   return queued ? `系统排队 <span data-progress-since="${esc(queued)}">${fmtClock(Math.max(0,(Date.now()-queued)/1000))}</span>` : '';
+}
+
+function recordJobProgress(job, phase, message, at) {
+  if (!message) return;
+  job.progress_log ||= [];
+  const previous = job.progress_log.at(-1);
+  if (previous?.phase === phase) {
+    previous.message = message;
+    return;
+  }
+  job.progress_log.push({phase, message, at: at || Date.now()});
+  job.progress_log = job.progress_log.slice(-6);
 }
 
 function renderMessageStatus(item) {
@@ -2656,11 +2668,12 @@ function applyStudioEvent(tab, event, batch = null) {
                                 ? submission.title : row.title || mediaLabel(row.kind),
                                 displayAnchor: submission?.receiptId,
                                 kind: row.kind, harness: row.harness, latest_message: "任务已进入队列", turnId: event.turn_id,
+                                progress_log:[{phase:'queued',message:'任务已进入队列',at:row.queued_at || row.at || Date.now()}],
                                 started_at: row.queued_at || Date.now()});
       break;
     }
     case "job.started": {
-      const job=tab.jobs.get(row.job_id);if(job)Object.assign(job,{status:'running',queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms,latest_message:'已接手，正在准备处理'});
+      const job=tab.jobs.get(row.job_id);if(job){Object.assign(job,{status:'running',queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms,latest_message:'已接手，正在准备处理'});recordJobProgress(job,'started','系统已接手，正在准备处理',row.at);}
       break;
     }
     case "job.cancel_requested": {
@@ -2678,6 +2691,7 @@ function applyStudioEvent(tab, event, batch = null) {
         job.pendingRevision = row.revision;
         job.text = "";
         job.latest_message = "已收到修改，等待当前步骤结束";
+        recordJobProgress(job,'update:'+row.revision,job.latest_message,row.at);
       }
       break;
     }
@@ -2712,6 +2726,7 @@ function applyStudioEvent(tab, event, batch = null) {
         job.stage = row.stage;
         job.latest_message = [progressTarget(row.item_id), row.message || progressText(row.stage),
                               row.percent == null ? "" : '当前画面 '+row.percent + "%"].filter(Boolean).join(" · ");
+        recordJobProgress(job,phase+(row.item_id ? ':'+row.item_id : ''),job.latest_message,row.at);
         if (row.generation_counts && Object.keys(row.generation_counts).length) {
           job.generationSummary='本次'+Object.entries(row.generation_counts).map(([kind,count])=>[
             count.completed ? `已生成 ${count.completed} ${kind==='video'?'个镜头':'张图片'}` : '',

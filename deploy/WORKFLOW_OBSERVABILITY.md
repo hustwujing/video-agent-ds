@@ -27,7 +27,7 @@
 | 生图／生视频调用 | provider.submit.start/end、provider.wait.start/end；item_id、provider_job_id、单次调用 duration_ms、attempt_age_ms | 正在生成第几个镜头／图片，已完成几项，还有几项处理 |
 | 视频检查 | 同样的 vision 阶段日志，视频进度写入 job.progress | 查看视频、分析画面、整理检查结果 |
 | 多次观察／跨 Worker | job.phase、job.attempt.phase、job.deferred、job.execution_elapsed | 高层生成计时连续，短暂重建工作区不会把画面退回“刚开始” |
-| 剪辑与修复 | sandbox.*、job.update.accepted、job.progress；任务、版本及根请求编号 | 当前处理步骤；中间脚本错误留在日志，最终失败才显示失败原因 |
+| 剪辑与修复 | sandbox.*、job.update.accepted、job.progress；任务、版本及根请求编号 | 始终可见的业务步骤时间线：准备任务、准备素材、查看要求、制定方案、处理画面和声音、检查并交付；中间脚本错误留在日志，最终失败才显示失败原因 |
 | 结果持久化 | object.put.start/end、artifact.prepared、job.result.prepared；资产、字节、校验值 | 保存结果、准备下载 |
 | 结果事务成功 | Worker job.end status=completed；job.completed 事件、排队和处理时长 | 已完成、结果预览和下载，保留简短耗时 |
 | 用户读取／下载 | http.server.end；conversation_id、asset_id、response_complete、response_bytes、耗时 | 预览／下载；失败可重试 |
@@ -54,4 +54,4 @@ CLI 关键结构化日志边运行边输出，保留 emitted_at 原始时间；�
 
 日志仍写数据盘并轮转；进度事件沿用 Redis 唤醒与 MySQL 游标恢复。所有同类型服务使用相同配置，不分配实例专属阈值。
 
-验证：test_vision_stream.py、test_image_review_progress.py、test_process_stream.py 验证真实 HTTP 分片、超时、截断、计数、保密、实时日志与取消；check_workflow_timing.py 在未提交的真实 SQL 事务中验证用户消息→确认→媒体入队／开始→暂停观察→换 Worker→完成→接续，全部根编号一致、排队／高层阶段时钟不重置；check_vision_progress_client.cjs 验证用户可见的队列、处理、图序号、生成名额和完成耗时。
+验证：test_vision_stream.py、test_image_review_progress.py、test_process_stream.py 验证真实 HTTP 分片、超时、截断、计数、保密、实时日志与取消；test_sandbox_security.py 验证 Harness 执行前必定进入用户可见的处理阶段；check_live_client.cjs 验证步骤时间线使用业务文案且不泄露内部阶段名，同时保持中间脚本错误隐藏；check_workflow_timing.py 在未提交的真实 SQL 事务中验证用户消息→确认→媒体入队／开始→暂停观察→换 Worker→完成→接续，全部根编号一致、排队／高层阶段时钟不重置；check_vision_progress_client.cjs 验证用户可见的队列、处理、图序号、生成名额和完成耗时。

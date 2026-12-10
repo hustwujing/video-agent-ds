@@ -19,6 +19,13 @@ spec.loader.exec_module(runner)
 
 
 class SandboxSecurityTests(unittest.TestCase):
+    def test_harness_work_always_announces_user_visible_running_stage(self):
+        stages=[]
+        journal=types.SimpleNamespace(stage=stages.append)
+        with patch.object(runner,'deepseek',return_value=True) as harness:
+            self.assertTrue(runner.run_harness({'harness':'deepseek'},'task','http://gateway',journal))
+        self.assertEqual(stages,['agent_running']);harness.assert_called_once()
+
     def test_deepseek_gets_policy_on_every_revision(self):
         calls = []
         class Harness:

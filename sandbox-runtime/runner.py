@@ -216,6 +216,12 @@ stream_max_retries = 0
             return proc.wait() == 0 and not failed
 
 
+def run_harness(spec, prompt, gateway, journal):
+    """Expose the guaranteed user-visible transition before model/tool work."""
+    journal.stage("agent_running")
+    return deepseek(spec, prompt, gateway, journal) if spec["harness"] == "deepseek" else native(spec, prompt, gateway, journal)
+
+
 def task_prompt(spec, evidence):
     # JSON preserves filenames/metadata as data even when they contain newlines
     # or pretend to close a section and introduce a higher-priority message.
@@ -307,10 +313,7 @@ def main(revision):
         atomic(ROOT / "context.json", json.dumps(evidence, ensure_ascii=False).encode())
         prompt = task_prompt(spec, evidence)
         journal.stage("agent_applying_update" if revision else "agent_writing")
-        if spec["harness"] == "deepseek":
-            ok = deepseek(spec, prompt, gateway, journal)
-        else:
-            ok = native(spec, prompt, gateway, journal)
+        ok = run_harness(spec, prompt, gateway, journal)
         journal.stage("agent_checking")
         if status_file.exists():
             from remote_worker import read_report
