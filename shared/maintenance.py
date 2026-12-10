@@ -195,15 +195,24 @@ def data_fingerprints(*, columns=None, order_by=None):
             fields=[r['Field'] for r in cur.fetchall() if not any(kind in r['Extra'] for kind in ('VIRTUAL GENERATED','STORED GENERATED'))]
             if columns is not None:fields=columns[table]
             elif table=='conversations':fields=[f for f in fields if f not in {'lease','lease_until','director_turn_id','director_cancel_requested'}]
+            cur.execute('SHOW INDEX FROM '+quoted)
+            indexes={}
+            for index_row in cur.fetchall():indexes.setdefault(index_row['Key_name'],[]).append(index_row)
+            indexes={name:[row['Column_name'] for row in sorted(rows,key=lambda row:row['Seq_in_index'])]
+                     for name,rows in indexes.items()}
             if order_by is not None:primary=order_by[table]
-            else:
-                cur.execute('SHOW INDEX FROM '+quoted+" WHERE Key_name='PRIMARY'")
-                primary=[r['Column_name'] for r in sorted(cur.fetchall(),key=lambda r:r['Seq_in_index'])]
+            else:primary=indexes.get('PRIMARY',[])
             order=' ORDER BY '+','.join('`'+f.replace('`','``')+'`' for f in primary) if primary else ''
+            ordered_index=next((name for name,index_fields in indexes.items()
+                                if index_fields[:len(primary)]==primary),None) if primary else None
+            if primary and ordered_index is None:
+                raise RuntimeError('No index preserves fingerprint order for '+table+': '+repr(primary))
+            hint=' FORCE INDEX (`'+ordered_index.replace('`','``')+'`)' if ordered_index else ''
             select=','.join('`'+f.replace('`','``')+'`' for f in fields)
             digest=hashlib.sha256();count=0
             with connection.cursor(SSDictCursor) as stream:
-                stream.execute('SELECT '+select+' FROM '+quoted+order)
+                try:stream.execute('SELECT '+select+' FROM '+quoted+hint+order)
+                except Exception as error:raise RuntimeError('Fingerprint query failed for '+table) from error
                 for row in stream:
                     if table=='database_maintenance':
                         row={**row,'state':'open','lease_token':None,'expires_at':None}
