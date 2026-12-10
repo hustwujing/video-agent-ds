@@ -43,6 +43,7 @@ RUN = {"run_id": STRING}
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
                    ".srt", ".vtt", ".ass", ".log", ".xml"}
 READ_BYTES = 16 * 1024
+TURN_BLOCKING_ERRORS = {"material_view_access_denied"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
@@ -140,6 +141,7 @@ class Tools:
         self.documents = {}
         self.image_read_count = 0
         self.image_batch = None
+        self.blocked_tools = {}
 
     def cli(self, command, root):
         return run_cli(command, root, check=self.check)
@@ -159,9 +161,21 @@ class Tools:
         self.manifest = manifest
 
     def call(self,name,args):
-        if self.library_root is None:return self._call(name,args)
-        from shared.library_paths import bound
-        with bound(self.library_root):return self._call(name,args)
+        blocked = self.blocked_tools.get(name)
+        if blocked:
+            obs.event("tool.retry.blocked", operation=name, error_code=blocked.code)
+            raise OperationError(Failure(
+                blocked.code, blocked.message, blocked.phase,
+                "本轮已确认该工具不可用，请勿重复调用；向用户说明并保留排查编号",
+                False, blocked.side_effect_state,
+            ))
+        try:
+            if self.library_root is None:return self._call(name,args)
+            from shared.library_paths import bound
+            with bound(self.library_root):return self._call(name,args)
+        except OperationError as error:
+            if error.failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=error.failure
+            raise
 
     def _call(self, name, args):
         validate(name, args)

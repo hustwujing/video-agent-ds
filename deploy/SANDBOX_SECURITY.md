@@ -14,6 +14,17 @@
 当前 runner 与命令工具共享沙箱用户，control 文件也未实现独立用户隔离；
 占位认证与环境过滤不能防止任意代码读取同用户文件或进程信息。文件外传规则当前由模型遵守，未增加全网出口白名单。
 
+## 宿主 CLI 的 Landlock 边界
+
+`plan-init` 等宿主 CLI 由 `core.owner_exec` 在 Linux Landlock 文件白名单中运行。当前对话工作区可写；程序、公共依赖和当前任务素材视图只读。集中素材视图中的 blueprint、character、platform、shared_assets 是指向按需包缓存的符号链接，因此放行时必须解析真实目标。
+
+- 只接受位于配置素材缓存根下、形如 `process-<pid>-<nonce>/packages/<item_id>/<version>-<sha256>` 的目录。
+- 每个当前视图链接目标单独授予只读权限；不开放整个 `.data`、素材缓存根、其他进程缓存或其他版本。
+- 目标越界、结构不符、不是目录或消失时，在子进程启动前拒绝；素材包保持不可写。
+- 权限错误映射为 `material_view_access_denied`，同一 turn 的同一工具立即熔断，避免模型换参数重复执行确定性失败；下一 turn 可在环境修复后重新尝试。
+
+回归 `tests/test_material_view_landlock.py` 同时验证精确包可读、工作区可写、素材包不可写、越界链接被拒绝、公开错误不泄露路径以及同轮第二次调用不再启动 CLI。
+
 验证：`python -m unittest discover -s tests -p 'test_*.py'`。
 安全回归覆盖三个 Harness 的实际启动参数、DeepSeek 多修订输入、凭证环境过滤、恶意文件名，以及桥接鉴权替换和路径拒绝。模型是否抵抗攻击需要真实模型用例单独验证，单元回归不代表完全免疫。
 

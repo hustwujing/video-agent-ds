@@ -32,6 +32,7 @@ class Store:
 class Tools:
     def __init__(self,sid,directory,handoff=False,lease=None):
         self.conversation={'session_id':sid}; self.cid=sid; self.turn='test'; self.trace_id='test'
+        self.root_turn_id='test';self.root_queued_at=None
         self.directory=directory; self.activity=threading.Lock()
         self.handoff=handoff; self.submitted=False
         self.lease=lease

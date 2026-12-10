@@ -52,6 +52,26 @@ def restrict(workspace: Path) -> None:
         finally:
             os.close(fd)
 
+    def material_targets(view: Path) -> list[Path]:
+        """Resolve only package roots explicitly linked into this trusted task view."""
+        cache = Path(os.environ.get("XIAOBAI_LIBRARY_CACHE_ROOT",
+                                    str(Path(os.environ["XIAOBAI_DATA"]) / "material-library"))).resolve()
+        targets = []
+        for directory, folders, files in os.walk(view, followlinks=False):
+            for name in (*folders, *files):
+                link = Path(directory) / name
+                if not link.is_symlink():
+                    continue
+                target = link.resolve(strict=True)
+                relative = target.relative_to(cache) if target.is_relative_to(cache) else None
+                if (relative is None or not target.is_dir() or len(relative.parts) != 4
+                        or not re.fullmatch(r"process-\d+-[a-f0-9]{12}", relative.parts[0])
+                        or relative.parts[1] != "packages" or not relative.parts[2].isdigit()
+                        or not re.fullmatch(r"\d+-[a-f0-9]{64}", relative.parts[3])):
+                    raise PermissionError("Material view target is outside the process cache")
+                targets.append(target)
+        return list(dict.fromkeys(targets))
+
     try:
         shared_paths = [
             Path(absolute) for absolute in (
@@ -66,7 +86,9 @@ def restrict(workspace: Path) -> None:
         ))
         shared_paths.append(EXPERIMENT.parents[1] / "templates")
         if os.environ.get('VIDEO_AGENT_TEMPLATES_ROOT'):
-            shared_paths.append(Path(os.environ['VIDEO_AGENT_TEMPLATES_ROOT']).resolve())
+            view = Path(os.environ['VIDEO_AGENT_TEMPLATES_ROOT']).resolve(strict=True)
+            shared_paths.append(view)
+            shared_paths.extend(material_targets(view))
         root = EXPERIMENT.parents[1]
         shared_paths.extend((root / ".venv", root / "shared", root / "edit-worker",
                              Path(os.environ["XIAOBAI_DATA"]) / "bin"))

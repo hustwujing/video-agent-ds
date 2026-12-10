@@ -119,6 +119,16 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         if kind == "LeaseLost":
             from .db import LeaseLost
             raise LeaseLost()
+        if kind == "PermissionError":
+            material = operation in {"plan-init", "plan-patch"}
+            failure = Failure(
+                "material_view_access_denied" if material else "cli_permission_denied",
+                "当前素材暂时无法用于建立方案" if material else f"{label}无法访问所需文件",
+                "material_access" if material else "filesystem_access",
+                "本轮不要重复建方案；请使用排查编号检查素材视图权限" if material else "使用排查编号检查文件访问权限",
+            )
+            obs.event("cli.failed", operation=operation, error_type=kind, error_code=failure.code)
+            raise OperationError(failure)
         if kind == "OperationError" and all(isinstance(error.get(field), str) for field in
                                             ("code", "message", "phase", "guidance", "side_effect_state")):
             raise OperationError(Failure(error["code"], error["message"], error["phase"], error["guidance"],
