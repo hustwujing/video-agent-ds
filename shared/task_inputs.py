@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import db
 from .errors import Failure, OperationError
-from .library_paths import current
+from .library_paths import current,resolve_material_file
 from .objects import WORKSPACE, REPOSITORY
 from .runtime_config import value
 from .task_contract import input_refs, split_ref, VERSION
@@ -23,11 +23,8 @@ def missing(ref):
 
 
 def material_file(path):
-    root = current().resolve()
-    candidate = (root / path).resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
-        missing('material:' + path)
-    return candidate
+    try:return resolve_material_file(path,view=current())
+    except (OSError,ValueError):missing('material:' + path)
 
 
 def resolve(spec, cid, manifest, store=None):

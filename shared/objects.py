@@ -306,9 +306,7 @@ class ObjectStore:
 
 
 def rewrite_file(source, target, workspace_src, workspace_dest, root_src, root_dest):
-    replacements = path_replacements(workspace_src,workspace_dest,root_src,root_dest)
-    pattern = re.compile("|".join(map(re.escape, replacements)))
-    tail = max(map(len, replacements)) - 1
+    pattern,replace,tail = path_codec(workspace_src,workspace_dest,root_src,root_dest)
     pending = ""
     with source.open(encoding="utf-8") as incoming, target.open("w", encoding="utf-8") as outgoing:
         while chunk := incoming.read(CHUNK):
@@ -319,18 +317,54 @@ def rewrite_file(source, target, workspace_src, workspace_dest, root_src, root_d
                 if match.start() >= boundary:
                     break
                 outgoing.write(pending[position:match.start()])
-                outgoing.write(replacements[match[0]])
+                outgoing.write(replace(match))
                 position = match.end()
             if position < boundary:
                 outgoing.write(pending[position:boundary])
                 position = boundary
             pending = pending[position:]
-        outgoing.write(pattern.sub(lambda match: replacements[match[0]], pending))
+        outgoing.write(pattern.sub(replace, pending))
 
 
 def rewrite(text, workspace_src, workspace_dest, root_src, root_dest):
+    pattern,replace,_=path_codec(workspace_src,workspace_dest,root_src,root_dest)
+    return pattern.sub(replace,text)
+
+
+def path_codec(workspace_src,workspace_dest,root_src,root_dest):
+    """Encode physical package addresses and restore only exact pinned versions.
+
+    The bounded process component also recognizes stored addresses from another
+    worker. It never opens that worker's cache or grants it filesystem access.
+    """
+    from .library_paths import current,package_aliases
     replacements=path_replacements(workspace_src,workspace_dest,root_src,root_dest)
-    return re.sub('|'.join(map(re.escape,replacements)),lambda match:replacements[match[0]],text)
+    aliases=package_aliases()
+    expression='|'.join(map(re.escape,replacements));tail=max(map(len,replacements))-1
+    if root_src==REPOSITORY or root_dest==REPOSITORY:
+        configured_cache=Path(os.getenv('XIAOBAI_LIBRARY_CACHE_ROOT',str(DATA/'material-library')))
+        bases={str(configured_cache.resolve()),str(configured_cache),
+               REPOSITORY+'/.data/material-library'}
+        for base in tuple(bases):
+            for prefix in {str(ROOT),str(ROOT.resolve()),root_dest if root_src==REPOSITORY else root_src}:
+                if base.startswith(prefix+'/'):bases.add(REPOSITORY+base[len(prefix):])
+        base_expression='|'.join(re.escape(base) for base in sorted(bases,key=len,reverse=True))
+        package=(r'(?P<package>(?:'+base_expression+r')/process-\d{1,20}-[a-f0-9]{12}/packages/'
+                 r'(?P<identity>\d{1,20}/\d{1,20}-[a-f0-9]{64})(?P<separator>/|(?=["\s,}\]]|$)))')
+        expression=package+'|'+expression
+        # Every variable-width component above has a finite length. Keep the
+        # entire longest possible match when a JSON path crosses read chunks.
+        tail=max(tail,max(map(len,bases))+200)
+    destination=REPOSITORY+'/templates' if root_dest==REPOSITORY else str(current())
+    def replace(match):
+        if 'package' in match.re.groupindex and match.group('package') is not None:
+            logical=aliases.get(match.group('identity'))
+            if logical is None:
+                raise OperationError(Failure('material_reference_unbound','方案引用的素材版本未绑定到当前任务',
+                    'material_access','重新读取方案并核对素材版本，不能自动换成其他版本'))
+            return destination+'/'+logical+match.group('separator')
+        return replacements[match[0]]
+    return re.compile(expression),replace,tail
 
 
 def path_replacements(workspace_src,workspace_dest,root_src,root_dest):
@@ -343,10 +377,14 @@ def path_replacements(workspace_src,workspace_dest,root_src,root_dest):
 
 
 def public(value, root):
-    if isinstance(value, str):
-        return rewrite(value, str(root), WORKSPACE, str(ROOT), REPOSITORY)
-    if isinstance(value, list):
-        return [public(item, root) for item in value]
-    if isinstance(value, dict):
-        return {key: public(item, root) for key, item in value.items()}
-    return value
+    codec=None
+    def visit(item):
+        nonlocal codec
+        if isinstance(item,str):
+            if codec is None:codec=path_codec(str(root),WORKSPACE,str(ROOT),REPOSITORY)
+            pattern,replace,_=codec
+            return pattern.sub(replace,item)
+        if isinstance(item,list):return [visit(child) for child in item]
+        if isinstance(item,dict):return {key:visit(child) for key,child in item.items()}
+        return item
+    return visit(value)

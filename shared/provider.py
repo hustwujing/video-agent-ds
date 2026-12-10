@@ -5,7 +5,7 @@ import re
 from time import monotonic
 
 from . import db, media, telemetry as obs
-from .errors import record
+from .errors import record,Failure,OperationError
 from .runtime_config import value
 
 UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
@@ -51,6 +51,24 @@ def recorded_project(job):
 
 def remember(job, key, *, task_id=None, state, error=None, receipt=None):
     with db.tx() as cur:
+        if state=='accepted' and task_id:
+            # Acceptance is a receipt for the original durable request, not
+            # authorization for the expired worker to advance the current job.
+            # Keep it even after takeover, so recovery can query the same task.
+            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE',(job['id'],key))
+            attempt=cur.fetchone()
+            if not attempt:raise db.LeaseLost()
+            if ((attempt['task_id'] is not None and str(attempt['task_id'])!=str(task_id)) or attempt['state']=='rejected'):
+                raise OperationError(Failure('provider_receipt_conflict','生成回执与原请求记录不一致','reconciliation',
+                    '核对原请求和上游任务，不能覆盖原任务或重新提交',False,'unknown'))
+            terminal=attempt['state'] in {'completed','failed'}
+            previous=record(db.decode(attempt['receipt']))
+            patch={k:v for k,v in (receipt or {}).items() if not terminal or k not in previous}
+            next_state='accepted' if attempt['state'] in {'submitting','unknown'} else attempt['state']
+            cur.execute('UPDATE provider_attempts SET task_id=COALESCE(task_id,%s),state=%s,'
+                        'receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s',
+                        (str(task_id),next_state,db.encode(patch),job['id'],key))
+            return
         media.owned(cur, job, lock=True)
         cur.execute("UPDATE provider_attempts SET task_id=COALESCE(%s,task_id),state=%s,error_code=%s,"
                     "receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) "

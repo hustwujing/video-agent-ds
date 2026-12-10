@@ -5,12 +5,14 @@ from contextvars import ContextVar
 import fcntl
 import json
 import os
-from pathlib import Path
+import re
+from pathlib import Path,PurePosixPath
 import shutil
 import uuid
 
 from .settings import DATA,ROOT
 from .runtime_config import value
+from .errors import Failure,OperationError
 
 _pinned=ContextVar('material_view_root',default=None)
 _package_handles=ContextVar('material_package_handles',default=None)
@@ -30,6 +32,49 @@ def current():
     if selected:return selected
     if value('LIBRARY_SYNC_ENABLED'):raise RuntimeError('当前操作尚未绑定精确素材版本')
     return ROOT/'templates'
+
+
+def package_aliases(view=None):
+    """Map only packages linked into this pinned view to logical library names.
+
+    Resolving a symlink is necessary for local I/O, but its process-cache path
+    must not become the persistent identity of a material reference.
+    """
+    selected=Path(view) if view is not None else Path(current())
+    if not value('LIBRARY_SYNC_ENABLED'):return {}
+    aliases={};cache=cache_base()
+    for directory,folders,files in os.walk(selected,followlinks=False):
+        for name in (*folders,*files):
+            link=Path(directory)/name
+            if not link.is_symlink():continue
+            target=link.resolve(strict=True)
+            relative=target.relative_to(cache) if target.is_relative_to(cache) else None
+            if (relative is None or len(relative.parts)!=4 or not target.is_dir()
+                    or not re.fullmatch(r'process-\d{1,20}-[a-f0-9]{12}',relative.parts[0])
+                    or relative.parts[1]!='packages' or not relative.parts[2].isdigit()
+                    or not re.fullmatch(r'\d{1,20}-[a-f0-9]{64}',relative.parts[3])):
+                raise PermissionError('Material view target is outside the process cache')
+            key='/'.join(relative.parts[2:])
+            logical=link.relative_to(selected).as_posix()
+            if key in aliases and aliases[key]!=logical:
+                raise ValueError('Material package has ambiguous logical paths')
+            aliases[key]=logical
+    return aliases
+
+
+def resolve_material_file(path,*,view=None):
+    """Resolve a logical material file inside this view's exact package grants."""
+    key=PurePosixPath(path)
+    if (key.is_absolute() or '..' in key.parts or key.as_posix()!=path
+            or '\\' in path or any(ord(char)<32 for char in path)):
+        raise ValueError('Material path must be relative to the pinned view')
+    view=Path(current() if view is None else view).resolve();candidate=view.joinpath(*key.parts).resolve()
+    if not candidate.is_file():raise FileNotFoundError('Material file missing')
+    if candidate.is_relative_to(view):return candidate
+    for logical in package_aliases(view).values():
+        prefix=PurePosixPath(logical)
+        if key.is_relative_to(prefix) and candidate.is_relative_to((view/logical).resolve()):return candidate
+    raise ValueError('Material file is outside the pinned package grants')
 
 
 def revision(root=None):
@@ -88,8 +133,11 @@ def attach_item(root,item_id,item_version):
     try:
         group='blueprints' if descriptor['kind']=='blueprint' else 'characters' if descriptor['kind'] in {'character','squad'} else ''
         relative=Path(group)/descriptor['slug'];target=Path(root)/relative;target.parent.mkdir(parents=True,exist_ok=True)
-        if not target.exists():
-            temporary=target.parent/('.link-'+uuid.uuid4().hex);temporary.symlink_to(package);os.replace(temporary,target)
+        try:target.symlink_to(package)
+        except FileExistsError:
+            if not target.is_symlink() or target.resolve()!=package.resolve():
+                raise OperationError(Failure('material_path_conflict','本次素材存在相同路径的不同版本或素材',
+                    'material_access','核对素材标识与绑定版本，不能覆盖另一份已绑定素材')) from None
     except BaseException:
         os.close(fd);raise
     handles=_package_handles.get()
@@ -109,22 +157,28 @@ def borrow_library_path(path,cid=None):
     from . import db
     from .material_cache import lease_package
     key=Path(path);parts=key.parts
-    if len(parts)<2 or parts[0] not in {'blueprints','characters','shared_assets','platform'}:raise FileNotFoundError(path)
+    if key.is_absolute() or '..' in parts or len(parts)<2 or parts[0] not in {'blueprints','characters','shared_assets','platform'}:raise FileNotFoundError(path)
+    kinds={'blueprints':('blueprint',),'characters':('character','squad'),'shared_assets':('shared',),'platform':('shared',)}[parts[0]]
     slug=parts[1] if parts[0] in {'blueprints','characters'} else parts[0]
     relative=Path(*parts[2:]) if parts[0] in {'blueprints','characters'} else Path(*parts[1:])
     with db.tx() as cur:
         if cid:
-            cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));refs=cur.fetchall();selected=None
+            cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,));refs=cur.fetchall();matches=set()
             for batch_start in range(0,len(refs),500):
                 batch=refs[batch_start:batch_start+500]
                 if not batch:continue
                 marks=','.join(['(%s,%s)']*len(batch));args=[entry for row in batch for entry in (row['item_id'],row['item_version'])]
                 cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0',args)
                 for row in cur.fetchall():
-                    if db.decode(row['descriptor']).get('slug')==slug:selected=(row['item_id'],row['item_version']);break
-                if selected:break
+                    descriptor=db.decode(row['descriptor'])
+                    if descriptor.get('slug')==slug and descriptor.get('kind') in kinds:matches.add((row['item_id'],row['item_version']))
+                if len(matches)>1:break
+            if len(matches)>1:raise OperationError(Failure('material_path_conflict','本次素材路径对应多份绑定素材','material_access','核对同名素材和绑定版本，不能自动选择其中一份'))
+            selected=next(iter(matches),None)
         else:
-            cur.execute('SELECT id,current_version FROM material_items WHERE slug=%s AND is_deleted=0',(slug,));row=cur.fetchone();selected=(row['id'],row['current_version']) if row else None
+            cur.execute('SELECT id,current_version FROM material_items WHERE slug=%s AND kind IN %s AND is_deleted=0 LIMIT 2',(slug,kinds));rows=cur.fetchall()
+            if len(rows)>1:raise OperationError(Failure('material_path_conflict','素材路径对应多份同名素材','material_access','核对素材类型及标识，不能自动选择其中一份'))
+            selected=(rows[0]['id'],rows[0]['current_version']) if rows else None
     if not selected:raise FileNotFoundError(path)
     package,fd=lease_package(*selected)
     return Pin(package,fd),relative

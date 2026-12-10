@@ -43,7 +43,7 @@ RUN = {"run_id": STRING}
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
                    ".srt", ".vtt", ".ass", ".log", ".xml"}
 READ_BYTES = 16 * 1024
-TURN_BLOCKING_ERRORS = {"material_view_access_denied"}
+TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}

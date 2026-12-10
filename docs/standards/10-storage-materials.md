@@ -13,6 +13,8 @@
 - `material_items` 是当前投影，`material_item_versions` 是不可变版本，`material_release_changes` 是增量水位。
 - 对话首次选中 X 后持久化 `(item_id, X)`；发布 Y 后旧对话继续 X，新检索发现 Y。
 - 任务引用必须保存精确 item/version，不能只保存“当前 revision”再临时解析。
+- workspace／方案／工具结果中的素材地址必须是稳定逻辑地址，禁止持久化 PID、临时 view 或物理 package-cache 路径。restore 按当前绑定的 item/version/SHA 解析，不借用旧进程缓存、不自动换版本。
+- 合法素材链接 resolve 后可位于 view 外；只允许该视图明确绑定的包内文件，不能靠放开整个缓存根解决。预览／下载同时匹配目录类型与 slug，同逻辑路径的不同素材必须报冲突。
 - 媒体任务交接给 turn 时，事务内先建立新 active 引用，再释放父引用。
 - 普通软删除阻止新发现但不破坏历史绑定；版权/安全/隐私撤销通过 `material_revocations` 覆盖历史。
 
