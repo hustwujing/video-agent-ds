@@ -349,6 +349,7 @@ def reap(active):
 
 def main():
     from shared.material_sync import Synchronizer
+    from shared.media_ready import Waiter
     library_sync=Synchronizer().start()
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -366,30 +367,38 @@ def main():
           ThreadPoolExecutor(max_workers=max(1, poll_slots)) as poll,
           ThreadPoolExecutor(max_workers=1) as cleaner):
         starting, observing, cleaning = set(), set(), set()
+        wakeups = Waiter()
         next_cleanup = 0.0
-        while not stopping.is_set():
-            from shared.library_paths import cache_root
-            if configured('LIBRARY_SYNC_ENABLED') and not (cache_root()/'current/.release.json').is_file():
-                stopping.wait(.5)
-                continue
-            reap(starting)
-            reap(observing)
-            reap(cleaning)
-            if role == "editing" and not cleaning and time.monotonic() >= next_cleanup:
-                cleaning.add(cleaner.submit(cleanup))
-                next_cleanup = time.monotonic() + configured("SANDBOX_CLEANUP_POLL_SECONDS")
-            try:
-                for pool, active, limit, is_admission in (
-                    (poll, observing, poll_slots, False), (admission, starting, admission_slots, True)
-                ):
-                    while len(active) < limit and not stopping.is_set():
-                        job = media.claim(role, admission=is_admission)
-                        if not job:
-                            break
-                        active.add(pool.submit(execute, job))
-            except Exception as error:
-                log.warning("Media queue unavailable: %s", type(error).__name__)
-            stopping.wait(configured("MEDIA_CLAIM_SECONDS"))
+        try:
+            while not stopping.is_set():
+                from shared.library_paths import cache_root
+                if configured('LIBRARY_SYNC_ENABLED') and not (cache_root()/'current/.release.json').is_file():
+                    stopping.wait(.5)
+                    continue
+                reap(starting)
+                reap(observing)
+                reap(cleaning)
+                if role == "editing" and not cleaning and time.monotonic() >= next_cleanup:
+                    cleaning.add(cleaner.submit(cleanup))
+                    next_cleanup = time.monotonic() + configured("SANDBOX_CLEANUP_POLL_SECONDS")
+                claimed = False
+                try:
+                    for pool, active, limit, is_admission in (
+                        (poll, observing, poll_slots, False), (admission, starting, admission_slots, True)
+                    ):
+                        while len(active) < limit and not stopping.is_set():
+                            job = media.claim(role, admission=is_admission)
+                            if not job:
+                                break
+                            claimed = True
+                            active.add(pool.submit(execute, job))
+                except Exception as error:
+                    log.warning("Media queue unavailable: %s", type(error).__name__)
+                if not claimed:
+                    notified=wakeups.wait()
+                    if notified and role == 'editing':next_cleanup=0.0
+        finally:
+            wakeups.close()
 
 if __name__ == "__main__":
     main()

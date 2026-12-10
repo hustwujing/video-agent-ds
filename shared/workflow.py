@@ -41,6 +41,12 @@ def link(cur,cid,tid):
     return {'root_turn_id':initial,'root_queued_at':None}
 
 
+def stored(cur,cid,tid,row):
+    if row.get('root_turn_id') and row.get('root_queued_at') is not None:
+        return {'root_turn_id':row['root_turn_id'],'root_queued_at':int(row['root_queued_at'])}
+    return link(cur,cid,tid)
+
+
 def timing(cur,table,ident):
     if table not in {'turns','media_jobs'}:raise ValueError('Invalid timed resource')
     start='NOW(6)' if table=='turns' else 'started_at'

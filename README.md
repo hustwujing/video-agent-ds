@@ -161,4 +161,6 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 
 模型网关鉴权与预算预留、导演停止检查、会话子记录删除已改为单表读取／索引清理，共减少 7 处运行期连表。权限及取消状态由原生命周期事务维护；压力对比、索引写入成本和统一迁移步骤见 [本批连表削减](deploy/BATCH_QUERY_PRESSURE.md)。
 
+导演和媒体 Worker 现在由 Redis 通知立即唤醒，MySQL 只按较低频率兜底；媒体进度直接使用任务上的根链路快照。历史页改为事件单表分页后，按本页 ID 批量补轮次和审批状态。空闲 SQL、压力对比、故障行为、配置和仍保留的连表见 [Worker 唤醒与剩余查询审查](deploy/WORKER_WAKE_QUERY_PRESSURE.md)。
+
 首页媒体结果游标随事件事务维护，列表和详情直接读取会话表，避免每次刷新聚合事件历史。完整历史／SSE 游标保留原有用途。读写压力对比、迁移和一致性验证见 [首页结果游标](deploy/HOMEPAGE_RESULT_CURSOR.md)。

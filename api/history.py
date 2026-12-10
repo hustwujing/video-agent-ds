@@ -4,14 +4,35 @@ from shared import db
 from shared.runtime_config import value
 
 
-SELECT = ("SELECT e.seq,e.kind,e.payload,e.turn_id,t.status AS turn_status,a.status AS approval_status "
-          "FROM conversation_events e LEFT JOIN turns t ON t.id=e.turn_id "
-          "LEFT JOIN approvals a ON a.id=JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.id')) ")
+SELECT = "SELECT e.seq,e.kind,e.payload,e.turn_id FROM conversation_events e "
 
 
 def decode(row):
-    payload=db.decode(row['payload'])
-    return {k:row[k] for k in ('seq','kind','turn_id')}|{'payload':{**payload,'_turn_status':row['turn_status'],'_approval_status':row['approval_status']}}
+    payload=row.get('_payload') or db.decode(row['payload'])
+    return {k:row[k] for k in ('seq','kind','turn_id')}|{'payload':{**payload,'_turn_status':row.get('turn_status'),'_approval_status':row.get('approval_status')}}
+
+
+def hydrate(cur,cid,rows):
+    """Resolve mutable control state once per bounded page, without event joins."""
+    turn_ids={row['turn_id'] for row in rows if row['turn_id']}
+    turns={}
+    if turn_ids:
+        marks=','.join(['%s']*len(turn_ids))
+        cur.execute(f'SELECT id,status FROM turns WHERE conversation_id=%s AND id IN ({marks})',(cid,*turn_ids))
+        turns={row['id']:row['status'] for row in cur.fetchall()}
+    approval_ids=set()
+    for row in rows:
+        row['_payload']=db.decode(row['payload'])
+        if row['kind'].startswith('approval.') and isinstance(row['_payload'].get('id'),str):
+            approval_ids.add(row['_payload']['id'])
+        row['turn_status']=turns.get(row['turn_id'])
+    approvals={}
+    if approval_ids:
+        marks=','.join(['%s']*len(approval_ids))
+        cur.execute(f'SELECT id,status FROM approvals WHERE conversation_id=%s AND id IN ({marks})',(cid,*approval_ids))
+        approvals={row['id']:row['status'] for row in cur.fetchall()}
+    for row in rows:
+        row['approval_status']=approvals.get(row['_payload'].get('id'))
 
 
 def window(cid,uid,*,after=0,before=0,tail=False):
@@ -51,6 +72,7 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             marks=','.join(['%s']*len(ids))
             cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind IN ('turn.queued','turn.started') AND e.turn_id IN ({marks}) ORDER BY e.seq LIMIT %s",(cid,*ids,2*(size+value('QUEUE_OWNER_LIMIT')+3)))
             context.extend(cur.fetchall())
+        hydrate(cur,cid,rows+context)
     first=rows[0]['seq'] if rows else before or cursor+1
     last=rows[-1]['seq'] if rows else after
     row_ids={row['seq'] for row in rows}

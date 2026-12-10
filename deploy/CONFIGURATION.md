@@ -129,12 +129,12 @@
 | `MEDIA_POLL_SLOTS` | 4 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。 |
 | `MEDIA_OWNER_CONCURRENCY` | 1 | 1～128 | 跨实例账号额度 | 同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。 |
 | `GENERATION_CONCURRENCY` | 2 | 1～64 | 单个生成任务内部 | 单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。 |
-| `MEDIA_CLAIM_SECONDS` | 0.25 | 0.05～30.0 | 每个媒体 Worker | 媒体进程检查可领取任务的循环间隔秒数。 |
-| `DSH_CLAIM_SECONDS` | 0.5 | 0.05～30.0 | 每个导演 Worker | 导演空闲领取的兜底间隔秒数；Redis 新任务通知可提前唤醒。 |
+| `MEDIA_CLAIM_SECONDS` | 2.0 | 0.05～30.0 | 每个媒体 Worker | 媒体 Worker 的 MySQL 兜底领取间隔秒数，默认 2；提交、取消和任务结束会通过 Redis Stream 立即唤醒所有同类实例。Redis 不可用或通知丢失时，任务仍在 MySQL，并在此间隔内被发现；远端任务到期复查最多额外等待这一间隔。 |
+| `DSH_CLAIM_SECONDS` | 5.0 | 0.05～30.0 | 每个导演 Worker | 导演 Worker 的 MySQL 兜底领取间隔秒数，默认 5；新轮次和前序轮次结束通过 Redis Stream 立即唤醒。Redis 不可用或通知丢失时，已入库轮次最多额外等待这一间隔。 |
 | `REDIS_CLUSTER_MODE` | 0 | 0～1 | 单任务／单进程调度 | Redis 客户端路由方式：0（默认）连接独立 Redis 或提供单入口的托管代理；1 使用 RedisCluster 处理原生集群 MOVED 路由，需 TCP／TLS 地址和可达的节点地址，不能使用 Unix socket。应用脚本相关键使用同一 hash slot，不做跨 slot MULTI；Pub/Sub 仍为普通全局通知。修改后重启服务，不修改托管 Redis 的部署、内存或淘汰策略。 |
-| `REDIS_WAKE_IO_SECONDS` | 0.2 | 0.02～5.0 | Redis 唤醒通道／Worker 通知连接 | 导演 Redis 通知连接与写入操作的基础超时秒数。 |
-| `REDIS_WAKE_STREAM_MAX` | 10000 | 100～1000000 | Redis 唤醒通道／Worker 通知连接 | 导演唤醒 Redis Stream 的近似最大条数；任务本体仍在 MySQL。 |
-| `REDIS_WAKE_STREAM_TTL_SECONDS` | 86400 | 60～604800 | Redis 唤醒通道／Worker 通知连接 | 导演唤醒 Stream 的过期秒数；不是任务有效期。 |
+| `REDIS_WAKE_IO_SECONDS` | 0.2 | 0.02～5.0 | Redis 唤醒通道／Worker 通知连接 | 导演和媒体 Worker 的 Redis 通知连接与写入操作基础超时秒数。通知失败只影响立即唤醒，MySQL 兜底领取仍然有效。 |
+| `REDIS_WAKE_STREAM_MAX` | 10000 | 100～1000000 | Redis 唤醒通道／Worker 通知连接 | 导演、媒体各自唤醒 Redis Stream 的近似最大条数；每个 Worker 独立读取，不消费或删除其他实例的通知。任务本体仍在 MySQL。 |
+| `REDIS_WAKE_STREAM_TTL_SECONDS` | 86400 | 60～604800 | Redis 唤醒通道／Worker 通知连接 | 导演、媒体唤醒 Stream 的过期秒数；不是任务有效期，过期或淘汰后由 MySQL 兜底领取恢复。 |
 | `DSH_CANCEL_POLL_SECONDS` | 0.25 | 0.05～30.0 | 每轮运行中导演对话 | 每轮导演对话检查取消请求和租约是否仍有效的间隔秒数。 |
 | `MEDIA_LEASE_SECONDS` | 45 | 3～600 | 每个媒体或清理任务租约 | 媒体任务及清理任务租约有效秒数；失效后允许其他 Worker 接管。 |
 | `DSH_LEASE_SECONDS` | 45 | 3～600 | 每个导演对话租约 | 导演对话租约有效秒数；用于防止同一对话被多个 Worker 同时执行。 |
@@ -144,7 +144,7 @@
 | `MEDIA_RETRY_SECONDS` | 6 | 1～300 | 单任务／单进程调度 | 媒体任务异常核对或恢复时延后再次处理的秒数。 |
 | `MEDIA_COLLECTION_RETRY_SECONDS` | 5 | 1～300 | 单任务／单进程调度 | 结果回收失败后的重试间隔秒数。 |
 | `MEDIA_COLLECTION_RETRIES` | 3 | 0～30 | 单任务／单进程调度 | 单个媒体任务结果回收允许的重试次数；不会重新生成一个新上游任务。 |
-| `SANDBOX_CLEANUP_POLL_SECONDS` | 1 | 1～120 | 单任务／单进程调度 | 剪辑 Worker 检查沙箱回收队列的间隔秒数。 |
+| `SANDBOX_CLEANUP_POLL_SECONDS` | 5 | 1～120 | 单任务／单进程调度 | 剪辑 Worker 检查待删除远端沙箱的 MySQL 兜底间隔秒数，默认 5；任务进入清理阶段时由媒体 Redis 通知立即唤醒。独立清理线程，不占媒体任务执行线程；Redis 不可用时最多额外等待此间隔。 |
 | `SANDBOX_CLEANUP_RETRY_SECONDS` | 30 | 1～600 | 单任务／单进程调度 | 删除或回收沙箱失败后的重试间隔秒数。 |
 
 ## API 速率与旧入口兼容项

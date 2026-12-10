@@ -10,6 +10,12 @@ def initialize(cur):
         if cur.fetchone()['n']:raise RuntimeError('Inconsistent conversation ownership in '+table)
         # Orphans stay NULL, just as the former joined DELETE left them alone.
 
+    cur.execute("UPDATE media_jobs m JOIN conversation_events e ON e.conversation_id=m.conversation_id "
+                "AND e.turn_id=m.turn_id AND e.kind='turn.queued' SET "
+                "m.root_turn_id=COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.root_turn_id')),''),'null'),m.turn_id),"
+                "m.root_queued_at=COALESCE(JSON_EXTRACT(e.payload,'$.root_queued_at'),JSON_EXTRACT(e.payload,'$.queued_at'),JSON_EXTRACT(e.payload,'$.at')) "
+                "WHERE m.root_turn_id IS NULL OR m.root_queued_at IS NULL")
+
     cur.execute("UPDATE sandbox_agent_jobs a JOIN media_jobs m ON m.id=a.job_id SET "
                 "a.auth_harness=JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.harness')),"
                 "a.auth_model=JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.model')),a.auth_expires_at=m.execution_deadline "

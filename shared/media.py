@@ -34,8 +34,10 @@ def cancel(cur, cid, jid):
         cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s",
                     (jid,))
         publish(cur, job, "cancelled", {"message": "任务已取消"}, [])
+        db.wake_media_after_commit(cur,jid)
         return "cancelled"
     cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),next_at=NOW(6) WHERE id=%s", (jid,))
+    db.wake_media_after_commit(cur,jid)
     db.event(cur, cid, "job.cancel_requested", {"job_id": jid, "kind": job["kind"]}, job["turn_id"])
     return "cancelling"
 
@@ -175,17 +177,18 @@ def submit(cid, lease, turn, kind, selected, args):
             cur.execute("UPDATE approvals SET status='consumed' WHERE id=%s", (approval["id"],))
         from .admission import check
         check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
-        jid = db.ident()
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,created_at) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6))",
+        jid = db.ident();context=workflow.link(cur,cid,turn)
+        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,created_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6))",
                     (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
-                     obs.trace_id() or db.ident()))
+                     obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at']))
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
                         (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
         from .materials import inherit
         inherit(cur,'turn',turn,'media',jid)
-        metadata=workflow.timing(cur,"media_jobs",jid);context=workflow.link(cur,cid,turn)
+        db.wake_media_after_commit(cur,jid)
+        metadata=workflow.timing(cur,"media_jobs",jid)
         obs.event("job.enqueued",conversation_id=cid,turn_id=turn,job_id=jid,kind=kind,queued_at=metadata.get("queued_at"),**context)
         db.event(cur, cid, "job.queued", {**context,"job_id": jid, "kind": kind, "run_id": selected, "title": args.get("title"),
                                         "queued_at": metadata.get("queued_at"), "harness": args.get("harness")}, turn)
@@ -245,7 +248,7 @@ def claim(role=None, *, admission=None):
         job["lease"] = db.ident()
         cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,"
                     "started_at=COALESCE(started_at,NOW(6)) WHERE id=%s", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
-        job.update(workflow.timing(cur,'media_jobs',job['id']));job.update(workflow.link(cur,job['conversation_id'],job['turn_id']))
+        job.update(workflow.timing(cur,'media_jobs',job['id']));job.update(workflow.stored(cur,job['conversation_id'],job['turn_id'],job))
         job['first_start']=first_start
         return job
 
@@ -286,7 +289,7 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
                     summary['pending']+=int(item['pending'] and not item['done'])
             cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.progress' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id'))=%s ORDER BY seq DESC LIMIT 1",(cid,job['id']))
             latest=cur.fetchone();previous=db.decode(latest['payload']) if latest else {}
-            metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.link(cur,cid,row['turn_id'])
+            metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.stored(cur,cid,row['turn_id'],row)
             display=workflow.media_phase(stage)
             if previous.get('display_phase') in {'generating','waiting_capacity'} and stage in {'workspace_preparing','processing_inputs'}:
                 obs.event('job.attempt.phase',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
@@ -346,7 +349,7 @@ def execution_summary(cur, job, outputs):
 
 def publish(cur, job, outcome, result, assets):
     cid, jid = job["conversation_id"], job["id"]
-    metrics=workflow.timing(cur,'media_jobs',jid);context=workflow.link(cur,cid,job['turn_id'])
+    metrics=workflow.timing(cur,'media_jobs',jid);context=workflow.stored(cur,cid,job['turn_id'],job)
     finished=metrics['observed_at']
     if metrics.get('processing_started_at') is None and metrics.get('queued_at') is not None:metrics['queue_wait_ms']=max(0,finished-metrics['queued_at'])
     payload={"job_id":jid,"kind":job['kind'],"status":outcome,"run_id":job['run_id'],"result":result,"assets":assets,
@@ -358,6 +361,7 @@ def publish(cur, job, outcome, result, assets):
     for asset in assets:
         obs.event('artifact.prepared',conversation_id=cid,job_id=jid,turn_id=job['turn_id'],asset_id=asset.get('id'),media_type=asset.get('media_type'),**context)
     db.event(cur, cid, "job." + outcome, payload, job["turn_id"])
+    db.wake_media_after_commit(cur,jid)
     if job["kind"] in {"agent_edit", "edit_script"}:
         args = db.decode(job["payload"]) or {}
         continuation = bool(args.get("continue_after"))

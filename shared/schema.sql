@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   allocation_deadline BIGINT, execution_deadline BIGINT,
   draft_workspace JSON, lease CHAR(32), lease_until DATETIME(6),
   next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  root_turn_id CHAR(32), root_queued_at BIGINT,
   trace_id CHAR(32), cancel_requested DATETIME(6), collection_retries SMALLINT NOT NULL DEFAULT 0,
   created_at DATETIME(6), started_at DATETIME(6), finished_at DATETIME(6),
   UNIQUE KEY uk_media_dedupe (conversation_id, dedupe_key),

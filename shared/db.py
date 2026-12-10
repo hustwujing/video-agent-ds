@@ -11,7 +11,7 @@ import pymysql
 from .runtime_config import value
 
 from .settings import setting
-from . import telemetry as obs, turn_ready, admission, event_wakeup
+from . import telemetry as obs, turn_ready, media_ready, admission, event_wakeup
 
 
 def ident():
@@ -75,11 +75,13 @@ _budget_lock = Lock()
 @contextmanager
 def tx():
     ready_turns = set()
+    ready_media = set()
     changed_conversations = set()
     with connect() as connection:
         try:
             with connection.cursor() as cursor:
                 cursor.ready_turns = ready_turns
+                cursor.ready_media = ready_media
                 cursor.changed_conversations = changed_conversations
                 yield cursor
             connection.commit()
@@ -87,11 +89,16 @@ def tx():
             connection.rollback()
             raise
     turn_ready.publish(ready_turns)
+    media_ready.publish(ready_media)
     event_wakeup.publish(changed_conversations)
 
 
 def wake_after_commit(cur, turn_id):
     cur.ready_turns.add(turn_id)
+
+
+def wake_media_after_commit(cur, job_id):
+    cur.ready_media.add(job_id)
 
 
 def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
