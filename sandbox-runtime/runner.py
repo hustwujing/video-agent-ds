@@ -13,6 +13,7 @@ from threading import Event, Lock, Thread
 from model_transport import atomic, server
 from sandbox_issues import classify
 from task_contract import validate_status
+from task_activity import IDENTITY,KINDS,MAX_MS
 from remote_worker import capabilities, collect_artifacts, MAX_OUTPUT_BYTES
 
 ROOT = Path("/workspace/edit")
@@ -52,6 +53,13 @@ class Journal:
         self.byte_limit = byte_limit
         self.lock = Lock()
         self.last_issue = None
+        self.last_stage = None
+        self.active = {}
+        self.seen = set()
+        self.recent = []
+        self.operations = 0
+        self.responses = 0
+        self.accept_activity = True
 
     def emit(self, kind, **payload):
         with self.lock:
@@ -76,7 +84,33 @@ class Journal:
                 self.emit("text", text=text[start:start + 3000])
 
     def stage(self, stage):
-        self.emit("stage", stage=stage)
+        with self.lock:
+            if stage==self.last_stage:return
+            if stage=='agent_checking':self.accept_activity=False;self.active.clear()
+            self.last_stage=stage;self._emit('stage',{'stage':stage})
+
+    def activity(self,identity,kind,status):
+        if (not isinstance(identity,str) or not IDENTITY.fullmatch(identity) or not isinstance(kind,str)
+                or kind not in KINDS or not isinstance(status,str) or status not in {'started','finished'}):return
+        with self.lock:
+            if not self.accept_activity:return
+            now=time.monotonic()
+            if status=='started':
+                if identity in self.seen or len(self.seen)>=4096 or len(self.active)>=16:return
+                self.seen.add(identity);self.active[identity]={'id':identity,'kind':kind,'started':now}
+                if kind!='model':self.operations+=1
+            else:
+                previous=self.active.pop(identity,None)
+                if previous is None:return
+                if previous['kind']=='model':self.responses+=1
+                self.recent.append({'id':identity,'kind':previous['kind'],'duration_ms':min(MAX_MS,round((now-previous['started'])*1000))})
+                self.recent=self.recent[-3:]
+            priority={'execute':3,'read':2,'write':2,'model':1}
+            current=max(self.active.values(),key=lambda row:(priority[row['kind']],row['started']),default=None)
+            if current:current={'id':current['id'],'kind':current['kind'],'elapsed_ms':min(MAX_MS,round((now-current['started'])*1000))}
+            if self.bytes<self.byte_limit-4096:
+                self._emit('activity',{'activity':{'current':current,'operations':self.operations,
+                    'responses':self.responses,'recent':list(self.recent)}})
 
 
 def deepseek(spec, prompt, gateway, journal):
@@ -97,6 +131,7 @@ def deepseek(spec, prompt, gateway, journal):
         request_timeout_seconds=spec.get("runtime_options", {}).get("dsh_timeout", 130), shutdown_timeout_seconds=5,
         patches=(str(patch),), _launch_args=(*resolve_bundled_launch_args(), "--profile", "sdk-minimal", "--patch", str(patch)),
         env={"DSH_SYSTEM_PROMPT": POLICY, "DSH_PERMISSION_MODE": "danger-full-access", "DSH_HOME": str(state),
+             "XIAOBAI_TASK_ACTIVITY": os.getenv('XIAOBAI_TASK_ACTIVITY',''),
              "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"})
 
     messages = {}
@@ -186,6 +221,17 @@ stream_max_retries = 0
             proc.stdin.write(prompt)
             proc.stdin.close()
             failed = False
+            tool_kinds={}
+            def operation(identity,name,status):
+                if not journal or not hasattr(journal,'activity'):return
+                if not isinstance(identity,str) or not IDENTITY.fullmatch(identity):return
+                if not isinstance(name,str):return
+                kind={'Read':'read','Glob':'read','Grep':'read','Write':'write','Edit':'write','file_change':'write'}.get(name,'execute')
+                if status=='started':
+                    if len(tool_kinds)>=16 and identity not in tool_kinds:return
+                    tool_kinds[identity]=kind
+                else:kind=tool_kinds.pop(identity,kind)
+                journal.activity(identity,kind,status)
             for line in proc.stdout:
                 try:
                     value = json.loads(line)
@@ -199,16 +245,20 @@ stream_max_retries = 0
                         journal.text(delta.get("text"))
                     if event.get("type") == "content_block_start" and event.get("content_block", {}).get("type") == "tool_use":
                         journal.stage("agent_running")
+                        block=event['content_block'];operation(str(block.get('id','')),block.get('name'),'started')
                 elif kind == "item.completed":
                     item = value.get("item", {})
                     if item.get("type") == "agent_message":
                         journal.text(item.get("text"))
                     if item.get("type") == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"]:
                         journal.emit("issue", issue=classify(str(item.get("aggregated_output", ""))[-8192:], item["exit_code"]))
-                elif kind == "item.started" and value.get("item", {}).get("type") == "command_execution":
+                    if item.get('type') in {'command_execution','file_change','mcp_tool_call'}:operation(str(item.get('id','')),item['type'],'finished')
+                elif kind == "item.started" and value.get("item", {}).get("type") in {'command_execution','file_change','mcp_tool_call'}:
                     journal.stage("agent_running")
+                    item=value['item'];operation(str(item.get('id','')),item['type'],'started')
                 elif name == "claude" and kind == "user":
                     for block in value.get("message", {}).get("content", []):
+                        if isinstance(block,dict) and block.get('type')=='tool_result':operation(str(block.get('tool_use_id','')),'','finished')
                         if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
                             journal.emit("issue", issue=classify(str(block.get("content", ""))[-8192:], 1))
                 elif kind in {"turn.failed", "error"} or (kind == "result" and value.get("is_error")):
@@ -252,34 +302,37 @@ def main(revision):
     bridge = server(spec["gateway"], spec["harness"], spec["capability"],
                     lambda value: journal.emit("issue", issue=value),
                     max_request_bytes=options.get("gateway_bytes", 8 * 1024**2),
-                    timeout=options.get("gateway_timeout", 125))
+                    timeout=options.get("gateway_timeout", 125),activity=journal.activity)
     thread = Thread(target=bridge.serve_forever, daemon=True)
     thread.start()
     gateway = f"http://127.0.0.1:{bridge.server_port}"
     issue_file = CONTROL / f"issues-{revision}.ndjson"
+    activity_file=CONTROL/f'activity-{revision}.ndjson'
     done = Event()
 
     def receive_issues():
-        offset = 0
+        offsets={'issue':0,'activity':0}
         while True:
-            if issue_file.is_file():
-                with issue_file.open("rb") as source:
-                    source.seek(offset)
-                    while line := source.readline(1024):
-                        offset = source.tell()
-                        if not line.endswith(b"\n"):
-                            continue
-                        try:
-                            journal.emit("issue", issue=json.loads(line))
-                        except ValueError:
-                            continue
-            if done.wait(.15):
-                if not issue_file.exists() or offset >= issue_file.stat().st_size:
-                    return
+            draining=done.is_set()
+            for kind,path in (('issue',issue_file),('activity',activity_file)):
+                if path.is_file():
+                    with path.open('rb') as source:
+                        source.seek(offsets[kind])
+                        while line:=source.readline(4096):
+                            if not line.endswith(b'\n'):break
+                            offsets[kind]=source.tell()
+                            try:
+                                value=json.loads(line)
+                                if kind=='issue':journal.emit('issue',issue=value)
+                                elif isinstance(value,dict):journal.activity(value.get('id'),value.get('kind'),value.get('status'))
+                            except (ValueError,RuntimeError,TypeError):continue
+            if draining:return
+            done.wait(.15)
 
     monitor = Thread(target=receive_issues, daemon=True)
     monitor.start()
     os.environ["XIAOBAI_SCRIPT_ISSUES"] = str(issue_file)
+    os.environ['XIAOBAI_TASK_ACTIVITY']=str(activity_file)
     os.environ.update(EDIT_ARTIFACT_DIR=str(delivery), EDIT_CONTEXT_JSON=str(ROOT / "context.json"), WORK_DIR=str(WORK))
     status_file = WORK / f'task-result-{revision}.json'
     status_file.unlink(missing_ok=True)

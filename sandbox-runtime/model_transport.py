@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
+from uuid import uuid4
 
 
 def atomic(path, data):
@@ -12,7 +13,7 @@ def atomic(path, data):
     pending.replace(path)
 
 
-def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2, timeout=125):
+def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2, timeout=125, activity=None):
     routes = {"responses"} if harness == "codex" else {"messages", "messages/count_tokens"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -20,6 +21,18 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
             pass
 
         def do_POST(self):
+            identity=uuid4().hex
+            route=urlsplit(self.path).path.lstrip('/').removeprefix('v1/')
+            observable=route in routes and not route.endswith('count_tokens')
+            def notify(status):
+                if activity and observable:
+                    try:activity(identity,'model',status)
+                    except (OSError,RuntimeError,ValueError):pass
+            notify('started')
+            try:self.forward()
+            finally:notify('finished')
+
+        def forward(self):
             path = urlsplit(self.path).path.lstrip("/").removeprefix("v1/")
             if path not in routes:
                 self.send_error(404)

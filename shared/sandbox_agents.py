@@ -4,6 +4,7 @@ import os
 
 from . import db, media, sandbox_issues, telemetry as obs
 from .errors import Failure, OperationError
+from .task_activity import snapshot as activity_snapshot
 
 LABELS = {"deepseek": "DeepSeek", "claude": "Claude Code", "codex": "Codex"}
 STAGES = {"agent_reading", "agent_writing", "agent_running", "agent_checking", "agent_applying_update"}
@@ -82,6 +83,13 @@ def commit_events(job, events):
         cur.execute("SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
         cursor = cur.fetchone()["event_cursor"]
         text = ""
+        pending_activity=None;pending_revision=None
+        def flush_activity():
+            nonlocal pending_activity
+            if pending_activity is not None:
+                db.event(cur,job['conversation_id'],'job.progress',{'job_id':job['id'],'revision':pending_revision,
+                    'stage':'agent_activity','activity':pending_activity},job['turn_id'])
+                pending_activity=None
         for event in events:
             if event["sequence"] <= cursor:
                 continue
@@ -89,6 +97,11 @@ def commit_events(job, events):
                 raise ValueError("Invalid sandbox event sequence")
             cursor += 1
             kind = event["kind"]
+            if kind=='activity':
+                cleaned=activity_snapshot(event.get('activity'))
+                if cleaned is not None:pending_activity=cleaned;pending_revision=event['revision']
+                continue
+            flush_activity()
             body = {"job_id": job["id"], "revision": event["revision"]}
             if kind == "text":
                 text += event["text"][:8192]
@@ -102,6 +115,7 @@ def commit_events(job, events):
                     db.event(cur, job["conversation_id"], "job.issue", {**body, **issue}, job["turn_id"])
             if kind == "stage" and event.get("stage") in STAGES:
                 db.event(cur, job["conversation_id"], "job.progress", {**body, "stage": event["stage"]}, job["turn_id"])
+        flush_activity()
         if text:
             db.event(cur, job["conversation_id"], "job.text",
                      {"job_id": job["id"], "revision": events[-1]["revision"], "text": text}, job["turn_id"])

@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from sandbox_issues import classify
+from activity import begin,finish
 
 TOOL = {
     "name": "execute_code",
@@ -20,6 +21,12 @@ TOOL = {
 
 
 def execute(args):
+    identity=begin()
+    try:return _execute(args)
+    finally:finish(identity)
+
+
+def _execute(args):
     language, code = args["language"], args["code"]
     if language not in {"python", "bash"} or not isinstance(code, str) or len(code) > 100_000:
         raise ValueError("Invalid script")

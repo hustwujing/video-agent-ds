@@ -5576,3 +5576,7 @@ body {background: #171717}
 @keyframes entry-beam{0%,100%{opacity:.4}50%{opacity:.9}}
 @media(max-width:760px){.entry-wait__shell{padding:24px 24px 20px}.entry-wait__tag{display:none}.entry-wait__main{grid-template-columns:1fr;padding:28px 0 32px;gap:8px}.entry-wait__visual{grid-row:1;width:255px;justify-self:center}.entry-wait__visual-caption{margin-top:-19px;font-size:9px}.entry-wait__copy{max-width:420px;justify-self:center;width:100%;padding-top:12px}.entry-wait h1{font-size:34px;letter-spacing:-.8px}.entry-wait__eyebrow{margin-bottom:15px}.entry-wait__intro{font-size:13px;margin:17px 0 20px}.entry-wait__status{margin-bottom:19px}.entry-wait__footer{font-size:9px}.entry-wait__footer span:last-child{display:none}.entry-wait__note{max-width:none}}
 @media(prefers-reduced-motion:reduce){.entry-wait *,.entry-wait{animation:none!important;transition:none!important}}
+.task-activity { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: rgba(127,127,127,.06); }
+.task-activity-recent { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 5px; }
+.task-activity-recent li { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.task-activity-recent small, .task-activity-fallback { color: var(--muted, #888); }

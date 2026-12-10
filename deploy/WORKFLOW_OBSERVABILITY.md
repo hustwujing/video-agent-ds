@@ -27,7 +27,7 @@
 | 生图／生视频调用 | provider.submit.start/end、provider.wait.start/end；item_id、provider_job_id、单次调用 duration_ms、attempt_age_ms | 正在生成第几个镜头／图片，已完成几项，还有几项处理 |
 | 视频检查 | 同样的 vision 阶段日志，视频进度写入 job.progress | 查看视频、分析画面、整理检查结果 |
 | 多次观察／跨 Worker | job.phase、job.attempt.phase、job.deferred、job.execution_elapsed | 高层生成计时连续，短暂重建工作区不会把画面退回“刚开始” |
-| 剪辑与修复 | sandbox.*、job.update.accepted、job.progress；任务、版本及根请求编号 | 始终可见的业务步骤时间线：准备任务、准备素材、查看要求、制定方案、处理画面和声音、检查并交付；中间脚本错误留在日志，最终失败才显示失败原因 |
+| 通用沙箱执行与修复 | sandbox.*、job.update.accepted、job.progress；任务、版本及根请求编号 | 准备输入、查看要求、准备执行方案、检查并交付；执行中按实际请求／工具显示助手响应、执行操作、读取内容、整理内容，以及操作次数、最近三项耗时、最近活动时间。无业务猜测、无虚构百分比；中间脚本错误留在日志，最终失败才显示失败原因 |
 | 结果持久化 | object.put.start/end、artifact.prepared、job.result.prepared；资产、字节、校验值 | 保存结果、准备下载 |
 | 结果事务成功 | Worker job.end status=completed；job.completed 事件、排队和处理时长 | 已完成、结果预览和下载，保留简短耗时 |
 | 用户读取／下载 | http.server.end；conversation_id、asset_id、response_complete、response_bytes、耗时 | 预览／下载；失败可重试 |

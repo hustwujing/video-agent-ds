@@ -74,9 +74,10 @@ def stage_runtime(sandbox, harness, template, image_harness):
     mkdir(sandbox, CONTROL)
     mkdir(sandbox, RUNTIME)
     mkdir(sandbox, BUNDLE)
-    for filename in ("runner.py", "model_transport.py", "code_tool.py"):
+    for filename in ("runner.py", "model_transport.py", "code_tool.py", "activity.py"):
         put(sandbox, RUNTIME / filename, (ROOT / "sandbox-runtime" / filename).read_bytes())
     put(sandbox, RUNTIME / "task_contract.py", (ROOT / "shared" / "task_contract.py").read_bytes())
+    put(sandbox, RUNTIME / "task_activity.py", (ROOT / "shared" / "task_activity.py").read_bytes())
     put(sandbox, RUNTIME / "sandbox_issues.py", (ROOT / "shared" / "sandbox_issues.py").read_bytes())
     if image_harness:
         return

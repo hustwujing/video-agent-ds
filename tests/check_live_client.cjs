@@ -113,8 +113,8 @@ const {chromium} = require('playwright');
     });
     assert.equal(await page.locator('#chat .sandbox-issues').count(),0,'transient error shown while running');
     const visibleSteps=await page.locator('[data-live-job="retrying"] .progress-steps').innerText();
-    assert(visibleSteps.includes('正在准备处理任务') && visibleSteps.includes('正在查看你的素材和要求'));
-    assert(visibleSteps.includes('正在制定处理方案') && visibleSteps.includes('正在处理画面和声音'));
+    assert(visibleSteps.includes('正在准备处理任务') && visibleSteps.includes('正在查看输入和要求'));
+    assert(visibleSteps.includes('正在准备执行方案') && visibleSteps.includes('正在执行任务'));
     assert(!visibleSteps.includes('sandbox_') && !visibleSteps.includes('agent_'));
     await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:19,kind:'job.completed',turn_id:'review',payload:{job_id:'retrying',kind:'agent_edit',result:{title:'已恢复成功'}}}));
     assert.equal(await page.locator('#chat .sandbox-issues').count(),0,'recovered error shown after success');
@@ -146,9 +146,39 @@ const {chromium} = require('playwright');
     assert.equal(await page.locator('#entry-b .director-body > small').count(),0);
     assert((await page.locator('#entry-b').getAttribute('class')).includes('director-continuation'));
     assert((await page.locator('#entry-b').innerText()).includes('第二句话'));
+    // A single cumulative snapshot must reconstruct a generic non-media task on reload.
+    const at=Date.now();
+    const progress=(seq,revision,kind,id='step')=>({seq,kind:'job.progress',turn_id:'task',payload:{
+      job_id:'csv',stage:'agent_activity',revision,at,
+      activity:{operations:3,responses:2,current:{id,kind,elapsed_ms:9000},
+        recent:[{id:'read-input',kind:'read',duration_ms:1200}]}}});
+    foregroundEvents=[{seq:100,kind:'job.queued',turn_id:'task',payload:{job_id:'csv',kind:'agent_edit'}},
+      {seq:101,kind:'job.started',turn_id:'task',payload:{job_id:'csv',at:at-20000}},progress(102,1,'execute')];
+    await page.reload();
+    await page.waitForFunction(()=>activeTab()?.jobs.get('csv')?.activity?.operations===3);
+    const card=page.locator('[data-live-job="csv"]');
+    assert((await card.innerText()).includes('正在执行操作'));
+    assert((await card.innerText()).includes('已执行 3 次操作'));
+    assert((await card.innerText()).includes('读取内容'));
+    assert(!(await card.innerText()).includes('画面') && !(await card.innerText()).includes('声音'));
+    const activityStart=await page.evaluate(()=>activeTab().jobs.get('csv').stageAt);
+    await page.evaluate(event=>applyStudioEvent(activeTab(),event),progress(103,1,'execute'));
+    assert.equal(await page.evaluate(()=>activeTab().jobs.get('csv').stageAt),activityStart,'same operation reset timer');
+    await page.evaluate(event=>applyStudioEvent(activeTab(),event),progress(104,2,'write','new-step'));
+    assert((await card.innerText()).includes('正在整理内容'));
+    await page.evaluate(event=>applyStudioEvent(activeTab(),event),progress(105,1,'execute'));
+    assert((await card.innerText()).includes('正在整理内容'),'old revision replaced current operation');
+    await page.evaluate(event=>applyStudioEvent(activeTab(),event),progress(103,2,'read','old-seq'));
+    assert((await card.innerText()).includes('正在整理内容'),'old sequence replaced current operation');
+    await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:106,kind:'job.progress',turn_id:'task',payload:{job_id:'csv',revision:2,stage:'agent_checking',at:Date.now()}}));
+    assert.equal(await card.locator('.task-activity').count(),0,'operation remains active during delivery');
+    await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:107,kind:'job.failed',turn_id:'task',payload:{job_id:'csv',kind:'agent_edit',result:{message:'任务未完成'}}}));
+    await page.evaluate(event=>applyStudioEvent(activeTab(),event),progress(108,2,'execute'));
+    assert.equal(await card.count(),0,'late progress resurrected terminal task');
+    assert((await page.locator('[data-job-card="csv"] [role="alert"]').innerText()).includes('任务未完成'));
     await page.evaluate(()=>document.querySelector('#studio').close());
     assert(await page.evaluate(()=>!S.eventSource));
     assert.deepEqual(errors,[]);
-    console.log('PASS: SSE lifecycle, readable stages, stable elapsed time, generation counts and immediate coalesced foreground refresh');
+    console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state and foreground refresh');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

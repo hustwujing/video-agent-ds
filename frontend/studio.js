@@ -144,7 +144,7 @@ const TOOL_LABELS = {
   request_stage_transition: "等待方案确认",
   run_generation: "生成视频画面",
   post_assemble: "后期合片",
-  run_edit_script: "处理画面与声音",
+  run_edit_script: "执行处理脚本",
 };
 
 const VERDICT_LABEL = {
@@ -1389,6 +1389,7 @@ function renderProgressCardsHtml(tab, jobs) {
         <p>${esc(job.latest_message || "任务已进入队列")}${job.stageAt
           ? `<small> · 本步骤 <span data-progress-since="${esc(job.stageAt)}">${fmtClock((Date.now() - job.stageAt) / 1000)}</span></small>` : ""}</p>
         ${job.generationSummary ? `<p class="micro">${esc(job.generationSummary)}</p>` : ''}
+        ${renderTaskActivity(job)}
         ${job.text ? `<div class="chat-markdown">${renderMd(job.text)}</div>` : ""}
         ${logs}
         ${B("cancelJob", job.cancelling ? "取消处理中…" : job.kind === "run_generation" ? "取消生成" : "取消任务",
@@ -1435,6 +1436,24 @@ function recordJobProgress(job, phase, message, at) {
   }
   job.progress_log.push({phase, message, at: at || Date.now()});
   job.progress_log = job.progress_log.slice(-6);
+}
+
+function activityLabel(kind) {
+  return {model:'执行助手正在响应',execute:'正在执行操作',read:'正在读取内容',write:'正在整理内容'}[kind] || '正在执行任务';
+}
+
+function renderTaskActivity(job) {
+  const activity=job.activity;
+  const updated=job.lastProgressAt;
+  const update=updated ? `最近活动 <span data-progress-since="${esc(updated)}">${fmtClock(Math.max(0,(Date.now()-updated)/1000))}</span>前` : '';
+  if (!activity) return job.kind==='agent_edit' && job.status==='running' && !['agent_checking','publishing','archive_retry','sandbox_collecting','recovering'].includes(job.stage)
+    ? `<p class="micro task-activity-fallback">详细步骤暂未上报${update ? ' · '+update : ''}</p>` : '';
+  const names={model:'助手响应',execute:'执行操作',read:'读取内容',write:'整理内容'};
+  const recent=(activity.recent || []).slice(-3).filter(item=>names[item.kind]);
+  return `<div class="task-activity" aria-label="实时执行活动">
+    <p class="micro">已执行 ${Math.max(0,Math.min(10000,Number(activity.operations)||0))} 次操作${update ? ' · '+update : ''}</p>
+    ${recent.length ? `<ol class="task-activity-recent">${recent.map(item=>`<li><span>${esc(names[item.kind])}</span><small>用时 ${fmtClock(Math.max(0,Number(item.duration_ms)||0)/1000)}</small></li>`).join('')}</ol>` : ''}
+  </div>`;
 }
 
 function renderMessageStatus(item) {
@@ -2673,7 +2692,7 @@ function applyStudioEvent(tab, event, batch = null) {
       break;
     }
     case "job.started": {
-      const job=tab.jobs.get(row.job_id);if(job){Object.assign(job,{status:'running',queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms,latest_message:'已接手，正在准备处理'});recordJobProgress(job,'started','系统已接手，正在准备处理',row.at);}
+      const job=tab.jobs.get(row.job_id);if(job){Object.assign(job,{status:'running',queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms,latest_message:'已接手，正在准备处理',lastProgressAt:row.at});recordJobProgress(job,'started','系统已接手，正在准备处理',row.at);}
       break;
     }
     case "job.cancel_requested": {
@@ -2716,6 +2735,32 @@ function applyStudioEvent(tab, event, batch = null) {
         if(row.processing_started_at)Object.assign(job,{queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms});
         if (job.pendingRevision && (row.revision ?? -1) < job.pendingRevision) break;
         if (row.revision === job.pendingRevision) job.pendingRevision = null;
+        if(Number.isFinite(event.seq) && job.lastProgressSeq!=null && event.seq<job.lastProgressSeq)break;
+        if(row.revision!=null && job.progressRevision!=null && row.revision<job.progressRevision)break;
+        if(row.revision!=null && row.revision!==job.progressRevision) {
+          job.progressRevision=row.revision;job.phaseTimes={};job.activity=null;job.activityKey=null;
+        }
+        job.lastProgressSeq=event.seq;
+        if(row.revision!=null && job.activityRevision!=null && row.revision<job.activityRevision)break;
+        job.lastProgressAt=row.at || Date.now();
+        if(row.activity && row.stage==='agent_activity') {
+          const activity=row.activity;
+          job.activity={operations:Math.max(0,Math.min(10000,Number(activity.operations)||0)),recent:Array.isArray(activity.recent)?activity.recent.slice(-3):[]};
+          job.activityRevision=row.revision;
+          const current=activity.current;
+          if(current && ['model','execute','read','write'].includes(current.kind)) {
+            const key=String(row.revision)+':'+current.id;
+            if(job.activityKey!==key)job.stageAt=job.lastProgressAt-Math.max(0,Math.min(86400000,Number(current.elapsed_ms)||0));
+            job.activityKey=key;job.latest_message=activityLabel(current.kind);
+          } else {
+            job.activityKey=null;job.stageAt=null;job.latest_message='上一步已结束，正在继续任务';
+          }
+          job.stage=row.stage;recordJobProgress(job,'agent_activity','正在执行任务',row.at);
+          break;
+        }
+        if(['agent_checking','publishing','archive_retry','sandbox_collecting','recovering'].includes(row.stage)) {
+          job.activity=null;job.activityKey=null;
+        }
         if (["provider_waiting", "provider_status_unavailable"].includes(job.stage) &&
             ["workspace_preparing", "processing_inputs"].includes(row.stage)) break;
         const phase=row.display_phase || (row.stage==='provider_capacity_wait' ? 'waiting_capacity' : row.stage.startsWith('provider_') ? 'generating' : row.stage);
@@ -2742,7 +2787,7 @@ function applyStudioEvent(tab, event, batch = null) {
       const liveJob = tab.jobs.get(row.job_id);
       tab.jobs.delete(row.job_id);
       const failure = event.kind === "job.failed"
-        ? describeFailure(row.result?.error, row.result?.message || "媒体任务未完成") : null;
+        ? describeFailure(row.result?.error, row.result?.message || "任务未完成") : null;
       if (row.kind === "video_read" && row.result?.verdict) {
         const review = JSON.stringify([row.run_id, row.result.source, row.result.shot_id, row.result.mode]);
         tab.completedReviews.set(row.job_id, review);
@@ -2805,32 +2850,33 @@ function generationOutputAssets(row, assets) {
 }
 
 function mediaLabel(kind) {
-  return {agent_edit: "处理素材", run_generation: "生成镜头", video_read: "检查画面与声音", extract_qc: "画面对比检查",
-          edit_script: "处理画面与声音", post_assemble: "成片交付", media_preprocess: "准备素材"}[kind] || "制作结果";
+  return {agent_edit: "执行任务", run_generation: "生成镜头", video_read: "检查画面与声音", extract_qc: "画面对比检查",
+          edit_script: "执行处理脚本", post_assemble: "成片交付", media_preprocess: "准备素材"}[kind] || "处理任务";
 }
 
 function progressText(stage) {
   return {
-    agent_reading: "正在查看你的素材和要求",
-    agent_writing: "正在制定处理方案",
-    agent_running: "正在处理画面和声音",
-    agent_checking: "正在检查成品效果",
+    agent_reading: "正在查看输入和要求",
+    agent_writing: "正在准备执行方案",
+    agent_running: "正在执行任务",
+    agent_activity: "正在执行任务",
+    agent_checking: "正在检查交付结果",
     agent_applying_update: "正在应用修改",
     initialization: "正在准备处理你的要求",
     session_restore: "正在接着上次的内容处理",
     working: "正在理解和整理你的要求",
     checkpoint: "正在保存本次结果",
     recovering: "正在恢复原任务，核对已提交的工作",
-    workspace_preparing: "正在准备本次所需的素材",
-    processing_inputs: "正在处理所需素材",
-    editing: "正在准备处理画面和声音",
+    workspace_preparing: "正在准备本次所需的输入",
+    processing_inputs: "正在处理输入文件",
+    editing: "正在准备执行任务",
     sandbox_allocating: "正在准备处理任务",
     sandbox_observation_retry: "正在重新确认任务进展",
     sandbox_allocation_checking: "正在确认任务是否就绪",
     sandbox_retrying: "准备时间较长，正在重新安排处理环境",
     sandbox_probing: "正在检查处理准备情况",
-    sandbox_input_transfer: "正在准备需要使用的素材",
-    sandbox_running: "正在处理画面和声音",
+    sandbox_input_transfer: "正在准备需要使用的文件",
+    sandbox_running: "正在执行任务",
     edit_analyzing: "正在分析输入文件",
     edit_transforming: "正在处理输入文件",
     edit_rendering: "正在制作成品",
