@@ -5,6 +5,7 @@ export XIAOBAI_SERVICE="$service"
 umask 077
 if [[ -r "$XIAOBAI_DATA/mysql.env" ]]; then
     source "$XIAOBAI_DATA/mysql.env"
+    export XIAOBAI_DB_NAME="${XIAOBAI_DB_NAME:-$MYSQL_DATABASE}"
     export XIAOBAI_DB_USER="${XIAOBAI_DB_USER:-$MYSQL_USER}"
     export XIAOBAI_DB_PASSWORD="${XIAOBAI_DB_PASSWORD:-$MYSQL_PASSWORD}"
     unset MYSQL_ROOT_PASSWORD MYSQL_PASSWORD
