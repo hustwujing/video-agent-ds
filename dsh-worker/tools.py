@@ -120,7 +120,7 @@ def validate(name, args):
 
 
 class Tools:
-    def __init__(self, conversation, turn, root, *, store=None, check=None):
+    def __init__(self, conversation, turn, root, *, store=None, check=None,library_root=None):
         self.conversation = conversation
         self.cid = conversation["id"]
         self.lease = conversation["lease"]
@@ -129,6 +129,7 @@ class Tools:
         self.root_turn_id=turn.get("root_turn_id") or self.turn
         self.root_queued_at=turn.get("root_queued_at")
         self.root = root
+        self.library_root=library_root
         self.store = store or ObjectStore()
         self.manifest = None
         self.check = check
@@ -157,7 +158,12 @@ class Tools:
                 (self.root / name).unlink(missing_ok=True)
         self.manifest = manifest
 
-    def call(self, name, args):
+    def call(self,name,args):
+        if self.library_root is None:return self._call(name,args)
+        from shared.library_paths import bound
+        with bound(self.library_root):return self._call(name,args)
+
+    def _call(self, name, args):
         validate(name, args)
         if name == "run_sandbox_task":
             name = "agent_edit"

@@ -70,6 +70,14 @@ def pinned(version=None):
     finally:_pinned.reset(token);handle.close()
 
 
+@contextmanager
+def bound(root):
+    """Bind an already pinned task view inside an MCP handler thread."""
+    token=_pinned.set(Path(root))
+    try:yield Path(root)
+    finally:_pinned.reset(token)
+
+
 def attach_item(root,item_id,item_version):
     from . import db
     from .material_cache import ensure

@@ -122,13 +122,13 @@ def execute(runtime, bridge, conversation, turn):
 def execute_turn(runtime, bridge, conversation, turn):
     cid, sid = conversation["id"], conversation["session_id"]
     phase = "initialization"
-    with heartbeat("conversations", cid, conversation["lease"]), library_paths.pinned_task('turn',turn['id'],cid):
+    with heartbeat("conversations", cid, conversation["lease"]), library_paths.pinned_task('turn',turn['id'],cid) as material_root:
         try:
             with watch_stop(runtime, conversation, turn) as check, tempfile.TemporaryDirectory(dir=runtime.directory) as temp:
                 root = Path(temp) / cid
                 root.mkdir()
                 store = ObjectStore()
-                with bridge.use(Tools(conversation, turn, root, store=store, check=check)) as tools:
+                with bridge.use(Tools(conversation, turn, root, store=store, check=check,library_root=material_root)) as tools:
                     if turn["source"] == "studio":
                         tools.studio_action(db.decode(turn["payload"]))
                         obs.event("turn.end", status=turns.finish(conversation, turn))
