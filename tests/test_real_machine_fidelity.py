@@ -42,6 +42,7 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn("request(base,'/healthz')",ultimate)
         self.assertIn('endpoint=urlsplit(base)',ultimate)
         self.assertIn("POST {prefix}/api/conversations/",ultimate)
+        self.assertIn("r'/api/conversations/([0-9a-f]{32})/messages$'",ultimate)
 
 
 if __name__=='__main__':unittest.main()

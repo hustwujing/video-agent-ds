@@ -506,8 +506,9 @@ def run(preflight=False):
         observed=[]
         for line in (nginx/'access.log').read_text().splitlines():
             parts=line.split(' ',3)
-            if len(parts)==4 and parts[3].endswith('/messages'):
-                observed.append((float(parts[0])-float(parts[1]),int(parts[2]),parts[3].split('/')[3]))
+            match=re.search(r'/api/conversations/([0-9a-f]{32})/messages$',parts[3]) if len(parts)==4 else None
+            if match:
+                observed.append((float(parts[0])-float(parts[1]),int(parts[2]),match.group(1)))
         assert len(observed)==users and len({row[2] for row in observed})==users,'Ingress did not observe every unique actor'
         report['ingress_arrival_window_seconds']=round(max(row[0] for row in observed)-min(row[0] for row in observed),3)
         assert report['ingress_arrival_window_seconds']<=10,'Actual ingress arrival window exceeded 10 seconds'
