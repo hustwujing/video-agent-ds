@@ -229,7 +229,7 @@ GROUPS = {
         ("DSH_PROXY_POOL_SECONDS", 5, 1, 300, "Director model connection pool timeout"),
     ),
     "Database and storage": (
-        ("STORAGE_REQUIRE_DATA_DISK", 1, 0, 1, "Refuse startup if runtime data lives on the root filesystem"),
+        ("STORAGE_REQUIRE_DATA_DISK", 1, 0, 1, "Require runtime data on a node-local non-root filesystem"),
         ("STORAGE_MIN_FREE_BYTES", 1024**3, 1024**2, 1024**4, "Disk free space reserved beyond estimated operation peak"),
         ("INGRESS_LOG_ROTATE_SECONDS", 5, 1, 60, "Project Nginx log size check interval in the API service supervisor"),
         ("LOG_MAX_BYTES", 4*1024**2, 65536, 1024**3, "Bytes per rotating stdout/stderr log file per service unit"),

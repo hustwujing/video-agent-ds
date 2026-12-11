@@ -2,13 +2,13 @@
 
 数值控制项的完整默认值、范围及作用域见 [CONFIGURATION.md](CONFIGURATION.md)。本页说明其余部署配置。凭证没有可用的代码默认值，必须按部署环境提供，不提交到 GitHub。
 
-`shared/configure.sh` 依次加载 `.data/mysql.env`、`.data/runtime.env`、`.data/sandbox-agent.env`、对应服务环境文件、`.data/storage.env`。后加载的同名变量覆盖前面的值。所有同类型实例使用相同配置；地址和共享目录需要在各主机按同一约定可达。修改环境后重启对应服务。
+`shared/configure.sh` 依次加载各节点本地的 `.data/mysql.env`、`.data/runtime.env`、`.data/sandbox-agent.env`、对应服务环境文件、`.data/storage.env`。后加载的同名变量覆盖前面的值。所有同类型实例使用内容相同的配置副本，但不得通过 NFS、CIFS、CephFS 等共享同一份配置文件或运行目录；跨节点只共享明确的 MySQL、Redis、Milvus 和对象存储服务。修改环境后重启对应服务。
 
 ## 路径、入口与日志
 
 | 参数 | 默认值／要求 | 含义与生效位置 |
 | --- | --- | --- |
-| `XIAOBAI_DATA` | 项目 `.data` | 本机运行数据、环境文件、临时文件、缓存、轮转日志和运行 PID 根目录，默认必须与系统盘不同设备。各主机可有独立数据卷，MySQL、Redis、对象存储应共用。 |
+| `XIAOBAI_DATA` | 项目 `.data` | 节点本地运行数据、环境文件、临时文件、缓存、轮转日志和运行 PID 根目录，默认必须与系统盘不同设备，并拒绝 NFS/CIFS/CephFS/GlusterFS/Lustre 等共享文件系统。每台主机使用自己的数据卷。 |
 | `XIAOBAI_API_BIND` | `127.0.0.1` | API 监听地址，由 `api/start` 读取。 |
 | `XIAOBAI_API_PORT` | `3458` | API 监听端口；Nginx upstream 必须与之匹配。 |
 | `XIAOBAI_WEB_ORIGIN` | 请求的 base URL | 校验浏览器写请求 Origin 的允许源，例如部署站点的协议和域名，不包含业务路径。 |
@@ -18,7 +18,7 @@
 | `XIAOBAI_DIAGNOSTIC_STDERR` | 未设 | `1` 将诊断记录输出到 stderr，主要用于受控排障和子进程采集。 |
 | `XIAOBAI_INGRESS_CACHE_ROOT` | 项目同级 `updream-video-ds-public/cache` | Nginx 准入状态缓存目录；必须可由 Nginx 用户写入，空间充足；同盘创建临时缓存文件。 |
 | `XIAOBAI_INGRESS_WAITING_ROOT` | 项目同级 `updream-video-ds-public/static` | Nginx 等待页和 waiting.js 的目录；须允许 Nginx 读取。 |
-| `XIAOBAI_INGRESS_FRONTEND_ROOT` | 项目同级 `updream-video-ds-public/frontend` | 已完整发布的前端静态目录；由 Nginx 直接提供首页、登录页、CSS 和 JavaScript，不依赖 API 是否可用。必须可由 Nginx 用户读取。 |
+| `XIAOBAI_INGRESS_FRONTEND_ROOT` | 项目同级 `updream-video-ds-public/frontend` | 当前入口节点本地的不可变前端目录；多入口分别发布相同 hash 的文件，不挂共享目录。由 Nginx 直接提供静态资源，必须可由本机 Nginx 用户读取。 |
 | `XIAOBAI_INGRESS_LOG_ROOT` | 项目同级 `updream-video-ds-public/logs` | 本站 Nginx 错误日志目录，须位于数据盘；API 监督进程按 LOG_MAX_BYTES／LOG_BACKUP_COUNT 轮转。关闭本站逐请求 access log，API 仍记录受理请求结果和拒绝计数。 |
 | `XIAOBAI_INGRESS_TEMP_ROOT` | 项目同级 `updream-video-ds-public/tmp` | 本站 Nginx client-body／proxy 临时目录，须位于数据盘并允许 Nginx 写入。 |
 
@@ -80,7 +80,7 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 
 | 参数 | 默认值／要求 | 含义 |
 | --- | --- | --- |
-| `XIAOBAI_S3_BUCKET` | 未设 | 会话检查点和工作区对象桶；未配置桶时使用 XIAOBAI_DATA/objects 本机目录。多机部署应提供共享对象存储。 |
+| `XIAOBAI_S3_BUCKET` | 在线服务必填 | 会话 checkpoint、workspace 和任务产物的共享对象桶。仅直接调用 `ObjectStore` 的隔离单测允许回退 `XIAOBAI_DATA/objects`；API、DSH、生成／剪辑 Worker 缺少此项会拒绝启动。 |
 | `XIAOBAI_S3_ENDPOINT` | boto3 默认解析 | S3 兼容服务地址；自托管存储应显式设置，不与桶名混用。 |
 | `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` | 按存储要求，保密 | 常规 S3 客户端使用的 boto3 标准凭证。 |
 | `AWS_SESSION_TOKEN` | 使用临时凭证时配置，保密 | 常规 S3 临时凭证的会话令牌。 |

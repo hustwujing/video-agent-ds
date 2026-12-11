@@ -737,6 +737,8 @@ from shared.material_sync import Synchronizer
 @app.on_event('startup')
 def start_material_sync():
     from shared.priority_schema import require_ready
+    from shared.storage_budget import require_shared_object_store
+    require_shared_object_store()
     require_ready()
     app.state.material_sync=Synchronizer().start()
     from shared.priority_cache import Refresher

@@ -8,17 +8,52 @@ from .runtime_config import value
 from .settings import DATA
 
 
+SHARED_FILESYSTEMS={
+    '9p','ceph','ceph-fuse','cifs','fuse.glusterfs','fuse.sshfs','glusterfs',
+    'lustre','nfs','nfs4','smb3','virtiofs',
+}
+
+
+def _unescape_mount(value):
+    for encoded,plain in ((r'\040',' '),(r'\011','\t'),(r'\012','\n'),(r'\134','\\')):
+        value=value.replace(encoded,plain)
+    return value
+
+
+def filesystem_type(path,mountinfo=None):
+    """Return the longest matching Linux mount type for an existing ancestor."""
+    candidate=Path(path).resolve()
+    while not candidate.exists():candidate=candidate.parent
+    text=Path('/proc/self/mountinfo').read_text() if mountinfo is None else mountinfo
+    matches=[]
+    for line in text.splitlines():
+        if ' - ' not in line:continue
+        left,right=line.split(' - ',1);fields=left.split();kind=right.split()[0]
+        if len(fields)<5:continue
+        mount=Path(_unescape_mount(fields[4]))
+        if candidate==mount or candidate.is_relative_to(mount):matches.append((len(mount.parts),kind))
+    return max(matches,default=(0,''))[1]
+
+
 def require_data_path(path):
     ancestor=Path(path).resolve()
     while not ancestor.exists():ancestor=ancestor.parent
     if value('STORAGE_REQUIRE_DATA_DISK') and ancestor.stat().st_dev == Path('/').stat().st_dev:
         raise RuntimeError('Project runtime paths must be on a data filesystem, not the system partition')
+    if value('STORAGE_REQUIRE_DATA_DISK') and filesystem_type(ancestor) in SHARED_FILESYSTEMS:
+        raise RuntimeError('Project runtime paths must use node-local storage, not a shared filesystem')
 
 
 def require_data_disk():
     # Validate before mkdir, including a not-yet-created configured path.
     require_data_path(DATA)
     DATA.mkdir(parents=True, exist_ok=True)
+
+
+def require_shared_object_store():
+    """Online distributed services may not use the node-local object fallback."""
+    if not os.getenv('XIAOBAI_S3_BUCKET'):
+        raise RuntimeError('Distributed services require XIAOBAI_S3_BUCKET; node-local objects cannot cross workers')
 
 
 def require_space(path, needed=0):

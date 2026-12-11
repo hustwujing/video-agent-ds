@@ -86,7 +86,7 @@ LIBRARY_CACHE_HIGH_WATERMARK_PERCENT|本进程缓存达到容量预算的百分�
 LIBRARY_CACHE_LOW_WATERMARK_PERCENT|压力清理停止的容量百分比，默认 70，必须低于高水位，形成回差避免反复抖动。
 LIBRARY_PATH_MAX_BYTES|ZIP 内单条 UTF-8 相对路径的最大字节数，默认 512；过长立即提示缩短路径，避免空文件和极长文件名放大索引内存。
 LIBRARY_ZIP_DIRECTORY_BYTES|ZIP 文件表字节上限，默认 8 MiB；在 zipfile 建立条目对象前检查尾部目录声明，并再校验真实条目数；不支持多卷或 ZIP64，提示拆包上传。
-STORAGE_REQUIRE_DATA_DISK|默认 1，启动时要求 XIAOBAI_DATA 与根文件系统设备不同；应用运行数据、临时文件和缓存均留在数据盘。0 仅供自知后果的本地开发；不会清理任何系统分区文件。
+STORAGE_REQUIRE_DATA_DISK|默认 1，启动时要求 XIAOBAI_DATA 与根文件系统设备不同，并拒绝 NFS、CIFS、CephFS、GlusterFS、Lustre 等共享文件系统；应用运行数据、配置、临时文件和缓存均留在节点本地数据盘。0 仅供自知后果的隔离开发；不会清理任何系统分区文件。
 STORAGE_MIN_FREE_BYTES|每次受控上传／素材镜像构建预计峰值之外保留的空闲字节数，默认 1 GiB；不够时明确返回容量不足或上报同步错误。它是预检查，不是跨项目文件系统配额，其他程序仍可能同时耗尽磁盘。
 LOG_MAX_BYTES|每个 systemd 服务单元 stdout／stderr 单个日志文件的轮转字节数，默认 4 MiB；服务输出写 XIAOBAI_DATA/logs，超长行按 64 KiB 分段，单次写入可能超过目标最多一段。Nginx 独立轮转也读取此设置，检查间隔见 INGRESS_LOG_ROTATE_SECONDS。
 LOG_BACKUP_COUNT|每个服务角色共享 stdout／stderr 日志和项目 Nginx 错误日志的轮转副本数，默认 3；相同角色进程用文件锁协调，不读取 systemd 实例编号。

@@ -198,6 +198,8 @@ def claim_available(runtime, active_count, capacity):
 
 def main():
     from shared.priority_schema import require_ready
+    from shared.storage_budget import require_shared_object_store
+    require_shared_object_store()
     require_ready()
     validate()
     logging.basicConfig(level=logging.INFO)
