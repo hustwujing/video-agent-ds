@@ -39,6 +39,7 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn("'AWS_'",ultimate)
         self.assertNotIn("server.replace('/updream-video-agent-ds/','/')",ultimate)
         self.assertIn("127.0.0.1:{ingress}/updream-video-agent-ds'",ultimate)
+        self.assertIn("request(base,'/healthz')",ultimate)
 
 
 if __name__=='__main__':unittest.main()

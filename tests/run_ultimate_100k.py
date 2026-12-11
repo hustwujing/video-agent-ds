@@ -471,7 +471,7 @@ def run(preflight=False):
         (nginx/'nginx.conf').write_text(config)
         processes.append(server_process(['nginx','-p',str(nginx),'-c',str(nginx/'nginx.conf'),'-g','daemon off;'],environment,work/'nginx.log'))
         base=f'http://127.0.0.1:{ingress}/updream-video-agent-ds'
-        until(lambda:api_ready(ingress),10,'Ingress startup')
+        until(lambda:json.loads(request(base,'/healthz'))['status']=='ok',10,'Ingress startup')
         executors=[]
         for index in range(3):
             child=server_process([str(PYTHON),str(Path(__file__).resolve()),'--executor',str(work)],environment,work/f'executor-{index}.log')
