@@ -18,11 +18,9 @@ ROOT=Path(__file__).resolve().parents[1]
 class DistributedHandoffs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.revision=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
-        # Pin committed DDL so another workspace's in-progress schema edits
-        # cannot change a running fixture. This change adds no DDL.
-        cls.ddl=[subprocess.check_output(['git','-C',str(ROOT),'show',cls.revision+':'+file],text=True)
-                 for file in ('shared/schema.sql','shared/material_schema.sql')]
+        # Snapshot the deployed immutable files in memory. Deployment trees do
+        # not contain .git, and a real-machine suite must not require it.
+        cls.ddl=[(ROOT/file).read_text() for file in ('shared/schema.sql','shared/material_schema.sql')]
 
     def setUp(self):
         self.env=patch.dict(os.environ,{'XIAOBAI_DB_NAME':'xiaobai_claim_check_handoff_'+db.ident()[:10],

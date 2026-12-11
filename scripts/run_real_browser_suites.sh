@@ -13,7 +13,9 @@ done
 export TEST_BASE="http://127.0.0.1:$port/"
 export NODE_PATH=${NODE_PATH:-/data3/wujing02/updream-video-agent-ds/.data/browser-test/node_modules}
 export CHROME_PATH=${CHROME_PATH:-/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell}
-ln -sfn /data3/wujing02/updream-video-agent-ds/.data/sample.mp4 "$root/.data/sample.mp4"
+sample_source=${XIAOBAI_TEST_SAMPLE_MP4:-/data3/wujing02/updream-video-agent-ds/.data/sample.mp4}
+sample_target="$root/.data/sample.mp4"
+if [[ "$sample_source" != "$sample_target" ]]; then ln -sfn "$sample_source" "$sample_target"; fi
 for test in check_pagination_client.cjs check_material_ui_info.cjs check_media_refresh.cjs check_waiting_client.cjs check_live_client.cjs check_bootstrap_wait.cjs check_overload_client.cjs check_frontend_unavailable.cjs; do
   node "$root/tests/$test"
 done

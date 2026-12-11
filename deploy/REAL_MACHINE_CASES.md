@@ -51,6 +51,8 @@ PYTHONPATH=. .venv/bin/python scripts/run_real_machine_cases.py \
 
 测试报告位于 `.data/`，不提交真实凭证、用户正文、日志和测试对象。仓库只提交脱敏数量、Case 定义及最终汇总。
 
+付费生成、服务重启、10 万结构基准和终极 10 万到达均是 exclusive。付费上游默认最多等待 2400 秒，可用 `XIAOBAI_REAL_PROVIDER_TIMEOUT` 调整。若超时时上游 task_id 仍已受理，Case 必须保留对话、job、精确素材引用和 provider attempt，继续查询原 task_id，不得清理后重新提交。
+
 ## 错误素材的用户验收标准
 
 错误响应必须同时回答：发生了什么、哪个文件/字段/标识有问题、用户应该如何修改。能够在接收时判断的错误立即返回；后台错误保留上传记录。失败不能生成半条素材、半个版本或覆盖已可用版本。界面在合适位置提供对应示例包入口，不展示 SQL、堆栈、SDK 或进程细节。

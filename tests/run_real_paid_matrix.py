@@ -28,6 +28,7 @@ TROUBLE={'blueprint':'bp_trouble_maker','variant':'highlight_3shot','shot_id':'s
          'slots':{'Slot_Lead_A':'char_genshin_hutao','Slot_Lead_B':'char_doubao'},
          'topic':'胡桃和豆包完成三镜卡点双人舞','aspect_ratio':'16:9','enable_audio':False,'portrait':False,
          'characters':('char_genshin_hutao','char_doubao')}
+PROVIDER_TIMEOUT=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
 
 
 def start_case(scenario):
@@ -79,7 +80,7 @@ def normal(selector,scenario,shots=None,replay=False):
     case=None
     try:
         case,plan,manifest,_=start_case(scenario);selected=shots or [scenario['shot_id']]
-        jid=submit(case,plan,manifest,selected,replay=replay);result=wait_job(jid,1200)
+        jid=submit(case,plan,manifest,selected,replay=replay);result=wait_job(jid,PROVIDER_TIMEOUT)
         if result['status']!='completed':raise RuntimeError('Paid workflow failed: '+json.dumps(result['result'],ensure_ascii=False)[:1000])
         videos=probe_assets(case,jid,len(selected));rows=attempts(jid)
         if replay and len(rows)!=1:raise RuntimeError('Duplicate confirmation created multiple provider attempts')
@@ -93,7 +94,7 @@ def cancelled():
         case,plan,manifest,_=start_case(GESTURE);jid=submit(case,plan,manifest,GESTURE['shot_id']);wait_accepted(jid)
         with db.tx() as cur:status=media.cancel(cur,case['cid'],jid)
         if status!='cancelling':raise RuntimeError('Running paid job did not enter cancelling')
-        result=wait_job(jid,1200);rows=attempts(jid)
+        result=wait_job(jid,PROVIDER_TIMEOUT);rows=attempts(jid)
         if result['status']!='cancelled' or len(rows)!=1 or rows[0]['state'] not in {'completed','failed'}:
             raise RuntimeError('Cancelled provider task did not reconcile exactly once')
         return {'case':'paid_cancel_after_acceptance','passed':True,'job_id':jid,'provider_task':rows[0]['task_id'],'terminal':rows[0]['state']}
@@ -105,7 +106,7 @@ def restarted():
     try:
         case,plan,manifest,_=start_case(GESTURE);jid=submit(case,plan,manifest,GESTURE['shot_id']);rows=wait_accepted(jid)
         subprocess.run(['systemctl','restart','updream-video-ds-generation-worker.service','updream-video-ds-generation-worker@2.service'],check=True,timeout=30)
-        result=wait_job(jid,1200);final=attempts(jid)
+        result=wait_job(jid,PROVIDER_TIMEOUT);final=attempts(jid)
         if result['status']!='completed' or len(final)!=1:raise RuntimeError('Worker restart replayed or lost the provider task')
         videos=probe_assets(case,jid,1)
         return {'case':'paid_restart_after_acceptance','passed':True,'job_id':jid,'provider_task':rows[0]['task_id'],'videos':videos}
@@ -117,7 +118,7 @@ def generation_changed():
     try:
         first,plan,manifest,_=start_case(GESTURE);jid=submit(first,plan,manifest,GESTURE['shot_id']);old=wait_accepted(jid)
         with db.tx() as cur:media.cancel(cur,first['cid'],jid)
-        stopped=wait_job(jid,1200)
+        stopped=wait_job(jid,PROVIDER_TIMEOUT)
         if stopped['status']!='cancelled' or len(attempts(jid))!=1:raise RuntimeError('Old generation was not stopped and reconciled once')
     finally:cleanup(first)
     changed={**GESTURE,'slots':{'Slot_Dancer':'char_doubao'},'characters':('char_doubao',),
@@ -170,7 +171,7 @@ def sandbox_case(selector,*,restart=False,update=False):
             revision=reply['revision']
         if restart:
             subprocess.run(['systemctl','restart','updream-video-ds-edit-worker.service','updream-video-ds-edit-worker@2.service'],check=True,timeout=30)
-        final=wait_job(jid,1200)
+        final=wait_job(jid,PROVIDER_TIMEOUT)
         if final['status']!='completed':raise RuntimeError('Sandbox edit did not recover: '+json.dumps(final['result'],ensure_ascii=False)[:1000])
         wait_sandbox_cleanup(jid)
         with db.tx() as cur:

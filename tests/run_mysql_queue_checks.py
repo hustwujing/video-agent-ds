@@ -17,7 +17,8 @@ def main():
     try:
         with admin.cursor() as cur:cur.execute('CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
         created=True
-        os.environ.update(XIAOBAI_DB_NAME=name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],XIAOBAI_REDIS_URL='')
+        os.environ.update(XIAOBAI_DB_NAME=name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
+                          XIAOBAI_REDIS_URL='',XIAOBAI_SERVICE='real-mysql-test')
         with db.connect(autocommit=True) as connection,connection.cursor() as cur:
             for file in ('shared/schema.sql','shared/material_schema.sql'):
                 for sql in (ROOT/file).read_text().split(';'):

@@ -54,6 +54,7 @@ def build():
         ['mysql','api','pagination','browser'],'existing')
     add(cases,'RM-100K',['five_authority_and_projection_sets'],'tests/benchmark_db_standardization.py','100k disposable MySQL capacity',
         ['mysql','capacity','director_scheduler','media_scheduler','sse','materials'],'existing')
+    cases[-1]['execution_class']='exclusive'
     add(cases,'RM-MEDIA-RECOVERY',[new_recovery],'tests/run_mysql_queue_checks.py','first media lease continuation recovery',
         ['mysql','media_scheduler','lease','provider'],'new')
     add(cases,'RM-DIRECTOR-REPAIR',[orphan_repair],'tests/run_mysql_queue_checks.py','deleted director projection self-healing',
@@ -79,16 +80,19 @@ def build():
     cases.append({'id':'RM-V3-GESTURE-001','title':'V3 gesture-control foreground overlay produces a playable portrait video',
         'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_gesture_control','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+        'execution_class':'exclusive',
         'impacts':['materials','provider','storage','media_preview','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-V3-SEAWATER-001','title':'V3 seawater multi-cast prop rewrite produces a playable landscape video',
         'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_seawater_filter','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+        'execution_class':'exclusive',
         'impacts':['materials','provider','storage','media_preview','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-UPLOAD-RESHOOT-001','title':'user video and character image produce a playable role reshoot',
         'origin':'new','source':'paid user-upload video and character reshoot','selector':'paid_upload_reshoot','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_upload_reshoot.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+        'execution_class':'exclusive',
         'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     paid_matrix=(
@@ -105,7 +109,7 @@ def build():
         cases.append({'id':case_id,'title':title,'origin':'new','source':'paid provider or real sandbox workflow',
             'selector':selector,'fidelity':'end_to_end_no_mock','suite_command':'tests/run_real_paid_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
             'suite_args':['--case',selector,'--output','.data/real-machine-results/'+selector+'.json'],
-            'execution_class':'exclusive' if selector in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} else 'parallel',
+            'execution_class':'exclusive',
             'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     stage_matrix=(
       ('RM-ADAPTER-CATALOG-001','real Milvus recall and exact catalog detail','adapter_catalog_real',['materials','milvus','mysql']),

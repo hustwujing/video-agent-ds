@@ -50,7 +50,7 @@ def compile_user_reshoot(case,items,video_id,image_id):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-upload-reshoot.json');parser.add_argument('--timeout',type=int,default=1200);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-upload-reshoot.json');parser.add_argument('--timeout',type=int,default=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400')));args=parser.parse_args()
     require_enabled();case=None;report={}
     try:
         items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),

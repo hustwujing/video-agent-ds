@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import tempfile
 
@@ -82,7 +83,7 @@ def run_scenario(scenario,timeout):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-v3-template-shoots.json')
-    parser.add_argument('--timeout',type=int,default=1200);args=parser.parse_args();require_enabled();results=[]
+    parser.add_argument('--timeout',type=int,default=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400')));args=parser.parse_args();require_enabled();results=[]
     try:
         for scenario in SCENARIOS:
             try:

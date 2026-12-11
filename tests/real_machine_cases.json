@@ -1358,7 +1358,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
+      ],
+      "execution_class": "exclusive"
     },
     {
       "id": "RM-MEDIA-RECOVERY-001",
@@ -2702,6 +2703,7 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "execution_class": "exclusive",
       "impacts": [
         "materials",
         "provider",
@@ -2727,6 +2729,7 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "execution_class": "exclusive",
       "impacts": [
         "materials",
         "provider",
@@ -2752,6 +2755,7 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "execution_class": "exclusive",
       "impacts": [
         "materials",
         "provider",
@@ -2784,7 +2788,7 @@
         "--output",
         ".data/real-machine-results/paid_v3_seawater_single.json"
       ],
-      "execution_class": "parallel",
+      "execution_class": "exclusive",
       "impacts": [
         "materials",
         "provider",
@@ -2814,7 +2818,7 @@
         "--output",
         ".data/real-machine-results/paid_v3_trouble_batch.json"
       ],
-      "execution_class": "parallel",
+      "execution_class": "exclusive",
       "impacts": [
         "materials",
         "provider",
@@ -2845,7 +2849,7 @@
         "--output",
         ".data/real-machine-results/paid_duplicate_confirmation.json"
       ],
-      "execution_class": "parallel",
+      "execution_class": "exclusive",
       "impacts": [
         "provider",
         "idempotency",
@@ -2876,7 +2880,7 @@
         "--output",
         ".data/real-machine-results/paid_cancel_after_acceptance.json"
       ],
-      "execution_class": "parallel",
+      "execution_class": "exclusive",
       "impacts": [
         "provider",
         "cancellation",
@@ -2938,7 +2942,7 @@
         "--output",
         ".data/real-machine-results/paid_generation_change_mind.json"
       ],
-      "execution_class": "parallel",
+      "execution_class": "exclusive",
       "impacts": [
         "provider",
         "cancellation",
@@ -3000,7 +3004,7 @@
         "--output",
         ".data/real-machine-results/paid_edit_change_mind.json"
       ],
-      "execution_class": "parallel",
+      "execution_class": "exclusive",
       "impacts": [
         "sandbox",
         "normal_flow",

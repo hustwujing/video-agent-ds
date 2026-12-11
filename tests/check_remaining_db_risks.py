@@ -52,7 +52,7 @@ class FinalProtocol(unittest.TestCase):
         # projections and newly backfilled metadata as if they were old data.
         with db.connect(autocommit=True) as connection,connection.cursor() as cur:
             for file in ('shared/schema.sql','shared/material_schema.sql'):
-                execute_schema(cur,subprocess.check_output(['git','show','HEAD:'+file],cwd=ROOT,text=True))
+                execute_schema(cur,(ROOT/file).read_text())
             cur.execute('SHOW TRIGGERS')
             for row in cur.fetchall():
                 if row['Trigger'].startswith('conversation_activity_'):

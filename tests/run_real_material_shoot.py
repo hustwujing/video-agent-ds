@@ -131,17 +131,27 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
 
 
 def cleanup(case):
-    if not case:return
+    if not case:return True
+    with db.tx() as cur:
+        cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1",(case['cid'],))
+        active=cur.fetchone()
+        cur.execute("SELECT p.task_id FROM provider_attempts p WHERE p.conversation_id=%s AND p.state IN ('submitting','accepted','collecting') AND p.is_deleted=0 LIMIT 1",(case['cid'],))
+        external=cur.fetchone()
+    if active or external:
+        print(json.dumps({'event':'real_case.cleanup_deferred','conversation_id':case['cid'],
+                          'job_id':active['id'] if active else None,'provider_task_id':external['task_id'] if external else None},ensure_ascii=False),flush=True)
+        return False
     with db.tx() as cur:
         cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting',lease=NULL,lease_until=NULL,director_turn_id=NULL WHERE id=%s",(case['cid'],))
         conversation_deletion.enqueue(cur,case['cid'])
     for _ in range(100):
         if not conversation_deletion.process_one():break
     with db.tx() as cur:cur.execute('UPDATE accounts SET is_deleted=1,mtime=NOW(6) WHERE id=%s',(case['uid'],))
+    return True
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-material-shoot.json');parser.add_argument('--timeout',type=int,default=1200);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-material-shoot.json');parser.add_argument('--timeout',type=int,default=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400')));args=parser.parse_args()
     require_enabled();case=None;report={}
     try:
         items=select_items();case=create_case(items);plan,manifest=compile_plan(case);jid=submit(case,plan,manifest)

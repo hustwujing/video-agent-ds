@@ -24,5 +24,16 @@ class RealMachineFidelity(unittest.TestCase):
         for name in sorted(files):
             with self.subTest(file=name):self.assertIsNone(forbidden.search((ROOT/name).read_text()),name)
 
+    def test_paid_and_heavy_cases_are_exclusive_and_cleanup_preserves_accepted_tasks(self):
+        manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
+        paid=[case for case in manifest['cases'] if 'XIAOBAI_RUN_PAID_MATERIAL_SHOOT' in case.get('requires_env',[])]
+        self.assertTrue(paid);self.assertTrue(all(case.get('execution_class')=='exclusive' for case in paid))
+        for case_id in ('RM-100K-001','RM-ULTIMATE-100K-001'):
+            self.assertEqual(next(case for case in manifest['cases'] if case['id']==case_id).get('execution_class'),'exclusive')
+        cleanup=(ROOT/'tests/run_real_material_shoot.py').read_text()
+        self.assertIn("status IN ('queued','running')",cleanup)
+        self.assertIn("state IN ('submitting','accepted','collecting')",cleanup)
+        self.assertIn('real_case.cleanup_deferred',cleanup)
+
 
 if __name__=='__main__':unittest.main()
