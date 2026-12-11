@@ -69,6 +69,14 @@ class V3DistributedAdaptation(unittest.TestCase):
         self.assertIn('from shared.vision import responses',research)
         self.assertIn('submit_and_wait',executor)
 
+    def test_plan_cli_does_not_eagerly_load_offline_template_migration(self):
+        cli=(ROOT/'experiments/video-agent/core/cli.py').read_text()
+        prefix=cli[:cli.index('def main()')]
+        self.assertNotIn('core.template_importer import',prefix)
+        self.assertNotIn('core.template_upgrader import',prefix)
+        self.assertIn('elif args.cmd == "template-import":\n            from core.template_importer import',cli)
+        self.assertIn('elif args.cmd == "template-upgrade":\n            from core.template_upgrader import',cli)
+
     def test_script_gate_is_server_side_and_scope_aware(self):
         tools=load('v3_tools',Path('dsh-worker/tools.py')).Tools
         state={'summary':{'has_script_stage':True,'script_filled':False,'hero_smoke_shot_id':'s1'},

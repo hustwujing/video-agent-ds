@@ -37,8 +37,6 @@ from core.orchestrator import (
     patch_run_stage,
 )
 from core.post_assemble import post_assemble
-from core.template_importer import import_template_package
-from core.template_upgrader import upgrade_blueprint_to_v3
 from core.uploads import delete_upload, list_uploads, register_upload_file
 from core.video_read import read_video
 from core.web_research import analyze_confirmed_reference, discover_reference
@@ -313,6 +311,7 @@ def main() -> None:
                 _emit(presets(args.category or None))
             else:_emit(LocalCatalogProvider().list_editing_presets(args.category or None))
         elif args.cmd == "template-import":
+            from core.template_importer import import_template_package
             _emit(
                 import_template_package(
                     args.source,
@@ -323,6 +322,7 @@ def main() -> None:
                 )
             )
         elif args.cmd == "template-upgrade":
+            from core.template_upgrader import upgrade_blueprint_to_v3
             _emit(
                 upgrade_blueprint_to_v3(
                     args.source,
