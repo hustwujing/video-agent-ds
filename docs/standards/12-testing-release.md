@@ -15,7 +15,7 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 180 条，区分原有 61 条和新增 119 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 34 条：11 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、1 条部署 Chromium 主路径。后两组覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启和刷新恢复。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 181 条，区分原有 61 条和新增 120 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 35 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、1 条部署 Chromium 主路径。后两组覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启和刷新恢复。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。

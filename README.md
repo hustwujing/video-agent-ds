@@ -10,7 +10,7 @@
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
 
-真机验证使用 [180 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 119 条。其中 34 条标记为 `end_to_end_no_mock`：11 条真实付费／沙箱链路、10 条 V3 适配阶段、12 条真实 HTTP 用户行为和 1 条真实 Chromium→Nginx→API→DSH 主路径。它们覆盖普通问答、复杂建方案、冲突／反悔／快速连发、幂等、错误附件、BOSS 直传、VLM、Milvus、FFmpeg、Landlock、远程剪辑及 DSH 全实例重启恢复。manifest 显式区分无 Mock 端到端、真实依赖、故障注入、浏览器契约和隔离容量证据；Mock 通过不能替代发布验收。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；未授权项明确记为 skipped。发现程序错误或明显体验问题时暂停批次、修复并立即部署，再按影响面回归。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+真机验证使用 [181 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 120 条。其中 35 条标记为 `end_to_end_no_mock`：12 条真实付费／沙箱链路、10 条 V3 适配阶段、12 条真实 HTTP 用户行为和 1 条真实 Chromium→Nginx→API→DSH 主路径。它们覆盖普通问答、复杂建方案、冲突／反悔／快速连发、幂等、错误附件、BOSS 直传、VLM、Milvus、FFmpeg、Landlock、远程剪辑及 DSH 全实例重启恢复。manifest 显式区分无 Mock 端到端、真实依赖、故障注入、浏览器契约和隔离容量证据；Mock 通过不能替代发布验收。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；未授权项明确记为 skipped。发现程序错误或明显体验问题时暂停批次、修复并立即部署，再按影响面回归。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
 
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 

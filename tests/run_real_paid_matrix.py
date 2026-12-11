@@ -88,6 +88,36 @@ def normal(selector,scenario,shots=None,replay=False):
     finally:cleanup(case)
 
 
+def trouble_batch():
+    case=None
+    try:
+        case,plan,manifest,_=start_case(TROUBLE);selected=['shot_01','shot_05','shot_10']
+        jid=submit(case,plan,manifest,selected);result=wait_job(jid,PROVIDER_TIMEOUT);rows=attempts(jid)
+        if result['status']=='completed':
+            videos=probe_assets(case,jid,3)
+            return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'all_completed',
+                    'provider_tasks':[row['task_id'] for row in rows],'videos':videos}
+        code=((result.get('result') or {}).get('error') or {}).get('code')
+        completed=[row for row in rows if row['state']=='completed' and row['task_id']]
+        rejected=[row for row in rows if row['state']=='rejected' and row['error_code']=='INSUFFICIENT_CREDIT' and not row['task_id']]
+        if code!='insufficient_credit' or not completed or not rejected or len(rows)!=len(selected):
+            raise RuntimeError('Trouble batch failed outside the bounded credit-exhaustion contract: '+json.dumps(result,ensure_ascii=False)[:1200])
+        videos=probe_assets(case,jid,len(completed))
+        return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'credit_exhaustion_preserved_partial_results',
+                'completed_provider_tasks':[row['task_id'] for row in completed],'rejected_without_task':len(rejected),'videos':videos}
+    finally:cleanup(case)
+
+
+def trouble_sequential():
+    results=[]
+    for shot in ('shot_01','shot_05','shot_10'):
+        results.append(normal('paid_v3_trouble_sequential_'+shot,TROUBLE,[shot]))
+    return {'case':'paid_v3_trouble_sequential','passed':True,
+            'jobs':[row['job_id'] for row in results],
+            'provider_tasks':[task for row in results for task in row['provider_tasks']],
+            'videos':[video for row in results for video in row['videos']]}
+
+
 def cancelled():
     case=None
     try:
@@ -188,7 +218,8 @@ def main():
     parser.add_argument('--case',action='append',default=[]);args=parser.parse_args();require_enabled()
     cases=(
         ('paid_v3_seawater_single',lambda:normal('paid_v3_seawater_single',SINGLE)),
-        ('paid_v3_trouble_batch',lambda:normal('paid_v3_trouble_batch',TROUBLE,['shot_01','shot_05','shot_10'])),
+        ('paid_v3_trouble_batch',trouble_batch),
+        ('paid_v3_trouble_sequential',trouble_sequential),
         ('paid_duplicate_confirmation',lambda:normal('paid_duplicate_confirmation',GESTURE,replay=True)),
         ('paid_cancel_after_acceptance',cancelled),
         ('paid_restart_after_acceptance',restarted),

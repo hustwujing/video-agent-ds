@@ -1,6 +1,6 @@
-# 180 个真机 Case 集合
+# 181 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 119 条、总计 180 条，Case ID 不重复。每条显式声明 `fidelity`；34 条 `end_to_end_no_mock` 由 11 条真实付费／沙箱、10 条 V3 阶段、12 条真实 HTTP 用户行为和 1 条部署 Chromium 主路径组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 120 条、总计 181 条，Case ID 不重复。每条显式声明 `fidelity`；35 条 `end_to_end_no_mock` 由 12 条真实付费／沙箱、10 条 V3 阶段、12 条真实 HTTP 用户行为和 1 条部署 Chromium 主路径组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |
@@ -23,7 +23,7 @@
 | 错误素材 | 16 | ZIP、manifest、模板、角色、路径、JSON、权限和检索冲突 |
 | 联网参考 | 3 | 候选确认、取消释放和 POST 精确审批 |
 | 优先级协议 | 21 | MySQL/Redis/HTTP/真实进程下的缓存、续租、竞争与恢复 |
-| 真实付费／沙箱矩阵 | 10 | V3 单／双角色、三镜批量、去重、取消、重启、中途改变想法，均核对任务身份和产物 |
+| 真实付费／沙箱矩阵 | 11 | V3 单／双角色、三镜批量额度边界、三镜逐镜成功、去重、取消、重启、中途改变想法，均核对任务身份和产物 |
 | 用户素材真实付费重拍 | 1 | 用户视频和角色图绑定、上游回执和可解码结果 |
 | V3 无 Mock 阶段 | 10 | Milvus、精确素材 view、预处理、FFmpeg、run-view、VLM、联网参考和远程剪辑 |
 | 真实 HTTP 用户行为 | 12 | 普通／复杂正常请求、冲突／模糊／反悔、快速连发、附件错误、取消与重启恢复 |

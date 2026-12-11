@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 119,
-  "total_cases": 180,
+  "new_cases": 120,
+  "total_cases": 181,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -2803,7 +2803,7 @@
     },
     {
       "id": "RM-PAID-BATCH-001",
-      "title": "V3 Trouble Maker three-shot batch is fully playable",
+      "title": "V3 Trouble Maker batch preserves accepted results under shared-credit exhaustion",
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_v3_trouble_batch",
@@ -2817,6 +2817,37 @@
         "paid_v3_trouble_batch",
         "--output",
         ".data/real-machine-results/paid_v3_trouble_batch.json"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "materials",
+        "provider",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-SEQUENTIAL-001",
+      "title": "V3 Trouble Maker three shots are all playable when admitted sequentially",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_v3_trouble_sequential",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "suite_args": [
+        "--case",
+        "paid_v3_trouble_sequential",
+        "--output",
+        ".data/real-machine-results/paid_v3_trouble_sequential.json"
       ],
       "execution_class": "exclusive",
       "impacts": [

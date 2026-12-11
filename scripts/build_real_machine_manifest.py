@@ -97,7 +97,8 @@ def build():
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     paid_matrix=(
       ('RM-PAID-SINGLE-001','V3 seawater single-cast generation is playable','paid_v3_seawater_single',['materials','provider','user_visible']),
-      ('RM-PAID-BATCH-001','V3 Trouble Maker three-shot batch is fully playable','paid_v3_trouble_batch',['materials','provider','media_preview','user_visible']),
+      ('RM-PAID-BATCH-001','V3 Trouble Maker batch preserves accepted results under shared-credit exhaustion','paid_v3_trouble_batch',['materials','provider','media_preview','user_visible']),
+      ('RM-PAID-SEQUENTIAL-001','V3 Trouble Maker three shots are all playable when admitted sequentially','paid_v3_trouble_sequential',['materials','provider','media_preview','user_visible']),
       ('RM-PAID-DEDUPE-001','duplicate confirmation creates one job and one provider task','paid_duplicate_confirmation',['provider','idempotency','mysql','user_visible']),
       ('RM-PAID-CANCEL-001','cancel after provider acceptance reconciles the original task','paid_cancel_after_acceptance',['provider','cancellation','mysql','user_visible']),
       ('RM-PAID-RESTART-001','generation workers restart after acceptance without resubmission','paid_restart_after_acceptance',['provider','lease','multiprocess','user_visible']),
@@ -189,7 +190,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,119,180):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,120,181):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 
