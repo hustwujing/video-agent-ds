@@ -193,5 +193,15 @@ class MaterialPathPortability(unittest.TestCase):
             self.assertEqual(loader._character_roots(),[empty/'characters'])
             self.assertEqual(loader._blueprint_roots(),[empty/'blueprints'])
 
+    def test_conversation_asset_ids_bind_to_internal_character_uploads(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'dsh-worker'))
+        from tools import Tools
+        image='a'*32;side='b'*32;mapping={image:'upl_image',side:'upl_side'}
+        bound=Tools.bind_slot_assets({'hero':{'asset_id':image,'name':'用户角色'},'support':{'asset_ids':[image,side]}},mapping)
+        self.assertEqual(bound['hero'],{'upload_id':'upl_image','name':'用户角色'})
+        self.assertEqual(bound['support']['upload_ids'],['upl_image','upl_side'])
+        with self.assertRaisesRegex(ValueError,'同时列在 asset_ids'):
+            Tools.bind_slot_assets({'hero':{'asset_id':'c'*32}},mapping)
+
 
 if __name__=='__main__':unittest.main()

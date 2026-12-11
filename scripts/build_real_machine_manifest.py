@@ -1,4 +1,4 @@
-"""Generate the versioned 118-case real-machine validation catalog."""
+"""Generate the versioned 120-case real-machine validation catalog."""
 
 import argparse
 import ast
@@ -68,8 +68,18 @@ def build():
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'real Chromium complex/error UX',['browser','user_visible','pagination','media_preview'],'new')
+    cases.append({'id':'RM-MATERIAL-SHOOT-001','title':'two-plus exact material packages produce a playable provider video',
+        'origin':'new','source':'paid exact-package generation and BOSS delivery','selector':'paid_material_shoot',
+        'suite_command':'tests/run_real_material_shoot.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+        'impacts':['materials','provider','storage','media_preview','user_visible'],
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    cases.append({'id':'RM-UPLOAD-RESHOOT-001','title':'user video and character image produce a playable role reshoot',
+        'origin':'new','source':'paid user-upload video and character reshoot','selector':'paid_upload_reshoot',
+        'suite_command':'tests/run_real_upload_reshoot.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+        'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,57,118):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,59,120):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -236,8 +236,8 @@ class Tools:
                 db.event(cur, self.cid, "turn.progress", {"status": "working", "message": TOOL_STAGES[name]}, self.turn)
                 self.progress_stage = None
         if runtime_materials and configured('LIBRARY_SYNC_ENABLED'):
-            from shared.library_paths import attach_task_refs,current
-            attach_task_refs(self.library_root or current(),'turn',self.turn)
+            from shared.library_paths import attach_task_refs,current as current_material_view
+            attach_task_refs(self.library_root or current_material_view(),'turn',self.turn)
         if name == "workspace_list":
             return self.workspace_list(db.decode(current["workspace"]) or {}, args)
         if name == "read_file":
@@ -483,8 +483,8 @@ class Tools:
                 if not asset["media_type"].startswith(("image/", "video/", "audio/")):
                     raise OperationError(Failure("plan_attachment_type_unsupported", "只有图片、视频和音频能绑定为分镜素材",
                                                  "input_validation", "选择同一对话里的媒体附件"))
-                assets.append(asset)
-        selected = []
+                assets.append({"id":aid,**asset})
+        selected = {}
         with tempfile.TemporaryDirectory(dir=self.root) as directory:
             for index, asset in enumerate(assets):
                 ref = db.decode(asset["object_ref"])
@@ -500,8 +500,31 @@ class Tools:
                     self.store.get(ref, source)
                 registered = self.cli(["upload-add", "--path", str(source), "--filename=" + filename,
                                        "--mime", asset["media_type"]], self.root)
-                selected.append(registered["upload_id"])
+                selected[asset["id"]] = registered["upload_id"]
         return selected
+
+    @staticmethod
+    def bind_slot_assets(slots,mapping):
+        if not isinstance(slots,dict):return slots
+        result={}
+        for slot,spec in slots.items():
+            if isinstance(spec,str) and spec.startswith('asset:'):
+                asset_id=spec.split(':',1)[1]
+                if asset_id not in mapping:raise ValueError('角色槽位附件必须同时列在 asset_ids 中')
+                result[slot]={'upload_id':mapping[asset_id]};continue
+            if not isinstance(spec,dict):result[slot]=spec;continue
+            bound=dict(spec)
+            if bound.get('asset_id'):
+                asset_id=bound.pop('asset_id')
+                if asset_id not in mapping:raise ValueError('角色槽位附件必须同时列在 asset_ids 中')
+                bound['upload_id']=mapping[asset_id]
+            if bound.get('asset_ids') is not None:
+                asset_ids=bound.pop('asset_ids')
+                if not isinstance(asset_ids,list) or any(asset_id not in mapping for asset_id in asset_ids):
+                    raise ValueError('角色槽位附件必须同时列在 asset_ids 中')
+                bound['upload_ids']=[mapping[asset_id] for asset_id in asset_ids]
+            result[slot]=bound
+        return result
 
     def plan(self, name, selected, args, *, studio=False):
         from shared.media import active_media
@@ -523,12 +546,15 @@ class Tools:
                     checked_id(args[field])
             if args.get("max_shots", 0) not in range(31):
                 raise ValueError("镜头数超出范围")
+            plan_args={key:value for key,value in args.items() if key!='asset_ids'}
+            imported=self.import_plan_assets(args.get('asset_ids',[])) if args.get('asset_ids') else {}
+            if 'slots' in plan_args:plan_args['slots']=self.bind_slot_assets(plan_args['slots'],imported)
             command = ["plan-init", "--conversation-id", self.cid] + options(
-                {key: value for key, value in args.items() if key != "asset_ids"},
+                plan_args,
                 {key: "--" + key.replace("_", "-") for key in PLAN} |
                 {"slots": "--slots-json", "segments": "--segments-json"})
-            if args.get("asset_ids"):
-                command += ["--custom-refs-json", db.encode(self.import_plan_assets(args["asset_ids"]))]
+            if imported:
+                command += ["--custom-refs-json", db.encode(list(imported.values()))]
         else:
             stages = {"script", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
                                      "remove_ref_image", "add_shots", "remove_shots", "reorder_shots",
@@ -549,7 +575,7 @@ class Tools:
                 shot_ids = [checked_id(shot) for shot in shot_ids]
                 if set(shot_ids) - {shot["shot_id"] for shot in state.get("video_shots", [])}:
                     raise ValueError("当前方案找不到指定镜头")
-                payload = {"upload_ids": self.import_plan_assets(payload.get("asset_ids")), "shot_ids": shot_ids}
+                payload = {"upload_ids": list(self.import_plan_assets(payload.get("asset_ids")).values()), "shot_ids": shot_ids}
             names = references(state, self.root, self.manifest)
             hydrate_named(self.store, self.manifest, self.root, (
                 name for name in names if file_info(name, self.manifest[name])["media_type"].startswith("image/")

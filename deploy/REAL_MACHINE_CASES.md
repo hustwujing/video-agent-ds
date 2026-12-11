@@ -1,6 +1,6 @@
-# 118 个真机 Case 集合
+# 120 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 57 条、总计 118 条，Case ID 不重复。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 59 条、总计 120 条，Case ID 不重复。最后两条分别验证多精确素材包拍摄，以及用户上传视频和角色图的换角重拍；未设置授权环境变量时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |

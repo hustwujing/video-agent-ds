@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 57,
-  "total_cases": 118,
+  "new_cases": 59,
+  "total_cases": 120,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -1637,7 +1637,7 @@
     },
     {
       "id": "RM-MATERIAL-003",
-      "title": "old conversation keeps X while runtime packages and blueprint dependencies pin exactly",
+      "title": "old conversation keeps x after y publish",
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_old_conversation_keeps_x_after_y_publish",
@@ -2381,6 +2381,55 @@
         "user_visible",
         "pagination",
         "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-SHOOT-001",
+      "title": "two-plus exact material packages produce a playable provider video",
+      "origin": "new",
+      "source": "paid exact-package generation and BOSS delivery",
+      "selector": "paid_material_shoot",
+      "suite_command": "tests/run_real_material_shoot.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "materials",
+        "provider",
+        "storage",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UPLOAD-RESHOOT-001",
+      "title": "user video and character image produce a playable role reshoot",
+      "origin": "new",
+      "source": "paid user-upload video and character reshoot",
+      "selector": "paid_upload_reshoot",
+      "suite_command": "tests/run_real_upload_reshoot.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "materials",
+        "provider",
+        "storage",
+        "media_preview",
+        "upload",
+        "user_visible"
       ],
       "asserts": [
         "user_visible",

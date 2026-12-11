@@ -1,0 +1,149 @@
+"""Paid real-machine material shoot: exact packages -> Plan -> provider -> playable video."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+
+from shared import conversation_deletion,db,library_paths,materials,media,workspace_projection
+from shared.objects import ObjectStore
+from shared.settings import DATA
+from shared.business import run_cli
+
+
+def require_enabled():
+    if os.getenv('XIAOBAI_RUN_PAID_MATERIAL_SHOOT')!='1':
+        raise RuntimeError('Set XIAOBAI_RUN_PAID_MATERIAL_SHOOT=1 only for an explicitly authorized paid generation run')
+
+
+def select_items():
+    wanted=(('shared','platform'),('shared','shared_assets'),('blueprint','bp_huaqiang_maigua'),
+            ('character','char_doubao'),('character','char_dafeiyu'))
+    with db.tx() as cur:
+        rows=[]
+        for kind,identity in wanted:
+            field='slug' if kind=='shared' else 'entity_id'
+            cur.execute(f'SELECT id,current_version,kind,slug,entity_id FROM material_items WHERE kind=%s AND {field}=%s AND is_deleted=0',(kind,identity))
+            row=cur.fetchone()
+            if not row:raise RuntimeError('Required material package is unavailable: '+identity)
+            rows.append(row)
+    return rows
+
+
+def create_case(items):
+    uid,cid,tid,lease=(db.ident() for _ in range(4));username='real-material-'+uid[:12]
+    with db.tx() as cur:
+        cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,username))
+        cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until,director_turn_id) "
+                    "VALUES(%s,%s,'真机素材拍摄验收',%s,%s,NOW(6)+INTERVAL 1 HOUR,%s)",(cid,uid,'session-'+cid,lease,tid))
+        now=int(time.time()*1000)
+        cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status,root_turn_id,root_queued_at) "
+                    "VALUES(%s,%s,%s,%s,'user',%s,'running',%s,%s)",(tid,cid,uid,'real-material:'+tid,db.encode({'text':'真实素材包单镜拍摄验收'}),tid,now))
+        for item in items:
+            if item['kind'] not in {'shared'}:materials.pin_current(cur,cid,'turn',tid,item['id'])
+        materials.pin_runtime_dependencies(cur,cid,'turn',tid)
+    return {'uid':uid,'cid':cid,'tid':tid,'lease':lease,'username':username}
+
+
+def compile_plan(case):
+    store=ObjectStore()
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
+        workspace=Path(folder)/case['cid'];workspace.mkdir()
+        plan=run_cli(['plan-init','--blueprint','bp_huaqiang_maigua','--variant','original_dub_swap',
+            '--slots-json','{"Slot_Buyer":"char_doubao","Slot_Seller":"char_dafeiyu"}',
+            '--enable-audio','true','--aspect-ratio','16:9','--hook-title','豆包×大肥鱼·华强买瓜'],workspace)
+        shot=next((item for item in plan['video_shots'] if item['shot_id']=='shot_03'),None)
+        if not shot or not shot.get('source_clip_local') or not Path(shot['source_clip_local']).is_file():
+            raise RuntimeError('Compiled hero shot did not resolve its source clip')
+        manifest=store.snapshot(workspace,portable=True)
+    with db.tx() as cur:
+        cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s AND is_deleted=0',(db.encode(manifest),plan['run_id'],case['cid']))
+        workspace_projection.replace(cur,case['cid'],manifest)
+    return plan,manifest
+
+
+def submit(case,plan,manifest,shot_id='shot_03'):
+    approval=db.ident();scope={'workspace':db.fingerprint(manifest),'shot_ids':[shot_id]}
+    with db.tx() as cur:
+        cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
+                    "VALUES(%s,%s,%s,'smoke',%s,'真机素材包单镜拍摄',%s,'approved')",
+                    (approval,case['cid'],plan['run_id'],db.fingerprint([plan['run_id'],'smoke',scope]),db.encode(scope)))
+        materials.inherit(cur,'turn',case['tid'],'approval',approval,case['cid'])
+    result=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],
+                        {'phase':'smoke','shot_ids':[shot_id],'approval_id':approval,'title':'真机素材包单镜拍摄'})
+    with db.tx() as cur:
+        cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND is_deleted=0",(case['tid'],))
+        materials.release(cur,'turn',case['tid'])
+    return result['job_id']
+
+
+def wait_job(jid,timeout):
+    deadline=time.monotonic()+timeout;last=None
+    while time.monotonic()<deadline:
+        with db.tx() as cur:
+            cur.execute('SELECT status,phase,result FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));row=cur.fetchone()
+        state=(row['status'],row['phase'])
+        if state!=last:print(json.dumps({'job_id':jid,'status':state[0],'phase':state[1]},ensure_ascii=False),flush=True);last=state
+        if row['status'] in {'completed','failed','cancelled'}:
+            row['result']=db.decode(row['result']) if row['result'] is not None else None;return row
+        time.sleep(3)
+    raise TimeoutError('Real material shoot did not reach a terminal state')
+
+
+def verify(case,jid,result):
+    if result['status']!='completed':raise RuntimeError('Real material shoot failed: '+json.dumps(result['result'],ensure_ascii=False)[:2000])
+    with db.tx() as cur:
+        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND name LIKE %s "
+                    "AND media_type LIKE 'video/%%' AND is_deleted=0 ORDER BY pk_id",(case['cid'],jid[:8]+'-%'));assets=cur.fetchall()
+        cur.execute("SELECT i.kind,i.entity_id,r.item_version FROM material_task_refs r JOIN material_items i ON i.id=r.item_id "
+                    "WHERE r.ref_type='media' AND r.task_id=%s AND r.is_deleted=0 ORDER BY i.kind,i.entity_id",(jid,));packages=cur.fetchall()
+    expected={Path(item.get('local_path','')).name for item in (result['result'] or {}).get('video_results',[]) if item.get('local_path')}
+    if expected:
+        assets=[asset for asset in assets if any(asset['name'].endswith('-'+name) for name in expected)]
+    if not assets:raise RuntimeError('Completed material shoot has no final video asset')
+    kinds={row['kind'] for row in packages}
+    if 'blueprint' not in kinds or 'character' not in kinds or len(packages)<5:raise RuntimeError('Media task did not inherit the required exact package set')
+    ffprobe=shutil.which('ffprobe')
+    if not ffprobe:raise RuntimeError('ffprobe is required for the paid real-machine case')
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
+        target=Path(folder)/'result.mp4';ObjectStore().get(db.decode(assets[0]['object_ref']),target)
+        probe=subprocess.run([ffprobe,'-v','error','-select_streams','v:0','-count_packets','-show_entries',
+            'stream=width,height,nb_read_packets:format=duration','-of','json',str(target)],capture_output=True,text=True,timeout=30,check=True)
+        info=json.loads(probe.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
+        if duration<=0 or int(stream.get('width') or 0)<=0 or int(stream.get('height') or 0)<=0 or int(stream.get('nb_read_packets') or 0)<=0:
+            raise RuntimeError('Generated video is not decodable or has no frames')
+    attempts=(result['result'] or {}).get('provider_attempts') or []
+    return {'conversation_id':case['cid'],'job_id':jid,'asset_id':assets[0]['id'],'asset_name':assets[0]['name'],
+            'duration_sec':duration,'width':int(stream['width']),'height':int(stream['height']),'video_packets':int(stream['nb_read_packets']),
+            'packages':packages,'provider_tasks':[item.get('task_id') for item in attempts if item.get('task_id')]}
+
+
+def cleanup(case):
+    if not case:return
+    with db.tx() as cur:
+        cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting',lease=NULL,lease_until=NULL,director_turn_id=NULL WHERE id=%s",(case['cid'],))
+        conversation_deletion.enqueue(cur,case['cid'])
+    for _ in range(100):
+        if not conversation_deletion.process_one():break
+    with db.tx() as cur:cur.execute('UPDATE accounts SET is_deleted=1,mtime=NOW(6) WHERE id=%s',(case['uid'],))
+
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-material-shoot.json');parser.add_argument('--timeout',type=int,default=1200);args=parser.parse_args()
+    require_enabled();case=None;report={}
+    try:
+        items=select_items();case=create_case(items);plan,manifest=compile_plan(case);jid=submit(case,plan,manifest)
+        result=wait_job(jid,args.timeout);report={'status':'passed',**verify(case,jid,result)}
+    except Exception as error:
+        report={'status':'failed','error_type':type(error).__name__,'error':str(error)[:2000]};raise
+    finally:
+        try:cleanup(case)
+        finally:
+            args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+            print(json.dumps(report,ensure_ascii=False),flush=True)
+
+
+if __name__=='__main__':main()

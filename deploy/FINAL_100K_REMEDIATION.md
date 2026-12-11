@@ -96,7 +96,7 @@
 
 ## 10. 最终真机结果
 
-`tests/real_machine_cases.json` 固定 118 个 Case：原有 61、新增 57。最终统一 runner 实际执行 9 个 suite，结果为 118 passed、0 failed、0 not_run；包含真实本机 Milvus 隔离 collection/alias、loopback S3/BOSS、真实 Chromium、隔离 MySQL、独立进程/TCP/信号和五类 10 万数据。脱敏汇总见 `deploy/REAL_MACHINE_VALIDATION.json`。
+既有基线执行记录为 118 passed、0 failed、0 not_run，脱敏汇总见 `deploy/REAL_MACHINE_VALIDATION.json`。当前 manifest 已扩充为 120 个 Case：原有 61、新增 59；新增两项是显式付费的精确素材包真实拍摄和用户上传视频／角色图重拍，未授权运行时记录 skipped，不改写既有 118 条基线结果。
 
 测试中发现的程序错误包括：首次媒体租约过期后仍留在 admission，导致 continuation Worker 无法接管；媒体跨类别账号锁缺少 owner-leading 索引，10 万任务下完整领取 P95 达 53.318 ms。修复后对应失败 Case先通过，再回归 27 个队列 Case、5 个接力 Case和受影响故障 Case；最终媒体领取 P95 为 6.479 ms。
 

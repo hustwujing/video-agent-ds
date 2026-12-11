@@ -17,6 +17,7 @@
 - 集中素材模式只允许当前 conversation/task exact view。Loader、Landlock、脚本输入和远程编辑不得回退仓库旧 `templates/` 或实验 `library/`；同步关闭的本地开发模式除外。
 - workspace／方案／工具结果中的素材地址必须是稳定逻辑地址，禁止持久化 PID、临时 view 或物理 package-cache 路径。restore 按当前绑定的 item/version/SHA 解析，不借用旧进程缓存、不自动换版本。
 - 合法素材链接 resolve 后可位于 view 外；只允许该视图明确绑定的包内文件，不能靠放开整个缓存根解决。预览／下载同时匹配目录类型与 slug，同逻辑路径的不同素材必须报冲突。
+- 用户上传附件使用对话 `asset_id` 授权；角色槽位需要上传图时，服务端在同一次 Plan 调用中校验 `asset_ids` 并转换临时 upload ID，不能要求用户或模型拼内部路径／ID。
 - 媒体任务交接给 turn 时，事务内先建立新 active 引用，再释放父引用。
 - 普通软删除阻止新发现但不破坏历史绑定；版权/安全/隐私撤销通过 `material_revocations` 覆盖历史。
 
