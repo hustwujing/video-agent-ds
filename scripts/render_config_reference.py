@@ -60,9 +60,10 @@ LIBRARY_MAX_ITEMS|当前可发现素材数的安全上限，默认 100000；历�
 LIBRARY_REFERENCE_LIMIT|一个素材元信息最多引用的角色或小队数量，默认 1000；发布前使用单表批量查询校验，防止异常包构造超大 IN 查询。
 LIBRARY_SEARCH_DOCS_PER_ITEM|单个素材包最多生成的 Milvus 文档数，默认 5000；共享包中的预设和风格分别计一条，超过时要求拆包。
 LIBRARY_SEARCH_CANDIDATES|每次 Milvus 中文 BM25 最多召回并交给 Fit Check 的候选数，默认 300；Fit Check 只做负边界和意图冲突判定，不执行本地全文检索。
-CLUSTER_LIBRARY_SEARCH_RPS|API 和导演 Worker 合计的素材检索持续速率，默认 20 次／秒；按 API_INSTANCE_COUNT + DSH_WORKER_COUNT 向下均分，所有同类型实例配置相同。
-CLUSTER_LIBRARY_SEARCH_BURST|素材检索集群可吸收的短突发令牌总量，默认 10；按 API 与 DSH 检索进程数向下均分，余数保留。令牌按持续 QPS 补充，避免一次页面输入或并行导演检索被误判为服务故障；不提高长期平均 QPS。
-CLUSTER_LIBRARY_SEARCH_CONCURRENCY|API 和导演 Worker 合计同时执行的 Milvus 查询加 Fit Check 数量，默认 8；按检索进程总数向下均分，用于保护搜索服务和 Python 重排 CPU。
+CLUSTER_LIBRARY_SEARCH_RPS|API 和导演 Worker 合计的素材检索持续速率，默认 1000 次／秒；按 API_INSTANCE_COUNT + DSH_WORKER_COUNT 向下均分，所有同类型实例配置相同。实际值须按 Milvus 与 API 数据补全链路压测校准。
+CLUSTER_LIBRARY_SEARCH_BURST|素材检索集群可吸收的短突发令牌总量，默认 250；按 API 与 DSH 检索进程数向下均分，余数保留。令牌按持续 QPS 补充，使一轮导演的模板／角色／预设多次检索不被误判为洪峰。
+CLUSTER_LIBRARY_SEARCH_CONCURRENCY|API 和导演 Worker 合计同时执行的 Milvus 查询加 Fit Check 数量，默认 64；按检索进程总数向下均分，用于保护搜索服务和 Python 重排 CPU。
+LIBRARY_SEARCH_STATE_CACHE_SECONDS|每个检索进程缓存 MySQL 已发布 Milvus collection 指针的秒数，默认 2 秒；collection 发布后不可变，短缓存只减少每次检索前的重复 SQL，不改变 MySQL 权威或素材 X/Y 绑定。
 LIBRARY_STARTUP_SECONDS|业务进程首次等待 Milvus alias 追平 MySQL revision、初始化本机 cache-state SQLite 的最大秒数，默认 600；超时退出，不能领取依赖素材的任务。
 LIBRARY_SEARCH_TIMEOUT_SECONDS|单次 Milvus 健康检查或用户检索超时秒数，默认 5；超时明确返回检索暂不可用，不回退到 MySQL 模糊扫描。
 LIBRARY_INDEX_POLL_SECONDS|两个相同配置的 material-indexer 检查增量和竞争领导租约的间隔，默认 2 秒；热备只做轻量状态读取。

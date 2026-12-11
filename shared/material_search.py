@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from threading import local
+from threading import local,Lock
 import time
 
 from . import db,materials
@@ -15,6 +15,7 @@ from .settings import DATA
 SCHEMA_VERSION=1
 ANALYZER_VERSION='chinese-jieba-v1'
 _local=local()
+_state_lock=Lock();_state_cache=None;_state_cached_at=0.
 _FILTER_FIELDS={'entity_type','kind','readiness','has_audio','template_category','source_video_mode','sound_mode','item_id','item_version'}
 
 
@@ -297,8 +298,16 @@ def current_documents(entity_type,limit,after_id=0):
 
 
 def ready_state(require_current=True):
-    with db.tx() as cur:
-        cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
-        cur.execute("SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
+    global _state_cache,_state_cached_at
+    now=time.monotonic();cached=_state_cache
+    if cached is None or now-_state_cached_at>value('LIBRARY_SEARCH_STATE_CACHE_SECONDS'):
+        with _state_lock:
+            now=time.monotonic();cached=_state_cache
+            if cached is None or now-_state_cached_at>value('LIBRARY_SEARCH_STATE_CACHE_SECONDS'):
+                with db.tx() as cur:
+                    cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
+                    cur.execute("SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
+                cached=(release,index);_state_cache=cached;_state_cached_at=now
+    release,index=cached
     ready=bool(release and index and index['state']=='ready' and index['active_collection'] and (not require_current or index['applied_revision']>=release['current_revision']))
     return {'ready':ready,'current_revision':release['current_revision'] if release else 0,**(index or {})}
