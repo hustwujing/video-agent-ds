@@ -43,6 +43,8 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn('endpoint=urlsplit(base)',ultimate)
         self.assertIn("POST {prefix}/api/conversations/",ultimate)
         self.assertIn("r'/api/conversations/([0-9a-f]{32})/messages$'",ultimate)
+        self.assertIn("environment.setdefault('NODE_PATH'",ultimate)
+        self.assertIn("environment.setdefault('CHROME_PATH'",ultimate)
 
 
 if __name__=='__main__':unittest.main()

@@ -401,6 +401,8 @@ def run(preflight=False):
             XIAOBAI_SECURE_COOKIE='0',XIAOBAI_COOKIE_PATH='/',XIAOBAI_SERVICE='ultimate-test',
             XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled',XIAOBAI_SANDBOX_HARNESSES='deepseek',
             ULTIMATE_WORK=str(work))
+        environment.setdefault('NODE_PATH',str(ROOT/'.data/browser-test/node_modules'))
+        environment.setdefault('CHROME_PATH','/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell')
         redis_port=port()
         environment['XIAOBAI_REDIS_URL']=f'redis://127.0.0.1:{redis_port}/0'
         os.environ.update(environment)
