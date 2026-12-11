@@ -45,6 +45,8 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn("r'/api/conversations/([0-9a-f]{32})/messages$'",ultimate)
         self.assertIn("environment.setdefault('NODE_PATH'",ultimate)
         self.assertIn("environment.setdefault('CHROME_PATH'",ultimate)
+        browser=(ROOT/'tests/check_ultimate_arrival_client.cjs').read_text()
+        self.assertIn('new URL(completedEvent.items[0].url,page.url())',browser)
 
 
 if __name__=='__main__':unittest.main()

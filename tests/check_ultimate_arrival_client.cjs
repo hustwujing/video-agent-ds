@@ -52,7 +52,7 @@ function identity(index){
     // The asset endpoint is queried from the terminal card's public event data.
     const completedEvent=await page.evaluate(job=>activeTab().history.find(item=>item.jobId===job),completed.job_id);
     assert(completedEvent && completedEvent.items?.length,'missing delivered item');
-    const delivered=new URL(completedEvent.items[0].url,fixture.base).href;
+    const delivered=new URL(completedEvent.items[0].url,page.url()).href;
     const download=await context.request.get(delivered);assert.equal(download.status(),200);
     const bytes=await download.body();assert.equal(bytes.length,completed.ref.size);
     assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),completed.ref.sha256);
