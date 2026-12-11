@@ -25,6 +25,8 @@ run state 只接受 `video_agent.run_state/v2`，并固定规则版本 `ai-tool@
 
 `scripts/migrate_shooting_v3.py` 只能在全部写服务停止并取得本机排他锁、MySQL 维护屏障和 advisory lock 后执行：
 
+迁移进程必须显式使用具备目标库 `CREATE/ALTER/SELECT/INSERT/UPDATE` 权限的专用迁移账号；常驻应用账号保持无 DDL 权限。脚本在数据库快照完成后立即安装／验证最终 schema，权限不足时在打包和上传候选素材前失败。
+
 1. 先生成包含 schema、所有行、触发器、逐表计数和 SHA-256 的可恢复数据库快照。
 2. 校验 9 个源 V3 蓝图、133 个源角色／小队和共享包；现有但源项目已移除的蓝图使用源升级器离线转换并再次严格校验。
 3. 先把候选不可变包写入 BOSS，再在一个 MySQL 发布 revision 中写入全部精确版本和搜索投影；外部上传期间不持数据库事务。

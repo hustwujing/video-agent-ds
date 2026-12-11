@@ -198,6 +198,10 @@ def main():
         raise SystemExit("--source 必须是完整 V3 templates 根目录")
     with maintenance.offline():
         manifest = maintenance.snapshot(backup / "database")
+        # Fail on missing DDL authority before packaging and uploading hundreds
+        # of MiB of immutable candidates. The snapshot still precedes all schema
+        # and authoritative row changes.
+        install_distributed_schema()
         identity, current = load_current()
         with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
             prepared = prepare(source, Path(temp), identity, current)
@@ -207,7 +211,6 @@ def main():
                     "database_backup_sha256": manifest["file_sha256"]}
             backup.mkdir(parents=True, exist_ok=True)
             (backup / "shooting-v3-plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2, default=str))
-            install_distributed_schema()
             result = publish(prepared, identity)
         report = {**plan, **result}
         (backup / "shooting-v3-result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str))

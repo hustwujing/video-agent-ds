@@ -36,6 +36,12 @@ class V3DistributedAdaptation(unittest.TestCase):
         self.assertEqual({case['blueprint'] for case in module.SCENARIOS},
                          {'bp_gesture_control_dance','bp_seawater_filter_rewrite'})
 
+    def test_v3_cutover_checks_ddl_before_external_candidate_uploads(self):
+        source=(ROOT/'scripts/migrate_shooting_v3.py').read_text()
+        source=source[source.index('def main():'):]
+        self.assertLess(source.index('manifest = maintenance.snapshot'),source.index('install_distributed_schema()\n        identity'))
+        self.assertLess(source.index('install_distributed_schema()\n        identity'),source.index('prepared = prepare'))
+
     def test_demo_tools_are_carried_by_xiaobai_control_plane(self):
         tools=(ROOT/'dsh-worker/tools.py').read_text()
         media=(ROOT/'shared/media.py').read_text()
