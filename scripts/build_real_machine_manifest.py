@@ -23,7 +23,10 @@ def title(name):return name.removeprefix('test_').replace('_',' ')
 def add(cases,prefix,names,command,source,impacts,origin):
     start=sum(1 for case in cases if case['id'].startswith(prefix))+1
     for offset,name in enumerate(names):
-        cases.append({'id':f'{prefix}-{start+offset:03d}','title':title(name),'origin':origin,'source':source,'selector':name,
+        fidelity=('browser_contract' if command.endswith(('.sh','.cjs')) else
+                  'real_dependency_with_fault_injection' if command=='tests/check_distributed_faults.py' else
+                  'real_dependency')
+        cases.append({'id':f'{prefix}-{start+offset:03d}','title':title(name),'origin':origin,'source':source,'selector':name,'fidelity':fidelity,
                       'suite_command':command,'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
 
 
@@ -74,17 +77,17 @@ def build():
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'real Chromium complex/error UX',['browser','user_visible','pagination','media_preview'],'new')
     cases.append({'id':'RM-V3-GESTURE-001','title':'V3 gesture-control foreground overlay produces a playable portrait video',
-        'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_gesture_control',
+        'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_gesture_control','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'impacts':['materials','provider','storage','media_preview','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-V3-SEAWATER-001','title':'V3 seawater multi-cast prop rewrite produces a playable landscape video',
-        'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_seawater_filter',
+        'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_seawater_filter','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'impacts':['materials','provider','storage','media_preview','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-UPLOAD-RESHOOT-001','title':'user video and character image produce a playable role reshoot',
-        'origin':'new','source':'paid user-upload video and character reshoot','selector':'paid_upload_reshoot',
+        'origin':'new','source':'paid user-upload video and character reshoot','selector':'paid_upload_reshoot','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_upload_reshoot.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
@@ -100,7 +103,7 @@ def build():
     )
     for case_id,title,selector,impacts in paid_matrix:
         cases.append({'id':case_id,'title':title,'origin':'new','source':'paid provider or real sandbox workflow',
-            'selector':selector,'suite_command':'tests/run_real_paid_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+            'selector':selector,'fidelity':'end_to_end_no_mock','suite_command':'tests/run_real_paid_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
             'suite_args':['--case',selector,'--output','.data/real-machine-results/'+selector+'.json'],
             'execution_class':'exclusive' if selector in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} else 'parallel',
             'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
@@ -118,11 +121,32 @@ def build():
     )
     for case_id,title,selector,impacts in stage_matrix:
         cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock V3 adapter stage matrix',
-            'selector':selector,'suite_command':'tests/run_real_v3_stage_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+            'selector':selector,'fidelity':'end_to_end_no_mock','suite_command':'tests/run_real_v3_stage_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
             'execution_class':'exclusive','impacts':impacts,
             'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    user_chaos=(
+      ('RM-USER-SIMPLE-001','ordinary user asks what Xiaobai can do','simple_help',['api','director_scheduler','user_visible']),
+      ('RM-USER-CONFLICT-001','contradictory aspect ratio and execution requirements are handled safely','conflicting_requirements',['api','director_scheduler','user_visible']),
+      ('RM-USER-FLIP-001','ambiguous continue and repeated change of mind preserve intent boundaries','ambiguous_flip_flop',['api','director_scheduler','user_visible']),
+      ('RM-USER-DEDUPE-001','duplicate user click returns one real turn','duplicate_click',['api','idempotency','mysql']),
+      ('RM-USER-ID-CONFLICT-001','reused request id with changed content is rejected clearly','reused_request_id_conflict',['api','idempotency','user_visible']),
+      ('RM-USER-BURST-001','rapid messages receive bounded per-account admission','rapid_burst_capacity',['api','admission','director_scheduler','user_visible']),
+      ('RM-USER-MISSING-ASSET-001','missing attachment is rejected and recovery guidance remains usable','missing_attachment',['api','upload','user_visible']),
+      ('RM-USER-CORRUPT-VIDEO-001','corrupt uploaded video fails through real BOSS and worker with safe guidance','corrupt_video',['api','upload','storage','provider','user_visible']),
+      ('RM-USER-WRONG-TYPE-001','unexpected attachment type does not become an internal failure','wrong_type_attachment',['api','upload','user_visible']),
+      ('RM-USER-CANCEL-RESUME-001','user cancellation followed by a new idea resumes normally','cancel_and_resume',['api','cancellation','director_scheduler','user_visible']),
+      ('RM-USER-COMPLEX-PLAN-001','ordinary complex request builds a V3 plan without accidental paid submission','complex_plan_only',['api','materials','milvus','director_scheduler','user_visible']),
+      ('RM-USER-DSH-RESTART-001','all DSH workers restart and checkpoint conversation resumes','restart_and_resume',['api','multiprocess','lease','director_scheduler','user_visible']),
+    )
+    for case_id,title,selector,impacts in user_chaos:
+        cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock real HTTP user behavior matrix',
+            'selector':'user_'+selector if not selector.startswith('user_') else selector,'fidelity':'end_to_end_no_mock',
+            'suite_command':'tests/run_real_user_chaos_matrix.py','suite_args':['--case',selector],
+            'requires_env':['XIAOBAI_RUN_REAL_USER_CHAOS'],'requires_env_values':{'XIAOBAI_RUN_REAL_USER_CHAOS':'1'},
+            'execution_class':'exclusive' if selector=='restart_and_resume' else 'parallel','impacts':['user_chaos',*impacts],
+            'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试',
-        'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors',
+        'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors','fidelity':'isolated_capacity',
         'selector':'ultimate_100k_arrival_turnover','suite_command':'tests/run_ultimate_100k.py',
         'requires_env':['XIAOBAI_RUN_ULTIMATE_100K'],
         'requires_env_values':{'XIAOBAI_RUN_ULTIMATE_100K':'1'},
@@ -132,8 +156,20 @@ def build():
     add(cases,'RM-PRIORITY',methods('tests/check_priority_dispatch.py','PriorityDispatch'),
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
+    injected={
+      'test_same_slug_library_borrow_uses_type_and_exact_conversation_version',
+      'test_data_disk_budget_failure_is_user_actionable',
+      'test_side_effect_free_parameter_error_corrects_in_same_turn',
+      'test_cache_miss_and_unavailable_never_read_database',
+      'test_cache_update_failure_does_not_rollback_committed_task_or_counts',
+      'test_expired_flag_is_normal_without_sql_or_cache_repopulation',
+      'test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs',
+      'test_missing_worker_flag_expires_but_does_not_release_sql_quota',
+    }
+    for case in cases:
+        if case['selector'] in injected:case['fidelity']='real_dependency_with_fault_injection'
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,106,167):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,118,179):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

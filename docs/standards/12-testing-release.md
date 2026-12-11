@@ -4,7 +4,7 @@
 
 | 层次 | 当前形式 | 适用内容 |
 | --- | --- | --- |
-| 纯单元 | `tests/test_*.py` | 状态分类、容量公式、协议校验、前端后端小组件 |
+| 纯单元 | `tests/test_*.py` | 状态分类、容量公式、协议校验、前端后端小组件；允许 Mock，但不计为发布可用证据 |
 | 真实 SQL | `tests/check_*.py` + 隔离 MySQL/回滚事务 | 锁、领取、幂等、分页、索引、投影、权限 |
 | 浏览器逻辑 | `tests/check_*.cjs` | 等待、分页、SSE、前后台刷新、增量渲染 |
 | 故障注入 | mock 外部 + 真实 SQL/文件锁 | 迟到回执、租约丢失、磁盘/网络/进程错误 |
@@ -15,7 +15,8 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 167 条，区分原有 61 条和新增 106 条。每条必须有唯一 ID、suite、selector、影响标签和用户／权威／投影或外部状态／日志断言。11 条真实付费／真实沙箱 Case 覆盖正常拍摄、批量、去重、取消、重启和中途改变想法；另有 10 条无 Mock 的 V3 适配阶段 Case，逐一贯穿真实 Milvus、MySQL、BOSS、Landlock CLI、FFmpeg、VLM、联网参考和远程剪辑。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 179 条，区分原有 61 条和新增 118 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 33 条：11 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为。后一组覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复和 DSH 全实例重启。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
 - `RM-ULTIMATE-100K-001` 为「终极 10 万压力测试」，仅在 `XIAOBAI_RUN_ULTIMATE_100K=1` 时执行；十万真实 HTTP 身份与浏览器抽样分别计数，受控外部执行器与真实云调用分别报告。记录 DB、Redis、业务服务与压测客户端 CPU／内存的基线／峰值／收尾值，不能将跳过的重压 Case 记为通过。
@@ -92,6 +93,7 @@
 
 - 有 DB 协议变更：停所有写者 → 获取维护锁 → 备份 → 迁移/验证 → 启动权威依赖/Indexer → 等 readiness → 启动 API/Worker。
 - 无 DB 变更：只重启实际受影响服务，但线上目录仍同步到同一提交。
+- 本机 Git worktree 同步到部署目录使用 `scripts/sync_local_deployment.py`；它保护 `.data/.venv/.w/.git` 并在同步前后核对正式配置和 Python 运行时 hash。不得手写未匹配符号链接的 rsync 排除规则。
 - 同类型服务全部使用相同代码和配置；不做某一实例的永久特例。
 - 前端切 root 后 reload Nginx；API 重启不应影响首页静态资源。
 - 不在部署中删除旧前端目录、数据库归档和上个可回退代码。

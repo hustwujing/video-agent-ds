@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 106,
-  "total_cases": 167,
+  "new_cases": 118,
+  "total_cases": 179,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -10,6 +10,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_advancing_head_does_not_reset_queued_deadline",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -30,6 +31,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_claim_does_not_wait_while_message_holds_conversation_lock",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -50,6 +52,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_concurrent_claims_respect_global_and_owner_limits",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -70,6 +73,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_expired_running_lease_recovers_followup",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -90,6 +94,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_expiry_bypasses_full_running_quota",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -110,6 +115,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_fairness_uses_owner_then_conversation_projection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -130,6 +136,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_heartbeat_renews_scheduler_and_authority_together",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -150,6 +157,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_idle_conversation_can_reactivate_soft_deleted_projection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -170,6 +178,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_same_owner_can_use_two_slots_and_release_preserves_eligibility",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -190,6 +199,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_serial_order_and_checkpoint",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -210,6 +220,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_stale_projection_token_rolls_back_authority_renewal",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -230,6 +241,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_candidate_order_matches_previous_for_every_role_and_phase",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -250,6 +262,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_counts_equal_joined_query_and_use_covering_index",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -270,6 +283,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_generation_submit_uses_conversation_owner",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -290,6 +304,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_heartbeat_renews_authority_and_scheduler_together",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -310,6 +325,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_independent_connections_preserve_owner_and_sandbox_limits",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -330,6 +346,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_media_admission_uses_task_owner_without_join",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -350,6 +367,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_remote_running_without_worker_lease_still_uses_owner_slot",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -370,6 +388,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_resume_running_and_skip_locked",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -390,6 +409,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_sandbox_cleanup_and_expiry_rules_preserved",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -410,6 +430,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_submit_derives_owner_and_deduplicates",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -430,6 +451,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_all_sources_derive_owner_and_replay_is_idempotent",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -450,6 +472,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_expired_queue_rejects_but_old_running_does_not",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -470,6 +493,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_internal_callbacks_do_not_consume_external_queue",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -490,6 +514,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_multi_api_competition_keeps_global_and_owner_bounds",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -510,6 +535,7 @@
       "origin": "existing",
       "source": "director/media/admission real MySQL",
       "selector": "test_projection_counts_match_authority_and_age_uses_index",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -530,6 +556,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_backup_restore_preserves_final_schema_rows_and_triggers",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -551,6 +578,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_conversation_deletion_is_bounded_and_resumable",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -572,6 +600,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_every_application_table_has_surrogate_primary_and_audit_fields",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -593,6 +622,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_final_migration_preserves_deployed_rows_and_rebuilds_projections",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -614,6 +644,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_sse_shards_are_internal_and_cross_limiter_quota_is_global",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -635,6 +666,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_usage_reconciliation_keeps_a_persistent_bounded_cursor",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -656,6 +688,7 @@
       "origin": "existing",
       "source": "final schema and bounded maintenance real MySQL",
       "selector": "test_workspace_projection_replacement_is_atomic_and_bounded",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_remaining_db_risks.py",
       "impacts": [
         "mysql",
@@ -677,6 +710,7 @@
       "origin": "existing",
       "source": "cross-worker handoff real MySQL",
       "selector": "test_conflicting_task_id_is_rejected_without_overwriting_original",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_distributed_handoffs.py",
       "impacts": [
         "mysql",
@@ -697,6 +731,7 @@
       "origin": "existing",
       "source": "cross-worker handoff real MySQL",
       "selector": "test_late_acceptance_cannot_downgrade_completed_or_overwrite_final_billing",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_distributed_handoffs.py",
       "impacts": [
         "mysql",
@@ -717,6 +752,7 @@
       "origin": "existing",
       "source": "cross-worker handoff real MySQL",
       "selector": "test_late_acceptance_records_original_task_after_lease_takeover",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_distributed_handoffs.py",
       "impacts": [
         "mysql",
@@ -737,6 +773,7 @@
       "origin": "existing",
       "source": "cross-worker handoff real MySQL",
       "selector": "test_same_slug_library_borrow_uses_type_and_exact_conversation_version",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_handoffs.py",
       "impacts": [
         "mysql",
@@ -757,6 +794,7 @@
       "origin": "existing",
       "source": "cross-worker handoff real MySQL",
       "selector": "test_stale_terminal_result_still_requires_current_lease",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_distributed_handoffs.py",
       "impacts": [
         "mysql",
@@ -777,6 +815,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_database_partition_and_late_old_worker_finish",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -799,6 +838,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_deleted_origin_node_restores_material_via_http_store",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -821,6 +861,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_http_acceptance_arrives_after_real_lease_takeover",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -843,6 +884,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_kill_after_upstream_acceptance_does_not_submit_again",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -865,6 +907,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_kill_during_transaction_rolls_back_task_and_counter",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -887,6 +930,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_killed_maintenance_owner_releases_database_barrier",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -909,6 +953,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_killed_worker_recovers_without_replaying_unknown_turn",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -931,6 +976,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_lost_redis_notification_still_discovers_sql_task",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -953,6 +999,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_offline_maintenance_blocks_node_with_independent_data_root",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -975,6 +1022,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_offline_maintenance_refuses_existing_remote_reader",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -997,6 +1045,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_partitioned_maintenance_cannot_resume_writes_after_losing_authority",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -1019,6 +1068,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_paused_maintenance_cannot_revive_an_expired_lease",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -1041,6 +1091,7 @@
       "origin": "existing",
       "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_provider_ledger_operates_through_real_landlock_boundary",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
       "impacts": [
         "mysql",
@@ -1063,6 +1114,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_pagination_client.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1084,6 +1136,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_material_ui_info.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1105,6 +1158,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_media_refresh.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1126,6 +1180,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_waiting_client.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1147,6 +1202,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_live_client.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1168,6 +1224,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_bootstrap_wait.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1189,6 +1246,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_overload_client.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1210,6 +1268,7 @@
       "origin": "existing",
       "source": "real Chromium product flows",
       "selector": "check_frontend_unavailable.cjs",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
       "impacts": [
         "browser",
@@ -1231,6 +1290,7 @@
       "origin": "existing",
       "source": "real MySQL cursor API traversal",
       "selector": "all_cursor_sql_collections",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_pagination_check.py",
       "impacts": [
         "mysql",
@@ -1251,6 +1311,7 @@
       "origin": "existing",
       "source": "100k disposable MySQL capacity",
       "selector": "five_authority_and_projection_sets",
+      "fidelity": "real_dependency",
       "suite_command": "tests/benchmark_db_standardization.py",
       "impacts": [
         "mysql",
@@ -1273,6 +1334,7 @@
       "origin": "new",
       "source": "first media lease continuation recovery",
       "selector": "test_expired_first_lease_becomes_continuation_work",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -1293,6 +1355,7 @@
       "origin": "new",
       "source": "deleted director projection self-healing",
       "selector": "test_deleted_orphan_projection_cannot_starve_live_turn",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_mysql_queue_checks.py",
       "impacts": [
         "mysql",
@@ -1313,6 +1376,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_approval_dedupe_conflict_is_rejected_by_business_key",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1332,6 +1396,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_background_job_and_new_user_message_remain_independent",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1351,6 +1416,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_conversation_copy_keeps_workspace_assets_and_exact_material_refs",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1370,6 +1436,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_idempotent_message_replay_keeps_one_turn_and_event",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1389,6 +1456,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_long_event_window_reads_tail_without_loading_full_history",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1408,6 +1476,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_root_chain_survives_user_media_and_approval_turns",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1427,6 +1496,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_terminal_job_event_carries_structured_reference",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1446,6 +1516,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_workspace_authority_and_projection_switch_atomically",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -1465,6 +1536,7 @@
       "origin": "new",
       "source": "MultiInstanceCases",
       "selector": "test_cancel_and_claim_race_has_one_authoritative_outcome",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "multiprocess",
@@ -1485,6 +1557,7 @@
       "origin": "new",
       "source": "MultiInstanceCases",
       "selector": "test_cross_category_owner_limit_is_global",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "multiprocess",
@@ -1505,6 +1578,7 @@
       "origin": "new",
       "source": "MultiInstanceCases",
       "selector": "test_projection_missing_fails_closed_instead_of_recreating_online",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "multiprocess",
@@ -1525,6 +1599,7 @@
       "origin": "new",
       "source": "MultiInstanceCases",
       "selector": "test_two_connections_claim_one_media_job_once",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "multiprocess",
@@ -1545,6 +1620,7 @@
       "origin": "new",
       "source": "SSEExpansionCases",
       "selector": "test_close_and_reap_race_never_underflows_quota",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "sse",
@@ -1564,6 +1640,7 @@
       "origin": "new",
       "source": "SSEExpansionCases",
       "selector": "test_conversation_quota_applies_across_limiter_objects",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "sse",
@@ -1583,6 +1660,7 @@
       "origin": "new",
       "source": "SSEExpansionCases",
       "selector": "test_expired_crash_reservation_is_reaped_before_admission",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "sse",
@@ -1602,6 +1680,7 @@
       "origin": "new",
       "source": "SSEExpansionCases",
       "selector": "test_namespaces_have_independent_cluster_quotas",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "sse",
@@ -1621,6 +1700,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_cache_state_corruption_is_quarantined_and_rebuilt",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -1641,6 +1721,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_media_to_turn_reference_handoff_preserves_usage",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -1661,6 +1742,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_old_conversation_keeps_x_after_y_publish",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -1681,6 +1763,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_revocation_blocks_exact_version_cache_resolution",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -1701,6 +1784,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_soft_delete_keeps_immutable_bound_version",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -1721,6 +1805,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_two_indexers_and_real_milvus_candidate_publish",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -1741,6 +1826,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_download_digest_mismatch_is_rejected",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -1760,6 +1846,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_missing_object_does_not_create_partial_target",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -1779,6 +1866,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_object_round_trip_preserves_bytes",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -1798,6 +1886,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_preview_and_original_namespaces_remain_distinct",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -1817,6 +1906,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_same_content_uses_same_immutable_object_key",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -1836,6 +1926,7 @@
       "origin": "new",
       "source": "PressureExpansionCases",
       "selector": "test_approval_active_limit_returns_actionable_error",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "capacity",
@@ -1855,6 +1946,7 @@
       "origin": "new",
       "source": "PressureExpansionCases",
       "selector": "test_conversation_deletion_advances_exact_batch_cursor",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "capacity",
@@ -1874,6 +1966,7 @@
       "origin": "new",
       "source": "PressureExpansionCases",
       "selector": "test_material_reference_limit_rejects_limit_plus_one_without_partial_write",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "capacity",
@@ -1893,6 +1986,7 @@
       "origin": "new",
       "source": "PressureExpansionCases",
       "selector": "test_sse_reaper_processes_only_configured_batch",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "capacity",
@@ -1912,6 +2006,7 @@
       "origin": "new",
       "source": "PressureExpansionCases",
       "selector": "test_workspace_projection_accepts_configured_ten_thousand_files",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "capacity",
@@ -1931,6 +2026,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_data_disk_budget_failure_is_user_actionable",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
@@ -1952,6 +2048,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_reconciliation_marker_fails_closed",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
@@ -1973,6 +2070,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_redis_publish_failure_does_not_rollback_accepted_turn",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
@@ -1994,6 +2092,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_search_backend_failure_maps_to_friendly_503",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
@@ -2015,6 +2114,7 @@
       "origin": "new",
       "source": "RetryPolicyCases",
       "selector": "test_side_effect_free_parameter_error_corrects_in_same_turn",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "retry_policy",
@@ -2034,6 +2134,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_blueprint_v2_is_rejected_with_v3_guidance",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2054,6 +2155,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_blueprint_v3_missing_fields_lists_exact_names",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2074,6 +2176,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_broken_zip_reports_recompress_guidance",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2094,6 +2197,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_character_missing_visual_domain_is_specific",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2114,6 +2218,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_duplicate_search_document_identifies_conflict",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2134,6 +2239,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_duplicate_zip_entry_is_rejected",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2154,6 +2260,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_invalid_character_identifier_suggests_where_chinese_belongs",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2174,6 +2281,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_manifest_json_syntax_and_non_object_are_actionable",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2194,6 +2302,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_missing_referenced_file_names_the_file",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2214,6 +2323,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_multiple_manifests_requires_separate_packages",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2234,6 +2344,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_other_owner_update_is_denied_with_uploader_guidance",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2254,6 +2365,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_oversized_json_names_the_limit",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2274,6 +2386,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_parent_path_is_rejected_as_unsafe",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2294,6 +2407,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_symlink_zip_entry_is_rejected",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2314,6 +2428,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_unknown_schema_lists_supported_schema_names",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2334,6 +2449,7 @@
       "origin": "new",
       "source": "InvalidMaterialCases",
       "selector": "test_zip_without_manifest_points_to_example_package",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2354,6 +2470,7 @@
       "origin": "new",
       "source": "ReferenceWorkflowCases",
       "selector": "test_candidate_cannot_be_analyzed_in_same_unconfirmed_user_turn",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "reference_research",
@@ -2374,6 +2491,7 @@
       "origin": "new",
       "source": "ReferenceWorkflowCases",
       "selector": "test_candidate_requires_later_user_turn_and_cancel_releases_it",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "reference_research",
@@ -2394,6 +2512,7 @@
       "origin": "new",
       "source": "ReferenceWorkflowCases",
       "selector": "test_post_assemble_requires_exact_approved_workspace",
+      "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "reference_research",
@@ -2414,6 +2533,7 @@
       "origin": "new",
       "source": "real Chromium complex/error UX",
       "selector": "complex_background_return",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
       "impacts": [
         "browser",
@@ -2434,6 +2554,7 @@
       "origin": "new",
       "source": "real Chromium complex/error UX",
       "selector": "invalid_material_guidance",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
       "impacts": [
         "browser",
@@ -2454,6 +2575,7 @@
       "origin": "new",
       "source": "real Chromium complex/error UX",
       "selector": "mixed_media_preview",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
       "impacts": [
         "browser",
@@ -2474,6 +2596,7 @@
       "origin": "new",
       "source": "real Chromium complex/error UX",
       "selector": "combined_cursor_exhaustion",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
       "impacts": [
         "browser",
@@ -2494,6 +2617,7 @@
       "origin": "new",
       "source": "real Chromium complex/error UX",
       "selector": "dependency_recovery_banner",
+      "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
       "impacts": [
         "browser",
@@ -2514,6 +2638,7 @@
       "origin": "new",
       "source": "paid V3 exact-package generation and BOSS delivery",
       "selector": "paid_v3_gesture_control",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_template_shoots.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2538,6 +2663,7 @@
       "origin": "new",
       "source": "paid V3 exact-package generation and BOSS delivery",
       "selector": "paid_v3_seawater_filter",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_template_shoots.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2562,6 +2688,7 @@
       "origin": "new",
       "source": "paid user-upload video and character reshoot",
       "selector": "paid_upload_reshoot",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_upload_reshoot.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2587,6 +2714,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_v3_seawater_single",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2616,6 +2744,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_v3_trouble_batch",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2646,6 +2775,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_duplicate_confirmation",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2676,6 +2806,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_cancel_after_acceptance",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2706,6 +2837,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_restart_after_acceptance",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2736,6 +2868,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_generation_change_mind",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2766,6 +2899,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_edit_restart_mid_execution",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2796,6 +2930,7 @@
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_edit_change_mind",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_paid_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2826,6 +2961,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_catalog_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2849,6 +2985,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_plan_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2872,6 +3009,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_preprocess_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2895,6 +3033,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_style_frame_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2917,6 +3056,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_post_assemble_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2939,6 +3079,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_run_view_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2963,6 +3104,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_video_read_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -2986,6 +3128,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_reference_discover_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -3009,6 +3152,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_reference_analyze_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -3032,6 +3176,7 @@
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
       "selector": "adapter_edit_script_report_real",
+      "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
@@ -3050,10 +3195,403 @@
       ]
     },
     {
+      "id": "RM-USER-SIMPLE-001",
+      "title": "ordinary user asks what Xiaobai can do",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_simple_help",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "simple_help"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-CONFLICT-001",
+      "title": "contradictory aspect ratio and execution requirements are handled safely",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_conflicting_requirements",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "conflicting_requirements"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-FLIP-001",
+      "title": "ambiguous continue and repeated change of mind preserve intent boundaries",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_ambiguous_flip_flop",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "ambiguous_flip_flop"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-DEDUPE-001",
+      "title": "duplicate user click returns one real turn",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_duplicate_click",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "duplicate_click"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "idempotency",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-ID-CONFLICT-001",
+      "title": "reused request id with changed content is rejected clearly",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_reused_request_id_conflict",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "reused_request_id_conflict"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "idempotency",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-BURST-001",
+      "title": "rapid messages receive bounded per-account admission",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_rapid_burst_capacity",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "rapid_burst_capacity"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "admission",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-MISSING-ASSET-001",
+      "title": "missing attachment is rejected and recovery guidance remains usable",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_missing_attachment",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "missing_attachment"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "upload",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-CORRUPT-VIDEO-001",
+      "title": "corrupt uploaded video fails through real BOSS and worker with safe guidance",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_corrupt_video",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "corrupt_video"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "upload",
+        "storage",
+        "provider",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-WRONG-TYPE-001",
+      "title": "unexpected attachment type does not become an internal failure",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_wrong_type_attachment",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "wrong_type_attachment"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "upload",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-CANCEL-RESUME-001",
+      "title": "user cancellation followed by a new idea resumes normally",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_cancel_and_resume",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "cancel_and_resume"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "cancellation",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-COMPLEX-PLAN-001",
+      "title": "ordinary complex request builds a V3 plan without accidental paid submission",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_complex_plan_only",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "complex_plan_only"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "materials",
+        "milvus",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-USER-DSH-RESTART-001",
+      "title": "all DSH workers restart and checkpoint conversation resumes",
+      "origin": "new",
+      "source": "no-mock real HTTP user behavior matrix",
+      "selector": "user_restart_and_resume",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_user_chaos_matrix.py",
+      "suite_args": [
+        "--case",
+        "restart_and_resume"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "user_chaos",
+        "api",
+        "multiprocess",
+        "lease",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
       "id": "RM-ULTIMATE-100K-001",
       "title": "终极 10 万压力测试",
       "origin": "new",
       "source": "100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors",
+      "fidelity": "isolated_capacity",
       "selector": "ultimate_100k_arrival_turnover",
       "suite_command": "tests/run_ultimate_100k.py",
       "requires_env": [
@@ -3092,6 +3630,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_active_user_grade_survives_all_task_flags_removal",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3115,6 +3654,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_additive_migration_preserves_original_rows_and_is_idempotent",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3138,6 +3678,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_cache_miss_and_unavailable_never_read_database",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3161,6 +3702,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_cache_update_failure_does_not_rollback_committed_task_or_counts",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3184,6 +3726,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_cancelling_priority_tail_restores_normal_projection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3207,6 +3750,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_duplicate_message_does_not_upgrade_or_double_count",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3230,6 +3774,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_expired_flag_is_normal_without_sql_or_cache_repopulation",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3253,6 +3798,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_fast_cleanup_retries_renew_only_their_own_flag",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3276,6 +3822,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3299,6 +3846,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_fenced_heartbeat_renews_its_flag_without_message_reads_renewing",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3322,6 +3870,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_http_only_cached_hints_classify_and_client_cannot_elevate",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3345,6 +3894,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_independent_processes_respect_one_global_slot",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3368,6 +3918,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_missing_worker_flag_expires_but_does_not_release_sql_quota",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3391,6 +3942,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_preferred_lane_and_empty_lane_fallback",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3414,6 +3966,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_priority_behind_normal_promotes_conversation_without_reordering",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3437,6 +3990,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_running_video_survives_director_round_completion",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3460,6 +4014,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_sigkill_recovery_preserves_counts_and_old_lease_is_fenced",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3483,6 +4038,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_skip_locked_does_not_reset_ready_counts",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3506,6 +4062,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_transaction_rollback_does_not_activate_or_publish_priority",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3529,6 +4086,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_two_flags_end_in_reverse_order_and_old_updates_cannot_resurrect",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -3552,6 +4110,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_user_grade_update_refresh_demotion_and_version_guard",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",

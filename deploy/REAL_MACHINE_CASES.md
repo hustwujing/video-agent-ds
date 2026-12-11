@@ -1,6 +1,6 @@
-# 157 个真机 Case 集合
+# 179 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 96 条、总计 157 条，Case ID 不重复。11 条真实付费／真实沙箱 Case 覆盖新增 V3 模板、用户上传重拍、三镜批量、重复确认、受理后取消、生成／剪辑 Worker 中途重启，以及生成／剪辑中途改变想法。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 118 条、总计 179 条，Case ID 不重复。每条显式声明 `fidelity`；33 条 `end_to_end_no_mock` 由 11 条真实付费／沙箱、10 条 V3 阶段和 12 条真实用户行为组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |
@@ -25,7 +25,11 @@
 | 优先级协议 | 21 | MySQL/Redis/HTTP/真实进程下的缓存、续租、竞争与恢复 |
 | 真实付费／沙箱矩阵 | 10 | V3 单／双角色、三镜批量、去重、取消、重启、中途改变想法，均核对任务身份和产物 |
 | 用户素材真实付费重拍 | 1 | 用户视频和角色图绑定、上游回执和可解码结果 |
+| V3 无 Mock 阶段 | 10 | Milvus、精确素材 view、预处理、FFmpeg、run-view、VLM、联网参考和远程剪辑 |
+| 真实 HTTP 用户行为 | 12 | 普通／复杂正常请求、冲突／模糊／反悔、快速连发、附件错误、取消与重启恢复 |
 | 终极十万到达 | 1 | 10 万真实 HTTP 身份、受控准入、Chromium、周转和清理 |
+
+Mock 不再作为统一的“真机通过”证据。纯逻辑与定向故障注入可保留 Mock，但必须分别标记为 `real_dependency_with_fault_injection` 或普通单测；跨服务可用性只由无 Mock 端到端和真实依赖 Case 支撑。
 
 ## 执行
 
