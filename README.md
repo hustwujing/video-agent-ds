@@ -10,7 +10,7 @@
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
 
-真机验证使用 [157 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 96 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、联网参考确认／取消／POST 确认、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、V3／错误素材提示、21 条优先消息异常契约，以及 11 条显式授权的真实付费／真实沙箱 Case。付费矩阵覆盖 V3 单／双角色、三镜批量、用户视频重拍、重复确认、受理后取消、生成／剪辑 Worker 中途重启，以及生成／剪辑中途改变想法。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；未授权项明确记为 skipped。发现程序错误或明显体验问题时暂停批次、修复并立即部署，检查并行 Case 恢复，重跑失败 Case，再按影响面回归已经通过的 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+真机验证使用 [167 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 106 条。除正常复杂创作、多 Worker/API/SSE、素材 X/Y、双 Indexer、BOSS、10 万压力、故障恢复和 11 条真实付费／沙箱 Case外，新增 10 条无 Mock 的 V3 适配阶段真机，逐一贯穿真实 Milvus、MySQL、BOSS、Landlock CLI、FFmpeg、VLM、联网参考和远程剪辑。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；未授权项明确记为 skipped。发现程序错误或明显体验问题时暂停批次、修复并立即部署，检查并行 Case 恢复，重跑失败 Case，再按影响面回归已经通过的 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
 
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 

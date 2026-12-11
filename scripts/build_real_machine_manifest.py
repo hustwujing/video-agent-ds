@@ -104,6 +104,23 @@ def build():
             'suite_args':['--case',selector,'--output','.data/real-machine-results/'+selector+'.json'],
             'execution_class':'exclusive' if selector in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} else 'parallel',
             'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    stage_matrix=(
+      ('RM-ADAPTER-CATALOG-001','real Milvus recall and exact catalog detail','adapter_catalog_real',['materials','milvus','mysql']),
+      ('RM-ADAPTER-PLAN-001','real exact-view plan init and patch','adapter_plan_real',['materials','storage','normal_flow']),
+      ('RM-ADAPTER-PREPROCESS-001','real media preprocessing through core CLI','adapter_preprocess_real',['materials','storage','media_preview']),
+      ('RM-ADAPTER-STYLE-001','real FFmpeg style-frame extraction','adapter_style_frame_real',['materials','media_preview']),
+      ('RM-ADAPTER-POST-001','real FFmpeg fallback-source post assembly','adapter_post_assemble_real',['storage','media_preview']),
+      ('RM-ADAPTER-VIEW-001','real API run-view through Landlock CLI','adapter_run_view_real',['api','materials','storage','browser']),
+      ('RM-ADAPTER-VIDEO-READ-001','real VLM video understanding job','adapter_video_read_real',['provider','media_preview','user_visible']),
+      ('RM-ADAPTER-REFERENCE-DISCOVER-001','real public reference discovery job','adapter_reference_discover_real',['reference_research','provider','user_visible']),
+      ('RM-ADAPTER-REFERENCE-ANALYZE-001','real confirmed video reference analysis','adapter_reference_analyze_real',['reference_research','provider','media_preview']),
+      ('RM-ADAPTER-EDIT-SCRIPT-001','real remote edit-script report delivery','adapter_edit_script_report_real',['sandbox','storage','user_visible']),
+    )
+    for case_id,title,selector,impacts in stage_matrix:
+        cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock V3 adapter stage matrix',
+            'selector':selector,'suite_command':'tests/run_real_v3_stage_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+            'execution_class':'exclusive','impacts':impacts,
+            'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试',
         'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors',
         'selector':'ultimate_100k_arrival_turnover','suite_command':'tests/run_ultimate_100k.py',
@@ -116,7 +133,7 @@ def build():
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,96,157):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,106,167):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

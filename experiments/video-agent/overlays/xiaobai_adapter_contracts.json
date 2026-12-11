@@ -1,0 +1,27 @@
+{
+  "python_signatures": {
+    "core.catalog.LocalCatalogProvider.__init__": ["self", "documents"],
+    "core.catalog.LocalCatalogProvider.search": ["self", "query", "entity_types", "filters", "top_k", "include_distractors", "offset"],
+    "core.orchestrator.build_ui_view": ["state", "available"],
+    "core.remote_edit._configuration": [],
+    "core.remote_edit._download": ["sandbox", "remote", "output", "receipt"],
+    "core.video_read.read_video": ["source", "run_id", "mode", "focus", "include_refs", "source_kind", "provider", "offline_fallback", "expected_character_count", "invoker"],
+    "core.post_assemble.post_assemble": ["run_id", "editing_preset_id", "bgm_override", "hook_title", "subtitles_override", "profile_resolution", "fallback_to_source_clips"],
+    "core.executor.run_generation": ["run_id", "phase", "shot_ids", "confirmed", "dry_run", "project_id", "max_concurrency", "runner", "auto_create_project"]
+  },
+  "required_symbols": {
+    "core.remote_edit": ["MAX_INPUT_BYTES", "SANDBOX_USER", "WORK_DIR", "_configuration", "_download"]
+  },
+  "cli_options": {
+    "run-view": ["--run-id", "--workspace-index"],
+    "plan-init": ["--blueprint", "--variant", "--slots-json", "--conversation-id", "--research-ref-id", "--script-shots-json", "--hero-smoke-shot"],
+    "plan-patch": ["--run-id", "--stage", "--payload-json"],
+    "run-generation": ["--run-id", "--phase", "--shots", "--confirmed", "--dry-run", "--max-concurrency"],
+    "reference-discover": ["--query", "--url", "--scope", "--context-hint", "--max-candidates"],
+    "reference-analyze": ["--ref-id", "--user-confirmed", "--creative-goal", "--max-shots", "--asset-path", "--conversation-id"],
+    "extract-style-frame": ["--run-id", "--source", "--timestamp-sec", "--ratio", "--frame-id", "--label"],
+    "video-read": ["--source", "--run-id", "--mode", "--expected-character-count"],
+    "post-assemble": ["--run-id", "--editing-preset", "--resolution", "--hook-title", "--fallback-source"],
+    "edit-script": ["--run-id", "--conversation-id", "--language", "--output-target", "report", "--target-shot-id", "--output-ext", "--timeout-sec"]
+  }
+}

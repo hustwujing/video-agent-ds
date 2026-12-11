@@ -755,6 +755,8 @@ function renderHeaderBar() {
     chat.before(status);
   }
   const status = $("#conversation-connection");
+  const duplicateStatuses = [...document.querySelectorAll("#conversation-connection")].slice(1);
+  duplicateStatuses.forEach(node => node.remove());
   if (status) {
     const tab = activeTab();
     status.hidden = S.mode !== "live" || !tab || (!tab.viewSyncError && (S.sseConnected || tab.liveStatusOk));
@@ -762,7 +764,9 @@ function renderHeaderBar() {
       const time = tab.lastSyncedAt
         ? new Date(tab.lastSyncedAt).toLocaleTimeString("zh-CN", {hour12: false})
         : "尚未同步";
-      status.textContent = tab.viewSyncError ? "方案暂未刷新，已有内容已保留。" + tab.viewSyncError : "连接已断开，正在重连 · 最后更新 " + time;
+      const prefix="方案暂未刷新，已有内容已保留。";
+      const detail=String(tab.viewSyncError||"").replaceAll(prefix,"");
+      status.textContent = tab.viewSyncError ? prefix + detail : "连接已断开，正在重连 · 最后更新 " + time;
     }
   }
   if (homeDot && homeTxt) {

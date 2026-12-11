@@ -254,7 +254,7 @@ def main() -> None:
     p_escript.add_argument("--code-file", default="")
     p_escript.add_argument("--code-b64", default="")
     p_escript.add_argument("--title", default="自定义脚本剪辑")
-    p_escript.add_argument("--output-target", default="post_output", choices=["post_output", "shot_take", "artifact"])
+    p_escript.add_argument("--output-target", default="post_output", choices=["post_output", "shot_take", "artifact", "report"])
     p_escript.add_argument("--target-shot-id", default="")
     p_escript.add_argument("--output-ext", default=".mp4")
     p_escript.add_argument("--timeout-sec", type=int, default=240)

@@ -8258,8 +8258,9 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
     }
 
 
-def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
+def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
     """Build host-agnostic structured ViewModel for Studio UI (and future frontend-v1 React integration)."""
+    if available is None:available=lambda value:bool(value and Path(str(value)).is_file())
     shots = state.get("video_shots") or []
     readable_shots = [_build_readable_shot(sh, state, idx) for idx, sh in enumerate(shots, start=1)]
     active_dur = round(sum(s["duration_sec"] for s in readable_shots if s["shot_state"] != "skip"), 1)
@@ -8270,7 +8271,7 @@ def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
     for bc in state.get("bound_characters") or []:
         lp = bc.get("selected_view_local")
         vurl = bc.get("selected_view_url")
-        has_lp = bool(lp and Path(str(lp)).exists())
+        has_lp = available(lp)
         if has_lp or vurl:
             short_c = _clean_short_title(bc.get("canonical_name") or bc.get("pack_id") or "角色")
             artifacts.append(
@@ -8293,7 +8294,7 @@ def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
     # 2. Style frames extracted from source/reference clips
     for sf in state.get("style_frames") or []:
         lp = sf.get("local_path")
-        if lp and Path(str(lp)).exists():
+        if available(lp):
             sf_id = sf.get("frame_id") or sf.get("research_image_id") or Path(str(lp)).stem
             is_rimg = sf.get("kind") == "research_image"
             artifacts.append(
@@ -8330,7 +8331,7 @@ def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
                     "kind": "image",
                     "label": d.get("title") or did,
                     "sub": d.get("role_tag") or "补充参考图",
-                    "local_path": lp if (lp and Path(str(lp)).exists()) else None,
+                    "local_path": lp if available(lp) else None,
                     "url": url,
                     "status": d.get("status", "pending"),
                     "prompt": d.get("prompt") or "",
@@ -8408,7 +8409,7 @@ def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
     # 5. QC sheets
     for qi, q in enumerate(state.get("qc_sheets") or [], start=1):
         sp = q.get("sheet_path")
-        if sp and Path(str(sp)).exists():
+        if available(sp):
             artifacts.append(
                 {
                     "id": f"qc:{qi}",
@@ -8426,7 +8427,7 @@ def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
     # 6. Post outputs
     for pi_idx, po in enumerate(state.get("post_outputs") or [], start=1):
         ov = po.get("output_video")
-        if ov and Path(str(ov)).exists():
+        if available(ov):
             artifacts.append(
                 {
                     "id": f"post:{pi_idx}",
@@ -8447,7 +8448,7 @@ def build_ui_view(state: dict[str, Any]) -> dict[str, Any]:
     # 7. Custom edit script artifacts (audio/image/intermediate video)
     for ai_idx, ca in enumerate(state.get("custom_edit_artifacts") or [], start=1):
         lp = ca.get("local_path")
-        if lp and Path(str(lp)).exists():
+        if available(lp):
             kind = ca.get("kind") or "video"
             sub_parts = []
             if ca.get("width") and ca.get("height"):

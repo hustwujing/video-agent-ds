@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 96,
-  "total_cases": 157,
+  "new_cases": 106,
+  "total_cases": 167,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -2811,6 +2811,235 @@
         "sandbox",
         "normal_flow",
         "retry_policy",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-CATALOG-001",
+      "title": "real Milvus recall and exact catalog detail",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_catalog_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "materials",
+        "milvus",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-PLAN-001",
+      "title": "real exact-view plan init and patch",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_plan_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "materials",
+        "storage",
+        "normal_flow"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-PREPROCESS-001",
+      "title": "real media preprocessing through core CLI",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_preprocess_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "materials",
+        "storage",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-STYLE-001",
+      "title": "real FFmpeg style-frame extraction",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_style_frame_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "materials",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-POST-001",
+      "title": "real FFmpeg fallback-source post assembly",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_post_assemble_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "storage",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-VIEW-001",
+      "title": "real API run-view through Landlock CLI",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_run_view_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "api",
+        "materials",
+        "storage",
+        "browser"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-VIDEO-READ-001",
+      "title": "real VLM video understanding job",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_video_read_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "provider",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-REFERENCE-DISCOVER-001",
+      "title": "real public reference discovery job",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_reference_discover_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "reference_research",
+        "provider",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-REFERENCE-ANALYZE-001",
+      "title": "real confirmed video reference analysis",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_reference_analyze_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "reference_research",
+        "provider",
+        "media_preview"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADAPTER-EDIT-SCRIPT-001",
+      "title": "real remote edit-script report delivery",
+      "origin": "new",
+      "source": "no-mock V3 adapter stage matrix",
+      "selector": "adapter_edit_script_report_real",
+      "suite_command": "tests/run_real_v3_stage_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "execution_class": "exclusive",
+      "impacts": [
+        "sandbox",
+        "storage",
         "user_visible"
       ],
       "asserts": [
