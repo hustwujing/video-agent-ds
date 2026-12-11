@@ -17,7 +17,7 @@ def upload_fixture_assets(case,items):
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
         root=Path(folder);view=root/'view';view.mkdir()
         for item in items:library_paths.attach_item(view,item['id'],item['current_version'])
-        video=library_paths.resolve_material_file('blueprints/huaqiang_maigua/clips/shot_03.mp4',view=view)
+        video=library_paths.resolve_material_file('blueprints/gesture_control_dance/clips/shot_01.mp4',view=view)
         image=library_paths.resolve_material_file('characters/char_doubao/views/three_view.png',view=view)
         video_ref=store.put(video);image_ref=store.put(image)
     video_id,image_id=db.ident(),db.ident()
@@ -53,7 +53,9 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-upload-reshoot.json');parser.add_argument('--timeout',type=int,default=1200);args=parser.parse_args()
     require_enabled();case=None;report={}
     try:
-        items=select_items();case=create_case(items);video_id,image_id=upload_fixture_assets(case,items)
+        items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),
+                           ('character','char_doubao')))
+        case=create_case(items);video_id,image_id=upload_fixture_assets(case,items)
         plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
         jid=submit(case,plan,manifest,shot_id);result=wait_job(jid,args.timeout);evidence=verify(case,jid,result)
         report={'status':'passed',**evidence,'uploaded_video_asset_id':video_id,'uploaded_character_asset_id':image_id,

@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """Unified JSON CLI for UpDream Video Creation Agent deterministic core.
 
-Shared by:
-  - pi 1.7.0 Extension (experiments/video-agent/pi-extension/index.ts)
-  - Regression & Acceptance Web GUI (experiments/video-agent/gui/server.mjs)
-  - Future DeepSeek Harness (dsh) plugin overlay
+Executed behind Xiaobai's authenticated DSH/media-worker control plane.
 """
 
 from __future__ import annotations
@@ -20,14 +17,31 @@ from typing import Any
 # Support direct execution (`python3 core/cli.py ...`) as well as `-m core.cli`
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from core.catalog import LocalCatalogProvider
 from core.edit_script import build_edit_context, run_edit_script
 from core.executor import check_updream_auth, create_updream_project, rename_updream_project, run_generation
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media
-from core.orchestrator import DEFAULT_VIDEO_RESOLUTION, _is_concrete_ref, build_ui_view, init_run_plan, list_runs, load_run_state, patch_run_stage
+from core.orchestrator import (
+    DEFAULT_VIDEO_RESOLUTION,
+    _is_concrete_ref,
+    authorize_run_generation,
+    build_ui_view,
+    build_working_memory,
+    collect_available_voices,
+    format_shot_ref_audios,
+    init_run_plan,
+    list_runs,
+    load_run_state,
+    patch_run_stage,
+)
 from core.post_assemble import post_assemble
+from core.template_importer import import_template_package
+from core.template_upgrader import upgrade_blueprint_to_v3
 from core.uploads import delete_upload, list_uploads, register_upload_file
 from core.video_read import read_video
+from core.web_research import analyze_confirmed_reference, discover_reference
 from shared.errors import OperationError
 
 
@@ -41,7 +55,16 @@ def _emit_plan(state: dict[str, Any]) -> None:
                         for r in sh.get("ref_images", []) if _is_concrete_ref(r)]
         for sh in state["video_shots"]
     }
-    _emit({**state, "shot_ref_images": bindings})
+    audio_bindings = {
+        sh["shot_id"]: format_shot_ref_audios(sh)
+        for sh in state["video_shots"]
+    }
+    _emit({
+        **state,
+        "available_voices": collect_available_voices(state),
+        "shot_ref_images": bindings,
+        "shot_ref_audios": audio_bindings,
+    })
 
 
 def _load_json_arg(raw: str | None) -> dict[str, Any]:
@@ -61,17 +84,43 @@ def main() -> None:
     p_search.add_argument("--types", default="blueprint,character")
     p_search.add_argument("--filters-json", default="{}")
     p_search.add_argument("--top-k", type=int, default=5)
-    p_search.add_argument("--offset",type=int,default=0)
     p_search.add_argument("--include-distractors", action="store_true")
 
     p_get = sub.add_parser("catalog-get")
-    p_get.add_argument("--type", required=True, choices=["blueprint", "character", "editing_preset"])
+    p_get.add_argument("--type", required=True, choices=["blueprint", "character", "editing_preset", "style"])
     p_get.add_argument("--id", required=True)
+
+    p_rdisc = sub.add_parser("reference-discover")
+    p_rdisc.add_argument("--query", default="")
+    p_rdisc.add_argument("--url", default="")
+    p_rdisc.add_argument("--scope", default="auto", choices=["auto", "bilibili", "moegirl", "character", "web"])
+    p_rdisc.add_argument("--context-hint", default="")
+    p_rdisc.add_argument("--max-candidates", type=int, default=3)
+
+    p_rana = sub.add_parser("reference-analyze")
+    p_rana.add_argument("--ref-id", default="")
+    p_rana.add_argument("--user-confirmed", action="store_true")
+    p_rana.add_argument("--creative-goal", default="")
+    p_rana.add_argument("--max-shots", type=int, default=4)
+    p_rana.add_argument("--start-sec", type=float, default=None)
+    p_rana.add_argument("--end-sec", type=float, default=None)
+    p_rana.add_argument("--asset-path", default="")
+    p_rana.add_argument("--conversation-id", default="")
 
     p_presets = sub.add_parser("editing-presets")
     p_presets.add_argument("--category", default="")
-    p_presets.add_argument("--offset",type=int,default=0)
-    p_presets.add_argument("--limit",type=int,default=0)
+
+    p_import = sub.add_parser("template-import")
+    p_import.add_argument("--source", required=True, help="Path to template .zip archive or directory")
+    p_import.add_argument("--no-overwrite", action="store_true")
+    p_import.add_argument("--include-raw-archives", action="store_true")
+    p_import.add_argument("--no-upgrade-v3", action="store_true")
+    p_import.add_argument("--no-llm", action="store_true")
+
+    p_upgrade = sub.add_parser("template-upgrade")
+    p_upgrade.add_argument("--source", required=True, help="Path to blueprint directory to upgrade to template.blueprint/v3")
+    p_upgrade.add_argument("--no-llm", action="store_true")
+    p_upgrade.add_argument("--force", action="store_true")
 
     p_auth = sub.add_parser("auth-status")
     _ = p_auth
@@ -92,6 +141,15 @@ def main() -> None:
     p_view_run = sub.add_parser("run-view")
     p_view_run.add_argument("--run-id", required=True)
     p_view_run.add_argument("--workspace-index", default="")
+
+    p_wm = sub.add_parser("working-memory")
+    p_wm.add_argument("--run-id", required=True)
+
+    p_auth_gen = sub.add_parser("plan-authorize")
+    p_auth_gen.add_argument("--run-id", required=True)
+    p_auth_gen.add_argument("--scope", default="smoke", choices=["smoke", "batch", "design", "repair"])
+    p_auth_gen.add_argument("--shots", default="")
+    p_auth_gen.add_argument("--plan-version", type=int, default=None)
 
     p_init = sub.add_parser("plan-init")
     p_init.add_argument("--blueprint", default="")
@@ -114,9 +172,12 @@ def main() -> None:
     p_init.add_argument("--project-url", default="")
     p_init.add_argument("--project-name", default="")
     p_init.add_argument("--conversation-id", default="")
+    p_init.add_argument("--research-ref-id", default="")
+    p_init.add_argument("--script-shots-json", default="")
+    p_init.add_argument("--hero-smoke-shot", default="")
 
     p_sf = sub.add_parser("extract-style-frame")
-    p_sf.add_argument("--run-id", required=True)
+    p_sf.add_argument("--run-id", default="")
     p_sf.add_argument("--source", required=True)
     p_sf.add_argument("--timestamp-sec", type=float, default=None)
     p_sf.add_argument("--ratio", type=float, default=0.5)
@@ -129,12 +190,14 @@ def main() -> None:
     p_up_add.add_argument("--role-tag", default="参考素材")
     p_up_add.add_argument("--note", default="")
     p_up_add.add_argument("--mime", default="")
+    p_up_add.add_argument("--conversation-id", default="")
 
     p_up_list = sub.add_parser("upload-list")
-    _ = p_up_list
+    p_up_list.add_argument("--conversation-id", default="")
 
     p_up_del = sub.add_parser("upload-delete")
     p_up_del.add_argument("--upload-id", required=True)
+    p_up_del.add_argument("--conversation-id", default="")
 
     p_patch = sub.add_parser("plan-patch")
     p_patch.add_argument("--run-id", required=True)
@@ -169,6 +232,7 @@ def main() -> None:
     p_vread.add_argument("--source-kind", default="auto", choices=["auto", "generated", "source"])
     p_vread.add_argument("--no-refs", action="store_true")
     p_vread.add_argument("--provider", default="")
+    p_vread.add_argument("--expected-character-count", type=int, default=None)
     p_vread.add_argument("--offline-only", action="store_true")
 
     p_post = sub.add_parser("post-assemble")
@@ -176,7 +240,7 @@ def main() -> None:
     p_post.add_argument("--editing-preset", default="")
     p_post.add_argument("--bgm", default="")
     p_post.add_argument("--hook-title", default="")
-    p_post.add_argument("--resolution", default="480p", choices=["480p", "720p"])
+    p_post.add_argument("--resolution", default="", choices=["", "480p", "720p", "1080p"])
     p_post.add_argument("--fallback-source", action="store_true")
 
     p_ectx = sub.add_parser("edit-context")
@@ -186,42 +250,86 @@ def main() -> None:
 
     p_escript = sub.add_parser("edit-script")
     p_escript.add_argument("--run-id", default="")
+    p_escript.add_argument("--conversation-id", default="")
     p_escript.add_argument("--language", default="python", choices=["python", "bash"])
     p_escript.add_argument("--code", default="")
     p_escript.add_argument("--code-file", default="")
     p_escript.add_argument("--code-b64", default="")
-    p_escript.add_argument("--title", default="脚本任务")
-    p_escript.add_argument("--output-target", choices=["post_output", "shot_take", "artifact", "report"])
+    p_escript.add_argument("--title", default="自定义脚本剪辑")
+    p_escript.add_argument("--output-target", default="post_output", choices=["post_output", "shot_take", "artifact"])
     p_escript.add_argument("--target-shot-id", default="")
-    p_escript.add_argument("--output-ext", default="")
+    p_escript.add_argument("--output-ext", default=".mp4")
     p_escript.add_argument("--timeout-sec", type=int, default=240)
     p_escript.add_argument("--upload-id", action="append", default=[])
     p_escript.add_argument("--workspace-inputs-file", default="")
     p_escript.add_argument("--attachments-file", default="")
-    p_escript.add_argument("--conversation-id", default="")
-    p_escript.add_argument("--submission-id", default="")
 
     args = parser.parse_args()
+
     try:
         if args.cmd == "catalog-search":
-            from shared.catalog_service import search as catalog_search
             types = [t.strip() for t in args.types.split(",") if t.strip()]
+            if os.getenv("XIAOBAI_SERVICE") == "edit-cli":
+                from shared.catalog_service import search
+                _emit(search(args.query,types,_load_json_arg(args.filters_json),args.top_k))
+            else:
+                _emit(LocalCatalogProvider().search(query=args.query,entity_types=types,
+                    filters=_load_json_arg(args.filters_json),top_k=args.top_k,
+                    include_distractors=args.include_distractors))
+        elif args.cmd == "catalog-get":
+            if os.getenv("XIAOBAI_SERVICE") == "edit-cli":
+                from shared.catalog_service import get
+                _emit(get(args.type,args.id))
+            else:_emit(LocalCatalogProvider().get(args.type,args.id))
+        elif args.cmd == "reference-discover":
             _emit(
-                catalog_search(
+                discover_reference(
                     query=args.query,
-                    entity_types=types,
-                    filters=_load_json_arg(args.filters_json),
-                    top_k=args.top_k,
-                    offset=args.offset,
+                    url=args.url,
+                    scope=args.scope,
+                    context_hint=args.context_hint,
+                    max_candidates=args.max_candidates,
                 )
             )
-        elif args.cmd == "catalog-get":
-            from shared.catalog_service import get as catalog_get
-            _emit(catalog_get(args.type,args.id))
+        elif args.cmd == "reference-analyze":
+            ref_id=args.ref_id
+            if args.asset_path:
+                uploaded=register_upload_file(args.asset_path,filename=Path(args.asset_path).name,role_tag='参考视频',
+                                              conversation_id=args.conversation_id)
+                ref_id='upload:'+uploaded['upload_id']
+            _emit(
+                analyze_confirmed_reference(
+                    ref_id=ref_id,
+                    user_confirmed=bool(args.user_confirmed),
+                    creative_goal=args.creative_goal,
+                    max_shots=args.max_shots,
+                    start_sec=args.start_sec,
+                    end_sec=args.end_sec,
+                )
+            )
         elif args.cmd == "editing-presets":
-            from shared.catalog_service import presets as catalog_presets
-            rows=catalog_presets(args.category or None)
-            _emit(rows[args.offset:args.offset+args.limit] if args.limit else rows[args.offset:])
+            if os.getenv("XIAOBAI_SERVICE") == "edit-cli":
+                from shared.catalog_service import presets
+                _emit(presets(args.category or None))
+            else:_emit(LocalCatalogProvider().list_editing_presets(args.category or None))
+        elif args.cmd == "template-import":
+            _emit(
+                import_template_package(
+                    args.source,
+                    overwrite=not args.no_overwrite,
+                    include_raw_archives=args.include_raw_archives,
+                    auto_upgrade_v3=not args.no_upgrade_v3,
+                    use_llm=not args.no_llm,
+                )
+            )
+        elif args.cmd == "template-upgrade":
+            _emit(
+                upgrade_blueprint_to_v3(
+                    args.source,
+                    use_llm=not args.no_llm,
+                    force=args.force,
+                )
+            )
         elif args.cmd == "auth-status":
             _emit(check_updream_auth())
         elif args.cmd == "project-init":
@@ -233,23 +341,25 @@ def main() -> None:
         elif args.cmd == "run-get":
             _emit(load_run_state(args.run_id))
         elif args.cmd == "run-view":
-            available = None
+            available=None
             if args.workspace_index:
                 from core.loader import WORKSPACE_ROOT
-                names = set(json.loads(Path(args.workspace_index).read_text()))
-
+                names=set(json.loads(Path(args.workspace_index).read_text()))
                 def available(value):
-                    if not value:
-                        return False
-                    path = Path(value)
-                    if path.is_relative_to(WORKSPACE_ROOT):
-                        return path.relative_to(WORKSPACE_ROOT).as_posix() in names
+                    if not value:return False
+                    path=Path(value)
+                    if path.is_relative_to(WORKSPACE_ROOT):return path.relative_to(WORKSPACE_ROOT).as_posix() in names
                     return path.is_file()
-
-            _emit(build_ui_view(load_run_state(args.run_id), available))
+            _emit(build_ui_view(load_run_state(args.run_id),available))
+        elif args.cmd == "working-memory":
+            _emit(build_working_memory(args.run_id))
+        elif args.cmd == "plan-authorize":
+            sids = [s.strip() for s in args.shots.split(",") if s.strip()] or None
+            _emit(authorize_run_generation(args.run_id, scope=args.scope, shot_ids=sids, plan_version=args.plan_version))
         elif args.cmd == "plan-init":
             en_aud = True if args.enable_audio == "true" else (False if args.enable_audio == "false" else None)
             segs = json.loads(args.segments_json) if args.segments_json else None
+            sc_shots = json.loads(args.script_shots_json) if args.script_shots_json else None
             _emit_plan(
                 init_run_plan(
                     blueprint_id=args.blueprint,
@@ -272,6 +382,9 @@ def main() -> None:
                     updream_project_url=args.project_url,
                     updream_project_name=args.project_name,
                     conversation_id=args.conversation_id,
+                    research_ref_id=args.research_ref_id,
+                    script_shots=sc_shots,
+                    hero_smoke_shot=args.hero_smoke_shot,
                 )
             )
         elif args.cmd == "extract-style-frame":
@@ -293,12 +406,18 @@ def main() -> None:
                     role_tag=args.role_tag,
                     note=args.note,
                     mime_hint=args.mime,
+                    conversation_id=args.conversation_id,
                 )
             )
         elif args.cmd == "upload-list":
-            _emit(list_uploads())
+            _emit(list_uploads(conversation_id=args.conversation_id or None))
         elif args.cmd == "upload-delete":
-            _emit({"deleted": delete_upload(args.upload_id), "upload_id": args.upload_id})
+            _emit(
+                {
+                    "deleted": delete_upload(args.upload_id, conversation_id=args.conversation_id or None),
+                    "upload_id": args.upload_id,
+                }
+            )
         elif args.cmd == "plan-patch":
             _emit_plan(patch_run_stage(args.run_id, args.stage, _load_json_arg(args.payload_json)))
         elif args.cmd == "media-preprocess":
@@ -338,6 +457,7 @@ def main() -> None:
                     source_kind=args.source_kind,
                     include_refs=not args.no_refs,
                     provider=args.provider or "auto",
+                    expected_character_count=args.expected_character_count,
                     offline_fallback=args.offline_only,
                 )
             )
@@ -348,42 +468,31 @@ def main() -> None:
                     editing_preset_id=args.editing_preset or None,
                     bgm_override=args.bgm or None,
                     hook_title=args.hook_title or None,
-                    profile_resolution=args.resolution,
+                    profile_resolution=args.resolution or None,
                     fallback_to_source_clips=args.fallback_source,
                 )
             )
         elif args.cmd == "edit-context":
-            index = json.loads(Path(args.workspace_index).read_text()) if args.workspace_index else None
-            _emit(build_edit_context(run_id=args.run_id or None, upload_ids=args.upload_id, workspace_index=index))
+            index=json.loads(Path(args.workspace_index).read_text()) if args.workspace_index else None
+            _emit(build_edit_context(run_id=args.run_id or None,upload_ids=args.upload_id,workspace_index=index))
         elif args.cmd == "edit-script":
             code_str = args.code
             if args.code_b64:
                 code_str = base64.b64decode(args.code_b64.encode("ascii")).decode("utf-8")
             elif args.code_file:
                 code_str = Path(args.code_file).read_text(encoding="utf-8")
-            kwargs = dict(
-                    code=code_str,
-                    language=args.language,
-                    run_id=args.run_id or None,
-                    title=args.title,
-                    output_target=args.output_target,
-                    target_shot_id=args.target_shot_id or None,
-                    output_ext=args.output_ext,
-                    timeout_sec=args.timeout_sec,
-                    upload_ids=args.upload_id,
-            )
-            if job_id := os.environ.get("XIAOBAI_MEDIA_JOB_ID"):
+            kwargs=dict(code=code_str,language=args.language,run_id=args.run_id or None,title=args.title,
+                output_target=args.output_target,target_shot_id=args.target_shot_id or None,
+                output_ext=args.output_ext,timeout_sec=args.timeout_sec,upload_ids=args.upload_id)
+            if job_id:=os.environ.get("XIAOBAI_MEDIA_JOB_ID"):
                 from aliyun import run
-                selected_inputs = json.loads(Path(args.workspace_inputs_file).read_text()) if args.workspace_inputs_file else None
-                attachments = json.loads(Path(args.attachments_file).read_text()) if args.attachments_file else None
-                _emit(run_edit_script(**kwargs, job_id=job_id, execute_remote=run,
-                                      workspace_inputs=selected_inputs, attachment_inputs=attachments))
-            else:
-                if args.output_target is None:
-                    kwargs.update(output_target="post_output", output_ext=args.output_ext or ".mp4")
-                _emit(run_edit_script(**kwargs))
+                selected=json.loads(Path(args.workspace_inputs_file).read_text()) if args.workspace_inputs_file else None
+                attachments=json.loads(Path(args.attachments_file).read_text()) if args.attachments_file else None
+                _emit(run_edit_script(**kwargs,job_id=job_id,execute_remote=run,
+                                      workspace_inputs=selected,attachment_inputs=attachments))
+            else:_emit(run_edit_script(**kwargs))
     except OperationError as exc:
-        _emit({**exc.failure.public(), "type": "OperationError"}, ok=False)
+        _emit({**exc.failure.public(),"type":"OperationError"},ok=False)
         sys.exit(1)
     except Exception as exc:
         _emit({"message": str(exc), "type": type(exc).__name__}, ok=False)

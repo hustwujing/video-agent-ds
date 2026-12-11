@@ -18,10 +18,11 @@ from shared.workspace import asset_filename, file_info, hydrate_named, metadata,
 
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
+NUMBER = {"type":"number"}
 BOOLEAN = {"type": "boolean"}
 OBJECT = {"type": "object"}
 IDS = {"type": "array", "items": STRING}
-PHASE = {"enum": ["design", "smoke", "batch", "repair"]}
+PHASE = {"enum": ["design", "smoke", "batch", "repair", "post"]}
 REPORT_STAGES = {
     "understanding": "正在梳理你的需求",
     "finding_references": "正在查找创作参考",
@@ -49,7 +50,8 @@ CORRECTABLE_TOOL_ERRORS={"invalid_input"}
 TRANSIENT_TOOL_ERRORS={"catalog_busy","database_unavailable","state_service_unavailable","vision_busy","vision_failed","vision_timeout"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
-        "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
+        "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
+        "script_shots": {"type":"array"}, "hero_smoke_shot": STRING, "research_ref_id": STRING}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}
@@ -72,6 +74,11 @@ SCHEMAS = [
     schema("catalog_get", "读取模板、角色或剪辑预设详情，各版本、slot 和素材以返回为准。",
            {"type": {"enum": ["blueprint", "character", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
+    schema("reference_discover", "联网查找热梗、角色设定或解析用户给出的公开链接元信息。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
+           {"query":STRING,"url":STRING,"scope":{"enum":["auto","bilibili","moegirl","character","web"]},"context_hint":STRING,"max_candidates":INTEGER,
+            "direct_analyze":BOOLEAN}),
+    schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息。",
+           {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
     schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的图片、视频或音频附件。",
            PLAN),
     schema("plan_patch", "给当前计划添加创作内容。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。",
@@ -91,16 +98,20 @@ SCHEMAS = [
            {**GEN, "approval_id": STRING, "dry_run": BOOLEAN}, ["run_id", "phase"]),
     schema("post_assemble", "异步按计划合片及混音，返回任务号。",
            {**RUN, "editing_preset": STRING, "resolution": STRING, "hook_title": STRING,
-            "fallback_source": BOOLEAN}, ["run_id"]),
+            "fallback_source": BOOLEAN,"approval_id":STRING}, ["run_id"]),
     schema("extract_qc", "异步抽取质检图，检查计划镜头。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("extract_style_frame", "异步从原片或镜头提取可复用的画风参考帧。", {**RUN,"source":STRING,"timestamp_sec":NUMBER,"ratio":NUMBER,"frame_id":STRING,"label":STRING},["run_id","source"]),
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
-            "mode": {"enum": ["qc_audit", "understand", "compare"]}}),
+            "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
     schema("run_sandbox_task", "遇到任何需要写代码做的事情，就把任务交给沙箱。填写目标、素材和验收条件，沙箱负责写代码、运行、修复和交付。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
+    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。复杂通用文件任务仍用 run_sandbox_task。",
+           {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS},["language","code","title","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，取消该任务。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
+    schema("cancel_job", "取消当前对话中的任意后台生成、分析、合片或剪辑任务。", {"job_id":STRING},["job_id"]),
 ]
 BY_NAME = {tool["name"]: tool["inputSchema"] for tool in SCHEMAS}
 
@@ -109,13 +120,13 @@ def validate(name, args):
     schema = BY_NAME[name]
     if not set(schema["required"]) <= set(args) <= set(schema["properties"]):
         raise ValueError("工具参数不符合约定")
-    types = {"array": list, "object": dict, "string": str, "integer": int, "boolean": bool}
+    types = {"array": list, "object": dict, "string": str, "integer": int, "boolean": bool,"number":(int,float)}
     if len(json.dumps(args, ensure_ascii=False)) > 160000:
         raise ValueError("工具参数过大")
     for key, value in args.items():
         definition = schema["properties"][key]
         expected = definition.get("type")
-        if expected and type(value) is not types[expected]:
+        if expected and (type(value) not in types[expected] if isinstance(types[expected],tuple) else type(value) is not types[expected]):
             raise ValueError(f"{key} 类型无效")
         if "enum" in definition and value not in definition["enum"]:
             raise ValueError(f"{key} 选项无效")
@@ -230,9 +241,12 @@ class Tools:
                              {"status": "working", "message": REPORT_STAGES[stage]}, self.turn)
                     self.progress_stage = stage
                 return {"reported": True}
-            if name in {"update_sandbox_task", "cancel_sandbox_task"}:
+            if name in {"update_sandbox_task", "cancel_sandbox_task", "cancel_job"}:
                 from shared import media
                 job_id = checked_id(args["job_id"])
+                if name=='cancel_job':
+                    cur.execute('SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0',(job_id,self.cid))
+                    return {'status':media.cancel(cur,self.cid,job_id) if cur.fetchone() else 'closed'}
                 if name == "cancel_sandbox_task":
                     cur.execute("SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit' AND is_deleted=0",
                                 (job_id, self.cid))
@@ -572,6 +586,7 @@ class Tools:
                 return db.decode(receipt["result"])
         self.restore_metadata(current["workspace"])
         validate_plan_data(args)
+        self.hydrate_research_assets(args)
         if name == "plan_init":
             for field in ("blueprint", "variant", "style_id", "editing_preset"):
                 if args.get(field):
@@ -584,14 +599,14 @@ class Tools:
             command = ["plan-init", "--conversation-id", self.cid] + options(
                 plan_args,
                 {key: "--" + key.replace("_", "-") for key in PLAN} |
-                {"slots": "--slots-json", "segments": "--segments-json"})
+                {"slots": "--slots-json", "segments": "--segments-json", "script_shots":"--script-shots-json"})
             if imported:
                 command += ["--custom-refs-json", db.encode(list(imported.values()))]
         else:
             stages = {"script", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
                                      "remove_ref_image", "add_shots", "remove_shots", "reorder_shots",
                                      "editing_preset", "subtitles", "qc_repair", "character_view", "select_take",
-                                     "bind_uploads"}
+                                     "bind_uploads", "world_adapt", "style_transfer", "replace_slot", "batch"}
             if studio:
                 stages.add("studio_config")
             if args["stage"] not in stages:
@@ -644,6 +659,28 @@ class Tools:
         self.manifest = manifest
         return result
 
+    def hydrate_research_assets(self,args):
+        tokens=[]
+        def walk(value):
+            if isinstance(value,dict):
+                for child in value.values():walk(child)
+            elif isinstance(value,list):
+                for child in value:walk(child)
+            elif isinstance(value,str) and value.startswith('research_img:'):tokens.append(value.removeprefix('research_img:'))
+        walk(args)
+        documents=[]
+        ref_id=args.get('research_ref_id') if isinstance(args,dict) else None
+        if ref_id:
+            safe=checked_id(ref_id);path=self.root/'runs/_research'/(safe+'.analysis.json')
+            if not path.is_file():raise ValueError('当前对话没有已确认的参考分析结果')
+            documents.append(json.loads(path.read_text()))
+        index=self.root/'runs/_research/cache/images_index.json'
+        if tokens and index.is_file():
+            values=json.loads(index.read_text())
+            documents.extend(values[token] for token in tokens if token in values)
+        names=set(references(documents,self.root,self.manifest or {}))
+        if names:hydrate_named(self.store,self.manifest,self.root,names)
+
     def studio_action(self, request):
         action, args = request["action"], request["args"]
         selected = run_id(args.get("run_id"))
@@ -687,6 +724,8 @@ class Tools:
                                                "payload": state_config}, studio=True)
             return self.approval(selected, {"phase": approval["phase"], "summary": approval["summary"],
                                            "shot_ids": db.decode(approval["scope"])["shot_ids"]})
+        if action=='post_assemble' and not args.get('approval_id'):
+            return self.approval(selected,{'phase':'post','summary':'确认进入后期合片并生成最终成片','shot_ids':[]})
         if action not in {"plan_patch", "video_read", "post_assemble"}:
             raise ValueError("无效的 Studio 操作")
         return self.call(action, args)
@@ -716,7 +755,10 @@ class Tools:
 
     def approval(self, selected, args):
         selected = run_id(selected)
-        quote = self.quote(selected, args)
+        state=self.cli(["run-get","--run-id",selected],self.root)
+        self.require_filled_script(state,args)
+        quote=({'estimated_credits':0,'items':[{'id':'post','name':'后期合片','credits':0}],
+                'phase':'post','resolution':state.get('resolution')} if args['phase']=='post' else self.quote(selected,args))
         if not quote["items"]:
             raise ValueError("当前范围没有待生成任务")
         summary = args["summary"][:500].strip()
@@ -746,6 +788,29 @@ class Tools:
             payload = {"id": approval_id, "phase": args["phase"], "run_id": selected, "summary": summary, "quote": quote}
             db.event(cur, self.cid, "approval.required", payload, self.turn)
         return {"approval_id": approval_id, "status": "pending", "quote": quote}
+
+    @staticmethod
+    def require_filled_script(state,args):
+        if args.get('phase') not in {'smoke','batch'}:return
+        summary=state.get('summary') or {}
+        needs=bool(summary.get('has_script_stage') or state.get('script_stage')) and not bool(summary.get('script_filled') or state.get('script_output'))
+        if not needs or str((state.get('script_stage') or {}).get('status') or '')=='completed':return
+        generated=[shot for shot in state.get('video_shots',[]) if shot.get('shot_state')=='generate']
+        requested=set(args.get('shot_ids') or [])
+        if requested:targets=[shot for shot in generated if shot.get('shot_id') in requested]
+        elif args['phase']=='smoke':
+            hero=summary.get('hero_smoke_shot_id');targets=[shot for shot in generated if shot.get('shot_id')==hero][:1]
+        else:targets=[shot for shot in generated if shot.get('status')!='completed']
+        targets=targets or generated[:1]
+        missing=[]
+        for shot in targets:
+            silent=isinstance(shot.get('shot_spec'),dict) and shot['shot_spec'].get('audio_enabled') is False
+            filled=(bool(str(shot.get('dialogue_text') or '').strip()) or bool(shot.get('custom_prompt_override'))
+                    or shot.get('prompt_needs_script_fill') is False or silent)
+            if not filled:missing.append(str(shot.get('shot_id') or ''))
+        if missing:
+            raise ValueError('以下待拍镜头还没有写清具体台词、说话人与动作：'+', '.join(missing)+
+                             '。请先用 plan_patch(stage="script") 补全，避免角色念占位文字或朗读分镜说明')
 
     def submit(self, name, selected, args):
         from shared.media import submit

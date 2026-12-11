@@ -19,9 +19,9 @@ def require_enabled():
         raise RuntimeError('Set XIAOBAI_RUN_PAID_MATERIAL_SHOOT=1 only for an explicitly authorized paid generation run')
 
 
-def select_items():
-    wanted=(('shared','platform'),('shared','shared_assets'),('blueprint','bp_huaqiang_maigua'),
-            ('character','char_doubao'),('character','char_dafeiyu'))
+def select_items(wanted=None):
+    wanted=wanted or (('shared','platform'),('shared','shared_assets'),('blueprint','bp_huaqiang_maigua'),
+                      ('character','char_doubao'),('character','char_dafeiyu'))
     with db.tx() as cur:
         rows=[]
         for kind,identity in wanted:
@@ -93,7 +93,7 @@ def wait_job(jid,timeout):
     raise TimeoutError('Real material shoot did not reach a terminal state')
 
 
-def verify(case,jid,result):
+def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=None):
     if result['status']!='completed':raise RuntimeError('Real material shoot failed: '+json.dumps(result['result'],ensure_ascii=False)[:2000])
     with db.tx() as cur:
         cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND name LIKE %s "
@@ -104,8 +104,9 @@ def verify(case,jid,result):
     if expected:
         assets=[asset for asset in assets if any(asset['name'].endswith('-'+name) for name in expected)]
     if not assets:raise RuntimeError('Completed material shoot has no final video asset')
-    kinds={row['kind'] for row in packages}
-    if 'blueprint' not in kinds or 'character' not in kinds or len(packages)<5:raise RuntimeError('Media task did not inherit the required exact package set')
+    kinds={row['kind'] for row in packages};entities={row['entity_id'] for row in packages if row.get('entity_id')}
+    if 'blueprint' not in kinds or 'character' not in kinds or len(packages)<minimum_packages:raise RuntimeError('Media task did not inherit the required exact package set')
+    if not set(expected_entities)<=entities:raise RuntimeError('Media task exact package set is missing: '+repr(sorted(set(expected_entities)-entities)))
     ffprobe=shutil.which('ffprobe')
     if not ffprobe:raise RuntimeError('ffprobe is required for the paid real-machine case')
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
@@ -115,6 +116,8 @@ def verify(case,jid,result):
         info=json.loads(probe.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
         if duration<=0 or int(stream.get('width') or 0)<=0 or int(stream.get('height') or 0)<=0 or int(stream.get('nb_read_packets') or 0)<=0:
             raise RuntimeError('Generated video is not decodable or has no frames')
+        if portrait is True and int(stream['width'])>=int(stream['height']):raise RuntimeError('Expected a portrait V3 result')
+        if portrait is False and int(stream['width'])<=int(stream['height']):raise RuntimeError('Expected a landscape V3 result')
     attempts=(result['result'] or {}).get('provider_attempts') or []
     return {'conversation_id':case['cid'],'job_id':jid,'asset_id':assets[0]['id'],'asset_name':assets[0]['name'],
             'duration_sec':duration,'width':int(stream['width']),'height':int(stream['height']),'video_packets':int(stream['nb_read_packets']),

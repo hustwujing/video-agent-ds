@@ -28,20 +28,29 @@ def search_documents(descriptor):
     metadata=descriptor.get('metadata') or {};kind=descriptor['kind'];documents=[]
     if kind=='blueprint':
         retrieval=metadata.get('retrieval') or {}
+        slots=metadata.get('slots') or [];world=metadata.get('world_spec') or {};cast=metadata.get('cast_policy') or {}
         documents.append({'entity_type':'blueprint','id':descriptor['entity_id'],'title':descriptor['title'],'aliases':metadata.get('aliases',[]),
           'template_category':metadata.get('template_category',''),'source_video_mode':metadata.get('source_video_mode',''),'sound_mode':metadata.get('sound_mode',''),
           'default_aspect_ratio':metadata.get('default_aspect_ratio'),'safety_risk_tier':metadata.get('safety_risk_tier','standard'),
           'trigger_scenarios':retrieval.get('trigger_scenarios',[]),'summary':(retrieval.get('trigger_scenarios') or [metadata.get('base_visual_style','')])[0],
           'negative_boundaries':retrieval.get('negative_boundaries',[]),'required_slots':retrieval.get('required_slots',[]),'tags':retrieval.get('tags',[]),
+          'schema_version':metadata.get('schema_version'),'layer_kinds':list(dict.fromkeys(slot.get('layer_kind') for slot in slots if slot.get('layer_kind'))),
+          'supported_layer_modes':list(dict.fromkeys(mode for slot in slots for mode in (slot.get('supported_modes') or []))),
+          'supports_world_adapt':bool(world.get('supports_world_adapt')),'supported_cast_modes':cast.get('supported_cast_modes',[]),
+          'supports_dynamic_npc_slots':bool(cast.get('supports_dynamic_npc_slots')),'dialogue_timing_ready':bool(metadata.get('dialogue_timing_policy')),
           'popularity_prior':float(retrieval.get('popularity_prior',.5)),'variants':metadata.get('variants',{}),'asset_readiness':metadata.get('asset_readiness','placeholder'),
           'has_local_media':bool(descriptor.get('file_count')),'is_index_only':False,'full_metadata':metadata})
     elif kind in {'character','squad'}:
         retrieval=metadata.get('retrieval') or {};name=metadata.get('canonical_name') or descriptor['title']
+        audio=metadata.get('preloaded_audio') or []
         documents.append({'entity_type':'character','id':descriptor['entity_id'],'title':name,'entry_type':metadata.get('entry_type'),
           'aliases':metadata.get('aliases',[]),'visual_domain':metadata.get('visual_domain',''),'summary':metadata.get('persona_summary') or metadata.get('squad_dynamics') or metadata.get('appearance_features',''),
           'trigger_scenarios':retrieval.get('trigger_scenarios',[]),'negative_boundaries':retrieval.get('negative_boundaries',[]),'tags':retrieval.get('tags',[]),
           'popularity_prior':float(retrieval.get('popularity_prior',.7)),'asset_readiness':metadata.get('asset_readiness','placeholder'),
           'audio_readiness':metadata.get('audio_readiness','missing'),'supports_dub_reshoot':metadata.get('supports_dub_reshoot',False),
+          'has_audio':bool(audio),'voice_mode':'preloaded_dry_audio' if audio else 'model_native_voice',
+          'voice_asset_ids':[entry.get('audio_id') for entry in audio if entry.get('audio_id')],
+          'supports_native_dialogue':True,'shooting_ruleset':'ai-tool/2026-12-11-v3',
           'member_pack_ids':metadata.get('member_pack_ids',[]),'member_names':[],'is_index_only':False,'full_metadata':metadata})
     elif kind=='shared':
         presets=(metadata.get('editing_presets.json') or {}).get('presets',[])
@@ -170,11 +179,11 @@ def describe(folder, *, kind=None,slug=None):
         metadata=parsed[path]
         if not isinstance(metadata,dict):raise MaterialError('manifest.json 必须是 JSON 对象，不能是数组或字符串。请参考同类素材下载包的元信息格式')
         schema=metadata.get('schema_version')
-        if schema=='template.blueprint/v2':kind='blueprint';entity_id=metadata.get('blueprint_id');title=metadata.get('title')
+        if schema=='template.blueprint/v3':kind='blueprint';entity_id=metadata.get('blueprint_id');title=metadata.get('title')
         elif schema=='template.character/v2':
             kind='squad' if metadata.get('entry_type')=='多人小队' else 'character'
             entity_id=metadata.get('pack_id');title=metadata.get('canonical_name')
-        else:raise MaterialError('manifest.json 的 schema_version 无效：'+str(schema)+'。支持 template.blueprint/v2 或 template.character/v2；请参考素材馆下载包中的 manifest.json 补全字段')
+        else:raise MaterialError('manifest.json 的 schema_version 无效：'+str(schema)+'。蓝图只接受 template.blueprint/v3，角色接受 template.character/v2；请下载同类 V3 示例包后修改')
         identifier(entity_id)
         required=('template_category','source_video_mode','sound_mode','base_visual_style','default_aspect_ratio','slots','variants') if kind=='blueprint' else ('entry_type','visual_domain')
         missing=[key for key in required if key not in metadata]
@@ -184,6 +193,11 @@ def describe(folder, *, kind=None,slug=None):
                 if any(k not in slot for k in ('slot_id','slot_type','role_name','default_action')):raise MaterialError('模板角色槽位字段不完整')
             for variant in metadata.get('variants',{}).values():
                 if any(k not in variant for k in ('title','hero_smoke_shot_id')):raise MaterialError('模板变体字段不完整')
+            from .material_v3 import validate_blueprint
+            errors=validate_blueprint(folder)
+            if errors:
+                shown='；'.join(errors[:8]);remaining=len(errors)-8
+                raise MaterialError('V3 模板校验未通过：'+shown+(f'；另有 {remaining} 项，请按 V3 示例包逐项修正' if remaining>0 else ''))
         for name in (metadata.get('files') or {}).values():
             if isinstance(name,str):
                 safe_name(name)

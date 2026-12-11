@@ -1,0 +1,3653 @@
+"""Two-stage context-isolated external reference discovery & on-demand target video analysis.
+
+Design principles:
+1. Context-rot isolation for lightweight director models (e.g. hy4-flash):
+   - All Bilibili Gateway ``/v1/responses`` (``deepseek-v4.1-flash`` + ``deepseek_web_search``)
+     calls run in stateless isolated sub-calls inside this module.
+   - Raw web pages, SEO farm text, and foreign AI terminology ("AI换脸/绿幕模板/GIF生成器")
+     are scrubbed before returning a compact (<=400 token) structured brief to the main director.
+2. Strict two-stage on-demand workflow:
+   - Stage 1 (``discover_reference``): lightweight discovery & URL metadata lookup ONLY
+     (scoped ``site:bilibili.com`` / ``site:zh.moegirl.org.cn`` search, fast Bilibili
+     ``view/detail`` metadata fetch, automatic re-query against ``LocalCatalogProvider``).
+     NEVER downloads/parses target videos before explicit user confirmation.
+   - Stage 2 (``analyze_confirmed_reference``): hard-gated by ``user_confirmed=True``.
+     Only runs deep multimodal analysis (Bilibili ``videoshot`` sprite + low-res preview stream
+     or user-uploaded video -> Whisper ASR + VLM shooting decomposition -> validated
+     ``draft_shot_specs`` + representative ``scratch_frame``) on the ONE confirmed target.
+3. Safety & compliance boundaries:
+   - Strict SSRF validation on all user-supplied URLs and redirects.
+   - External Bilibili preview streams are cached strictly under ``runs/_research/`` for
+     read-only comprehension and NEVER silently bound as generation source clips.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+from contextlib import contextmanager
+import fcntl
+import gzip
+import hashlib
+import ipaddress
+import json
+import mimetypes
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+from .catalog import LocalCatalogProvider, _tokenize
+from .loader import RUNS_ROOT, load_all_characters, load_shared_assets
+from .media_crawler import (
+    build_image_gallery_grid,
+    crawl_bilibili_opus,
+    crawl_douyin_url,
+    crawl_xiaohongshu_url,
+    detect_image_ext as _crawler_detect_image_ext,
+    download_external_video_stream,
+    extract_bilibili_opus_or_cv_id,
+    extract_webpage_media,
+    fetch_bilibili_dash_stream,
+    is_trusted_media_cdn,
+    normalize_http_url,
+    parse_image_dimensions,
+    search_360_images,
+    search_bilibili_articles,
+    search_bilibili_videos,
+    search_bing_images,
+)
+from .media_ops import extract_run_style_frame, probe_media
+from .shot_compiler import estimate_dialogue_timing
+from .uploads import AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, get_upload, register_upload_file
+from .video_read import (
+    VIDEO_MODEL,
+    _build_hd_keyframe_grid,
+    _call_doubao_video_understand,
+    _call_keyframe_grid_vlm,
+    _inline_video_url,
+    _parse_json_lenient,
+    run_tech_audit,
+    transcribe_audio_local,
+)
+
+RESPONSES_ENDPOINT = "https://llmapi.bilibili.co/v1/responses"
+SEARCH_MODEL = "deepseek-v4.1-flash"
+FALLBACK_GRID_VLM = "hy4-flash"
+
+RESEARCH_DIR = RUNS_ROOT / "_research"
+RESEARCH_CACHE_DIR = RESEARCH_DIR / "cache"
+RESEARCH_IMAGES_INDEX = RESEARCH_CACHE_DIR / "images_index.json"
+
+MAX_DIRECT_MEDIA_BYTES = 60 * 1024 * 1024
+MAX_PREVIEW_VIDEO_BYTES = 24 * 1024 * 1024
+MAX_PREVIEW_DURATION_SEC = 210
+MAX_CLIP_CAPTURE_SEC = 90.0
+
+DEFAULT_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+_BV_RE = re.compile(r"\b(BV[0-9A-Za-z]{10})\b")
+_AV_RE = re.compile(r"(?:^|[/\s?&=])av(\d{3,12})(?:[/\s?&#]|$)", re.IGNORECASE)
+# Support balanced parentheses in Wikipedia/Moegirl URLs like https://zh.moegirl.org.cn/胡桃(原神)
+_URL_RE = re.compile(
+    r"https?://(?:[^\s<>'\"（）()】，。]+|\([^\s<>'\"()]*\))+",
+    re.IGNORECASE,
+)
+
+# Domains known from empirical benchmarks to pollute Chinese meme retrieval with low-quality SEO / face-swap ads
+_LOW_QUALITY_DOMAINS = (
+    "vswp.app",
+    "genderswapai.com",
+    "kavel.ai",
+    "page.sm.cn",
+    "meme.app",
+    "creatorset.com",
+    "7xz.com",
+    "geng8.com",
+    "ssmys.com",
+    "gengtu.net",
+    "oraclip.com",
+    "oshev.com",
+)
+
+# Terms from external SEO articles that poison lightweight director models into hallucinating unsupported tools
+_POISON_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"AI\s*换脸(?:技术|二创|视频)?", re.IGNORECASE), "角色替换二创"),
+    (re.compile(r"绿幕(?:抠像)?模板", re.IGNORECASE), "原片参考素材"),
+    (re.compile(r"AI\s*渲染大赛", re.IGNORECASE), "热门二创玩法"),
+    (re.compile(r"GIF\s*(?:Meme\s*)?(?:Maker|Generator|生成器)", re.IGNORECASE), "动图参考"),
+    (re.compile(r"对口型换脸", re.IGNORECASE), "角色演绎"),
+]
+
+def _is_character_reference_query(query: str, eff_scope: str) -> bool:
+    """Driven solely by the caller's explicit search scope (zero Python keyword guessing)."""
+    _ = query
+    return str(eff_scope or "").strip().lower() in ("moegirl", "character")
+
+ResponsesInvoker = Callable[[dict[str, Any]], dict[str, Any]]
+HttpFetcher = Callable[[str, dict[str, str], int, int], tuple[int, dict[str, str], bytes, str]]
+VlmAnalyzer = Callable[[Path | None, Path | None, str, dict[str, Any]], tuple[dict[str, Any], str]]
+AsrRunner = Callable[[Path], dict[str, Any]]
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def _emit_progress(stage: str, message: str, **extra: Any) -> None:
+    payload = {"stage": stage, "message": message, "ts": int(time.time()), **extra}
+    try:
+        sys.stderr.write("[PROGRESS] " + json.dumps(payload, ensure_ascii=False) + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def _sanitize_text(text: str, max_len: int = 260) -> str:
+    """Clean markdown clutter, emojis, and external AI face-swap jargon that corrupt weak models."""
+    s = str(text or "")
+    s = re.sub(r"```[\s\S]*?```", " ", s)
+    s = re.sub(r"#+ *", "", s)
+    s = re.sub(r"\*{1,2}([^*]+)\*{1,2}", r"\1", s)
+    # Remove common decorative emojis that inflate tokens and encourage essay style
+    s = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", "", s)
+    for pat, repl in _POISON_REPLACEMENTS:
+        s = pat.sub(repl, s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if max_len > 0 and len(s) > max_len:
+        s = s[: max_len - 1].rstrip("，,；;、 ") + "…"
+    return s
+
+
+def extract_bvid(text: str) -> str | None:
+    m = _BV_RE.search(str(text or ""))
+    return m.group(1) if m else None
+
+
+def normalize_bilibili_url(url_or_bvid: str) -> str | None:
+    bv = extract_bvid(url_or_bvid)
+    if not bv:
+        return None
+    return f"https://www.bilibili.com/video/{bv}/"
+
+
+def _hostname_of(url: str) -> str:
+    try:
+        return (urllib.parse.urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _is_low_quality_domain(url: str) -> bool:
+    host = _hostname_of(url)
+    return any(host == d or host.endswith("." + d) for d in _LOW_QUALITY_DOMAINS)
+
+
+_OCTAL_OR_INT_IP_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
+_DOTTED_NUM_HOST_RE = re.compile(r"^[0-9a-fx]+(?:\.[0-9a-fx]+){1,3}$", re.IGNORECASE)
+
+
+class _BilibiliNotFoundError(RuntimeError):
+    """Raised when Bilibili view/detail returns an invalid/deleted/private video code."""
+
+
+def extract_aid(text: str) -> str | None:
+    m = _AV_RE.search(str(text or ""))
+    return m.group(1) if m else None
+
+
+def _strip_url_query_for_note(url: str) -> str:
+    """Return scheme://host/path without sensitive query tokens or fragments."""
+    try:
+        p = urllib.parse.urlparse(str(url or "").strip())
+        return f"{p.scheme}://{p.netloc}{p.path}"[:90]
+    except Exception:
+        return ""
+
+
+def _is_private_or_unsafe_ip(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None and _is_private_or_unsafe_ip(str(mapped)):
+        return True
+    return bool(
+        (not ip.is_global)
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def validate_public_http_url(url: str) -> str:
+    """Strict SSRF guard: allow only public http(s) URLs resolving to non-private IPs."""
+    raw = str(url or "").strip()
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"仅支持 http/https 链接，收到协议: {parsed.scheme or '空'}")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("链接缺少有效域名")
+    if host in ("localhost", "ip6-localhost") or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError(f"禁止访问本机或内网域名: {host}")
+    # Reject integer/hex IP literals and octal/leading-zero dotted IPv4 forms (e.g. 0177.0.0.1, 0x7f.0.0.1)
+    if _OCTAL_OR_INT_IP_RE.fullmatch(host):
+        raise ValueError(f"禁止使用非标准数字 IP 地址: {host}")
+    if _DOTTED_NUM_HOST_RE.fullmatch(host):
+        parts = host.split(".")
+        if len(parts) != 4 or any(
+            p.startswith("0x") or (len(p) > 1 and p.startswith("0")) or not p.isdigit() for p in parts
+        ):
+            raise ValueError(f"禁止使用八进制或非标准 IP 地址: {host}")
+    # Direct IP literal check
+    try:
+        ipaddress.ip_address(host)
+        if _is_private_or_unsafe_ip(host):
+            raise ValueError(f"禁止访问私网或环回 IP: {host}")
+        return raw
+    except ValueError as exc:
+        if "禁止访问" in str(exc):
+            raise
+    # DNS resolution check
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"域名解析失败 ({host}): {exc}") from exc
+    if not infos:
+        raise ValueError(f"域名未解析到有效地址: {host}")
+    for info in infos:
+        sockaddr = info[4]
+        ip_str = sockaddr[0] if sockaddr else ""
+        if _is_private_or_unsafe_ip(ip_str):
+            raise ValueError(f"目标域名 {host} 解析到受限内网地址，已拦截")
+    return raw
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        abs_url = urllib.parse.urljoin(req.full_url, newurl)
+        validate_public_http_url(abs_url)
+        return super().redirect_request(req, fp, code, msg, headers, abs_url)
+
+
+def _resolve_short_redirect_url(url: str, http_fetcher: HttpFetcher | None = None) -> str:
+    """Resolve short links like b23.tv safely with SSRF checks without downloading huge HTML bodies."""
+    safe_url = validate_public_http_url(url)
+    if http_fetcher is not None:
+        _st, _hdrs, _body, final_url = http_fetcher(safe_url, {}, 10, 2 * 1024 * 1024)
+        return final_url
+    req = urllib.request.Request(safe_url, headers={"User-Agent": DEFAULT_UA}, method="GET")
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    with opener.open(req, timeout=10) as resp:
+        final_url = resp.geturl()
+        validate_public_http_url(final_url)
+        return final_url
+
+
+_TRUSTED_BILIBILI_CDN_RE = re.compile(
+    r"^(?:[a-z][a-z0-9-]*\.)+(?:bilivideo\.com|bilivideo\.cn|hdslb\.com|biliapi\.net)$"
+)
+_DISALLOWED_CDN_LABELS = {"localhost", "local", "internal", "intranet", "metadata"}
+
+
+def _is_trusted_bilibili_cdn(url: str) -> bool:
+    parsed = urllib.parse.urlparse(str(url or "").strip())
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if parsed.port not in (None, 80, 443):
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host or not _TRUSTED_BILIBILI_CDN_RE.fullmatch(host):
+        return False
+    labels = host.split(".")
+    if any(lbl in _DISALLOWED_CDN_LABELS for lbl in labels):
+        return False
+    return True
+
+
+class _TrustedBiliRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        abs_url = urllib.parse.urljoin(req.full_url, newurl)
+        if not (_is_trusted_bilibili_cdn(abs_url) or is_trusted_media_cdn(abs_url)):
+            validate_public_http_url(abs_url)
+        return super().redirect_request(req, fp, code, msg, headers, abs_url)
+
+
+def _fetch_trusted_bilibili_media(
+    url: str,
+    headers: dict[str, str],
+    timeout: int,
+    max_bytes: int,
+    http_fetcher: HttpFetcher,
+) -> tuple[int, dict[str, str], bytes, str]:
+    """Fetch CDN assets returned directly by trusted platform APIs (allows office bcache/CDN IPs)."""
+    if http_fetcher is not _default_http_fetch:
+        return http_fetcher(url, headers, timeout, max_bytes)
+    if not (_is_trusted_bilibili_cdn(url) or is_trusted_media_cdn(url)):
+        return _default_http_fetch(url, headers, timeout, max_bytes)
+    hdrs = {"User-Agent": DEFAULT_UA, **(headers or {})}
+    req = urllib.request.Request(url, headers=hdrs, method="GET")
+    opener = urllib.request.build_opener(_TrustedBiliRedirectHandler())
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            final_u = resp.geturl()
+            if not (_is_trusted_bilibili_cdn(final_u) or is_trusted_media_cdn(final_u)):
+                validate_public_http_url(final_u)
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                buf = resp.read(65536)
+                if not buf:
+                    break
+                total += len(buf)
+                if total > max_bytes:
+                    raise ValueError(f"媒体体积超出上限 ({max_bytes // (1024 * 1024)}MB)")
+                chunks.append(buf)
+            raw = b"".join(chunks)
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            if resp_headers.get("content-encoding", "").lower() == "gzip" and raw[:2] == b"\x1f\x8b":
+                try:
+                    raw = gzip.decompress(raw)
+                except Exception:
+                    pass
+            return int(resp.status), resp_headers, raw, final_u
+    except urllib.error.HTTPError as exc:
+        resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
+        return int(exc.code), resp_headers, b"", url
+
+
+def _default_http_fetch(
+    url: str,
+    headers: dict[str, str] | None = None,
+    timeout: int = 12,
+    max_bytes: int = 2 * 1024 * 1024,
+) -> tuple[int, dict[str, str], bytes, str]:
+    safe_url = validate_public_http_url(url)
+    hdrs = {"User-Agent": DEFAULT_UA, "Accept-Encoding": "gzip", **(headers or {})}
+    req = urllib.request.Request(safe_url, headers=hdrs, method="GET")
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            final_url = resp.geturl()
+            validate_public_http_url(final_url)
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                buf = resp.read(65536)
+                if not buf:
+                    break
+                total += len(buf)
+                if total > max_bytes:
+                    raise ValueError(f"响应体积超出上限 ({max_bytes // (1024 * 1024)}MB)")
+                chunks.append(buf)
+            raw = b"".join(chunks)
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            if resp_headers.get("content-encoding", "").lower() == "gzip" and raw[:2] == b"\x1f\x8b":
+                try:
+                    raw = gzip.decompress(raw)
+                except Exception:
+                    pass
+            return int(resp.status), resp_headers, raw, final_url
+    except urllib.error.HTTPError as exc:
+        resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
+        return int(exc.code), resp_headers, b"", safe_url
+
+
+def _default_responses_call(body: dict[str, Any], timeout: int = 45) -> dict[str, Any]:
+    from shared.vision import responses
+    return responses(body,timeout=timeout)
+
+
+def normalize_search_query(query: str) -> str:
+    """Normalize whitespace in a caller-supplied search query without regex semantic rewriting."""
+    return re.sub(r"\s+", " ", str(query or "")).strip()
+
+
+def infer_search_scope(query: str, requested_scope: str = "auto") -> str:
+    """Resolve search scope from explicit caller argument (defaults 'auto' to general 'web')."""
+    _ = query
+    sc = (requested_scope or "auto").strip().lower()
+    if sc in ("auto", ""):
+        return "web"
+    if sc in ("bilibili", "moegirl", "character", "web"):
+        return sc
+    raise ValueError(f"Unsupported search scope: {requested_scope!r} (expected one of auto/bilibili/moegirl/character/web)")
+
+
+def detect_url_platform(url: str) -> str:
+    host = _hostname_of(url)
+    path_low = urllib.parse.urlparse(url).path.lower()
+    if host == "b23.tv" or host == "bilibili.com" or host.endswith(".bilibili.com"):
+        return "bilibili"
+    if host == "douyin.com" or host.endswith(".douyin.com") or host.endswith(".iesdouyin.com"):
+        return "douyin"
+    if host == "xiaohongshu.com" or host.endswith(".xiaohongshu.com") or host == "xhslink.com":
+        return "xiaohongshu"
+    if host.endswith("moegirl.org.cn") or host.endswith("moegirl.uk") or "zhihu.com" in host or "wikipedia.org" in host:
+        return "wiki_article"
+    ext = Path(path_low).suffix
+    if ext in IMAGE_EXTS or ext in VIDEO_EXTS or ext in AUDIO_EXTS:
+        return "direct_media"
+    return "webpage"
+
+
+def _ensure_research_dirs() -> None:
+    RESEARCH_DIR.mkdir(parents=True, exist_ok=True)
+    RESEARCH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _save_research_record(ref_id: str, data: dict[str, Any], suffix: str = ".json") -> Path:
+    _ensure_research_dirs()
+    safe_id = re.sub(r"[^0-9A-Za-z._-]+", "_", ref_id).strip("._") or f"ref_{int(time.time())}"
+    path = RESEARCH_DIR / f"{safe_id}{suffix}"
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def load_research_record(ref_id: str) -> dict[str, Any]:
+    safe_id = re.sub(r"[^0-9A-Za-z._-]+", "_", str(ref_id or "").strip()).strip("._")
+    path = RESEARCH_DIR / f"{safe_id}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"未找到检索候选记录: {ref_id}（请先调用 reference_discover）")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_research_analysis(research_ref_id: str) -> dict[str, Any]:
+    safe_id = re.sub(r"[^0-9A-Za-z._-]+", "_", str(research_ref_id or "").strip()).strip("._")
+    path = RESEARCH_DIR / f"{safe_id}.analysis.json"
+    if not path.exists():
+        raise FileNotFoundError(
+            f"未找到目标视频结构化解析记录: {research_ref_id}（请先在用户确认目标视频后调用 reference_analyze）"
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _extract_bilibili_page_num(url: str) -> int:
+    try:
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        raw_p = (qs.get("p") or ["1"])[0]
+        p = int(str(raw_p).strip())
+        return p if p >= 1 else 1
+    except Exception:
+        return 1
+
+
+def _fetch_bilibili_view_detail(
+    bvid: str = "",
+    http_fetcher: HttpFetcher | None = None,
+    page_num: int = 1,
+    aid: str = "",
+) -> dict[str, Any]:
+    fetcher = http_fetcher or _default_http_fetch
+    if bvid:
+        api_url = f"https://api.bilibili.com/x/web-interface/view/detail?bvid={urllib.parse.quote(bvid)}"
+    elif aid:
+        api_url = f"https://api.bilibili.com/x/web-interface/view/detail?aid={urllib.parse.quote(str(aid))}"
+    else:
+        raise _BilibiliNotFoundError("缺少 BV 号或 AV 号")
+    status, _hdrs, raw, _final = fetcher(
+        api_url,
+        {"Referer": "https://www.bilibili.com/"},
+        10,
+        2 * 1024 * 1024,
+    )
+    if status != 200:
+        raise RuntimeError(f"B站详情接口 HTTP {status}")
+    j = json.loads(raw.decode("utf-8"))
+    code = j.get("code")
+    if code != 0:
+        if code in (-400, -403, -404, 62002, 62004, 62012):
+            raise _BilibiliNotFoundError(f"未找到该视频（code={code}: {j.get('message') or '稿件不存在或不可访问'}）")
+        raise RuntimeError(f"B站详情接口返回错误码 {code}: {j.get('message')}")
+    data = j.get("data") or {}
+    view = data.get("View") or {}
+    tags = [str(t.get("tag_name") or "").strip() for t in (data.get("Tags") or []) if t.get("tag_name")][:10]
+    pic = str(view.get("pic") or "").strip()
+    if pic.startswith("//"):
+        pic = "https:" + pic
+    elif pic.startswith("http://"):
+        pic = "https://" + pic[len("http://") :]
+    stat = view.get("stat") or {}
+    pages = view.get("pages") or []
+    eff_page = 1
+    sel_cid = int(view.get("cid") or (pages[0].get("cid") if pages else 0) or 0)
+    sel_dur = int(view.get("duration") or 0)
+    sel_part = ""
+    if pages and 1 <= page_num <= len(pages):
+        eff_page = page_num
+        p_obj = pages[page_num - 1]
+        sel_cid = int(p_obj.get("cid") or sel_cid)
+        if p_obj.get("duration"):
+            sel_dur = int(p_obj["duration"])
+        if len(pages) > 1 and p_obj.get("part"):
+            sel_part = _sanitize_text(str(p_obj["part"]), 60)
+    base_bvid = str(view.get("bvid") or bvid)
+    base_title = _sanitize_text(str(view.get("title") or ""), 120)
+    full_title = f"{base_title}（P{eff_page}: {sel_part}）" if sel_part else base_title
+    canonical_url = f"https://www.bilibili.com/video/{base_bvid}/" + (f"?p={eff_page}" if eff_page > 1 else "")
+    return {
+        "bvid": base_bvid,
+        "cid": sel_cid,
+        "page_num": eff_page,
+        "part_title": sel_part,
+        "title": full_title,
+        "duration_sec": sel_dur,
+        "owner": str((view.get("owner") or {}).get("name") or ""),
+        "tname": str(view.get("tname") or ""),
+        "desc": _sanitize_text(str(view.get("desc") or ""), 180),
+        "tags": tags,
+        "pic": pic,
+        "pages_count": len(pages),
+        "view_count": int(stat.get("view") or 0),
+        "like_count": int(stat.get("like") or 0),
+        "url": canonical_url,
+    }
+
+
+def _relink_local_catalog(search_terms: list[str]) -> dict[str, Any] | None:
+    """Re-query LocalCatalogProvider using resolved canonical names to route back ONLY to ready, genuinely matching blueprints."""
+    cleaned = [t.strip() for t in search_terms if t and t.strip()]
+    if not cleaned:
+        return None
+    cat = LocalCatalogProvider()
+    best_hit: dict[str, Any] | None = None
+    best_score = 0.0
+    tried: set[str] = set()
+    specific_terms = [t for t in cleaned[:5] if len(t) >= 3]
+    candidates = [*specific_terms[:4]]
+    if specific_terms:
+        candidates.append(" ".join(specific_terms[:2]))
+    for term in candidates:
+        t_norm = term.strip()
+        if len(t_norm) < 3 or t_norm in tried:
+            continue
+        tried.add(t_norm)
+        try:
+            res = cat.search(query=t_norm, entity_types=["blueprint"], top_k=3)
+        except Exception:
+            continue
+        results = res.get("results") or []
+        if results:
+            top = results[0]
+            t_low = t_norm.lower()
+            t_compact = re.sub(r"[\s_\-]+", "", t_low)
+            matched_als = [str(a).lower().strip() for a in (top.get("matched_aliases") or []) if str(a).strip()]
+            # Require forward alias match inside the candidate term (not reverse partial match from generic tags)
+            forward_alias = any(
+                al in t_low or (len(re.sub(r"[\s_\-]+", "", al)) >= 5 and re.sub(r"[\s_\-]+", "", al) in t_compact)
+                for al in matched_als
+            )
+            if (
+                top.get("entity_type") == "blueprint"
+                and top.get("asset_readiness") == "ready"
+                and forward_alias
+                and float(top.get("score") or 0.0) >= 4.2
+                and float(top.get("score") or 0.0) > best_score
+            ):
+                best_score = float(top["score"])
+                best_hit = {
+                    "blueprint_id": top["id"],
+                    "title": top["title"],
+                    "template_category": top.get("template_category"),
+                    "asset_readiness": top.get("asset_readiness"),
+                    "score": top["score"],
+                    "matched_via": t_norm,
+                }
+    return best_hit
+
+
+def _parse_responses_output(raw_resp: dict[str, Any]) -> dict[str, Any]:
+    """Extract queries, cleaned sources, opened pages, and final text from a /v1/responses payload."""
+    queries: list[str] = []
+    sources: list[dict[str, Any]] = []
+    opened: list[str] = []
+    answer_parts: list[str] = []
+    seen_urls: set[str] = set()
+
+    for item in raw_resp.get("output") or []:
+        itype = item.get("type")
+        if itype == "web_search_call":
+            act = item.get("action") or {}
+            atype = act.get("type")
+            if atype == "search":
+                for q in act.get("queries") or []:
+                    qs = str(q or "").strip()
+                    if qs and qs not in queries:
+                        queries.append(qs)
+                for s in act.get("sources") or []:
+                    u = str(s.get("url") or "").split("#", 1)[0].strip()
+                    if not u or u in seen_urls:
+                        continue
+                    seen_urls.add(u)
+                    sources.append(
+                        {
+                            "url": u,
+                            "title": _sanitize_text(str(s.get("title") or ""), 90),
+                            "site_name": str(s.get("site_name") or _hostname_of(u)),
+                            "snippet": _sanitize_text(str(s.get("snippet") or ""), 140),
+                            "low_quality": _is_low_quality_domain(u),
+                        }
+                    )
+            elif atype == "open_page":
+                u = str(act.get("url") or "").split("#", 1)[0].strip()
+                if u and u not in opened:
+                    opened.append(u)
+        elif itype == "message":
+            for c in item.get("content") or []:
+                if c.get("type") == "output_text" and c.get("text"):
+                    answer_parts.append(str(c["text"]))
+
+    answer_text = "\n".join(answer_parts).strip()
+    if not answer_text and raw_resp.get("output_text"):
+        answer_text = str(raw_resp["output_text"]).strip()
+
+    parsed_json: dict[str, Any] = {}
+    if answer_text:
+        try:
+            obj = _parse_json_lenient(answer_text)
+            if isinstance(obj, dict):
+                parsed_json = obj
+        except Exception:
+            parsed_json = {}
+
+    return {
+        "queries": queries,
+        "sources": sources,
+        "opened_pages": opened,
+        "answer_text": answer_text,
+        "parsed_json": parsed_json,
+        "usage": raw_resp.get("usage") or {},
+    }
+
+
+def _build_stage1_search_payload(clean_query: str, raw_query: str, scope: str, context_hint: str) -> dict[str, Any]:
+    if scope == "bilibili":
+        site_rule = (
+            "1. 你只能检索 B 站站内信息，所有搜索词必须带 site:bilibili.com，最多执行 2~3 次精准搜索，不要反复发散扩写。\n"
+            "2. 重点找出该热梗/作品在 B 站的标准名称、常见原曲/BGM 名、核心画面一句话概括、是否存在同名多版本，以及最相关的 1~3 个 BV 视频链接。"
+        )
+        user_input = f"site:bilibili.com {clean_query}"
+    elif scope == "moegirl":
+        site_rule = (
+            "1. 你只能检索萌娘百科，所有搜索词必须带 site:zh.moegirl.org.cn，最多执行 2~3 次精准搜索。\n"
+            "2. 重点提取该角色/作品的标准中文名、外貌与服饰核心视觉锚点（发色/发型/瞳色/标志服装/配饰）、性格与关键搭档关系、作品出处。"
+        )
+        user_input = f"site:zh.moegirl.org.cn {clean_query}"
+    elif scope == "character":
+        site_rule = (
+            "1. 重点检索该角色的真实外貌设定与社区主流形象参考（优先萌娘百科、B站手书/二创/立绘展示、知乎/主流二次元及科技社区），最多执行 2~3 次精准搜索，严禁采信垃圾营销页。\n"
+            "2. 务必如实区分：该角色是「有官方统一立绘」还是「社区多版本拟人/二创形象」（如无官方唯一形象，必须明确说明并列出 2~3 种最常见的社区外观方向到 disambiguation_options）。\n"
+            "3. 在 appearance_anchors 中列出 3~6 条客观视觉锚点（发色发型、瞳色、代表色/品牌标志、服装配饰、气质/画风），同时尽量附上 1~3 个 B 站相关角色展示/手书视频 BV 号（bvid_hints）以便提取参考封面图供用户确认。"
+        )
+        user_input = f"{clean_query} 形象 外貌 设定 立绘 B站"
+    else:
+        site_rule = (
+            "1. 最多执行 2~3 次精准搜索；优先采信权威百科、B 站与主流中文来源，严禁采信海外 AI 换脸站或垃圾营销页。\n"
+            "2. 重点提取标准名称、核心出处、关键视觉或剧情事实、是否存在多版本歧义。"
+        )
+        user_input = clean_query
+
+    if context_hint:
+        user_input += f"\n（创作背景：{context_hint[:120]}）"
+    if raw_query and raw_query != clean_query:
+        user_input += f"\n（用户原话：{raw_query[:120]}）"
+
+    extra_char_fields = (
+        ',"has_official_design":false,"appearance_anchors":["发色/发型","服装/配饰","代表色/标志元素"]'
+        ',"image_url_hints":["https://..."]'
+        if scope in ("moegirl", "character")
+        else ""
+    )
+    instructions = (
+        "你是视频创作系统的只读外部信息核验子代理。严格遵守以下要求：\n"
+        + site_rule
+        + "\n3. 不得编造不确定的角色名、外貌、作者或曲名；无法确定请明确写不确定；严禁使用“AI换脸”“绿幕模板”“GIF生成器”等表述。\n"
+        + "4. 最终只输出一个精简合法 JSON 对象（不要额外长篇散文），格式：\n"
+        + '{"canonical_title":"标准名","aliases":["别名1"],"original_audio":"原曲或BGM(无则空)",'
+        + '"summary":"<=90字客观摘要","is_ambiguous":false,'
+        + '"disambiguation_options":[{"title":"版本名","distinguishing_feature":"<=40字区别特征"}],'
+        + '"visual_or_lore_facts":["<=45字事实1","<=45字事实2"],'
+        + '"bvid_hints":["BVxxxxxxxxxx"]'
+        + extra_char_fields
+        + "}"
+    )
+    # NOTE: Do NOT pass text.format.json_object together with deepseek_web_search (gateway returns HTTP 400 code 400001).
+    # Keep max_output_tokens generous (>=2800) because server-side reasoning tokens share this budget on Tencent /v1/responses.
+    return {
+        "model": SEARCH_MODEL,
+        "instructions": instructions,
+        "input": user_input,
+        "tools": [{"type": "deepseek_web_search"}],
+        "max_output_tokens": 2800,
+    }
+
+
+def _discover_url_reference(
+    url: str,
+    context_hint: str,
+    http_fetcher: HttpFetcher,
+    responses_invoker: ResponsesInvoker,
+) -> dict[str, Any]:
+    safe_url = validate_public_http_url(url)
+    platform = detect_url_platform(safe_url)
+    _emit_progress("reference_url", f"正在轻量识别链接（{platform}）…", platform=platform)
+
+    # 1. Xiaohongshu: real pure-HTTP crawl (xhslink.com short link + window.__INITIAL_STATE__)
+    if platform == "xiaohongshu":
+        _emit_progress("reference_crawl", "正在抓取小红书页面元信息、封面与媒体地址…", platform="xiaohongshu")
+        xhs_fetcher = None if http_fetcher is _default_http_fetch else http_fetcher
+        crawled = crawl_xiaohongshu_url(
+            safe_url,
+            http_fetcher=xhs_fetcher,
+            url_validator=validate_public_http_url,
+        )
+        if not crawled.get("ok"):
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "unsupported_platform",
+                "platform": "xiaohongshu",
+                "source_url": crawled.get("url") or safe_url,
+                "needs_share_link": True,
+                "summary": (
+                    f"未能免登读取该小红书页面（{crawled.get('error') or '缺少 xsec_token 或触发风控'}）。"
+                    "请从小红书 App 点击「分享 → 复制链接」粘贴带 xhslink.com 或 xsec_token 的完整分享链接，或直接上传本地素材。"
+                ),
+                "preview_images": [],
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请友好提示用户从小红书 App 复制完整分享链接（含 xhslink.com/xsec_token）重试，或保存图片/短视频后直接本地上传。",
+            }
+
+        note_id = str(crawled.get("note_id") or hashlib.sha1(safe_url.encode("utf-8")).hexdigest()[:10])
+        title = _sanitize_text(str(crawled.get("title") or crawled.get("desc") or "小红书参考笔记"), 100)
+        desc = _sanitize_text(str(crawled.get("desc") or ""), 180)
+        tags = [_sanitize_text(str(t), 30) for t in (crawled.get("tags") or []) if str(t).strip()][:8]
+        note_type = str(crawled.get("note_type") or ("video" if crawled.get("video_url") else "image_gallery"))
+        img_urls = list(crawled.get("image_urls") or [])
+        if crawled.get("cover_url") and crawled["cover_url"] not in img_urls:
+            img_urls.insert(0, str(crawled["cover_url"]))
+
+        # Download cover / gallery images (up to 4 for gallery, 2 for video)
+        max_imgs = 4 if note_type == "image_gallery" else 2
+        preview_images = _download_image_candidates(
+            [
+                (u, title if i == 0 else f"{title}·图{i + 1}", str(crawled.get("url") or safe_url), "xhs_cover" if i == 0 else "xhs_image", "")
+                for i, u in enumerate(img_urls)
+            ],
+            fetch_fn=http_fetcher,
+            max_images=max_imgs,
+            referer="https://www.xiaohongshu.com/",
+        )
+        cover_rec = preview_images[0] if preview_images else None
+        ref_id = f"ref_xhs_{re.sub(r'[^0-9A-Za-z_-]+', '_', note_id)[:24]}"
+        record = {
+            "ref_id": ref_id,
+            "kind": "video_candidate" if note_type == "video" else "image_gallery_post",
+            "platform": "xiaohongshu",
+            "note_id": note_id,
+            "note_type": note_type,
+            "title": title,
+            "desc": desc,
+            "owner": str(crawled.get("owner") or ""),
+            "duration_sec": int(crawled.get("duration_sec") or 0),
+            "like_count": int(crawled.get("like_count") or 0),
+            "collect_count": int(crawled.get("collect_count") or 0),
+            "tags": tags,
+            "cover_url": str(crawled.get("cover_url") or (img_urls[0] if img_urls else "")),
+            "image_urls": img_urls[:9],
+            "video_url": str(crawled.get("video_url") or ""),
+            "video_urls": list(crawled.get("video_urls") or [])[:4],
+            "url": str(crawled.get("url") or safe_url),
+            "created_at": _now_iso(),
+        }
+        _save_research_record(ref_id, record)
+        relink = _relink_local_catalog([title, *tags[:4], desc[:60]])
+        can_analyze = bool(record["video_url"] or record["image_urls"])
+        candidate_card: dict[str, Any] = {
+            "ref_id": ref_id,
+            "platform": "xiaohongshu",
+            "note_id": note_id,
+            "note_type": note_type,
+            "title": title,
+            "duration_sec": record["duration_sec"],
+            "owner": record["owner"],
+            "tags": tags[:6],
+            "desc": desc[:120],
+            "url": record["url"],
+            "can_analyze_video": can_analyze,
+        }
+        if record["cover_url"]:
+            candidate_card["cover_url"] = record["cover_url"]
+        if cover_rec:
+            candidate_card["cover_ref_token"] = cover_rec["ref_token"]
+        kind_label = f"视频（{record['duration_sec']}s）" if note_type == "video" else f"图文笔记（{len(img_urls)} 图）"
+        return {
+            "stage": "discover",
+            "mode": "url",
+            "status": "matched_local_blueprint" if relink else "candidates_need_confirmation",
+            "platform": "xiaohongshu",
+            "canonical_title": title,
+            "summary": f"已抓取小红书{kind_label}《{title}》（作者：{record['owner'] or '未知'}，已缓存 {len(preview_images)} 张封面/参考图）。"
+            + (f"正文摘要：{desc[:80]}" if desc else ""),
+            "matched_local_blueprint": relink,
+            "preview_images": preview_images,
+            "video_candidates": [candidate_card],
+            "requires_user_confirmation": True,
+            "next_action_rule": (
+                "已抓取小红书链接的真实封面/配图与媒体地址。若用户当轮已明确要求直接照此拆解或拍摄，可直接调用 "
+                f"reference_analyze(ref_id='{ref_id}', user_confirmed=True)；"
+                "若为角色/画风参考图，已缓存为 research_img:<id> 可直接传入 add_ref_image/world_adapt 的 source_refs。"
+            ),
+        }
+
+    # 2. Bilibili link (video BV/AV, b23.tv short URL, ?p=N multi-part, AND opus/dynamic/article posts)
+    if platform == "bilibili":
+        bvid = extract_bvid(safe_url)
+        aid = extract_aid(safe_url) if not bvid else None
+        opus_kind, opus_id = extract_bilibili_opus_or_cv_id(safe_url)
+        final_url = safe_url
+        if not bvid and not aid and not opus_id:
+            try:
+                final_url = _resolve_short_redirect_url(
+                    safe_url,
+                    http_fetcher=None if http_fetcher is _default_http_fetch else http_fetcher,
+                )
+            except Exception:
+                final_url = safe_url
+            bvid = extract_bvid(final_url)
+            aid = extract_aid(final_url) if not bvid else None
+            opus_kind, opus_id = extract_bilibili_opus_or_cv_id(final_url)
+
+        # 2a. Bilibili Opus / Dynamic / Article (/opus/<id>, t.bilibili.com/<id>, /read/cv<id>)
+        if not bvid and not aid and opus_id:
+            _emit_progress("reference_crawl", "正在抓取 B 站图文动态/专栏内容与配图…", platform="bilibili_opus")
+            opus_fetcher = None if http_fetcher is _default_http_fetch else http_fetcher
+            opus = crawl_bilibili_opus(final_url, http_fetcher=opus_fetcher)
+            if opus and opus.get("embedded_bvid") and not opus.get("images"):
+                bvid = str(opus["embedded_bvid"])
+            elif opus:
+                title = _sanitize_text(str(opus.get("title") or "B站图文动态"), 100)
+                text_body = _sanitize_text(str(opus.get("content_text") or ""), 280)
+                raw_imgs = [it.get("url") for it in (opus.get("images") or []) if isinstance(it, dict) and it.get("url")]
+                preview_images = _download_image_candidates(
+                    [
+                        (u, title if i == 0 else f"{title}·图{i + 1}", str(opus.get("url") or final_url), "bilibili_opus_art", "")
+                        for i, u in enumerate(raw_imgs)
+                    ],
+                    fetch_fn=http_fetcher,
+                    max_images=4,
+                    referer="https://www.bilibili.com/",
+                )
+                ref_id = f"ref_opus_{re.sub(r'[^0-9A-Za-z_-]+', '_', str(opus.get('dyn_id') or opus_id))[:24]}"
+                _save_research_record(
+                    ref_id,
+                    {
+                        "ref_id": ref_id,
+                        "kind": "image_gallery_post",
+                        "platform": "bilibili_opus",
+                        "dyn_id": str(opus.get("dyn_id") or opus_id),
+                        "title": title,
+                        "owner": str(opus.get("author_name") or ""),
+                        "desc": text_body,
+                        "image_urls": raw_imgs[:9],
+                        "url": str(opus.get("url") or final_url),
+                        "created_at": _now_iso(),
+                    },
+                )
+                return {
+                    "stage": "discover",
+                    "mode": "url",
+                    "status": "knowledge_ready",
+                    "platform": "bilibili_opus",
+                    "source_url": str(opus.get("url") or final_url),
+                    "canonical_title": title,
+                    "summary": f"已抓取 B 站图文《{title}》（作者：{opus.get('author_name') or '未知'}，共提取 {len(raw_imgs)} 张高清配图，已缓存 {len(preview_images)} 张参考图）。"
+                    + (f"内容摘要：{text_body[:120]}" if text_body else ""),
+                    "facts": [text_body[:180]] if text_body else [],
+                    "preview_images": preview_images,
+                    "video_candidates": (
+                        [
+                            {
+                                "ref_id": ref_id,
+                                "platform": "bilibili_opus",
+                                "note_type": "image_gallery",
+                                "title": title,
+                                "owner": str(opus.get("author_name") or ""),
+                                "url": str(opus.get("url") or final_url),
+                                "can_analyze_video": bool(raw_imgs),
+                                **({"cover_ref_token": preview_images[0]["ref_token"]} if preview_images else {}),
+                            }
+                        ]
+                        if raw_imgs
+                        else []
+                    ),
+                    "requires_user_confirmation": False,
+                    "next_action_rule": (
+                        "已抓取 B 站图文内容与高清参考图（ref_token='research_img:<id>'），可直接用于角色/画风图生图定妆，"
+                        f"或经用户确认后调用 reference_analyze(ref_id='{ref_id}', user_confirmed=True) 做多图分镜拆解。"
+                    ),
+                }
+
+        if not bvid and not aid:
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "no_reliable_result",
+                "platform": "bilibili",
+                "source_url": safe_url,
+                "summary": "该 B 站链接未包含可识别的视频 BV/AV 号或图文动态 ID。",
+                "preview_images": [],
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请向用户确认具体视频 BV/图文链接或直接上传参考素材。",
+            }
+
+        page_num = _extract_bilibili_page_num(final_url)
+        try:
+            detail = _fetch_bilibili_view_detail(bvid or "", http_fetcher, page_num=page_num, aid=aid or "")
+        except _BilibiliNotFoundError as exc:
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "not_found",
+                "platform": "bilibili",
+                "source_url": safe_url,
+                "summary": f"未能读取到该 B 站视频（链接可能已失效、稿件已删除或受访问限制：{str(exc)[:80]}）。",
+                "preview_images": [],
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请友好提醒用户核对链接是否有效（若是老 av 号可换 BV 链接），或直接上传本地参考视频片段。",
+            }
+        except Exception as exc:
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "fetch_error",
+                "platform": "bilibili",
+                "source_url": safe_url,
+                "summary": f"读取该 B 站视频元信息时出现网络或接口异常：{str(exc)[:80]}。",
+                "preview_images": [],
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请提醒用户网络/接口暂时异常，可稍后重试或直接上传本地参考视频片段。",
+            }
+
+        # Download Bilibili video cover as research_img:<id> in Stage 1
+        preview_images: list[dict[str, Any]] = []
+        cover_rec: dict[str, Any] | None = None
+        if detail.get("pic"):
+            preview_images = _download_image_candidates(
+                [(str(detail["pic"]), str(detail["title"] or "B站视频封面"), str(detail["url"]), "bilibili_cover", "")],
+                fetch_fn=http_fetcher,
+                max_images=1,
+                referer="https://www.bilibili.com/",
+            )
+            if preview_images:
+                cover_rec = preview_images[0]
+
+        ref_id = f"ref_bv_{detail['bvid']}" + (f"_p{detail['page_num']}" if detail["page_num"] > 1 else "")
+        record = {
+            "ref_id": ref_id,
+            "kind": "video_candidate",
+            "platform": "bilibili",
+            "created_at": _now_iso(),
+            **detail,
+            **({"cover_ref_token": cover_rec["ref_token"]} if cover_rec else {}),
+        }
+        _save_research_record(ref_id, record)
+
+        relink = _relink_local_catalog([detail["title"], *detail["tags"][:4], detail["desc"][:60]])
+        candidate_card = {
+            "ref_id": ref_id,
+            "platform": "bilibili",
+            "bvid": detail["bvid"],
+            "page_num": detail["page_num"],
+            "title": detail["title"],
+            "duration_sec": detail["duration_sec"],
+            "owner": detail["owner"],
+            "tags": detail["tags"][:6],
+            "desc": detail["desc"][:120],
+            "url": detail["url"],
+            "can_analyze_video": True,
+        }
+        if detail.get("pic"):
+            candidate_card["cover_url"] = detail["pic"]
+        if cover_rec:
+            candidate_card["cover_ref_token"] = cover_rec["ref_token"]
+        return {
+            "stage": "discover",
+            "mode": "url",
+            "status": "matched_local_blueprint" if relink else "candidates_need_confirmation",
+            "platform": "bilibili",
+            "canonical_title": detail["title"],
+            "summary": f"已读取 B 站视频《{detail['title']}》（{detail['duration_sec']}s，UP主：{detail['owner']}）"
+            + ("，已抓取视频封面图。" if cover_rec else "。")
+            + (f"简介/配乐线索：{detail['desc'][:80]}" if detail["desc"] else ""),
+            "matched_local_blueprint": relink,
+            "preview_images": preview_images,
+            "video_candidates": [candidate_card],
+            "requires_user_confirmation": True,
+            "next_action_rule": (
+                "已读取用户贴入链接的元信息与视频封面。若用户当轮已明确要求直接照这条链接拆解或拍摄，可直接调用 reference_analyze(ref_id=..., user_confirmed=True)；"
+                "若用户只是询问内容或尚未决定是否照此拍摄，则先简述标题、时长并等用户确认后再解析。对外严禁提及内部模板或系统拦截术语。"
+            ),
+        }
+
+    # 3. Direct media URL (.mp4/.png/.jpg/.mp3) with strict Content-Type & ffprobe validation
+    if platform == "direct_media":
+        _emit_progress("reference_download", "正在安全拉取并校验直链参考素材…")
+        try:
+            status, hdrs, raw, final_url = http_fetcher(safe_url, {}, 25, MAX_DIRECT_MEDIA_BYTES)
+        except Exception as exc:
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "invalid_media",
+                "platform": "direct_media",
+                "source_url": _strip_url_query_for_note(safe_url),
+                "summary": f"直链拉取失败（{str(exc)[:100]}），链接可能防盗链、体积超限或拒绝公开访问。",
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请友好提醒用户该直链无法直接拉取，建议直接上传本地文件。",
+            }
+        if status != 200 or not raw:
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "invalid_media",
+                "platform": "direct_media",
+                "source_url": safe_url,
+                "summary": f"直链拉取失败（HTTP {status}），链接可能已失效或拒绝公开访问。",
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请友好提醒用户该直链无法打开，建议改用有效链接或直接上传本地文件。",
+            }
+        ctype = (hdrs.get("content-type") or "").split(";", 1)[0].strip().lower()
+        head_low = raw[:256].lstrip().lower()
+        if (
+            ctype.startswith("text/")
+            or ctype in ("application/json", "application/xml", "application/xhtml+xml")
+            or head_low.startswith((b"<!doctype html", b"<html", b"<?xml"))
+        ):
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "invalid_media",
+                "platform": "direct_media",
+                "source_url": final_url,
+                "summary": "该链接实际返回的是网页或错误页，并非有效的视频、图片或音频文件。",
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请友好告知用户该链接不是有效的媒体直链（可能是失效页或跳转页），建议直接上传本地文件。",
+            }
+        path_name = Path(urllib.parse.urlparse(final_url).path).name or "url_asset"
+        ext = Path(path_name).suffix.lower()
+        if not ext and ctype:
+            ext = mimetypes.guess_extension(ctype) or ".bin"
+            path_name = f"{path_name}{ext}"
+        with tempfile.TemporaryDirectory(prefix="url_media_") as td:
+            tmp_file = Path(td) / path_name
+            tmp_file.write_bytes(raw)
+            up = register_upload_file(
+                tmp_file,
+                filename=path_name,
+                note="",
+                mime_hint=ctype,
+            )
+        is_valid_media = True
+        if up["kind"] == "video" and (float(up.get("duration_sec") or 0) <= 0.05 or int(up.get("width") or 0) <= 0):
+            is_valid_media = False
+        elif up["kind"] == "audio" and float(up.get("duration_sec") or 0) <= 0.05:
+            is_valid_media = False
+        elif up["kind"] == "image":
+            sig = raw[:12]
+            has_img_magic = (
+                sig.startswith(b"\xff\xd8\xff")
+                or sig.startswith(b"\x89PNG\r\n\x1a\n")
+                or sig.startswith((b"GIF87a", b"GIF89a", b"BM"))
+                or (sig.startswith(b"RIFF") and sig[8:12] == b"WEBP")
+            )
+            if not has_img_magic and int(up.get("width") or 0) <= 0:
+                is_valid_media = False
+        if not is_valid_media:
+            from .uploads import delete_upload
+
+            delete_upload(up["upload_id"])
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "invalid_media",
+                "platform": "direct_media",
+                "source_url": final_url,
+                "summary": "下载到的文件内容损坏或无法解码（非有效音视频/图像），已自动丢弃。",
+                "video_candidates": [],
+                "requires_user_confirmation": False,
+                "next_action_rule": "请友好提示用户链接文件无效，建议检查链接或直接本地上传。",
+            }
+        return {
+            "stage": "discover",
+            "mode": "url",
+            "status": "media_uploaded",
+            "platform": "direct_media",
+            "source_url": final_url,
+            "upload_id": up["upload_id"],
+            "upload_ref": f"upload:{up['upload_id']}",
+            "kind": up["kind"],
+            "filename": up["filename"],
+            "duration_sec": up.get("duration_sec", 0.0),
+            "width": up.get("width", 0),
+            "height": up.get("height", 0),
+            "summary": f"已将直链素材保存为 upload:{up['upload_id']}（{up['kind']}，{up['filename']}）。",
+            "requires_user_confirmation": up["kind"] == "video",
+            "next_action_rule": (
+                "若用户确认照该视频拍，可调用 reference_analyze(ref_id='upload:" + up["upload_id"] + "', user_confirmed=True) 解析结构；"
+                "若为角色/场景图，可直接绑定到 plan_init.slots 或 custom_refs。"
+            ),
+        }
+
+    # 4. Douyin URL: real server-side pure-HTTP crawl (cover + video stream + gallery), fallback to search metadata
+    if platform == "douyin":
+        _emit_progress("reference_crawl", "正在抓取抖音链接元信息、封面与视频地址…", platform="douyin")
+        dy_fetcher = None if http_fetcher is _default_http_fetch else http_fetcher
+        dy_crawled = crawl_douyin_url(
+            safe_url,
+            http_fetcher=dy_fetcher,
+            url_validator=validate_public_http_url,
+        )
+        if dy_crawled:
+            aweme_id = str(dy_crawled.get("aweme_id") or hashlib.sha1(safe_url.encode("utf-8")).hexdigest()[:10])
+            title = _sanitize_text(str(dy_crawled.get("title") or "抖音参考视频"), 110)
+            desc = _sanitize_text(str(dy_crawled.get("desc") or title), 180)
+            tags = [_sanitize_text(str(t), 30) for t in (dy_crawled.get("tags") or []) if str(t).strip()][:8]
+            music_hint = _sanitize_text(str(dy_crawled.get("music_hint") or ""), 80)
+            note_type = str(dy_crawled.get("note_type") or "video")
+            img_urls = list(dy_crawled.get("image_urls") or [])
+            cover_urls = list(dy_crawled.get("cover_urls") or [])
+            if dy_crawled.get("cover_url") and dy_crawled["cover_url"] not in cover_urls:
+                cover_urls.insert(0, str(dy_crawled["cover_url"]))
+
+            # Download cover (and gallery images for /note/图文)
+            cand_imgs: list[tuple[str, str, str, str, str]] = []
+            if note_type == "image_gallery" and img_urls:
+                for i, u in enumerate(img_urls):
+                    cand_imgs.append((u, title if i == 0 else f"{title}·图{i + 1}", str(dy_crawled.get("url") or safe_url), "douyin_cover" if i == 0 else "douyin_image", ""))
+            else:
+                fb_cov = cover_urls[1] if len(cover_urls) > 1 else ""
+                if cover_urls:
+                    cand_imgs.append((cover_urls[0], title, str(dy_crawled.get("url") or safe_url), "douyin_cover", fb_cov))
+
+            preview_images = _download_image_candidates(
+                cand_imgs,
+                fetch_fn=http_fetcher,
+                max_images=4 if note_type == "image_gallery" else 1,
+                referer="https://www.douyin.com/",
+            )
+            cover_rec = preview_images[0] if preview_images else None
+            ref_id = f"ref_dy_{aweme_id}"
+            record = {
+                "ref_id": ref_id,
+                "kind": "video_candidate" if note_type == "video" else "image_gallery_post",
+                "platform": "douyin",
+                "aweme_id": aweme_id,
+                "note_type": note_type,
+                "title": title,
+                "desc": desc,
+                "owner": str(dy_crawled.get("owner") or ""),
+                "duration_sec": int(dy_crawled.get("duration_sec") or 0),
+                "view_count": int(dy_crawled.get("view_count") or 0),
+                "like_count": int(dy_crawled.get("like_count") or 0),
+                "tags": tags,
+                "music_hint": music_hint,
+                "cover_url": str(dy_crawled.get("cover_url") or ""),
+                "video_url": str(dy_crawled.get("video_url") or ""),
+                "video_urls": list(dy_crawled.get("video_urls") or [])[:4],
+                "image_urls": img_urls[:9],
+                "url": str(dy_crawled.get("url") or safe_url),
+                "created_at": _now_iso(),
+            }
+            _save_research_record(ref_id, record)
+            relink = _relink_local_catalog([title, music_hint, *tags[:4]])
+            can_analyze = bool(record["video_url"] or record["image_urls"])
+            candidate_card = {
+                "ref_id": ref_id,
+                "platform": "douyin",
+                "aweme_id": aweme_id,
+                "note_type": note_type,
+                "title": title,
+                "duration_sec": record["duration_sec"],
+                "owner": record["owner"],
+                "tags": tags[:6],
+                "url": record["url"],
+                "can_analyze_video": can_analyze,
+            }
+            if record["cover_url"]:
+                candidate_card["cover_url"] = record["cover_url"]
+            if cover_rec:
+                candidate_card["cover_ref_token"] = cover_rec["ref_token"]
+            kind_label = f"视频（{record['duration_sec']}s）" if note_type == "video" else f"图文（{len(img_urls)} 图）"
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "matched_local_blueprint" if relink else "candidates_need_confirmation",
+                "platform": "douyin",
+                "canonical_title": title,
+                "summary": f"已抓取抖音{kind_label}《{title}》（作者：{record['owner'] or '未知'}）"
+                + (f"，配乐：{music_hint}" if music_hint else "")
+                + ("，已抓取封面图。" if cover_rec else "。"),
+                "original_audio_hint": music_hint,
+                "matched_local_blueprint": relink,
+                "preview_images": preview_images,
+                "video_candidates": [candidate_card],
+                "requires_user_confirmation": True,
+                "next_action_rule": (
+                    "已抓取抖音链接的真实封面、元信息与媒体流地址。若用户当轮已明确要求直接照此拆解或拍摄，可直接调用 "
+                    f"reference_analyze(ref_id='{ref_id}', user_confirmed=True)；"
+                    "若用户只是询问内容或尚未决定，先简述标题、时长与封面并等用户确认后再解析。"
+                ),
+            }
+
+        # Fallback: lightweight metadata via isolated deepseek_web_search
+        _emit_progress("reference_search", "抖音直连抓取未命中，正在回退检索链接元信息…")
+        body = {
+            "model": SEARCH_MODEL,
+            "instructions": (
+                "请仅打开并读取用户提供的抖音视频链接标题、标签和简介，不要编造未看到的画面动作或脑补角色名。"
+                '只输出精简 JSON：{"title":"...","tags":["..."],"music_hint":"...","summary":"<=80字客观信息"}'
+            ),
+            "input": f"读取该抖音链接的标题与标签信息：{safe_url}" + (f"\n背景：{context_hint[:80]}" if context_hint else ""),
+            "tools": [{"type": "deepseek_web_search"}],
+            "max_output_tokens": 1500,
+        }
+        raw_resp = responses_invoker(body)
+        parsed = _parse_responses_output(raw_resp)
+        pj = parsed["parsed_json"]
+        title = _sanitize_text(str(pj.get("title") or ""), 100)
+        tags = [_sanitize_text(str(t), 30) for t in (pj.get("tags") or []) if str(t).strip()][:6]
+        music_hint = _sanitize_text(str(pj.get("music_hint") or ""), 60)
+        summary = _sanitize_text(str(pj.get("summary") or parsed["answer_text"]), 160)
+        relink = _relink_local_catalog([title, music_hint, *tags])
+        ref_id = f"ref_url_{hashlib.sha1(safe_url.encode('utf-8')).hexdigest()[:10]}"
+        _save_research_record(
+            ref_id,
+            {
+                "ref_id": ref_id,
+                "kind": "video_candidate",
+                "platform": "douyin",
+                "title": title or "抖音参考视频",
+                "tags": tags,
+                "music_hint": music_hint,
+                "summary": summary,
+                "url": safe_url,
+                "created_at": _now_iso(),
+            },
+        )
+        return {
+            "stage": "discover",
+            "mode": "url",
+            "status": "matched_local_blueprint" if relink else "metadata_only",
+            "platform": "douyin",
+            "canonical_title": title or "抖音视频",
+            "summary": summary or "已识别抖音页面基础信息，但当前未能直连读取视频流与画面帧。",
+            "original_audio_hint": music_hint,
+            "matched_local_blueprint": relink,
+            "preview_images": [],
+            "video_candidates": [
+                {
+                    "ref_id": ref_id,
+                    "platform": "douyin",
+                    "title": title or "抖音参考视频",
+                    "tags": tags,
+                    "url": safe_url,
+                    "can_analyze_video": False,
+                    "note": "直连抓取未成功，当前仅可读页面标题与标签",
+                }
+            ],
+            "requires_user_confirmation": True,
+            "next_action_rule": (
+                "当前仅读取到抖音页面元信息。若已匹配到现成参考方案请先向用户确认是否直接沿用；"
+                "否则请向用户核实标题/主题，如需 1:1 原片换角请引导用户保存 8~15 秒本地视频片段后上传。"
+            ),
+        }
+
+    # 5. Wiki / general webpage URL (text summary + clean og:image/content reference images)
+    #    Use a generous fetch cap (12MB) so extensionless image URLs (e.g. WeChat mmbiz_jpg > 1MB) succeed cleanly!
+    _emit_progress("reference_webpage", "正在读取参考网页摘要与配图…")
+    extracted_text = ""
+    _LOGIN_WALL_CUES = ("请先登录", "请登录", "登录查看", "安全验证", "人机验证", "访问受限", "403 forbidden", "enable javascript", "captcha")
+    try:
+        st, hdrs, raw, final_url = http_fetcher(safe_url, {}, 12, 12 * 1024 * 1024)
+        ctype = (hdrs.get("content-type") or "").split(";", 1)[0].strip().lower()
+        # Handle direct media URLs whose path had no file extension
+        if st == 200 and (ctype.startswith("image/") or ctype.startswith("video/") or ctype.startswith("audio/")):
+            ext = mimetypes.guess_extension(ctype) or ".bin"
+            if ext == ".jpe":
+                ext = ".jpg"
+            with tempfile.TemporaryDirectory(prefix="url_media_") as td:
+                tmp_file = Path(td) / f"url_asset{ext}"
+                tmp_file.write_bytes(raw)
+                up = register_upload_file(tmp_file, filename=tmp_file.name, note="", mime_hint=ctype)
+            is_valid_extless = True
+            if up["kind"] == "video" and (float(up.get("duration_sec") or 0) <= 0.05 or int(up.get("width") or 0) <= 0):
+                is_valid_extless = False
+            elif up["kind"] == "audio" and float(up.get("duration_sec") or 0) <= 0.05:
+                is_valid_extless = False
+            elif up["kind"] == "image":
+                sig = raw[:12]
+                has_img_magic = (
+                    sig.startswith(b"\xff\xd8\xff")
+                    or sig.startswith(b"\x89PNG\r\n\x1a\n")
+                    or sig.startswith((b"GIF87a", b"GIF89a", b"BM"))
+                    or (sig.startswith(b"RIFF") and sig[8:12] == b"WEBP")
+                )
+                if not has_img_magic and int(up.get("width") or 0) <= 0:
+                    is_valid_extless = False
+            if not is_valid_extless:
+                from .uploads import delete_upload
+
+                delete_upload(up["upload_id"])
+                return {
+                    "stage": "discover",
+                    "mode": "url",
+                    "status": "invalid_media",
+                    "platform": "direct_media",
+                    "source_url": _strip_url_query_for_note(final_url),
+                    "summary": "下载到的文件内容损坏或无法解码（非有效音视频/图像），已自动丢弃。",
+                    "video_candidates": [],
+                    "requires_user_confirmation": False,
+                    "next_action_rule": "请友好提示用户链接文件无效，建议检查链接或直接本地上传。",
+                }
+            return {
+                "stage": "discover",
+                "mode": "url",
+                "status": "media_uploaded",
+                "platform": "direct_media",
+                "source_url": _strip_url_query_for_note(final_url),
+                "upload_id": up["upload_id"],
+                "upload_ref": f"upload:{up['upload_id']}",
+                "kind": up["kind"],
+                "summary": f"已将链接媒体保存为 upload:{up['upload_id']}（{up['kind']}）。",
+                "requires_user_confirmation": up["kind"] == "video",
+                "next_action_rule": "素材已就绪，可按需确认解析或直接绑定方案。",
+            }
+        if st == 200 and raw:
+            html = raw[: 2 * 1024 * 1024].decode("utf-8", errors="ignore")
+            title_m = re.search(r"<title[^>]*>([\s\S]*?)</title>", html, re.IGNORECASE)
+            page_title = _sanitize_text(title_m.group(1), 90) if title_m else _hostname_of(final_url)
+            body_txt = re.sub(r"<(script|style|noscript|nav|header|footer)[^>]*>[\s\S]*?</\1>", " ", html, flags=re.IGNORECASE)
+            body_txt = re.sub(r"<[^>]+>", " ", body_txt)
+            extracted_text = _sanitize_text(body_txt, 360)
+            low_ext = extracted_text.lower()
+            is_login_wall = any(cue in low_ext for cue in _LOGIN_WALL_CUES)
+            if len(extracted_text) >= 60 and not is_login_wall:
+                media_found = extract_webpage_media(html, final_url, max_images=6)
+                preview_images = _download_image_candidates(
+                    [
+                        (
+                            str(im["url"]),
+                            str(im.get("title") or page_title or "网页参考图"),
+                            final_url,
+                            "wiki_image" if platform == "wiki_article" else "web_image",
+                            "",
+                        )
+                        for im in (media_found.get("images") or [])
+                    ],
+                    fetch_fn=http_fetcher,
+                    max_images=3,
+                    referer=final_url,
+                    enforce_min_dim=(http_fetcher is _default_http_fetch),
+                )
+                return {
+                    "stage": "discover",
+                    "mode": "url",
+                    "status": "knowledge_ready",
+                    "platform": platform,
+                    "source_url": final_url,
+                    "canonical_title": page_title,
+                    "summary": extracted_text[:240],
+                    "facts": [extracted_text[:180]],
+                    "preview_images": preview_images,
+                    "video_candidates": [],
+                    "requires_user_confirmation": False,
+                    "next_action_rule": (
+                        "已提取网页参考设定"
+                        + (f"与 {len(preview_images)} 张参考图（research_img:<id> 可直接用于图生图）" if preview_images else "")
+                        + "，可直接结合用户意图自然语言讨论或用于创作设定。"
+                    ),
+                }
+    except Exception:
+        extracted_text = ""
+
+    # Fallback: isolated deepseek_web_search single-page read
+    body = {
+        "model": SEARCH_MODEL,
+        "instructions": '请打开该链接提取客观事实摘要，只输出精简 JSON：{"title":"...","summary":"<=100字","facts":["<=45字1","<=45字2"]}',
+        "input": f"提取该网页核心内容：{safe_url}",
+        "tools": [{"type": "deepseek_web_search"}],
+        "max_output_tokens": 1500,
+    }
+    raw_resp = responses_invoker(body)
+    parsed = _parse_responses_output(raw_resp)
+    pj = parsed["parsed_json"]
+    return {
+        "stage": "discover",
+        "mode": "url",
+        "status": "knowledge_ready",
+        "platform": platform,
+        "source_url": safe_url,
+        "canonical_title": _sanitize_text(str(pj.get("title") or _hostname_of(safe_url)), 90),
+        "summary": _sanitize_text(str(pj.get("summary") or parsed["answer_text"]), 200),
+        "facts": [_sanitize_text(str(x), 70) for x in (pj.get("facts") or []) if str(x).strip()][:4],
+        "preview_images": [],
+        "video_candidates": [],
+        "requires_user_confirmation": False,
+        "next_action_rule": "已提取网页参考设定，可直接用于对话沟通或自由创作。",
+    }
+
+
+_RELEVANCE_STOP_TOKENS = {
+    "视频", "原片", "二创", "换角", "换人", "热门", "流行", "最近", "什么", "那个",
+    "一下", "一个", "一条", "动画", "短片", "名场面", "经典", "同款", "怎么", "如何",
+    "音乐", "歌曲", "舞蹈", "镜头", "风格", "故事", "剧情", "角色", "人物", "主角",
+}
+
+_MISS_SUMMARY_CUES = ("未发现", "未找到", "未能找到", "没有找到", "查无", "无高度吻合", "暂无明确")
+
+
+def _collapse_acronym_punct(text: str) -> str:
+    """Fold punctuated acronyms like 'A.P.T.' -> 'apt' and 'K/DA' -> 'kda' while keeping spaces."""
+    s = str(text or "").lower()
+    # Collapse dots/slashes between single/short alphanumeric letters (e.g. a.p.t. -> apt, k/da -> kda)
+    s = re.sub(r"(?<=[a-z0-9])[./](?=[a-z0-9])", "", s)
+    s = re.sub(r"(?<=[a-z0-9])\.(?=\s|$|[^\w])", "", s)
+    return s
+
+
+def _candidate_relevance_score(
+    clean_query: str,
+    canonical_title: str,
+    aliases: list[str],
+    detail: dict[str, Any],
+    hinted_bvs: set[str],
+) -> float:
+    """Compute lexical relevance of a Bilibili video against the query & resolved canonical title."""
+    title_low = str(detail.get("title") or "").lower()
+    tags_low = " ".join(str(t) for t in (detail.get("tags") or [])).lower()
+    desc_low = str(detail.get("desc") or "").lower()
+    title_norm = _collapse_acronym_punct(title_low)
+    tags_norm = _collapse_acronym_punct(tags_low)
+    hay = f"{title_low} {tags_low} {desc_low} {title_norm} {tags_norm}"
+    hay_tokens = _tokenize(hay)
+
+    clean_q_norm = _collapse_acronym_punct(clean_query)
+    canon_norm = _collapse_acronym_punct(canonical_title)
+    aliases_norm = [_collapse_acronym_punct(a) for a in aliases]
+
+    # Extract specific domain tokens from query + canonical title + aliases (including collapsed acronyms!)
+    q_specific = {t for t in (_tokenize(clean_query) | _tokenize(clean_q_norm)) if t not in _RELEVANCE_STOP_TOKENS and len(t) >= 2}
+    c_specific = {
+        t
+        for s in (canonical_title, canon_norm, *aliases, *aliases_norm)
+        for t in _tokenize(s)
+        if t not in _RELEVANCE_STOP_TOKENS and len(t) >= 2
+    }
+    score = 0.0
+
+    # Exact substring / word-boundary match on meaningful query phrases or ASCII terms (e.g. "神之八秒", "bad bunny", "kda", "apt")
+    seen_phrases: set[str] = set()
+    for phrase in (clean_query, clean_q_norm, canonical_title, canon_norm, *aliases, *aliases_norm):
+        p = str(phrase or "").strip().lower()
+        if len(p) < 2 or p in _RELEVANCE_STOP_TOKENS or p in seen_phrases:
+            continue
+        seen_phrases.add(p)
+        is_ascii = bool(re.fullmatch(r"[a-z0-9\s_\-]+", p))
+        if is_ascii:
+            pat = re.compile(rf"(?<![a-z0-9]){re.escape(p)}(?![a-z0-9])")
+            if pat.search(title_low) or pat.search(title_norm):
+                score += 4.0
+            elif pat.search(tags_low) or pat.search(tags_norm):
+                score += 3.0
+        else:
+            if p in title_low:
+                score += 4.0
+            elif p in tags_low:
+                score += 3.0
+
+    # ASCII word-boundary matching (collapsed so "K/DA" -> "kda", never matching 'da' inside 'dance'/'today'!)
+    for asc in set(re.findall(r"[a-z0-9]{2,}", f"{clean_q_norm} {canon_norm}")):
+        if asc in ("mv", "ai", "dj", "pv", "up", "bv") or asc.isdigit():
+            continue
+        pat = re.compile(rf"(?<![a-z0-9]){re.escape(asc)}(?![a-z0-9])")
+        if pat.search(title_norm):
+            score += 2.5
+        elif pat.search(tags_norm):
+            score += 1.5
+
+    q_overlap = q_specific & hay_tokens
+    c_overlap = c_specific & hay_tokens
+    if q_specific:
+        score += (len(q_overlap) / max(1, len(q_specific))) * 4.0
+        score += min(2.5, len(q_overlap) * 0.7)
+    if c_specific:
+        score += (len(c_overlap) / max(1, len(c_specific))) * 2.5
+
+    # Small boost for model-hinted BV ONLY when there is already real lexical overlap
+    if score > 0 and str(detail.get("bvid") or "") in hinted_bvs:
+        score += 0.8
+    return round(score, 3)
+
+
+_VISUAL_QUERY_STRIP_RE = re.compile(
+    r"(?:外貌形象设定|外貌设定|形象设定|人物设定|角色设定|外貌|形象|设定|立绘|二创|拟人化?|原片|视频封面|封面图?|参考图|是什么意思|是什么|怎么拍|教程)",
+    re.IGNORECASE,
+)
+
+
+def _extract_visual_search_keyword(clean_query: str, canonical_title: str = "") -> str:
+    """Derive a concise keyword for Bilibili/Image search without losing disambiguating qualifiers.
+
+    Preserves parenthetical qualifiers in ``canonical_title`` (e.g. ``哈基米（Gemini娘猫耳拟人）``)
+    and specific user-provided visual qualifiers in ``clean_query`` when stripping them would
+    collapse a disambiguated lookup back onto an ambiguous bare alias.
+    """
+    ct_raw = str(canonical_title or "").strip()
+    paren_parts = [m.strip() for m in re.findall(r"[（(]([^（）()]{1,28})[）)]", ct_raw) if m.strip()] if ct_raw else []
+    ct_base = re.sub(r"[（(][^（）()]{1,28}[）)]", "", ct_raw).strip() if ct_raw else ""
+
+    q = str(clean_query or "").strip()
+    q = _BV_RE.sub(" ", q)
+    q = _VISUAL_QUERY_STRIP_RE.sub(" ", q)
+    q = re.sub(r"\s+", " ", q).strip()
+
+    if ct_base and len(ct_base) <= 28:
+        base_low = ct_base.lower()
+        # Extra tokens from clean_query that carry real disambiguation beyond ct_base
+        q_tokens = [tok for tok in re.split(r"[\s/、,，]+", q) if tok]
+        extra_q = [tok for tok in q_tokens if tok.lower() not in base_low and base_low not in tok.lower()]
+        if paren_parts:
+            paren_text = " ".join(paren_parts)
+            # Keep parenthetical qualifier when it overlaps the user's query or refines an ambiguous short alias
+            p_tokens = _tokenize(paren_text)
+            q_tok_set = _tokenize(q)
+            if (p_tokens and q_tok_set and (p_tokens & q_tok_set)) or extra_q:
+                combined = f"{ct_base} {paren_text}".strip()
+                if len(combined) <= 36:
+                    return combined
+        if extra_q:
+            combined = f"{ct_base} {' '.join(extra_q)}".strip()
+            if len(combined) <= 36:
+                return combined
+            return f"{ct_base} {extra_q[0]}".strip()[:36]
+        return ct_base
+    return q or clean_query
+
+
+def _run_stage1_search_once(
+    clean_query: str,
+    raw_query: str,
+    eff_scope: str,
+    context_hint: str,
+    max_cand: int,
+    resp_fn: ResponsesInvoker,
+    fetch_fn: HttpFetcher,
+) -> dict[str, Any]:
+    payload = _build_stage1_search_payload(clean_query, raw_query, eff_scope, context_hint)
+
+    # Extract explicit BV IDs mentioned directly in caller query (e.g. "BV1L54y1X7Rn 视频封面")
+    explicit_query_bvs: set[str] = set(_BV_RE.findall(raw_query or ""))
+
+    # Run deepseek_web_search and server-side Bilibili WBI video search concurrently when applicable
+    native_bili_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
+    initial_bili_kw = _extract_visual_search_keyword(clean_query)
+    should_native_bili = eff_scope in ("bilibili", "web", "character") and bool(initial_bili_kw)
+
+    native_bili_hits: list[dict[str, Any]] = []
+    if should_native_bili:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            fut_resp = pool.submit(resp_fn, payload)
+            fut_bili = pool.submit(
+                search_bilibili_videos,
+                initial_bili_kw,
+                limit=max_cand + 3,
+                http_fetcher=native_bili_fetcher,
+            )
+            raw_resp = fut_resp.result()
+            try:
+                native_bili_hits = fut_bili.result() or []
+            except Exception:
+                native_bili_hits = []
+    else:
+        raw_resp = resp_fn(payload)
+
+    parsed = _parse_responses_output(raw_resp)
+    pj = parsed["parsed_json"]
+
+    canonical_title = _sanitize_text(str(pj.get("canonical_title") or ""), 80)
+    aliases = [_sanitize_text(str(a), 40) for a in (pj.get("aliases") or []) if str(a).strip()][:5]
+    original_audio = _sanitize_text(str(pj.get("original_audio") or ""), 60)
+    summary = _sanitize_text(str(pj.get("summary") or parsed["answer_text"]), 180)
+    facts = [_sanitize_text(str(f), 70) for f in (pj.get("visual_or_lore_facts") or []) if str(f).strip()][:4]
+    disambig = [
+        {
+            "title": _sanitize_text(str(opt.get("title") or ""), 50),
+            "distinguishing_feature": _sanitize_text(str(opt.get("distinguishing_feature") or ""), 70),
+        }
+        for opt in (pj.get("disambiguation_options") or [])
+        if isinstance(opt, dict) and opt.get("title")
+    ][:3]
+
+    # Collect unique BV IDs: explicit query BVs -> native Bilibili WBI search top hits -> model hints -> verified sources -> answer text
+    hinted_bvs: set[str] = set(explicit_query_bvs)
+    bvid_order: list[str] = []
+    seen_bv: set[str] = set()
+    native_by_bv: dict[str, dict[str, Any]] = {}
+    for item in native_bili_hits:
+        bv = str(item.get("bvid") or "").strip()
+        if bv:
+            native_by_bv[bv] = item
+
+    for bv in explicit_query_bvs:
+        if bv not in seen_bv:
+            seen_bv.add(bv)
+            bvid_order.append(bv)
+    for hint in pj.get("bvid_hints") or []:
+        bv = extract_bvid(str(hint))
+        if bv:
+            hinted_bvs.add(bv)
+            if bv not in seen_bv:
+                seen_bv.add(bv)
+                bvid_order.append(bv)
+    for item in native_bili_hits[: max_cand + 2]:
+        bv = str(item.get("bvid") or "").strip()
+        if bv and bv not in seen_bv:
+            seen_bv.add(bv)
+            bvid_order.append(bv)
+    for src in parsed["sources"]:
+        bv = extract_bvid(src.get("url") or "")
+        if bv and bv not in seen_bv:
+            seen_bv.add(bv)
+            bvid_order.append(bv)
+    for bv in _BV_RE.findall(parsed["answer_text"]):
+        if bv not in seen_bv:
+            seen_bv.add(bv)
+            bvid_order.append(bv)
+    for item in native_bili_hits:
+        bv = str(item.get("bvid") or "").strip()
+        if bv and bv not in seen_bv:
+            seen_bv.add(bv)
+            bvid_order.append(bv)
+
+    # Enrich & relevance-filter Bilibili candidates
+    bili_details: list[dict[str, Any]] = []
+    if bvid_order:
+        cap = max_cand + 6
+        _emit_progress("reference_enrich", f"正在核对 {min(len(bvid_order), cap)} 个 B 站候选视频元信息…")
+        target_bvs = bvid_order[:cap]
+
+        def _safe_bili(bv_id: str) -> dict[str, Any] | None:
+            try:
+                return _fetch_bilibili_view_detail(bv_id, fetch_fn)
+            except Exception:
+                # Fall back to native WBI search metadata if view/detail throttled
+                return dict(native_by_bv[bv_id]) if bv_id in native_by_bv else None
+
+        enriched_bvs: set[str] = set()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(target_bvs))) as ex:
+            for det in ex.map(_safe_bili, target_bvs):
+                if not det or not det.get("title"):
+                    continue
+                enriched_bvs.add(str(det.get("bvid") or ""))
+                rel = _candidate_relevance_score(clean_query, canonical_title, aliases, det, hinted_bvs)
+                if str(det.get("bvid") or "") in explicit_query_bvs:
+                    rel = round(rel + 6.0, 3)
+                det["_relevance_score"] = rel
+                # Drop clearly unrelated sidebar/noise videos (e.g. wrong artist or random drama)
+                if rel >= 1.5:
+                    bili_details.append(det)
+        # Also score any remaining native Bilibili WBI hits directly without extra HTTP calls
+        for bv_id, ndet in native_by_bv.items():
+            if bv_id in enriched_bvs or not ndet.get("title"):
+                continue
+            cand = dict(ndet)
+            rel = _candidate_relevance_score(clean_query, canonical_title, aliases, cand, hinted_bvs)
+            cand["_relevance_score"] = rel
+            if rel >= 1.5:
+                bili_details.append(cand)
+
+        # Rank strictly by exact title hit & relevance tier first, then short/medium duration (4s..180s), then views
+        cq_low = clean_query.strip().lower()
+        vk_low = initial_bili_kw.strip().lower()
+
+        def _rank_key(d: dict[str, Any]) -> tuple[int, int, int, float, int]:
+            rel = float(d.get("_relevance_score") or 0.0)
+            t_low = str(d.get("title") or "").lower()
+            exact_hit = 1 if (
+                rel >= 4.0
+                and ((len(cq_low) >= 3 and cq_low in t_low) or (len(vk_low) >= 3 and vk_low in t_low))
+            ) else 0
+            rel_tier = 2 if rel >= 4.0 else (1 if rel >= 2.2 else 0)
+            dur = int(d.get("duration_sec") or 0)
+            good_len = 1 if (4 <= dur <= 180) else 0
+            return (exact_hit, rel_tier, good_len, rel, int(d.get("view_count") or 0))
+
+        bili_details.sort(key=_rank_key, reverse=True)
+        bili_details = bili_details[:max_cand]
+
+    appearance_anchors = [
+        _sanitize_text(str(a), 60)
+        for a in (pj.get("appearance_anchors") or [])
+        if str(a).strip()
+    ][:6]
+    has_official_design = pj.get("has_official_design") if isinstance(pj.get("has_official_design"), bool) else None
+    image_url_hints = [
+        str(u).strip()
+        for u in (pj.get("image_url_hints") or [])
+        if isinstance(u, str) and str(u).strip().startswith(("http://", "https://"))
+    ][:4]
+    return {
+        "parsed": parsed,
+        "pj": pj,
+        "canonical_title": canonical_title,
+        "aliases": aliases,
+        "original_audio": original_audio,
+        "summary": summary,
+        "facts": facts,
+        "appearance_anchors": appearance_anchors,
+        "has_official_design": has_official_design,
+        "image_url_hints": image_url_hints,
+        "disambig": disambig,
+        "bili_details": bili_details,
+    }
+
+
+def _load_research_images_index() -> dict[str, dict[str, Any]]:
+    if not RESEARCH_IMAGES_INDEX.exists():
+        return {}
+    try:
+        data = json.loads(RESEARCH_IMAGES_INDEX.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+@contextmanager
+def _research_images_index_lock() -> Iterator[None]:
+    _ensure_research_dirs()
+    lock_file = RESEARCH_IMAGES_INDEX.with_suffix(".lock")
+    fh = lock_file.open("a+", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
+
+
+def _register_research_image(image_id: str, record: dict[str, Any]) -> None:
+    with _research_images_index_lock():
+        idx = _load_research_images_index()
+        idx[image_id] = {**record, "image_id": image_id, "ref_token": f"research_img:{image_id}"}
+        tmp = RESEARCH_IMAGES_INDEX.with_name(f".images_index.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+        tmp.write_text(json.dumps(idx, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, RESEARCH_IMAGES_INDEX)
+
+
+def resolve_research_image(ref_token_or_id: str) -> dict[str, Any] | None:
+    """Resolve ``research_img:<id>`` (or bare ``<id>``) to a cached local image record."""
+    img_id = str(ref_token_or_id or "").strip()
+    if img_id.startswith("research_img:"):
+        img_id = img_id.removeprefix("research_img:").strip()
+    if not img_id or not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", img_id):
+        return None
+    idx = _load_research_images_index()
+    rec = idx.get(img_id)
+    if isinstance(rec, dict):
+        lp = str(rec.get("local_path") or "")
+        if lp and Path(lp).exists():
+            return dict(rec)
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        cand = RESEARCH_CACHE_DIR / f"char_preview_{img_id}{ext}"
+        if cand.exists():
+            return {
+                "image_id": img_id,
+                "ref_token": f"research_img:{img_id}",
+                "title": f"外部参考图({img_id})",
+                "local_path": str(cand.resolve()),
+            }
+    return None
+
+
+def _detect_image_ext(raw: bytes) -> str | None:
+    ext = _crawler_detect_image_ext(raw)
+    return ext if ext in (".png", ".jpg", ".webp") else None
+
+
+def _default_image_referer(url: str, explicit_referer: str = "") -> dict[str, str]:
+    if explicit_referer:
+        return {"Referer": explicit_referer}
+    host = _hostname_of(url)
+    if host.endswith((".hdslb.com", ".bilivideo.com", ".bilivideo.cn")):
+        return {"Referer": "https://www.bilibili.com/"}
+    if host.endswith((".douyinpic.com", ".douyinvod.com", ".byteimg.com", ".bytedance.com")):
+        return {"Referer": "https://www.douyin.com/"}
+    if host.endswith((".xhscdn.com", ".xiaohongshu.com")):
+        return {"Referer": "https://www.xiaohongshu.com/"}
+    if host.endswith(".zhimg.com"):
+        return {"Referer": "https://www.zhihu.com/"}
+    return {}
+
+
+def download_public_reference_image(
+    img_url: str,
+    *,
+    http_fetcher: HttpFetcher | None = None,
+    title: str = "外部参考图",
+    character_name: str = "",
+    source_url: str = "",
+    source_kind: str = "web_image",
+    min_bytes: int = 128,
+    referer: str = "",
+    fallback_url: str = "",
+    enforce_min_dim: bool = False,
+) -> dict[str, Any]:
+    """Safely validate & download a public HTTP(S) reference image into RESEARCH_CACHE_DIR as ``research_img:<id>``."""
+    _ensure_research_dirs()
+    fetch_fn = http_fetcher or _default_http_fetch
+    urls_to_try = [normalize_http_url(img_url)]
+    if fallback_url:
+        fb_norm = normalize_http_url(fallback_url)
+        if fb_norm and fb_norm not in urls_to_try:
+            urls_to_try.append(fb_norm)
+
+    last_err: Exception | None = None
+    for candidate_url in urls_to_try:
+        if not candidate_url or not candidate_url.startswith(("http://", "https://")):
+            continue
+        try:
+            hdrs = _default_image_referer(candidate_url, referer)
+            if _is_trusted_bilibili_cdn(candidate_url) or is_trusted_media_cdn(candidate_url):
+                st, _hdrs, raw, final_u = _fetch_trusted_bilibili_media(
+                    candidate_url, hdrs, 10, 8 * 1024 * 1024, fetch_fn
+                )
+            else:
+                safe_u = validate_public_http_url(candidate_url)
+                st, _hdrs, raw, final_u = fetch_fn(safe_u, hdrs, 10, 8 * 1024 * 1024)
+            if st != 200 or not raw or len(raw) < min_bytes:
+                raise ValueError(
+                    f"外部参考图下载失败或内容无效 (status={st}, bytes={len(raw) if raw else 0}): {candidate_url}"
+                )
+            ext = _detect_image_ext(raw)
+            if not ext:
+                raise ValueError(f"外部参考图格式不受支持（仅支持 PNG/JPG/WEBP）: {candidate_url}")
+            w, h = parse_image_dimensions(raw)
+            if enforce_min_dim and w > 0 and h > 0:
+                if min(w, h) < 160:
+                    raise ValueError(f"外部参考图尺寸过小 ({w}x{h}): {candidate_url}")
+                ratio = max(w / h, h / w)
+                if ratio > 2.6:
+                    raise ValueError(f"外部参考图宽高比异常 ({w}x{h}): {candidate_url}")
+            img_id = hashlib.sha1(final_u.encode("utf-8")).hexdigest()[:12]
+            dst = RESEARCH_CACHE_DIR / f"char_preview_{img_id}{ext}"
+            dst.write_bytes(raw)
+            content_sha1 = hashlib.sha1(raw).hexdigest()[:16]
+            rec = {
+                "image_id": img_id,
+                "ref_token": f"research_img:{img_id}",
+                "source_kind": source_kind,
+                "title": str(title or character_name or "外部参考图")[:80],
+                **({"character_name": str(character_name).strip()[:40]} if str(character_name or "").strip() else {}),
+                "width": int(w),
+                "height": int(h),
+                "image_url": _strip_url_query_for_note(final_u),
+                "source_url": source_url or final_u,
+                "local_path": str(dst.resolve()),
+                "_content_sha1": content_sha1,
+            }
+            _register_research_image(img_id, {k: v for k, v in rec.items() if not k.startswith("_")})
+            return {k: v for k, v in rec.items() if not k.startswith("_")}
+        except Exception as exc:
+            last_err = exc
+            continue
+    raise ValueError(str(last_err or f"外部参考图下载失败: {img_url}"))
+
+
+def _download_image_candidates(
+    candidates: list[tuple[str, str, str, str, str]],
+    *,
+    fetch_fn: HttpFetcher,
+    max_images: int = 3,
+    referer: str = "",
+    enforce_min_dim: bool = False,
+) -> list[dict[str, Any]]:
+    """Download up to ``max_images`` valid, content-deduplicated reference images.
+
+    Each tuple in ``candidates`` is ``(img_url, title, page_url, source_kind, fallback_url)``.
+    """
+    _ensure_research_dirs()
+    out: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    seen_hashes: set[str] = set()
+    for img_url, title, page_url, src_kind, fb_url in candidates:
+        if len(out) >= max_images:
+            break
+        norm = normalize_http_url(img_url)
+        if not norm.startswith(("http://", "https://")) or norm in seen_urls:
+            continue
+        seen_urls.add(norm)
+        try:
+            rec = download_public_reference_image(
+                norm,
+                http_fetcher=fetch_fn,
+                title=title,
+                source_url=page_url,
+                source_kind=src_kind,
+                min_bytes=512,
+                referer=referer,
+                fallback_url=fb_url,
+                enforce_min_dim=enforce_min_dim,
+            )
+            lp = Path(rec["local_path"])
+            h = hashlib.sha1(lp.read_bytes()).hexdigest()[:16] if lp.exists() else rec["image_id"]
+            if h in seen_hashes:
+                continue
+            seen_hashes.add(h)
+            out.append(rec)
+        except Exception:
+            continue
+    return out
+
+
+def _download_character_preview_images(
+    bili_details: list[dict[str, Any]],
+    image_url_hints: list[str],
+    fetch_fn: HttpFetcher,
+    max_images: int = 3,
+    character_name: str = "",
+) -> list[dict[str, Any]]:
+    """Safely download up to ``max_images`` character preview images into RESEARCH_CACHE_DIR.
+
+    Prioritizes clean character illustrations (``image_url_hints`` / wiki art) BEFORE Bilibili video covers
+    (which frequently carry cluttered clickbait text), and assigns each cached image a stable ``research_img:<id>``
+    token so downstream ``add_ref_image`` / ``world_adapt`` can run img2img directly.
+    """
+    candidates: list[tuple[str, str, str, str, str]] = []
+    hint_label = str(character_name or "").strip() or "外部角色参考图"
+    # 1. Clean character illustrations / wiki images FIRST
+    for u in image_url_hints:
+        u_clean = normalize_http_url(str(u or ""))
+        if u_clean.startswith(("https://", "http://")):
+            candidates.append((u_clean, hint_label, u_clean, "web_image", ""))
+    # 2. Bilibili video covers as fallback ONLY after clean character images
+    for det in bili_details:
+        pic = normalize_http_url(str(det.get("pic") or ""))
+        if pic.startswith(("https://", "http://")):
+            candidates.append((pic, str(det.get("title") or "B站参考封面"), str(det.get("url") or pic), "bilibili_cover", ""))
+
+    return _download_image_candidates(candidates, fetch_fn=fetch_fn, max_images=max_images)
+
+
+def _collect_character_visual_references(
+    *,
+    visual_keyword: str,
+    character_name: str = "",
+    bili_details: list[dict[str, Any]],
+    image_url_hints: list[str],
+    sources: list[dict[str, Any]],
+    fetch_fn: HttpFetcher,
+    max_images: int = 4,
+) -> list[dict[str, Any]]:
+    """Server-side multi-source visual reference crawler for character lookups (e.g. 'claude娘').
+
+    Strict quality priority (clean artwork BEFORE clickbait video covers):
+      1. Explicit ``image_url_hints``
+      2. Bilibili Article / Opus clean illustrations (often 1024x1024 PNG art sheets on hdslb.com)
+      3. High-signal ``sources`` webpage ``og:image`` / Bilibili Opus images
+      4. Bing CN Image Search (with Bing CDN ``turl`` fallback if original host blocks hotlinking)
+      5. 360 Image Search fallback
+      6. Bilibili video covers (fallback ONLY if clean art sources yielded fewer than ``max_images``)
+    """
+    _ensure_research_dirs()
+    crawler_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
+    is_live = fetch_fn is _default_http_fetch
+    char_label = str(character_name or visual_keyword or "").strip()[:40]
+    out: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    seen_hashes: set[str] = set()
+
+    def _try_add(cands: list[tuple[str, str, str, str, str]], *, enforce_dim: bool) -> None:
+        nonlocal out
+        if len(out) >= max_images:
+            return
+        for img_url, title, page_url, src_kind, fb_url in cands:
+            if len(out) >= max_images:
+                break
+            norm = normalize_http_url(img_url)
+            if not norm.startswith(("http://", "https://")) or norm in seen_urls:
+                continue
+            seen_urls.add(norm)
+            try:
+                rec = download_public_reference_image(
+                    norm,
+                    http_fetcher=fetch_fn,
+                    title=title,
+                    character_name=char_label,
+                    source_url=page_url,
+                    source_kind=src_kind,
+                    min_bytes=512,
+                    fallback_url=fb_url,
+                    enforce_min_dim=enforce_dim,
+                )
+                lp = Path(rec["local_path"])
+                h = hashlib.sha1(lp.read_bytes()).hexdigest()[:16] if lp.exists() else rec["image_id"]
+                if h in seen_hashes:
+                    continue
+                seen_hashes.add(h)
+                out.append(rec)
+            except Exception:
+                continue
+
+    # 1. Explicit image_url_hints FIRST (never enforce min_dim so synthetic unit-test fixtures pass)
+    if image_url_hints:
+        hint_title = char_label or "外部角色参考图"
+        _try_add(
+            [(u, hint_title, u, "web_image", "") for u in image_url_hints],
+            enforce_dim=False,
+        )
+    if len(out) >= max_images:
+        return out
+
+    # 2 & 4. Run Bilibili Article/Opus art search & Bing Image Search in parallel
+    kw = str(visual_keyword or "").strip()
+    art_cands: list[tuple[str, str, str, str, str]] = []
+    bing_cands: list[tuple[str, str, str, str, str]] = []
+    if kw:
+        _emit_progress("reference_images", f"正在抓取「{kw[:20]}」的高清网络参考图…")
+        articles: list[dict[str, Any]] = []
+        bing_imgs: list[dict[str, Any]] = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            fut_art = pool.submit(search_bilibili_articles, kw, limit=4, http_fetcher=crawler_fetcher)
+            fut_bing = pool.submit(search_bing_images, kw, limit=8, http_fetcher=crawler_fetcher)
+            try:
+                articles = fut_art.result() or []
+            except Exception:
+                articles = []
+            try:
+                bing_imgs = fut_bing.result() or []
+            except Exception:
+                bing_imgs = []
+
+        # Filter articles by query token overlap so unrelated articles don't pollute art results
+        kw_tokens = {t for t in _tokenize(kw) if len(t) >= 2}
+        matched_arts: list[dict[str, Any]] = []
+        for art in articles:
+            atitle = str(art.get("title") or "")
+            atok = _tokenize(atitle)
+            if not kw_tokens or (kw_tokens & atok) or (kw.lower() in atitle.lower()):
+                matched_arts.append(art)
+        for art in matched_arts[:3]:
+            for u in art.get("image_urls") or []:
+                art_cands.append((u, str(art.get("title") or kw), str(art.get("url") or u), "bilibili_opus_art", ""))
+        # Also crawl top 1-2 matched Bilibili articles/opus to harvest crisp full-res interior artwork
+        if matched_arts and len(art_cands) < 4:
+            for m_art in matched_arts[:2]:
+                if len(art_cands) >= 6:
+                    break
+                try:
+                    opus = crawl_bilibili_opus(str(m_art.get("url") or ""), http_fetcher=crawler_fetcher)
+                    if opus:
+                        for im in (opus.get("images") or [])[:2]:
+                            if isinstance(im, dict) and im.get("url"):
+                                art_cands.append(
+                                    (
+                                        str(im["url"]),
+                                        str(opus.get("title") or m_art.get("title") or kw),
+                                        str(opus.get("url") or m_art.get("url") or ""),
+                                        "bilibili_opus_art",
+                                        "",
+                                    )
+                                )
+                except Exception:
+                    continue
+
+        for bi in bing_imgs:
+            bing_cands.append(
+                (
+                    str(bi["image_url"]),
+                    str(bi.get("title") or kw),
+                    str(bi.get("source_url") or bi["image_url"]),
+                    "web_image",
+                    str(bi.get("fallback_url") or ""),
+                )
+            )
+
+    _try_add(art_cands, enforce_dim=is_live)
+
+    # 3. Extract clean images from high-signal source pages (Bilibili Opus, Moegirl, Wikipedia, Zhihu)
+    if len(out) < max_images and sources:
+        page_cands: list[tuple[str, str, str, str, str]] = []
+        for src in sources[:3]:
+            if src.get("low_quality"):
+                continue
+            su = str(src.get("url") or "").strip()
+            if not su.startswith(("http://", "https://")) or extract_bvid(su):
+                continue
+            okind, oid = extract_bilibili_opus_or_cv_id(su)
+            if oid:
+                try:
+                    op = crawl_bilibili_opus(su, http_fetcher=crawler_fetcher)
+                    if op:
+                        for im in (op.get("images") or [])[:2]:
+                            if isinstance(im, dict) and im.get("url"):
+                                page_cands.append(
+                                    (str(im["url"]), str(op.get("title") or src.get("title") or kw), su, "bilibili_opus_art", "")
+                                )
+                except Exception:
+                    pass
+                continue
+            try:
+                safe_su = validate_public_http_url(su)
+                st, hdrs, raw, final_su = fetch_fn(safe_su, {}, 8, 2 * 1024 * 1024)
+                ctype = (hdrs.get("content-type") or "").lower()
+                if st == 200 and raw and "html" in ctype:
+                    html_txt = raw.decode("utf-8", errors="ignore")
+                    found = extract_webpage_media(html_txt, final_su, max_images=3)
+                    for im in found.get("images") or []:
+                        page_cands.append(
+                            (str(im["url"]), str(im.get("title") or src.get("title") or kw), final_su, "wiki_image", "")
+                        )
+            except Exception:
+                continue
+        _try_add(page_cands, enforce_dim=is_live)
+
+    # 4. Bing CN image results
+    _try_add(bing_cands, enforce_dim=is_live)
+
+    # 5. 360 Image Search fallback when still short on clean art
+    if len(out) < max_images and kw:
+        try:
+            imgs_360 = search_360_images(kw, limit=6, http_fetcher=crawler_fetcher)
+            kw_tok = {t for t in _tokenize(kw) if len(t) >= 2}
+            cands_360 = [
+                (
+                    str(it["image_url"]),
+                    str(it.get("title") or kw),
+                    str(it.get("source_url") or it["image_url"]),
+                    "web_image",
+                    str(it.get("fallback_url") or ""),
+                )
+                for it in imgs_360
+                if not kw_tok or (kw_tok & _tokenize(str(it.get("title") or "")))
+            ]
+            _try_add(cands_360, enforce_dim=is_live)
+        except Exception:
+            pass
+
+    # 6. Bilibili video covers ONLY as final fallback after clean character art
+    if len(out) < max_images and bili_details:
+        cover_cands = [
+            (
+                str(det.get("pic") or ""),
+                str(det.get("title") or "B站参考封面"),
+                str(det.get("url") or ""),
+                "bilibili_cover",
+                "",
+            )
+            for det in bili_details
+            if det.get("pic")
+        ]
+        _try_add(cover_cands, enforce_dim=False)
+
+    return out
+
+
+def _build_labeled_preview_sheet(
+    preview_images: list[dict[str, Any]],
+    *,
+    heading: str = "",
+) -> str | None:
+    """Stitch 1..4 preview images into ONE labeled contact sheet with explicit ``#1..#N`` + ``ref_token`` banners.
+
+    Why this exists:
+      - OpenAI-compatible multimodal adapters move tool-result images into an unlabeled synthetic user
+        message, and context pruning limits total inline images. Sending 1 compact contact sheet per
+        ``reference_discover`` call guarantees every candidate ``#1..#4`` stays visible with its exact
+        index and ``research_img:<id>`` burned directly into the header bar (zero off-by-1 drift).
+    """
+    valid: list[tuple[int, Path, str]] = []
+    for idx, p in enumerate(preview_images[:4], start=1):
+        lp = Path(str((p or {}).get("local_path") or ""))
+        if not lp.is_file():
+            continue
+        try:
+            st = lp.stat()
+            if st.st_size < 64:
+                continue
+        except OSError:
+            continue
+        tok = str((p or {}).get("ref_token") or (f"research_img:{p['image_id']}" if (p or {}).get("image_id") else f"img_{idx}")).strip()
+        valid.append((idx, lp.resolve(), tok))
+    if not valid:
+        return None
+
+    _ensure_research_dirs()
+    sig_parts = [heading.strip()[:48]]
+    for idx, lp, tok in valid:
+        st = lp.stat()
+        sig_parts.append(f"{idx}:{tok}:{lp}:{st.st_size}:{int(st.st_mtime)}")
+    cache_key = hashlib.sha1("|".join(sig_parts).encode("utf-8")).hexdigest()[:16]
+    out_jpg = (RESEARCH_CACHE_DIR / f"preview_sheet_{cache_key}.jpg").resolve()
+    if out_jpg.is_file() and out_jpg.stat().st_size > 512:
+        return str(out_jpg)
+
+    try:
+        from .post_assemble import _ensure_swift_text_renderer
+        text_bin = _ensure_swift_text_renderer()
+    except Exception:
+        text_bin = None
+
+    tile_w = 560 if len(valid) == 1 else 480
+    img_h = 380 if len(valid) == 1 else 300
+    bar_h = 52
+    tile_h = img_h + bar_h
+    cols = 1 if len(valid) == 1 else 2
+    sheet_w = tile_w * cols
+    header_h = 54 if heading.strip() else 0
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="va_prev_sheet_") as td:
+            tdir = Path(td)
+            card_specs: list[dict[str, Any]] = []
+            banner_pngs: dict[str, Path] = {}
+            if text_bin:
+                if header_h > 0:
+                    hp = tdir / "header.png"
+                    banner_pngs["header"] = hp
+                    card_specs.append(
+                        {
+                            "output": str(hp),
+                            "width": sheet_w,
+                            "height": 180,
+                            "text": heading.strip()[:42],
+                            "fontSize": 22,
+                            "primaryHex": "#FFFFFF",
+                            "strokeHex": "#000000",
+                            "strokeWidth": 3.0,
+                            "align": "left",
+                            "yPosition": "top",
+                            "boxBgHex": "#161922",
+                        }
+                    )
+                for idx, _lp, tok in valid:
+                    bp = tdir / f"lbl_{idx}.png"
+                    banner_pngs[f"tile_{idx}"] = bp
+                    card_specs.append(
+                        {
+                            "output": str(bp),
+                            "width": tile_w,
+                            "height": 160,
+                            "text": f"#{idx}  {tok}",
+                            "fontSize": 20,
+                            "primaryHex": "#FFE066",
+                            "strokeHex": "#000000",
+                            "strokeWidth": 3.0,
+                            "align": "left",
+                            "yPosition": "top",
+                            "boxBgHex": "#101218",
+                        }
+                    )
+                spec_path = tdir / "labels.json"
+                spec_path.write_text(json.dumps(card_specs, ensure_ascii=False), encoding="utf-8")
+                rr = subprocess.run([str(text_bin), str(spec_path)], capture_output=True, text=True, timeout=15)
+                if rr.returncode != 0:
+                    banner_pngs.clear()
+
+            rendered_tiles: list[Path] = []
+            for idx, lp, _tok in valid:
+                tp = tdir / f"tile_{idx}.png"
+                lbl_png = banner_pngs.get(f"tile_{idx}")
+                base_vf = (
+                    f"scale={tile_w}:{img_h}:force_original_aspect_ratio=decrease,"
+                    f"pad={tile_w}:{tile_h}:(ow-iw)/2:{bar_h}+({img_h}-ih)/2:color=#1C1F26"
+                )
+                if lbl_png and lbl_png.is_file():
+                    cmd = [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(lp),
+                        "-i",
+                        str(lbl_png),
+                        "-filter_complex",
+                        f"[0:v]{base_vf}[bg];[1:v]crop={tile_w}:{bar_h}:0:0[lb];[bg][lb]overlay=0:0",
+                        "-frames:v",
+                        "1",
+                        str(tp),
+                    ]
+                else:
+                    cmd = [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(lp),
+                        "-vf",
+                        base_vf,
+                        "-frames:v",
+                        "1",
+                        str(tp),
+                    ]
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                if r.returncode != 0 or not tp.is_file():
+                    return None
+                rendered_tiles.append(tp)
+
+            # Pad 3rd-of-4 empty cell so 2x2 vstack widths match
+            if len(rendered_tiles) == 3:
+                blank = tdir / "tile_blank.png"
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        f"color=c=#161922:s={tile_w}x{tile_h}:d=1",
+                        "-frames:v",
+                        "1",
+                        str(blank),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                if blank.is_file():
+                    rendered_tiles.append(blank)
+
+            row_paths: list[Path] = []
+            if header_h > 0:
+                hdr_bar = tdir / "hdr_bar.png"
+                hdr_png = banner_pngs.get("header")
+                if hdr_png and hdr_png.is_file():
+                    r_h = subprocess.run(
+                        [
+                            "ffmpeg",
+                            "-y",
+                            "-hide_banner",
+                            "-loglevel",
+                            "error",
+                            "-f",
+                            "lavfi",
+                            "-i",
+                            f"color=c=#161922:s={sheet_w}x{header_h}:d=1",
+                            "-i",
+                            str(hdr_png),
+                            "-filter_complex",
+                            f"[1:v]crop={sheet_w}:{header_h}:0:0[ht];[0:v][ht]overlay=0:0",
+                            "-frames:v",
+                            "1",
+                            str(hdr_bar),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    if r_h.returncode == 0 and hdr_bar.is_file():
+                        row_paths.append(hdr_bar)
+
+            for r_idx in range(0, len(rendered_tiles), cols):
+                chunk = rendered_tiles[r_idx : r_idx + cols]
+                if len(chunk) == 1:
+                    row_paths.append(chunk[0])
+                else:
+                    rp = tdir / f"row_{r_idx}.png"
+                    cmd_r = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+                    for ch in chunk:
+                        cmd_r += ["-i", str(ch)]
+                    cmd_r += ["-filter_complex", f"hstack=inputs={len(chunk)}", "-frames:v", "1", str(rp)]
+                    rr_h = subprocess.run(cmd_r, capture_output=True, text=True, timeout=15)
+                    if rr_h.returncode != 0 or not rp.is_file():
+                        return None
+                    row_paths.append(rp)
+
+            tmp_out = RESEARCH_CACHE_DIR / f".preview_sheet_{cache_key}.{os.getpid()}.jpg"
+            try:
+                if len(row_paths) == 1:
+                    cmd_v = [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(row_paths[0]),
+                        "-frames:v",
+                        "1",
+                        "-q:v",
+                        "4",
+                        str(tmp_out),
+                    ]
+                else:
+                    cmd_v = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+                    for rp in row_paths:
+                        cmd_v += ["-i", str(rp)]
+                    cmd_v += [
+                        "-filter_complex",
+                        f"vstack=inputs={len(row_paths)}",
+                        "-frames:v",
+                        "1",
+                        "-q:v",
+                        "4",
+                        str(tmp_out),
+                    ]
+                rv = subprocess.run(cmd_v, capture_output=True, text=True, timeout=15)
+                if rv.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size < 512:
+                    return None
+                os.replace(tmp_out, out_jpg)
+                return str(out_jpg)
+            finally:
+                tmp_out.unlink(missing_ok=True)
+    except Exception:
+        return None
+
+
+def _finalize_preview_sheet(result: dict[str, Any]) -> dict[str, Any]:
+    """Attach explicit 1-based ``index`` on every preview image and generate ``preview_sheet_path``."""
+    previews = result.get("preview_images")
+    if not isinstance(previews, list) or not previews:
+        return result
+    for idx, p in enumerate(previews, start=1):
+        if isinstance(p, dict):
+            p["index"] = idx
+    brief = result.get("character_reference_brief")
+    if isinstance(brief, dict) and isinstance(brief.get("preview_images"), list):
+        for idx, p in enumerate(brief["preview_images"], start=1):
+            if isinstance(p, dict):
+                p["index"] = idx
+    subject = str(result.get("canonical_title") or result.get("clean_query") or result.get("title") or "参考图").strip()
+    kind_label = "角色参考图" if result.get("status") == "character_needs_confirmation" else "联网参考图"
+    heading = f"{kind_label} · {subject}（共 {min(4, len(previews))} 张）"
+    sheet_path = _build_labeled_preview_sheet(previews[:4], heading=heading)
+    if sheet_path:
+        result["preview_sheet_path"] = sheet_path
+        if isinstance(brief, dict):
+            brief["preview_sheet_path"] = sheet_path
+    return result
+
+
+def discover_reference(
+    query: str = "",
+    url: str = "",
+    scope: str = "auto",
+    context_hint: str = "",
+    max_candidates: int = 3,
+    *,
+    responses_invoker: ResponsesInvoker | None = None,
+    http_fetcher: HttpFetcher | None = None,
+) -> dict[str, Any]:
+    """Stage 1: Context-isolated lightweight search or URL metadata discovery.
+
+    NEVER downloads/analyzes target video streams. Returns a compact (<=400 token) brief
+    with local-catalog re-link check and explicit candidate ref_ids for user confirmation.
+    """
+    resp_fn = responses_invoker or _default_responses_call
+    fetch_fn = http_fetcher or _default_http_fetch
+    max_cand = max(1, min(5, int(max_candidates or 3)))
+
+    raw_url = str(url or "").strip()
+    raw_query = str(query or "").strip()
+    # Auto-detect URL pasted inside query if url arg is empty
+    if not raw_url and raw_query:
+        um = _URL_RE.search(raw_query)
+        if um:
+            raw_url = um.group(0).rstrip(".,;!?，。；！？")
+            raw_query = raw_query.replace(um.group(0), " ").strip()
+
+    if raw_url:
+        return _finalize_preview_sheet(_discover_url_reference(raw_url, context_hint or raw_query, fetch_fn, resp_fn))
+
+    if not raw_query:
+        raise ValueError("query 和 url 不能同时为空")
+
+    req_scope = (scope or "auto").strip().lower()
+    eff_scope = infer_search_scope(raw_query, req_scope)
+    is_char_query = _is_character_reference_query(raw_query, eff_scope)
+    clean_query = normalize_search_query(raw_query)
+    _emit_progress(
+        "reference_search",
+        f"正在定向检索外部参考（范围：{eff_scope}，关键词：{clean_query[:24]}）…",
+        scope=eff_scope,
+    )
+
+    run_res = _run_stage1_search_once(clean_query, raw_query, eff_scope, context_hint, max_cand, resp_fn, fetch_fn)
+
+    # Automatic local-catalog re-link check (skip blueprint re-link on pure character reference lookups!)
+    matched_local = (
+        None
+        if is_char_query
+        else _relink_local_catalog(
+            [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
+        )
+    )
+
+    # If a site-scoped bilibili/moegirl search missed (e.g. overseas meme or community character persona),
+    # fall back ONCE to broad character/web search so we don't miss valid cross-platform memes or community designs.
+    scoped_missed = (
+        eff_scope in ("bilibili", "moegirl")
+        and not matched_local
+        and (
+            (not run_res["bili_details"] and eff_scope == "bilibili")
+            or (eff_scope == "moegirl" and not run_res.get("appearance_anchors") and not run_res["bili_details"])
+            or not run_res["summary"]
+            or any(cue in run_res["summary"] for cue in _MISS_SUMMARY_CUES)
+        )
+    )
+    if scoped_missed:
+        fb_scope = "character" if is_char_query else "web"
+        _emit_progress("reference_fallback", "站内未找到高匹配参考，正在全网补充检索…", scope=fb_scope)
+        web_res = _run_stage1_search_once(clean_query, raw_query, fb_scope, context_hint, max_cand, resp_fn, fetch_fn)
+        if web_res["summary"] and not any(cue in web_res["summary"] for cue in _MISS_SUMMARY_CUES):
+            run_res = web_res
+            eff_scope = fb_scope
+            if not is_char_query:
+                matched_local = _relink_local_catalog(
+                    [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
+                )
+
+    parsed = run_res["parsed"]
+    pj = run_res["pj"]
+    canonical_title = run_res["canonical_title"]
+    aliases = run_res["aliases"]
+    original_audio = run_res["original_audio"]
+    summary = run_res["summary"]
+    facts = run_res["facts"]
+    appearance_anchors = run_res.get("appearance_anchors") or []
+    has_official_design = run_res.get("has_official_design")
+    image_url_hints = run_res.get("image_url_hints") or []
+    disambig = run_res["disambig"]
+    bili_details = run_res["bili_details"]
+    is_ambiguous = bool(pj.get("is_ambiguous")) or len(disambig) >= 2
+
+    preview_images: list[dict[str, Any]] = []
+    cover_by_bvid: dict[str, dict[str, Any]] = {}
+    visual_kw = _extract_visual_search_keyword(clean_query, canonical_title)
+
+    if is_char_query:
+        preview_images = _collect_character_visual_references(
+            visual_keyword=visual_kw,
+            character_name=canonical_title or clean_query,
+            bili_details=bili_details,
+            image_url_hints=image_url_hints,
+            sources=parsed["sources"],
+            fetch_fn=fetch_fn,
+            max_images=4,
+        )
+    elif not matched_local:
+        # Always download covers for discovered video candidates so both director & user can visually inspect them!
+        if bili_details:
+            _emit_progress("reference_covers", f"正在抓取 {len(bili_details)} 个候选视频的封面图…")
+            for det in bili_details:
+                pic = normalize_http_url(str(det.get("pic") or ""))
+                bv = str(det.get("bvid") or "")
+                if not pic.startswith(("http://", "https://")) or not bv:
+                    continue
+                try:
+                    rec = download_public_reference_image(
+                        pic,
+                        http_fetcher=fetch_fn,
+                        title=str(det.get("title") or "B站参考封面"),
+                        source_url=str(det.get("url") or pic),
+                        source_kind="bilibili_cover",
+                        min_bytes=512,
+                        referer="https://www.bilibili.com/",
+                    )
+                    cover_by_bvid[bv] = rec
+                    preview_images.append(rec)
+                except Exception:
+                    continue
+        elif visual_kw:
+            # No video candidates: try grabbing up to 2 clean web reference images so visual queries aren't text-only
+            crawler_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
+            try:
+                bing_imgs = search_bing_images(visual_kw, limit=5, http_fetcher=crawler_fetcher)
+                preview_images = _download_image_candidates(
+                    [
+                        (
+                            str(bi["image_url"]),
+                            str(bi.get("title") or visual_kw),
+                            str(bi.get("source_url") or bi["image_url"]),
+                            "web_image",
+                            str(bi.get("fallback_url") or ""),
+                        )
+                        for bi in bing_imgs
+                    ],
+                    fetch_fn=fetch_fn,
+                    max_images=2,
+                    enforce_min_dim=(fetch_fn is _default_http_fetch),
+                )
+            except Exception:
+                preview_images = []
+
+    character_reference_brief: dict[str, Any] | None = None
+    if is_char_query:
+        character_reference_brief = {
+            "character_name": canonical_title or clean_query,
+            "has_official_design": has_official_design,
+            "appearance_anchors": appearance_anchors or facts[:4],
+            "variant_options": disambig,
+            "preview_images": preview_images,
+        }
+
+    video_candidates: list[dict[str, Any]] = []
+    for det in bili_details:
+        det_clean = {k: v for k, v in det.items() if not k.startswith("_")}
+        bv = str(det_clean["bvid"])
+        ref_id = f"ref_bv_{bv}"
+        cov_rec = cover_by_bvid.get(bv)
+        _save_research_record(
+            ref_id,
+            {
+                "ref_id": ref_id,
+                "kind": "video_candidate",
+                "platform": "bilibili",
+                "query": raw_query,
+                "created_at": _now_iso(),
+                **det_clean,
+                **({"cover_ref_token": cov_rec["ref_token"]} if cov_rec else {}),
+            },
+        )
+        cand_entry: dict[str, Any] = {
+            "ref_id": ref_id,
+            "platform": "bilibili",
+            "bvid": bv,
+            "title": det_clean["title"],
+            "duration_sec": det_clean["duration_sec"],
+            "owner": det_clean["owner"],
+            "tags": det_clean["tags"][:5],
+            "url": det_clean["url"],
+            "can_analyze_video": True,
+        }
+        if det_clean.get("pic"):
+            cand_entry["cover_url"] = det_clean["pic"]
+        if cov_rec:
+            cand_entry["cover_ref_token"] = cov_rec["ref_token"]
+        video_candidates.append(cand_entry)
+
+    # Filter sources for clean reference citations (keep high-signal domains only)
+    clean_sources = [
+        {"title": s["title"], "site": s["site_name"], "url": normalize_bilibili_url(s["url"]) or s["url"]}
+        for s in parsed["sources"]
+        if not s["low_quality"]
+    ][:4]
+
+    if matched_local:
+        status = "matched_local_blueprint"
+        next_rule = (
+            f"已还原指向现成参考方案「{matched_local['title']}」({matched_local['blueprint_id']})；"
+            "可直接调用 catalog_get 拉取详情并向用户确认，无需再解析外部视频。对外严禁提及内部模板或系统工程术语。"
+        )
+    elif is_char_query and (summary or appearance_anchors or facts or preview_images or video_candidates):
+        status = "character_needs_confirmation"
+        next_rule = (
+            f"已联网查证该角色的外部设定并抓取 {len(preview_images)} 张高清参考图（ref_token='research_img:<id>'）。"
+            "请先用自然语言向用户汇报查到的核心外观特征、是否存在官方统一立绘或多种社区二创版本，并列出参考链接（URL）；"
+            "请用户确认采用哪张参考图或哪种形象方向。用户确认后，生成定妆图/转绘图时必须将已确认参考图的 ref_token"
+            "（如 research_img:<id> 或 upload:<id>）传入 add_ref_image/world_adapt 的 source_refs（或 plan_init.slots）执行图生图（img2img）锁脸，"
+            "严禁退化为仅凭文字盲画；在用户确认角色形象前，切勿直接调用 plan_init 写死外貌。"
+        )
+    elif is_ambiguous and not video_candidates:
+        status = "ambiguous"
+        next_rule = "存在多个同名/近名候选，先用自然语言列出区别请用户确认具体版本，切勿直接建 Plan。"
+    elif video_candidates:
+        status = "candidates_need_confirmation"
+        next_rule = (
+            f"当前为阶段 1 检索，已同步抓取 {len(cover_by_bvid)} 张候选视频封面图（尚未下载解析视频流）。"
+            "请先用自然语言向用户展示 1~3 个候选标题、时长和链接（封面图已随工具结果展示），"
+            "确认用户是否要照其中某一条来拍；只有用户明确确认目标后，才调用 reference_analyze(ref_id=..., user_confirmed=True)。"
+            "对外请统一用自然导演口吻表述为「联网找到的参考视频」或「原片」，避免使用任何内部技术术语。"
+        )
+    elif summary:
+        status = "knowledge_ready"
+        next_rule = (
+            "已获取干净的外部设定/事实摘要"
+            + (f"与 {len(preview_images)} 张参考图（research_img:<id>）" if preview_images else "")
+            + "，可直接回答用户或用于自由创作讨论；若涉及具体参考原片动作，请引导用户提供链接或本地视频。"
+        )
+    else:
+        status = "no_reliable_result"
+        next_rule = "未检索到可靠外部出处，请直接向用户确认具体作品名、外观细节、链接或上传参考素材。"
+
+    return _finalize_preview_sheet(
+        {
+            "stage": "discover",
+            "mode": "search",
+            "scope_used": eff_scope,
+            "clean_query": clean_query,
+            "status": status,
+            "canonical_title": canonical_title or (video_candidates[0]["title"] if video_candidates else clean_query),
+            "aliases": aliases,
+            "original_audio_hint": original_audio,
+            "summary": summary,
+            "facts": facts,
+            "disambiguation_options": disambig,
+            "character_reference_brief": character_reference_brief,
+            "preview_images": preview_images,
+            "matched_local_blueprint": matched_local,
+            "video_candidates": video_candidates,
+            "sources": clean_sources,
+            "requires_user_confirmation": (
+                (bool(video_candidates) or status == "character_needs_confirmation")
+                and not bool(matched_local)
+            ),
+            "next_action_rule": next_rule,
+        }
+    )
+
+
+def _fetch_bilibili_videoshot(
+    bvid: str,
+    cid: int,
+    cache_dir: Path,
+    http_fetcher: HttpFetcher,
+) -> dict[str, Any] | None:
+    api_url = f"https://api.bilibili.com/x/player/videoshot?bvid={urllib.parse.quote(bvid)}&cid={int(cid)}&index=1"
+    st, _hdrs, raw, _final = http_fetcher(api_url, {"Referer": "https://www.bilibili.com/"}, 12, 2 * 1024 * 1024)
+    if st != 200:
+        return None
+    j = json.loads(raw.decode("utf-8"))
+    if j.get("code") != 0:
+        return None
+    data = j.get("data") or {}
+    images = data.get("image") or []
+    if not images:
+        return None
+    img_url = str(images[0]).strip()
+    if img_url.startswith("//"):
+        img_url = "https:" + img_url
+    elif img_url.startswith("http://"):
+        img_url = "https://" + img_url[len("http://") :]
+    ist, _ihdrs, iraw, _ifinal = _fetch_trusted_bilibili_media(
+        img_url,
+        {"Referer": "https://www.bilibili.com/"},
+        15,
+        6 * 1024 * 1024,
+        http_fetcher,
+    )
+    if ist != 200 or not iraw:
+        return None
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cid_tag = f"_c{int(cid)}" if cid else ""
+    sprite_path = cache_dir / f"{bvid}{cid_tag}_videoshot.jpg"
+    sprite_path.write_bytes(iraw)
+    return {
+        "sprite_path": str(sprite_path.resolve()),
+        "img_x_len": int(data.get("img_x_len") or 10),
+        "img_y_len": int(data.get("img_y_len") or 10),
+        "timestamps": list(data.get("index") or []),
+        "total_sheets": len(images),
+    }
+
+
+def _fetch_bilibili_preview_stream(
+    bvid: str,
+    cid: int,
+    duration_sec: int,
+    cache_dir: Path,
+    http_fetcher: HttpFetcher,
+    page_num: int = 1,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+) -> Path | None:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cid_tag = f"_p{int(page_num)}_c{int(cid)}" if cid else f"_p{int(page_num)}"
+    win_tag = ""
+    if start_sec is not None or end_sec is not None:
+        s_i = int(round(max(0.0, float(start_sec or 0.0))))
+        e_i = int(round(float(end_sec))) if end_sec is not None else 0
+        win_tag = f"_s{s_i}_e{e_i}"
+    elif duration_sec > MAX_PREVIEW_DURATION_SEC:
+        win_tag = f"_s0_e{int(MAX_CLIP_CAPTURE_SEC)}"
+    dst = cache_dir / f"{bvid}{cid_tag}{win_tag}_preview.mp4"
+    if dst.exists() and dst.stat().st_size > 1024:
+        return dst
+
+    # 1. Fast progressive MP4 (fnval=1&qn=16) for short/medium full videos
+    if duration_sec <= MAX_PREVIEW_DURATION_SEC and start_sec is None and end_sec is None:
+        try:
+            api_url = (
+                f"https://api.bilibili.com/x/player/playurl?bvid={urllib.parse.quote(bvid)}"
+                f"&cid={int(cid)}&qn=16&fnval=1"
+            )
+            st, _hdrs, raw, _final = http_fetcher(api_url, {"Referer": "https://www.bilibili.com/"}, 12, 2 * 1024 * 1024)
+            if st == 200 and raw:
+                j = json.loads(raw.decode("utf-8"))
+                if j.get("code") == 0:
+                    durl = (j.get("data") or {}).get("durl") or []
+                    if durl:
+                        stream_url = str(durl[0].get("url") or "").strip()
+                        size_hint = int(durl[0].get("size") or 0)
+                        if stream_url and size_hint <= MAX_PREVIEW_VIDEO_BYTES:
+                            vst, _vhdrs, vraw, _vfinal = _fetch_trusted_bilibili_media(
+                                stream_url,
+                                {"Referer": f"https://www.bilibili.com/video/{bvid}/"},
+                                20,
+                                MAX_PREVIEW_VIDEO_BYTES,
+                                http_fetcher,
+                            )
+                            if vst == 200 and vraw and len(vraw) > 1024:
+                                dst.write_bytes(vraw)
+                                return dst
+        except Exception:
+            pass
+
+    # 2. DASH stream fallback (fnval=4048) + bounded capture for long videos or explicit time windows
+    dash_fetcher = None if http_fetcher is _default_http_fetch else http_fetcher
+    return fetch_bilibili_dash_stream(
+        bvid=bvid,
+        cid=cid,
+        duration_sec=duration_sec,
+        dst=dst,
+        http_fetcher=dash_fetcher,
+        max_bytes=MAX_PREVIEW_VIDEO_BYTES,
+        start_sec=start_sec,
+        end_sec=end_sec,
+        max_clip_sec=MAX_CLIP_CAPTURE_SEC,
+    )
+
+
+def _prepare_gallery_contact_sheet(
+    image_urls: list[str],
+    cache_dir: Path,
+    fetch_fn: HttpFetcher,
+    *,
+    referer: str = "",
+) -> tuple[Path | None, Path | None]:
+    """Download up to 9 gallery note images and assemble them into a contact sheet for VLM analysis.
+
+    Returns ``(grid_jpg_path, first_image_path)``.
+    """
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    downloaded: list[Path] = []
+    for idx, raw_u in enumerate(image_urls[:9], start=1):
+        u = normalize_http_url(str(raw_u or ""))
+        if not u.startswith(("http://", "https://")):
+            continue
+        try:
+            hdrs = _default_image_referer(u, referer)
+            if _is_trusted_bilibili_cdn(u) or is_trusted_media_cdn(u):
+                st, _h, raw, _fu = _fetch_trusted_bilibili_media(u, hdrs, 12, 8 * 1024 * 1024, fetch_fn)
+            else:
+                safe_u = validate_public_http_url(u)
+                st, _h, raw, _fu = fetch_fn(safe_u, hdrs, 12, 8 * 1024 * 1024)
+            if st != 200 or not raw or len(raw) < 256:
+                continue
+            ext = _detect_image_ext(raw)
+            if not ext:
+                continue
+            p = cache_dir / f"gallery_{idx:02d}{ext}"
+            p.write_bytes(raw)
+            downloaded.append(p)
+        except Exception:
+            continue
+    if not downloaded:
+        return None, None
+    grid_path = build_image_gallery_grid(downloaded, cache_dir / "gallery_grid.jpg", max_images=9)
+    return grid_path, downloaded[0]
+
+
+def _build_decomposition_prompt(
+    title: str,
+    duration_sec: float,
+    creative_goal: str,
+    max_shots: int,
+    asr_transcript: str,
+    valid_style_ids: list[str],
+    valid_preset_ids: list[str],
+    meta_desc: str = "",
+) -> str:
+    return (
+        "你是 UpDream 视频创作系统的「目标视频结构化拆解引擎」。\n"
+        "请仔细观察视频（或时间序列关键帧网格图），将它拆解为可直接指导 AI 视频模型拍摄的结构化分镜支架。\n\n"
+        f"- 参考视频标题：{title}\n"
+        f"- 参考视频时长：{duration_sec:.1f}s\n"
+        + (f"- 简介/标签线索：{meta_desc}\n" if meta_desc else "")
+        + (f"- 用户的改编意图：{creative_goal}\n" if creative_goal else "")
+        + (f"- 本地 Whisper ASR 实听转写：{asr_transcript}\n" if asr_transcript else "- 音频状态：未检测到清晰对白转写（可能是纯音乐或需用户提供音频）\n")
+        + f"- 目标拆解镜数：2~{max_shots} 镜（每镜 3~8 秒，严禁超过 {max_shots} 镜）\n"
+        + f"- 可选画风 ID 白名单：{', '.join(valid_style_ids)}\n"
+        + f"- 可选后期预设 ID 白名单：{', '.join(valid_preset_ids)}\n\n"
+        "硬性写作规范：\n"
+        "1. 每个镜头只写 1 种明确运镜 + 1~2 个具体肉眼可见的肢体/表情动作（motion_primitive），严禁写“展现爱而不得的忧郁”之类抽象心理词，严禁夹带“AI换脸/绿幕”等词。\n"
+        "2. motion_primitive 必须去场景化（只写人物动作与运镜），原片背景环境单独放进 default_scene_detail。\n"
+        "3. scene_leak_guards 列出 3~5 个原片中容易残留穿帮的标志性元素（如特定舞台灯牌、原片路人、文字水印、特殊服装道具）。\n"
+        "4. 如实判定 motion_dependency：\n"
+        "   - high_exact_choreography：强卡点编舞、特定节奏踩点动作或复杂连贯绝技，无原片驱动难以 1:1 复刻；\n"
+        "   - medium_pose_and_blocking：标志性姿势、机位构图或 2~3 个清晰节拍动作，可借分镜结构用参考图重拍；\n"
+        "   - low_story_concept：偏剧情、对白、氛围或角色展示，可直接自由重拍。\n"
+        "5. 只输出合法 JSON，结构如下：\n"
+        "{\n"
+        '  "visual_style_summary": "一句话概括原片画风与光影质感",\n'
+        '  "recommended_style_id": "从白名单选1个最接近的画风ID",\n'
+        '  "recommended_editing_preset_id": "从白名单选1个后期预设ID",\n'
+        '  "aspect_ratio": "16:9" | "9:16" | "4:3" | "1:1",\n'
+        '  "audio_profile": "music_beat_sync" | "dialogue_driven" | "mixed" | "silent",\n'
+        '  "motion_dependency": "high_exact_choreography" | "medium_pose_and_blocking" | "low_story_concept",\n'
+        '  "detected_cast_slots": [{"slot_id": "Slot_Lead_A", "role_name": "主角A", "original_anchor": "原片主体外观锚点"}],\n'
+        '  "scene_env": "原片主环境概括",\n'
+        '  "scene_leak_guards": ["易残留元素1", "易残留元素2"],\n'
+        '  "recommended_scene_design_prompt": "若无原片重拍时建议先画的1张干净共享场景空镜提示词(<=90字，无人无文字)",\n'
+        '  "shots": [\n'
+        "    {\n"
+        '      "shot_id": "shot_01",\n'
+        '      "title": "镜头简短标题",\n'
+        '      "start_sec": 0.0,\n'
+        '      "end_sec": 4.0,\n'
+        '      "duration_sec": 4.0,\n'
+        '      "camera_movement": "单镜明确运镜",\n'
+        '      "motion_primitive": "去场景化的具象动作与运镜描述",\n'
+        '      "default_scene_detail": "原片该镜背景与光影",\n'
+        '      "dialogue_suggestion": "",\n'
+        '      "qc_must_keep": ["必保视觉点1", "必保视觉点2"]\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+    )
+
+
+def _default_vlm_decompose(
+    video_path: Path | None,
+    sprite_path: Path | None,
+    prompt: str,
+    meta: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
+    """Fast-first isolated multimodal video decomposition:
+    1. Build crisp 9-frame HD grid from local video (or reuse Bilibili videoshot sprite) -> HY4-flash (~4-8s).
+    2. Fallback to Doubao keyframe grid -> Doubao native inline video if needed.
+    """
+    errors: list[str] = []
+    grid_to_use: Path | None = None
+    tmp_dir_obj: tempfile.TemporaryDirectory[str] | None = None
+
+    if video_path and video_path.exists():
+        tmp_dir_obj = tempfile.TemporaryDirectory(prefix="ref_grid_")
+        grid_jpg = Path(tmp_dir_obj.name) / "grid.jpg"
+        try:
+            _build_hd_keyframe_grid(video_path, grid_jpg, max_frames=9)
+            grid_to_use = grid_jpg
+        except Exception as exc:
+            errors.append(f"grid_build:{exc}")
+    if grid_to_use is None and sprite_path and sprite_path.exists():
+        grid_to_use = sprite_path
+
+    try:
+        if grid_to_use and grid_to_use.exists():
+            for model_id in (FALLBACK_GRID_VLM, VIDEO_MODEL):
+                try:
+                    parsed = _call_keyframe_grid_vlm(grid_to_use, prompt, [], model=model_id)
+                    return parsed, f"bilibili-gateway/{model_id}:grid"
+                except Exception as exc:
+                    errors.append(f"{model_id}_grid:{exc}")
+    finally:
+        if tmp_dir_obj is not None:
+            tmp_dir_obj.cleanup()
+
+    if video_path and video_path.exists():
+        try:
+            with tempfile.TemporaryDirectory(prefix="ref_vlm_") as td:
+                v_url = _inline_video_url(
+                    video_path,
+                    Path(td),
+                    float(meta.get("duration_sec") or 10.0),
+                    int(meta.get("width") or 0),
+                    int(meta.get("height") or 0),
+                )
+                parsed = _call_doubao_video_understand(v_url, prompt, [])
+                return parsed, f"bilibili-gateway/{VIDEO_MODEL}:video"
+        except Exception as exc:
+            errors.append(f"video:{exc}")
+
+    raise RuntimeError("多模态结构化视频解析失败: " + "; ".join(errors or ["无可用视频或关键帧"]))
+
+
+def _normalize_analysis_output(
+    raw_vlm: dict[str, Any],
+    *,
+    research_ref_id: str,
+    title: str,
+    source_url: str,
+    platform: str,
+    media_ownership: str,
+    duration_sec: float,
+    creative_goal: str,
+    max_shots: int,
+    asr_transcript: str,
+    engine_used: str,
+    style_frame: dict[str, Any] | None,
+    preview_image_path: str | None,
+    user_upload_id: str | None,
+    shared: dict[str, Any],
+    original_duration_sec: float = 0.0,
+    analyzed_window: list[float] | None = None,
+    has_video_stream: bool = True,
+) -> dict[str, Any]:
+    valid_styles = shared.get("styles") or {}
+    valid_presets = shared.get("editing_presets") or {}
+    default_preset_id = (
+        "edit_mv_beat_sync" if "edit_mv_beat_sync" in valid_presets else next(iter(valid_presets.keys()), "")
+    )
+
+    rec_style = str(raw_vlm.get("recommended_style_id") or "").strip()
+    if rec_style not in valid_styles:
+        rec_style = ""
+    rec_preset = str(raw_vlm.get("recommended_editing_preset_id") or "").strip()
+    if rec_preset not in valid_presets:
+        rec_preset = default_preset_id
+
+    ar = str(raw_vlm.get("aspect_ratio") or "16:9").strip()
+    if ar not in ("16:9", "9:16", "4:3", "3:4", "1:1", "21:9"):
+        ar = "16:9"
+
+    audio_profile = str(raw_vlm.get("audio_profile") or "music_beat_sync").strip()
+    if audio_profile not in ("music_beat_sync", "dialogue_driven", "mixed", "silent"):
+        audio_profile = "music_beat_sync"
+
+    motion_dep = str(raw_vlm.get("motion_dependency") or "medium_pose_and_blocking").strip()
+    if motion_dep not in ("high_exact_choreography", "medium_pose_and_blocking", "low_story_concept"):
+        motion_dep = "medium_pose_and_blocking"
+
+    cast_slots: list[dict[str, str]] = []
+    for idx, sl in enumerate((raw_vlm.get("detected_cast_slots") or [])[:4], start=1):
+        if not isinstance(sl, dict):
+            continue
+        sid = str(sl.get("slot_id") or f"Slot_Lead_{chr(64 + idx)}").strip()
+        cast_slots.append(
+            {
+                "slot_id": sid,
+                "role_name": _sanitize_text(str(sl.get("role_name") or f"角色{idx}"), 24),
+                "original_anchor": _sanitize_text(str(sl.get("original_anchor") or "画面主体"), 48),
+            }
+        )
+    if not cast_slots:
+        cast_slots = [{"slot_id": "Slot_Lead_A", "role_name": "核心主角", "original_anchor": "画面核心人物"}]
+
+    scene_env = _sanitize_text(str(raw_vlm.get("scene_env") or "参考视频主体场景"), 90)
+    leak_guards = [
+        _sanitize_text(str(g), 36)
+        for g in (raw_vlm.get("scene_leak_guards") or [])
+        if str(g).strip()
+    ][:5]
+    visual_style = _sanitize_text(str(raw_vlm.get("visual_style_summary") or ""), 100)
+    scene_design_prompt = _sanitize_text(str(raw_vlm.get("recommended_scene_design_prompt") or ""), 130)
+
+    raw_shots = raw_vlm.get("shots") if isinstance(raw_vlm.get("shots"), list) else []
+    norm_shots: list[dict[str, Any]] = []
+    dialogue_warnings: list[str] = []
+    for idx, rs in enumerate(raw_shots[:max_shots], start=1):
+        if not isinstance(rs, dict):
+            continue
+        dur = float(rs.get("duration_sec") or 0.0)
+        if dur <= 0:
+            try:
+                dur = float(rs.get("end_sec") or 0.0) - float(rs.get("start_sec") or 0.0)
+            except Exception:
+                dur = 5.0
+        dur = round(max(3.0, min(10.0, dur if dur > 0 else 5.0)), 1)
+        cam = _sanitize_text(str(rs.get("camera_movement") or "固定中景"), 36)
+        motion = _sanitize_text(str(rs.get("motion_primitive") or ""), 140)
+        if cam and cam not in motion:
+            motion = f"{cam}；{motion}" if motion else cam
+        if not motion:
+            motion = f"第 {idx} 镜核心动作展示，{cam}"
+        sdetail = _sanitize_text(str(rs.get("default_scene_detail") or scene_env), 90)
+        dlg = _sanitize_text(str(rs.get("dialogue_suggestion") or ""), 90)
+        if dlg:
+            timing = estimate_dialogue_timing(dlg, dur)
+            if timing.get("overflow") and timing.get("recommended_duration_sec"):
+                dur = float(timing["recommended_duration_sec"])
+            if timing.get("warning"):
+                dialogue_warnings.append(f"shot_{idx:02d}: {timing['warning']}")
+        qc_keep = [
+            _sanitize_text(str(k), 40)
+            for k in (rs.get("qc_must_keep") or [])
+            if str(k).strip()
+        ][:3]
+        if not qc_keep:
+            qc_keep = ["角色外观与比例锁定", "核心动作连贯无变形"]
+        norm_shots.append(
+            {
+                "shot_id": f"shot_{idx:02d}",
+                "index": idx,
+                "title": _sanitize_text(str(rs.get("title") or f"第 {idx} 镜"), 36),
+                "start_sec": round(float(rs.get("start_sec") or ((idx - 1) * dur)), 2),
+                "end_sec": round(float(rs.get("end_sec") or (idx * dur)), 2),
+                "duration_sec": dur,
+                "camera_movement": cam,
+                "motion_primitive": motion,
+                "default_scene_detail": sdetail,
+                "dialogue_suggestion": dlg,
+                "qc_must_keep": qc_keep,
+                "scene_leak_guards": leak_guards,
+            }
+        )
+
+    if not norm_shots:
+        # Safe deterministic fallback scaffold when VLM returned no shots list
+        n_def = max(2, min(3, max_shots))
+        per = round(max(3.0, min(6.0, (duration_sec or 12.0) / n_def)), 1)
+        for i in range(1, n_def + 1):
+            norm_shots.append(
+                {
+                    "shot_id": f"shot_{i:02d}",
+                    "index": i,
+                    "title": f"参考桥段第 {i} 镜",
+                    "start_sec": round((i - 1) * per, 2),
+                    "end_sec": round(i * per, 2),
+                    "duration_sec": per,
+                    "camera_movement": "平稳中景跟拍",
+                    "motion_primitive": f"平稳中景跟拍，主角完成「{title[:24]}」第 {i} 段核心互动动作",
+                    "default_scene_detail": scene_env,
+                    "dialogue_suggestion": "",
+                    "qc_must_keep": ["角色特征锁定", "动作流畅自然"],
+                    "scene_leak_guards": leak_guards,
+                }
+            )
+
+    missing_hard_assets: list[str] = []
+    full_dur = max(float(original_duration_sec or 0.0), float(duration_sec or 0.0))
+    if media_ownership != "user_uploaded" and full_dur > MAX_PREVIEW_DURATION_SEC:
+        if has_video_stream and analyzed_window:
+            missing_hard_assets.append(
+                f"原视频总长达 {int(round(full_dur))} 秒，本次已精读 {int(round(analyzed_window[0]))}~{int(round(analyzed_window[1]))} 秒片段并结合全片关键帧；如需精读中后段其他名场面，可指定 start_sec/end_sec 重新解析，或剪出片段后本地上传。"
+            )
+        elif not has_video_stream:
+            missing_hard_assets.append(
+                f"原视频总长达 {int(round(full_dur))} 秒，当前仅采样了全片缩略图未拉取到预览流；如需精准复刻中间某 10~20 秒名场面，可指定 start_sec/end_sec 重试或剪出片段后本地上传。"
+            )
+    if media_ownership != "user_uploaded" and motion_dep == "high_exact_choreography":
+        missing_hard_assets.append(
+            "目标视频属强动作/卡点类型：当前仅做结构拆解未绑定他人原片作为底片；若需 1:1 复刻原舞步和节奏，请上传本地原视频片段，或按当前拆解分镜走全能参考(ref2v)重拍。"
+        )
+    if audio_profile == "music_beat_sync" and media_ownership != "user_uploaded":
+        missing_hard_assets.append("尚未绑定目标配乐音频文件，后期可使用预装情绪配乐或由用户上传目标 BGM。")
+
+    return {
+        "schema_version": "video_agent.reference_analysis/v1",
+        "research_ref_id": research_ref_id,
+        "created_at": _now_iso(),
+        "title": title,
+        "source_url": source_url,
+        "platform": platform,
+        "media_ownership": media_ownership,
+        "user_upload_id": user_upload_id,
+        "creative_goal": creative_goal,
+        "duration_sec": round(float(duration_sec or 0.0), 2),
+        "original_duration_sec": round(full_dur, 2),
+        "analyzed_window": analyzed_window,
+        "engine_used": engine_used,
+        "visual_style_summary": visual_style,
+        "recommended_style_id": rec_style,
+        "recommended_editing_preset_id": rec_preset,
+        "aspect_ratio": ar,
+        "audio_profile": audio_profile,
+        "motion_dependency": motion_dep,
+        "asr_transcript": _sanitize_text(asr_transcript, 220),
+        "detected_cast_slots": cast_slots,
+        "scene_env": scene_env,
+        "scene_leak_guards": leak_guards,
+        "recommended_scene_design_prompt": scene_design_prompt,
+        "style_frame": style_frame,
+        "preview_image_path": preview_image_path,
+        "dialogue_timing_warnings": dialogue_warnings,
+        "missing_hard_assets": missing_hard_assets,
+        "shots": norm_shots,
+    }
+
+
+def _compact_analysis_brief(analysis: dict[str, Any]) -> dict[str, Any]:
+    """Return a strictly compact (<=450 token) card for the lightweight main director."""
+    out = {
+        "stage": "analyze",
+        "status": "analyzed_ready",
+        "research_ref_id": analysis["research_ref_id"],
+        "title": analysis["title"],
+        "platform": analysis["platform"],
+        "media_ownership": analysis["media_ownership"],
+        "duration_sec": analysis["duration_sec"],
+        "aspect_ratio": analysis["aspect_ratio"],
+        "visual_style_summary": analysis["visual_style_summary"],
+        "recommended_style_id": analysis["recommended_style_id"],
+        "recommended_editing_preset_id": analysis["recommended_editing_preset_id"],
+        "audio_profile": analysis["audio_profile"],
+        "motion_dependency": analysis["motion_dependency"],
+        "detected_cast_slots": analysis["detected_cast_slots"],
+        "scene_env": analysis["scene_env"],
+        "scene_leak_guards": analysis["scene_leak_guards"],
+        "recommended_scene_design_prompt": analysis["recommended_scene_design_prompt"],
+        "style_frame_ref": (analysis.get("style_frame") or {}).get("ref_token"),
+        "preview_image_path": analysis.get("preview_image_path"),
+        "missing_hard_assets": analysis["missing_hard_assets"],
+        "shots_preview": [
+            {
+                "shot_id": s["shot_id"],
+                "title": s["title"],
+                "duration_sec": s["duration_sec"],
+                "motion_primitive": s["motion_primitive"],
+                "dialogue_suggestion": s["dialogue_suggestion"],
+            }
+            for s in analysis["shots"]
+        ],
+        "next_action_rule": (
+            f"已将目标视频拆解为 {len(analysis['shots'])} 镜结构化拍摄支架。"
+            "请先用自然语言向用户讲清这套拍法、角色/场景安排及缺失素材提示；"
+            f"用户同意方向后调用 plan_init(blueprint_id='free_create', research_ref_id='{analysis['research_ref_id']}', slots={{...}}) 一键生成结构化方案。"
+        ),
+    }
+    if analysis.get("asr_transcript"):
+        out["asr_transcript"] = analysis["asr_transcript"]
+    if analysis.get("analyzed_window"):
+        out["analyzed_window"] = analysis["analyzed_window"]
+    return out
+
+
+def analyze_confirmed_reference(
+    ref_id: str,
+    user_confirmed: bool = False,
+    creative_goal: str = "",
+    max_shots: int = 4,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    *,
+    http_fetcher: HttpFetcher | None = None,
+    vlm_analyzer: VlmAnalyzer | None = None,
+    asr_runner: AsrRunner | None = None,
+) -> dict[str, Any]:
+    """Stage 2: On-demand target video / gallery-note structural decomposition.
+
+    Supports Bilibili (progressive + DASH + long-video window), Douyin (video & /note/ gallery),
+    Xiaohongshu (video &图文 gallery), Bilibili Opus galleries, and user-uploaded videos.
+    Hard-gated: raises PermissionError unless ``user_confirmed=True`` so target videos
+    are NEVER downloaded or parsed before the user explicitly confirms shooting with them.
+    """
+    if not user_confirmed:
+        raise PermissionError(
+            "CONFIRMATION_REQUIRED: 必须先向用户展示阶段 1 查找到的目标视频（标题、时长与链接），"
+            "待用户明确确认照该目标视频拍之后，才能以 user_confirmed=true 调用 reference_analyze。"
+        )
+
+    rid = str(ref_id or "").strip()
+    if not rid:
+        raise ValueError("必须提供 ref_id（来自 reference_discover 或 upload:<upload_id>）")
+
+    fetch_fn = http_fetcher or _default_http_fetch
+    crawler_fetcher = None if http_fetcher is None else http_fetcher
+    vlm_fn = vlm_analyzer or _default_vlm_decompose
+    asr_fn = asr_runner or transcribe_audio_local
+    shots_cap = max(2, min(6, int(max_shots or 4)))
+    shared = load_shared_assets()
+
+    video_path: Path | None = None
+    sprite_path: Path | None = None
+    gallery_first_img: Path | None = None
+    title = ""
+    source_url = ""
+    platform = "upload"
+    media_ownership = "external_reference_only"
+    duration_sec = 0.0
+    original_duration_sec = 0.0
+    analyzed_window: list[float] | None = None
+    width = 0
+    height = 0
+    meta_desc = ""
+    user_upload_id: str | None = None
+    analysis_id = ""
+
+    if rid.startswith("upload:") or rid.startswith("upl_"):
+        up = get_upload(rid)
+        if up.get("kind") != "video":
+            raise ValueError(f"仅支持解析视频素材，但 {rid} 的类型为 {up.get('kind')}")
+        video_path = Path(up["local_path"])
+        title = up.get("filename") or rid
+        platform = "user_upload"
+        media_ownership = "user_uploaded"
+        user_upload_id = up["upload_id"]
+        duration_sec = float(up.get("duration_sec") or 0.0)
+        original_duration_sec = duration_sec
+        width = int(up.get("width") or 0)
+        height = int(up.get("height") or 0)
+        analysis_id = f"ref_upl_{up['upload_id']}"
+        _emit_progress("reference_analyze", f"正在解析用户上传视频《{title}》的镜头结构…")
+    else:
+        rec = load_research_record(rid)
+        platform = str(rec.get("platform") or "unknown")
+        title = str(rec.get("title") or rid)
+        source_url = str(rec.get("url") or "")
+        analysis_id = rid
+        meta_desc = " / ".join(
+            [x for x in [rec.get("desc") or "", "、".join((rec.get("tags") or [])[:5]), rec.get("music_hint") or ""] if x]
+        )[:180]
+
+        if platform == "bilibili" and rec.get("bvid"):
+            bvid = str(rec["bvid"])
+            cid = int(rec.get("cid") or 0)
+            page_num = int(rec.get("page_num") or 1)
+            duration_sec = float(rec.get("duration_sec") or 0.0)
+            if not cid:
+                refreshed = _fetch_bilibili_view_detail(bvid, fetch_fn, page_num=page_num)
+                cid = int(refreshed.get("cid") or 0)
+                duration_sec = float(refreshed.get("duration_sec") or duration_sec)
+                title = refreshed.get("title") or title
+            original_duration_sec = duration_sec
+            if page_num > 1 and f"_p{page_num}" not in analysis_id:
+                analysis_id = f"{analysis_id}_p{page_num}"
+
+            cache_dir = RESEARCH_CACHE_DIR / bvid
+            _emit_progress("reference_media", f"正在获取已确认视频《{title[:24]}》的关键帧与预览流（仅只读理解）…")
+            try:
+                shot_info = _fetch_bilibili_videoshot(bvid, cid, cache_dir, fetch_fn)
+                if shot_info and shot_info.get("sprite_path"):
+                    sprite_path = Path(shot_info["sprite_path"])
+            except Exception:
+                sprite_path = None
+            try:
+                video_path = _fetch_bilibili_preview_stream(
+                    bvid,
+                    cid,
+                    int(round(duration_sec)),
+                    cache_dir,
+                    fetch_fn,
+                    page_num=page_num,
+                    start_sec=start_sec,
+                    end_sec=end_sec,
+                )
+            except Exception:
+                video_path = None
+
+            if video_path and video_path.exists():
+                try:
+                    pm = probe_media(video_path)
+                    clip_dur = float(pm.get("duration_sec") or 0.0)
+                    if clip_dur > 0:
+                        duration_sec = clip_dur
+                    width = int(pm.get("width") or 0)
+                    height = int(pm.get("height") or 0)
+                except Exception:
+                    pass
+                if start_sec is not None or end_sec is not None or (original_duration_sec > MAX_PREVIEW_DURATION_SEC and duration_sec < original_duration_sec - 3.0):
+                    w_start = max(0.0, float(start_sec or 0.0))
+                    w_end = float(end_sec) if (end_sec is not None and float(end_sec) > w_start) else (w_start + duration_sec)
+                    analyzed_window = [round(w_start, 2), round(w_end, 2)]
+
+        elif platform == "douyin":
+            aweme_id = str(rec.get("aweme_id") or hashlib.sha1(source_url.encode("utf-8")).hexdigest()[:10])
+            note_type = str(rec.get("note_type") or ("video" if rec.get("video_url") else "image_gallery"))
+            duration_sec = float(rec.get("duration_sec") or 0.0)
+            original_duration_sec = duration_sec
+            video_url = str(rec.get("video_url") or "").strip()
+            image_urls = list(rec.get("image_urls") or [])
+            cache_dir = RESEARCH_CACHE_DIR / f"douyin_{aweme_id}"
+
+            if not video_url and not image_urls and source_url:
+                refreshed_dy = crawl_douyin_url(
+                    source_url,
+                    http_fetcher=crawler_fetcher,
+                    url_validator=validate_public_http_url,
+                )
+                if refreshed_dy:
+                    video_url = str(refreshed_dy.get("video_url") or "")
+                    image_urls = list(refreshed_dy.get("image_urls") or [])
+                    note_type = str(refreshed_dy.get("note_type") or note_type)
+                    duration_sec = float(refreshed_dy.get("duration_sec") or duration_sec)
+                    original_duration_sec = duration_sec
+
+            if not video_url and not image_urls:
+                return {
+                    "stage": "analyze",
+                    "status": "metadata_only_cannot_watch",
+                    "research_ref_id": rid,
+                    "platform": platform,
+                    "title": title,
+                    "source_url": source_url,
+                    "summary": "该抖音链接未能获取到视频流或图文配图，当前仅含页面文字元信息。",
+                    "missing_hard_assets": ["请引导用户保存 8~15 秒本地视频片段后上传，再走视频拆镜或原片换角。"],
+                    "next_action_rule": "请诚实告知用户当前未能拉取到抖音视频流，引导本地上传视频片段，或基于文字设定做自由创作。",
+                }
+
+            if video_url and note_type != "image_gallery":
+                _emit_progress("reference_media", f"正在下载已确认抖音视频《{title[:24]}》（仅只读理解）…")
+                win_tag = f"_s{int(start_sec or 0)}_e{int(end_sec or 0)}" if (start_sec is not None or end_sec is not None) else ""
+                dst = cache_dir / f"{aweme_id}{win_tag}_preview.mp4"
+                if dst.exists() and dst.stat().st_size > 1024:
+                    video_path = dst
+                else:
+                    def _refresh_dy_url() -> str | None:
+                        if not source_url:
+                            return None
+                        r = crawl_douyin_url(source_url, http_fetcher=crawler_fetcher, url_validator=validate_public_http_url)
+                        return str(r.get("video_url") or "") if r else None
+
+                    video_path = download_external_video_stream(
+                        video_url,
+                        dst,
+                        referer="https://www.douyin.com/",
+                        http_fetcher=crawler_fetcher,
+                        refresh_url_fn=_refresh_dy_url,
+                        max_bytes=MAX_PREVIEW_VIDEO_BYTES,
+                        start_sec=start_sec,
+                        end_sec=end_sec,
+                        max_clip_sec=MAX_CLIP_CAPTURE_SEC,
+                    )
+                if video_path and video_path.exists():
+                    try:
+                        pm = probe_media(video_path)
+                        duration_sec = float(pm.get("duration_sec") or duration_sec)
+                        width = int(pm.get("width") or 0)
+                        height = int(pm.get("height") or 0)
+                    except Exception:
+                        pass
+            if video_path is None and image_urls:
+                _emit_progress("reference_media", f"正在抓取抖音图文《{title[:24]}》的配图拼图进行分析…")
+                sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
+                    image_urls, cache_dir, fetch_fn, referer="https://www.douyin.com/"
+                )
+
+        elif platform == "xiaohongshu":
+            note_id = str(rec.get("note_id") or hashlib.sha1(source_url.encode("utf-8")).hexdigest()[:10])
+            note_type = str(rec.get("note_type") or ("video" if rec.get("video_url") else "image_gallery"))
+            duration_sec = float(rec.get("duration_sec") or 0.0)
+            original_duration_sec = duration_sec
+            video_url = str(rec.get("video_url") or "").strip()
+            image_urls = list(rec.get("image_urls") or [])
+            cache_dir = RESEARCH_CACHE_DIR / f"xhs_{re.sub(r'[^0-9A-Za-z_-]+', '_', note_id)[:24]}"
+
+            if not video_url and not image_urls and source_url:
+                refreshed_xhs = crawl_xiaohongshu_url(
+                    source_url,
+                    http_fetcher=crawler_fetcher,
+                    url_validator=validate_public_http_url,
+                )
+                if refreshed_xhs.get("ok"):
+                    video_url = str(refreshed_xhs.get("video_url") or "")
+                    image_urls = list(refreshed_xhs.get("image_urls") or [])
+                    note_type = str(refreshed_xhs.get("note_type") or note_type)
+                    duration_sec = float(refreshed_xhs.get("duration_sec") or duration_sec)
+                    original_duration_sec = duration_sec
+
+            if not video_url and not image_urls:
+                return {
+                    "stage": "analyze",
+                    "status": "metadata_only_cannot_watch",
+                    "research_ref_id": rid,
+                    "platform": platform,
+                    "title": title,
+                    "source_url": source_url,
+                    "summary": "该小红书笔记未能获取到视频流或图文配图，无法进行多模态拆镜。",
+                    "missing_hard_assets": ["请引导用户复制带 xsec_token 的小红书分享链接，或保存本地素材后上传。"],
+                    "next_action_rule": "请诚实告知用户未能读取小红书媒体流，引导提供完整分享链接或上传本地素材。",
+                }
+
+            if video_url and note_type == "video":
+                _emit_progress("reference_media", f"正在下载已确认小红书视频《{title[:24]}》（仅只读理解）…")
+                win_tag = f"_s{int(start_sec or 0)}_e{int(end_sec or 0)}" if (start_sec is not None or end_sec is not None) else ""
+                dst = cache_dir / f"{note_id}{win_tag}_preview.mp4"
+                if dst.exists() and dst.stat().st_size > 1024:
+                    video_path = dst
+                else:
+                    def _refresh_xhs_url() -> str | None:
+                        if not source_url:
+                            return None
+                        r = crawl_xiaohongshu_url(source_url, http_fetcher=crawler_fetcher, url_validator=validate_public_http_url)
+                        return str(r.get("video_url") or "") if r.get("ok") else None
+
+                    video_path = download_external_video_stream(
+                        video_url,
+                        dst,
+                        referer=source_url or "https://www.xiaohongshu.com/",
+                        http_fetcher=crawler_fetcher,
+                        refresh_url_fn=_refresh_xhs_url,
+                        max_bytes=MAX_PREVIEW_VIDEO_BYTES,
+                        start_sec=start_sec,
+                        end_sec=end_sec,
+                        max_clip_sec=MAX_CLIP_CAPTURE_SEC,
+                    )
+                if video_path and video_path.exists():
+                    try:
+                        pm = probe_media(video_path)
+                        duration_sec = float(pm.get("duration_sec") or duration_sec)
+                        width = int(pm.get("width") or 0)
+                        height = int(pm.get("height") or 0)
+                    except Exception:
+                        pass
+            if video_path is None and image_urls:
+                _emit_progress("reference_media", f"正在抓取小红书图文《{title[:24]}》的配图拼图进行分析…")
+                sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
+                    image_urls, cache_dir, fetch_fn, referer="https://www.xiaohongshu.com/"
+                )
+
+        elif platform == "bilibili_opus" and rec.get("image_urls"):
+            dyn_id = str(rec.get("dyn_id") or rid)
+            cache_dir = RESEARCH_CACHE_DIR / f"opus_{re.sub(r'[^0-9A-Za-z_-]+', '_', dyn_id)[:24]}"
+            _emit_progress("reference_media", f"正在抓取 B 站图文《{title[:24]}》的高清配图拼图进行分析…")
+            sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
+                list(rec.get("image_urls") or []), cache_dir, fetch_fn, referer="https://www.bilibili.com/"
+            )
+
+        else:
+            return {
+                "stage": "analyze",
+                "status": "metadata_only_cannot_watch",
+                "research_ref_id": rid,
+                "platform": platform,
+                "title": title,
+                "source_url": source_url,
+                "summary": f"该 {platform} 链接仅含页面文字元信息，无法拉取视频画面进行结构化拆镜。",
+                "missing_hard_assets": ["请引导用户保存 8~15 秒本地视频片段后上传，再走视频拆镜或原片换角。"],
+                "next_action_rule": "请诚实告知用户无法读取该平台视频流，引导本地上传视频片段，或由用户确认仅基于文字设定做自由创作。",
+            }
+
+    if video_path is None and sprite_path is None:
+        raise RuntimeError(f"未能获取到目标视频（{rid}）的预览流或关键帧，请引导用户直接上传本地视频片段。")
+
+    # Local Whisper ASR when audio stream exists
+    asr_text = ""
+    if video_path and video_path.exists():
+        try:
+            tech = run_tech_audit(video_path)
+            duration_sec = float(tech.get("duration_sec") or duration_sec)
+            width = int(tech.get("width") or width)
+            height = int(tech.get("height") or height)
+            if tech.get("has_audio") and not tech.get("is_silent_audio"):
+                _emit_progress("reference_asr", "正在本地语音识别检测原片台词/人声…")
+                asr_res = asr_fn(video_path)
+                if asr_res and asr_res.get("ok") and asr_res.get("text"):
+                    asr_text = str(asr_res["text"]).strip()
+        except Exception:
+            asr_text = ""
+
+    prompt = _build_decomposition_prompt(
+        title=title,
+        duration_sec=duration_sec,
+        creative_goal=creative_goal,
+        max_shots=shots_cap,
+        asr_transcript=asr_text,
+        valid_style_ids=list((shared.get("styles") or {}).keys()),
+        valid_preset_ids=list((shared.get("editing_presets") or {}).keys()),
+        meta_desc=meta_desc,
+    )
+
+    _emit_progress("reference_decompose", "正在进行多模态结构化分镜拆解…")
+    raw_vlm, engine_used = vlm_fn(
+        video_path,
+        sprite_path,
+        prompt,
+        {"duration_sec": duration_sec, "width": width, "height": height, "title": title},
+    )
+
+    # Extract 1 representative reference frame into scratch frames when local video or gallery image is available
+    style_frame: dict[str, Any] | None = None
+    preview_image_path: str | None = str(sprite_path) if (sprite_path and sprite_path.exists()) else None
+    if video_path and video_path.exists():
+        try:
+            sf_id = re.sub(r"[^0-9A-Za-z_-]+", "_", f"ref_{analysis_id}")[:36]
+            style_frame = extract_run_style_frame(
+                run_id="",
+                source=str(video_path),
+                ratio=0.35,
+                frame_id=sf_id,
+                label=f"参考视频画风帧·{title[:20]}",
+            )
+            if style_frame.get("local_path"):
+                preview_image_path = str(style_frame["local_path"])
+        except Exception:
+            style_frame = None
+    elif gallery_first_img and gallery_first_img.exists():
+        preview_image_path = str(gallery_first_img.resolve())
+
+    analysis = _normalize_analysis_output(
+        raw_vlm,
+        research_ref_id=analysis_id,
+        title=title,
+        source_url=source_url,
+        platform=platform,
+        media_ownership=media_ownership,
+        duration_sec=duration_sec,
+        creative_goal=creative_goal,
+        max_shots=shots_cap,
+        asr_transcript=asr_text,
+        engine_used=engine_used,
+        style_frame=style_frame,
+        preview_image_path=preview_image_path,
+        user_upload_id=user_upload_id,
+        shared=shared,
+        original_duration_sec=original_duration_sec,
+        analyzed_window=analyzed_window,
+        has_video_stream=bool(video_path and video_path.exists()),
+    )
+    _save_research_record(analysis_id, analysis, suffix=".analysis.json")
+    return _compact_analysis_brief(analysis)

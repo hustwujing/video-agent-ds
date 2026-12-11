@@ -202,6 +202,7 @@ def main():
     validate()
     logging.basicConfig(level=logging.INFO)
     setting("DEEPSEEK_API_KEY")
+    setting("XIAOBAI_DSH_MODEL")
     library_sync=Synchronizer().start()
     runtime_root = scratch_root()
     runtime_root.mkdir(mode=0o700, parents=True, exist_ok=True)

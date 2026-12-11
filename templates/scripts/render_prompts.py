@@ -121,7 +121,7 @@ def compile_plan(
     max_views_per_char: int = 2,
 ) -> dict[str, Any]:
     bp_manifest = json.loads((blueprint_dir / "manifest.json").read_text(encoding="utf-8"))
-    if bp_manifest.get("schema_version") == "template.blueprint/v2":
+    if bp_manifest.get("schema_version") in ("template.blueprint/v2", "template.blueprint/v3"):
         from compile_template import compile_template
 
         packs = {slot: str(path.resolve()) for slot, path in slot_packs.items()}

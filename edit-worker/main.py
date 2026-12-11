@@ -44,6 +44,8 @@ def stage_workspace(job, args, workspace, store, manifest):
         hydrate_named(store, manifest, workspace, names,progress=progress)
         return
     store.hydrate(metadata(manifest), workspace, portable=True)
+    if job['kind'] in {'reference_discover','reference_analyze'}:
+        return
     state = read_state(workspace, job["run_id"])
     if job["kind"] == "video_read":
         if args.get("path"):
@@ -52,6 +54,8 @@ def stage_workspace(job, args, workspace, store, manifest):
             names = video_names(workspace, manifest, state, args["source"])
         else:
             names = set()
+    elif job['kind']=='extract_style_frame':
+        names=video_names(workspace,manifest,state,args['source'])
     elif job["kind"] == "extract_qc":
         selected_ids = set(args.get("shot_ids", []))
         clips = [
@@ -94,7 +98,7 @@ def process(job, workspace, store, prior, check=None):
     wanted = []
     if kind == "edit_script":
         wanted = list(dict.fromkeys(args.get("upload_ids", [])))
-    elif kind == "video_read" and args.get("asset_id"):
+    elif kind in {"video_read","reference_analyze"} and args.get("asset_id"):
         wanted = [args["asset_id"]]
     input_rows=media.inputs(cid,wanted)
     for index,row in enumerate(input_rows,1):
@@ -129,7 +133,18 @@ def process(job, workspace, store, prior, check=None):
             source = checked_id(args["source"])
         if not source:
             raise ValueError("当前对话不存在该素材")
-        command += ["--source", str(source)] + options(args, {"mode": "--mode"})
+        command += ["--source", str(source)] + options(args, {"mode": "--mode","expected_character_count":"--expected-character-count"})
+    elif kind=='reference_discover':
+        command += options(args,{key:'--'+key.replace('_','-') for key in ('query','url','scope','context_hint','max_candidates')})
+    elif kind=='reference_analyze':
+        command += options(args,{key:'--'+key.replace('_','-') for key in ('ref_id','creative_goal','max_shots','start_sec','end_sec')})
+        if args.get('asset_id'):
+            source=inputs.get(args['asset_id'])
+            if not source:raise ValueError('当前对话不存在该视频附件')
+            command += ['--asset-path',str(source),'--conversation-id',job['conversation_id']]
+        if args.get('user_confirmed'):command.append('--user-confirmed')
+    elif kind=='extract_style_frame':
+        command += options(args,{key:'--'+key.replace('_','-') for key in ('source','timestamp_sec','ratio','frame_id','label')})
     elif kind == "post_assemble":
         command += options(args, {"editing_preset": "--editing-preset", "resolution": "--resolution",
                                   "hook_title": "--hook-title"})

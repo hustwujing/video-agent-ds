@@ -53,6 +53,7 @@ def media_phase(stage):
     if stage=='provider_capacity_wait':return 'waiting_capacity'
     if stage.startswith('provider_'):return 'generating'
     return {'workspace_preparing':'preparing','processing_inputs':'preparing','artifact_downloading':'collecting',
+            'reference_searching':'researching','reference_collecting':'researching','reference_analyzing':'analyzing',
             'publishing':'publishing','sandbox_output_transfer':'collecting','sandbox_collecting':'collecting',
             'agent_running':'executing','sandbox_running':'executing'}.get(stage,stage)
 

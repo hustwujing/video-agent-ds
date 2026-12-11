@@ -13,10 +13,11 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("VIDEO_AGENT_TEMPLATES_ROOT", Path(__file__).resolve().parents[1])).resolve()
 BLUEPRINTS_DIR = ROOT / "blueprints"
 CHARS_DIR = ROOT / "characters"
 SHARED_DIR = ROOT / "shared_assets"
@@ -27,11 +28,7 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def build_catalog(root=None) -> dict[str, Any]:
-    root=Path(root or ROOT)
-    BLUEPRINTS_DIR=root/'blueprints'
-    CHARS_DIR=root/'characters'
-    SHARED_DIR=root/'shared_assets'
+def build_catalog() -> dict[str, Any]:
     styles = _load_json(SHARED_DIR / "styles.json")["styles"]
     sfx_items = _load_json(SHARED_DIR / "audio_sfx.json")["items"]
     subtitles = _load_json(SHARED_DIR / "subtitles.json")["styles"]
@@ -47,7 +44,10 @@ def build_catalog(root=None) -> dict[str, Any]:
         tl = _load_json(bdir / bp["files"]["timeline"])
         bid = bp["blueprint_id"]
         retrieval = bp.get("retrieval", {})
+        world_spec = bp.get("world_spec") or {}
+        cast_policy = bp.get("cast_policy") or {}
         entry = {
+            "schema_version": bp.get("schema_version", "template.blueprint/v3"),
             "blueprint_id": bid,
             "dir_name": bdir.name,
             "manifest_path": f"blueprints/{bdir.name}/manifest.json",
@@ -62,6 +62,15 @@ def build_catalog(root=None) -> dict[str, Any]:
             "asset_readiness": bp.get("asset_readiness", "placeholder"),
             "presentation_policy": bp.get("presentation_policy", {}),
             "retrieval": retrieval,
+            "world_spec": {
+                "supports_world_adapt": bool(world_spec.get("supports_world_adapt", True)),
+                "default_scene_env": world_spec.get("default_scene_env", ""),
+            },
+            "cast_policy": {
+                "supported_cast_modes": list(cast_policy.get("supported_cast_modes") or ["multi"]),
+                "default_cast_mode": cast_policy.get("default_cast_mode", "multi"),
+                "supports_dynamic_npc_slots": bool(cast_policy.get("supports_dynamic_npc_slots", False)),
+            },
             "default_editing_preset": tl.get("default_editing_preset"),
             "recommended_editing_presets": tl.get("recommended_editing_presets", []),
             "skip_shot_audio_policy": tl.get("skip_shot_audio_policy"),
@@ -70,6 +79,9 @@ def build_catalog(root=None) -> dict[str, Any]:
                 {
                     "slot_id": s["slot_id"],
                     "slot_type": s["slot_type"],
+                    "layer_kind": s.get("layer_kind"),
+                    "supported_modes": s.get("supported_modes", []),
+                    "default_mode": s.get("default_mode"),
                     "role_name": s["role_name"],
                     "default_action": s["default_action"],
                     "default_character_ref": s.get("default_character_ref"),

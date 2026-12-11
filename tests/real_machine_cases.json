@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 83,
-  "total_cases": 144,
+  "new_cases": 88,
+  "total_cases": 149,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -2030,10 +2030,10 @@
     },
     {
       "id": "RM-INVALID-001",
-      "title": "blueprint missing fields lists exact names",
+      "title": "blueprint v2 is rejected with v3 guidance",
       "origin": "new",
       "source": "InvalidMaterialCases",
-      "selector": "test_blueprint_missing_fields_lists_exact_names",
+      "selector": "test_blueprint_v2_is_rejected_with_v3_guidance",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -2050,6 +2050,26 @@
     },
     {
       "id": "RM-INVALID-002",
+      "title": "blueprint v3 missing fields lists exact names",
+      "origin": "new",
+      "source": "InvalidMaterialCases",
+      "selector": "test_blueprint_v3_missing_fields_lists_exact_names",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "upload",
+        "user_visible",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-INVALID-003",
       "title": "broken zip reports recompress guidance",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2069,7 +2089,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-003",
+      "id": "RM-INVALID-004",
       "title": "character missing visual domain is specific",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2089,7 +2109,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-004",
+      "id": "RM-INVALID-005",
       "title": "duplicate search document identifies conflict",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2109,7 +2129,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-005",
+      "id": "RM-INVALID-006",
       "title": "duplicate zip entry is rejected",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2129,7 +2149,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-006",
+      "id": "RM-INVALID-007",
       "title": "invalid character identifier suggests where chinese belongs",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2149,7 +2169,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-007",
+      "id": "RM-INVALID-008",
       "title": "manifest json syntax and non object are actionable",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2169,7 +2189,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-008",
+      "id": "RM-INVALID-009",
       "title": "missing referenced file names the file",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2189,7 +2209,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-009",
+      "id": "RM-INVALID-010",
       "title": "multiple manifests requires separate packages",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2209,7 +2229,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-010",
+      "id": "RM-INVALID-011",
       "title": "other owner update is denied with uploader guidance",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2229,7 +2249,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-011",
+      "id": "RM-INVALID-012",
       "title": "oversized json names the limit",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2249,7 +2269,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-012",
+      "id": "RM-INVALID-013",
       "title": "parent path is rejected as unsafe",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2269,7 +2289,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-013",
+      "id": "RM-INVALID-014",
       "title": "symlink zip entry is rejected",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2289,7 +2309,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-014",
+      "id": "RM-INVALID-015",
       "title": "unknown schema lists supported schema names",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2309,7 +2329,7 @@
       ]
     },
     {
-      "id": "RM-INVALID-015",
+      "id": "RM-INVALID-016",
       "title": "zip without manifest points to example package",
       "origin": "new",
       "source": "InvalidMaterialCases",
@@ -2320,6 +2340,66 @@
         "upload",
         "user_visible",
         "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-REFERENCE-001",
+      "title": "candidate cannot be analyzed in same unconfirmed user turn",
+      "origin": "new",
+      "source": "ReferenceWorkflowCases",
+      "selector": "test_candidate_cannot_be_analyzed_in_same_unconfirmed_user_turn",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "reference_research",
+        "mysql",
+        "media_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-REFERENCE-002",
+      "title": "candidate requires later user turn and cancel releases it",
+      "origin": "new",
+      "source": "ReferenceWorkflowCases",
+      "selector": "test_candidate_requires_later_user_turn_and_cancel_releases_it",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "reference_research",
+        "mysql",
+        "media_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-REFERENCE-003",
+      "title": "post assemble requires exact approved workspace",
+      "origin": "new",
+      "source": "ReferenceWorkflowCases",
+      "selector": "test_post_assemble_requires_exact_approved_workspace",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "reference_research",
+        "mysql",
+        "media_scheduler",
+        "user_visible"
       ],
       "asserts": [
         "user_visible",
@@ -2429,12 +2509,36 @@
       ]
     },
     {
-      "id": "RM-MATERIAL-SHOOT-001",
-      "title": "two-plus exact material packages produce a playable provider video",
+      "id": "RM-V3-GESTURE-001",
+      "title": "V3 gesture-control foreground overlay produces a playable portrait video",
       "origin": "new",
-      "source": "paid exact-package generation and BOSS delivery",
-      "selector": "paid_material_shoot",
-      "suite_command": "tests/run_real_material_shoot.py",
+      "source": "paid V3 exact-package generation and BOSS delivery",
+      "selector": "paid_v3_gesture_control",
+      "suite_command": "tests/run_real_v3_template_shoots.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "materials",
+        "provider",
+        "storage",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-V3-SEAWATER-001",
+      "title": "V3 seawater multi-cast prop rewrite produces a playable landscape video",
+      "origin": "new",
+      "source": "paid V3 exact-package generation and BOSS delivery",
+      "selector": "paid_v3_seawater_filter",
+      "suite_command": "tests/run_real_v3_template_shoots.py",
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],

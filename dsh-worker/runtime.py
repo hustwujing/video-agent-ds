@@ -63,7 +63,7 @@ class Runtime:
             profile="sdk-minimal", patches=(str(self.patch),), dsh_home=str(self.home),
             cwd=str(self.cwd), runtime_cwd=str(self.cwd), api_key=api_key,
             base_url=base_url,
-            model=os.getenv("XIAOBAI_DSH_MODEL", "deepseek-v4-flash"),
+            model=setting("XIAOBAI_DSH_MODEL"),
             provider=os.getenv("XIAOBAI_DSH_PROVIDER", "deepseek-official"),
             max_tokens=int(os.environ["XIAOBAI_DSH_MAX_TOKENS"]) if os.getenv("XIAOBAI_DSH_MAX_TOKENS") else None,
             request_timeout_seconds=int(os.getenv("XIAOBAI_DSH_TIMEOUT", "240")),

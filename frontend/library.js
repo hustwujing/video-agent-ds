@@ -47,6 +47,16 @@ function detailPager(part,id,pagination){
 }
 function fileRows(items){return items.map(f=>`<div><span>${esc(f.path)}</span><span>${bytes(f.size)}</span></div>`).join('')}
 function historyRows(items){return items.map(h=>`<div class="history-row"><b>${esc(h.actor_name)}</b><span>${({import:'系统迁入',upload:'上传',update:'更新上传'})[h.action]||esc(h.action)} · 版本 ${h.revision}</span><time>${esc(date(h.created_at))}</time></div>`).join('')}
+function capabilityRows(r){
+ const m=r.metadata||{};
+ if(r.kind==='blueprint'){
+  const layers=[...new Set((m.slots||[]).map(v=>v.layer_kind).filter(Boolean))];
+  const modes=m.cast_policy?.supported_cast_modes||[];
+  return `<div><dt>拍摄协议</dt><dd>V3 正交分层</dd></div><div><dt>场景重构</dt><dd>${m.world_spec?.supports_world_adapt?'支持':'不支持'}</dd></div><div><dt>角色模式</dt><dd>${esc(modes.join(' / ')||'—')}</dd></div><div><dt>画面层</dt><dd>${esc(layers.join(' / ')||'—')}</dd></div>`;
+ }
+ const audio=m.preloaded_audio||[];
+ return `<div><dt>角色协议</dt><dd>${esc(m.schema_version||'template.character/v2')}</dd></div><div><dt>对白方式</dt><dd>${audio.length?'预装干声 / 原生对白':'模型原生对白'}</dd></div><div><dt>声音素材</dt><dd>${audio.length} 份</dd></div><div><dt>重拍能力</dt><dd>${m.supports_dub_reshoot?'支持对白重拍':'标准重拍'}</dd></div>`;
+}
 function syncRows(items){return items.map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'元信息已同步':'元信息未同步'}</b><small>服务版本 ${n.applied_revision} · ${packageStates[n.package_state]||esc(n.package_state)} · ${esc(date(n.checked_at))}</small>${n.error||n.package_error?`<p>${esc(n.package_error||n.error)}</p>`:''}</div>`).join('')}
 async function detailPage(id,part,page){
  try{const key=id+':'+part;detailCursors[key] ||= {1:''};const params=new URLSearchParams();const cursor=detailCursors[key][page];if(cursor)params.set('cursor',cursor);const result=await api('items/'+id+'/'+part+'?'+params);result.page=page;if(result.next_cursor)detailCursors[key][page+1]=result.next_cursor;
@@ -64,6 +74,7 @@ async function detail(id){
   $('#detail-content').innerHTML=`<div class="dialog-heading"><div><small>${labels[r.kind]}</small><h2>${esc(r.title)}</h2></div><button data-close="detail" class="icon-button">×</button></div>
   ${preview?`<div class="detail-cover"><img src="${esc(preview)}" alt=""></div>`:''}<p class="detail-summary">${esc(r.description||'暂无详细介绍')}</p>
   <div class="detail-tags">${r.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+  <h3>V3 拍摄能力</h3><dl class="upload-meta capability-meta">${capabilityRows(r)}</dl>
   <dl class="upload-meta"><div><dt>首次上传者</dt><dd>${esc(r.created_by_name||'系统迁入')}</dd></div><div><dt>上传时间</dt><dd>${esc(date(r.created_at))}</dd></div><div><dt>最近更新者</dt><dd>${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</dd></div><div><dt>最近更新时间</dt><dd>${esc(date(r.updated_at))}</dd></div></dl>
   <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div><p class="dialog-copy">中央检索版本 ${r.search_index?.applied_revision||0} · Indexer ${r.search_index?.active_indexers||0}/${r.search_index?.expected_indexers||0}</p><div id="detail-sync">${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${detailPager("sync",id,{...r.sync?.pagination,page:1})}</div>${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
   ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录</summary><div id="detail-history">${history}${detailPager("history",id,{...r.history_pagination,page:1})}</div></details>

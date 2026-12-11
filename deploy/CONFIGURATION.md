@@ -153,7 +153,7 @@
 | `DSH_TOOL_TIMEOUT_SECONDS` | 720 | 60～7200 | 每次导演工具执行／桥接 | 导演工具执行及桥接等待秒数；须覆盖文档预处理和 VISION_TIMEOUT_SECONDS，并留出回传余量，避免识别请求被外层提前截断。 |
 | `DSH_TOOL_CORRECTION_RETRIES` | 5 | 0～10 | 每个导演轮次／每个工具 | 同一导演轮次内，同一工具因无副作用的输入参数校验失败后允许改参重试的次数，默认 5；相同参数立即拒绝，权限、素材绑定、授权和未知副作用错误不适用。 |
 | `DSH_TOOL_TRANSIENT_RETRIES` | 5 | 0～10 | 每个导演轮次／每个工具 | 同一导演轮次内，同一工具遇到已知无副作用临时错误时允许原参数重试的次数，默认 5；queue_busy、用户授权错误和未知副作用不适用。 |
-| `CLUSTER_DSH_HARNESS_COUNT` | 3 | 1～1024 | 集群配置／按部署数计算 | 集群原生 DS Harness 总数；每导演 Worker 按总数除以部署数向下取整，余数不分配；不能少于启用的 Worker 数。 |
+| `CLUSTER_DSH_HARNESS_COUNT` | 12 | 1～1024 | 集群配置／按部署数计算 | 集群原生 DS Harness 总数；每导演 Worker 按总数除以部署数向下取整，余数不分配；不能少于启用的 Worker 数。 |
 | `DSH_SUPERVISOR_SECONDS` | 2 | 1～30 | 每个原生 Harness | 每个原生 Harness 进程的退出检测间隔秒数；也清理 SDK 未被会话订阅消费的生命周期通知。 |
 | `DSH_RESTART_MAX_SECONDS` | 30 | 1～120 | 每个原生 Harness | 原生进程连续启动失败时的最大退避秒数；不是对话执行超时。 |
 | `DSH_SESSION_CLOSE_SECONDS` | 15 | 1～120 | 单会话控制 RPC | 单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。 |
@@ -171,6 +171,7 @@
 | `QUEUE_EDITING_MAX_WAIT_SECONDS` | 900 | 30～86400 | 队列等待与重试 | 剪辑队列最大等待秒数；不限制已运行任务的执行时长。 |
 | `PROVIDER_INFLIGHT_LIMIT` | 8 | 1～10000 | 集群共享硬限制 | 集群上游在途请求上限；已受理、正在提交和受理未知均占位；完成或明确拒绝后释放。 |
 | `PROVIDER_REQUESTS_PER_MINUTE` | 20 | 1～10000 | 集群共享硬限制 | 集群滚动一分钟内允许的新生成提交数，由 MySQL 提交意图记录统一计数；查询原任务不算新提交。 |
+| `PROVIDER_ASSET_RECOVERY_PAGES` | 20 | 1～200 | 单任务／单进程调度 | 上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。 |
 | `MEDIA_ADMISSION_SLOTS` | 2 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_ADMISSION_SLOTS 计算，此值不再用于线程分配。 |
 | `MEDIA_POLL_SLOTS` | 4 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。 |
 | `MEDIA_OWNER_CONCURRENCY` | 1 | 1～128 | 跨实例账号额度 | 同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。 |

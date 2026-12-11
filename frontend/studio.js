@@ -133,15 +133,18 @@ const paperMark = () => '<span class="paper-mark" aria-hidden="true"><i></i><i><
 const TOOL_LABELS = {
   catalog_search: "检索参考设定",
   catalog_get: "读取参考详情",
-  editing_presets_list: "查看后期方案",
-  list_uploaded_assets: "读取参考素材",
+  editing_presets: "查看后期方案",
+  asset_list: "读取参考素材",
+  reference_discover:"查找创作参考",
+  reference_analyze:"拆解参考拍法",
   extract_style_frame: "原片画风抽帧",
-  generation_status: "查询后台进度",
+  job_status: "查询后台进度",
+  cancel_job:"取消后台任务",
   video_read: "检查画面与声音",
-  extract_qc_sheet: "生成视觉对比图",
+  extract_qc: "生成视觉对比图",
   plan_init: "整理创作方案",
-  plan_patch_stage: "更新方案与分镜",
-  request_stage_transition: "等待方案确认",
+  plan_patch: "更新方案与分镜",
+  request_approval: "等待方案确认",
   run_generation: "生成视频画面",
   post_assemble: "后期合片",
   run_edit_script: "执行处理脚本",
@@ -2071,8 +2074,8 @@ function renderLayer() {
         : "";
 
     host.innerHTML = wrapSheet(
-      "模型与工作台",
-      `<p class="micro">${esc(modeInfo)}</p>${projLine}
+      "连接与工作台",
+      `<p class="micro">${esc(modeInfo)}</p><p class="micro">固定导演模型：${esc(S.currentModel || "由服务配置")}</p>${projLine}
        ${sandboxHtml}
        <div style="margin-top:12px;display:grid;gap:8px">
          ${B("newChat", I("redo") + " 新建对话", "outline wide")}
@@ -2189,8 +2192,6 @@ function openStudioDialog(refresh = true) {
 async function refreshHealth() {
   const res = await BackendAdapter.probeHealth(3000);
   if (!res) return false;
-  if (Array.isArray(res.available_models) && res.available_models.length) S.availableModels = res.available_models;
-  if (res.pi_model) S.currentModel = res.pi_model;
   S.updreamAuthOk = Boolean(res.updream_auth?.ok && res.updream_auth?.authenticated);
   renderHeaderBar();
   return true;
@@ -2896,7 +2897,8 @@ function generationOutputAssets(row, assets) {
 
 function mediaLabel(kind) {
   return {agent_edit: "执行任务", run_generation: "生成镜头", video_read: "检查画面与声音", extract_qc: "画面对比检查",
-          edit_script: "执行处理脚本", post_assemble: "成片交付", media_preprocess: "准备素材"}[kind] || "处理任务";
+          edit_script: "执行处理脚本", post_assemble: "成片交付", media_preprocess: "准备素材",
+          reference_discover:"查找创作参考",reference_analyze:"拆解参考拍法",extract_style_frame:"提取画风参考"}[kind] || "处理任务";
 }
 
 function progressText(stage) {
@@ -2915,6 +2917,9 @@ function progressText(stage) {
     recovering: "正在恢复原任务，核对已提交的工作",
     workspace_preparing: "正在准备本次所需的输入",
     processing_inputs: "正在处理输入文件",
+    reference_searching:"正在查找匹配的创作参考",
+    reference_collecting:"正在整理候选参考素材",
+    reference_analyzing:"正在理解参考内容并拆解拍法",
     editing: "正在准备执行任务",
     sandbox_allocating: "正在准备处理任务",
     sandbox_observation_retry: "正在重新确认任务进展",
@@ -4080,25 +4085,6 @@ case "newChat": {
       return;
     }
 
-    case "pickModel": {
-      if (S.mode === "offline") {
-        S.currentModel = v;
-        S.modal = null;
-        renderStudio();
-        showToast(`预览模型已切换`);
-        return;
-      }
-      try {
-        await BackendAdapter.setModel(v);
-        S.currentModel = v;
-        S.modal = null;
-        renderStudio();
-      } catch (e) {
-        showToast(`切模失败：${e.message}`);
-      }
-      return;
-    }
-
     case "runDemoScript":
       if (tab) {
         runOfflineDirectorFlow(tab, "少年被金线缠住，望着虚空。想要港风，16:9 横屏，带角色对白。", {
@@ -4509,6 +4495,7 @@ async function init() {
     S.maxInputFiles = limits.max_input_files;
     Object.assign(S.browser, limits.browser || {});
     S.sandboxHarnesses = limits.sandbox_harnesses || [];
+    if(limits.director_model){S.currentModel=limits.director_model;S.availableModels=[{id:limits.director_model,label:limits.director_model,group:'小白导演'}];}
     S.sandboxHarness = S.sandboxHarnesses[0]?.id || null;
     S.directUpload = limits.direct_upload === true;
     const requested = new URLSearchParams(location.search).get("conversation");

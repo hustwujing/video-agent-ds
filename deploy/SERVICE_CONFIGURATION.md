@@ -66,7 +66,7 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 | --- | --- | --- |
 | `DEEPSEEK_BASE_URL` | 共享模式必填 | 导演模型兼容接口的根地址；请求经过本机按会话路由的转发器，用于独立结束已提交后台任务的轮次。 |
 | `DEEPSEEK_API_KEY` | 必填，保密 | 导演模型上游密钥；原生进程使用本机转发器短期密钥，不直接持有该上游密钥。 |
-| `XIAOBAI_DSH_MODEL` | `deepseek-v4-flash` | 导演模型名称；这是代码默认值，线上可覆盖成实际可用模型。 |
+| `XIAOBAI_DSH_MODEL` | 必填 | 上线时固定的导演模型。所有 DSH Worker 与其中全部 Harness 使用同一个值，不支持用户或对话切换。 |
 | `XIAOBAI_DSH_PROVIDER` | `deepseek-official` | SDK provider 路由名，必须由所用 profile 支持。 |
 | `XIAOBAI_DSH_MAX_TOKENS` | 未设时由 SDK／上游决定 | 单次模型输出 token 上限，配置时使用正整数；不是集群总 token 预算。 |
 | `XIAOBAI_DSH_TIMEOUT` | `240` 秒 | SDK 普通协议响应等待时间；不等于整轮对话最长执行时间，模型转发连接与读取还受 DSH_PROXY_* 控制。 |

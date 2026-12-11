@@ -23,4 +23,6 @@ node_modules/
 templates/blueprints/
 templates/characters/
 templates/runs/
+experiments/video-agent/runs/
+.generation.lock
 templates/catalog_index.json

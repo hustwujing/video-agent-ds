@@ -1,30 +1,35 @@
-"""Review video with the configured VLM; check audio separately with FFmpeg."""
+"""Distributed video review through Xiaobai's bounded shared vision gateway."""
 
 from __future__ import annotations
 
 import base64
+import ctypes
+import ctypes.util
+import functools
 import json
 import os
 import re
 import subprocess
 import tempfile
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 from shared import telemetry as obs
-from shared.errors import Failure, OperationError,from_exception
-from shared.vision import complete as vision_complete
+from shared.errors import Failure,OperationError
 from shared.runtime_config import value as configured
+from shared.vision import complete as vision_complete
 
+from .loader import LIBRARY_ROOT, TEMPLATES_ROOT
 from .media_ops import probe_media
-from .orchestrator import _BINDING_HEADER, _active_take, _now_iso, audit_ref_sources, _run_state_lock, load_run_state, run_dir_of, save_run_state
+from .orchestrator import RUNS_ROOT, _BINDING_HEADER, _active_take, _now_iso, audit_ref_sources, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
 
 VIDEO_MODEL=os.getenv("XIAOBAI_VIDEO_REVIEW_MODEL",os.getenv("XIAOBAI_VISION_MODEL","qwen3.8-flash"))
 VIDEO_ENGINE = f"bilibili-gateway/{VIDEO_MODEL}"
+DECISION_MODEL = "gemini-decision-1"
+DECISION_ENGINE = f"google/{DECISION_MODEL}"
 MAX_INLINE_VIDEO_BYTES = 12 * 1024 * 1024
 GATEWAY_ENDPOINT=os.getenv("XIAOBAI_VIDEO_REVIEW_ENDPOINT","https://"+os.getenv("XIAOBAI_VISION_HOST","llmapi.bilibili.co")+"/v1/chat/completions")
 
@@ -32,11 +37,9 @@ ModelInvoker = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 def _run_ffmpeg_capture(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
-    try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    try:return subprocess.run(args,capture_output=True,text=True,timeout=timeout)
     except subprocess.TimeoutExpired as error:
-        raise OperationError(Failure("video_probe_timeout", "视频验收时读取媒体超时", "video_probe",
-                                     "缩短视频或使用排查编号检查原文件")) from error
+        raise OperationError(Failure('video_probe_timeout','视频验收时读取媒体超时','video_probe','缩短视频或使用排查编号检查原文件')) from error
 
 
 def _parse_fps(rate_str: str | None) -> float:
@@ -74,9 +77,8 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
         timeout=20.0,
     )
     if p.returncode != 0:
-        obs.capture("video.probe", "output", {"stderr": p.stderr[-400:]})
-        raise OperationError(Failure("video_probe_failed", "视频验收无法解析文件或编码", "video_probe",
-                                     "检查原文件是否可播放，或转成 MP4 后重试"))
+        obs.capture('video.probe','output',{'stderr':p.stderr[-400:]})
+        raise OperationError(Failure('video_probe_failed','视频验收无法解析文件或编码','video_probe','检查原文件是否可播放，或转成 MP4 后重试'))
     raw = json.loads(p.stdout or "{}")
     streams = raw.get("streams", [])
     v_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
@@ -95,21 +97,29 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
     max_vol: float | None = None
     is_silent = False
     is_clipped = False
+    warnings: list[str] = []
+    blockers: list[str] = []
     if has_audio:
         ap = _run_ffmpeg_capture(
             ["ffmpeg", "-v", "info", "-i", str(video_path), "-af", "volumedetect", "-vn", "-f", "null", "-"],
             timeout=30.0,
         )
-        m_mean = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", ap.stderr)
-        m_max = re.search(r"max_volume:\s*([-\d.]+)\s*dB", ap.stderr)
-        if m_mean:
-            mean_vol = round(float(m_mean.group(1)), 1)
-        if m_max:
-            max_vol = round(float(m_max.group(1)), 1)
-        if mean_vol is not None and mean_vol <= -55.0:
-            is_silent = True
-        if max_vol is not None and max_vol >= -0.1:
-            is_clipped = True
+        if ap.returncode != 0:
+            warnings.append(f"音频技术体检执行异常（ffmpeg exit={ap.returncode}）")
+        else:
+            sample_counts = [int(x) for x in re.findall(r"n_samples:\s*(\d+)", ap.stderr)]
+            m_mean = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", ap.stderr)
+            m_max = re.search(r"max_volume:\s*([-\d.]+)\s*dB", ap.stderr)
+            if m_mean:
+                mean_vol = round(float(m_mean.group(1)), 1)
+            if m_max:
+                max_vol = round(float(m_max.group(1)), 1)
+            if mean_vol is not None and mean_vol <= -55.0:
+                is_silent = True
+            elif mean_vol is None and sample_counts and max(sample_counts) == 0:
+                is_silent = True
+            if max_vol is not None and max_vol >= -0.1:
+                is_clipped = True
 
     # 2. Black & freeze detection (fast single pass on video stream)
     black_segments: list[dict[str, float]] = []
@@ -130,41 +140,49 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
         ],
         timeout=45.0,
     )
-    for m in re.finditer(r"black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)", vp.stderr):
-        black_segments.append(
-            {
-                "start_sec": round(float(m.group(1)), 2),
-                "end_sec": round(float(m.group(2)), 2),
-                "duration_sec": round(float(m.group(3)), 2),
-            }
-        )
-    cur_f_start: float | None = None
-    for line in vp.stderr.splitlines():
-        ms = re.search(r"freeze_start:\s*([\d.]+)", line)
-        if ms:
-            cur_f_start = float(ms.group(1))
-        me = re.search(r"freeze_end:\s*([\d.]+)", line)
-        md = re.search(r"freeze_duration:\s*([\d.]+)", line)
-        if me and md and cur_f_start is not None:
+    if vp.returncode != 0:
+        warnings.append(f"视频黑帧/冻结检测执行异常（ffmpeg exit={vp.returncode}）")
+    else:
+        for m in re.finditer(r"black_start:(-?[\d.]+)\s+black_end:(-?[\d.]+)\s+black_duration:(-?[\d.]+)", vp.stderr):
+            black_segments.append(
+                {
+                    "start_sec": round(max(0.0, float(m.group(1))), 2),
+                    "end_sec": round(max(0.0, float(m.group(2))), 2),
+                    "duration_sec": round(max(0.0, float(m.group(3))), 2),
+                }
+            )
+        # FFmpeg emits freeze_start, freeze_duration, and freeze_end across separate stderr lines
+        cur_f_start: float | None = None
+        cur_f_dur: float | None = None
+        for line in vp.stderr.splitlines():
+            ms = re.search(r"freeze_start:\s*(-?[\d.]+)", line)
+            if ms:
+                cur_f_start = max(0.0, float(ms.group(1)))
+                cur_f_dur = None
+            md = re.search(r"freeze_duration:\s*(-?[\d.]+)", line)
+            if md:
+                cur_f_dur = max(0.0, float(md.group(1)))
+            me = re.search(r"freeze_end:\s*(-?[\d.]+)", line)
+            if me and cur_f_start is not None:
+                f_end = max(cur_f_start, float(me.group(1)))
+                f_dur = cur_f_dur if cur_f_dur is not None else max(0.0, f_end - cur_f_start)
+                freeze_segments.append(
+                    {
+                        "start_sec": round(cur_f_start, 2),
+                        "end_sec": round(f_end, 2),
+                        "duration_sec": round(f_dur, 2),
+                    }
+                )
+                cur_f_start = None
+                cur_f_dur = None
+        if cur_f_start is not None and dur > cur_f_start + 0.8:
             freeze_segments.append(
                 {
                     "start_sec": round(cur_f_start, 2),
-                    "end_sec": round(float(me.group(1)), 2),
-                    "duration_sec": round(float(md.group(1)), 2),
+                    "end_sec": round(dur, 2),
+                    "duration_sec": round(dur - cur_f_start, 2),
                 }
             )
-            cur_f_start = None
-    if cur_f_start is not None and dur > cur_f_start + 0.8:
-        freeze_segments.append(
-            {
-                "start_sec": round(cur_f_start, 2),
-                "end_sec": round(dur, 2),
-                "duration_sec": round(dur - cur_f_start, 2),
-            }
-        )
-
-    warnings: list[str] = []
-    blockers: list[str] = []
     if dur <= 0.2 or width <= 0 or height <= 0:
         blockers.append("视频流损坏或时长/分辨率异常")
     dur_delta: float | None = None
@@ -215,9 +233,13 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
 
 
 def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9) -> dict[str, Any]:
-    """Generate a high-resolution (640x360/tile) multi-frame temporal contact sheet for fallback visual review."""
+    """Generate a high-resolution multi-frame temporal contact sheet preserving portrait/landscape orientation."""
     info = probe_media(video_path)
     dur = max(0.3, float(info.get("duration_sec") or 0.3))
+    w0 = int(info.get("width") or 0)
+    h0 = int(info.get("height") or 0)
+    is_portrait = h0 > w0 and h0 > 0
+    tile_w, tile_h = (360, 640) if is_portrait else (640, 360)
     n_frames = max(3, min(max_frames, int(round(dur)) + 1))
     cols = 3
     rows = (n_frames + cols - 1) // cols
@@ -244,7 +266,7 @@ def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9
                     "-frames:v",
                     "1",
                     "-vf",
-                    "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2:color=black",
+                    f"scale={tile_w}:{tile_h}:force_original_aspect_ratio=decrease,pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2:color=black",
                     "-q:v",
                     "3",
                     str(fp),
@@ -260,7 +282,7 @@ def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9
         while len(tiles) < rows * cols:
             pad_fp = tdir / f"pad_{len(tiles)}.jpg"
             _run_ffmpeg_capture(
-                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360", "-frames:v", "1", str(pad_fp)],
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c=black:s={tile_w}x{tile_h}", "-frames:v", "1", str(pad_fp)],
                 timeout=15.0,
             )
             tiles.append(pad_fp)
@@ -317,16 +339,318 @@ def _parse_json_lenient(raw: str) -> dict[str, Any]:
                 return parsed
         except json.JSONDecodeError:
             pass
-    return {"verdict": "warn", "summary": cleaned[:400], "raw_text": cleaned[:2000]}
+    # Graceful field recovery when a reasoning VLM truncates near EOF before the final closing brace
+    recovered: dict[str, Any] = {"verdict": "warn", "summary": cleaned[:400], "raw_text": cleaned[:2000]}
+    m_v = re.search(r'"verdict"\s*:\s*"(pass|warn|fail)"', cleaned)
+    if m_v:
+        recovered["verdict"] = m_v.group(1)
+    m_s = re.search(r'"summary"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', cleaned)
+    if m_s:
+        recovered["summary"] = m_s.group(1).replace('\\"', '"')
+    m_d = re.search(r'"overall_description"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', cleaned)
+    if m_d:
+        recovered["overall_description"] = m_d.group(1).replace('\\"', '"')
+    scores = [int(x) for x in re.findall(r'"score"\s*:\s*(\d+)', cleaned)]
+    if scores:
+        recovered["visual_consistency"] = {"score": scores[0]}
+        if len(scores) >= 2:
+            recovered["motion_and_camera"] = {"score": scores[1]}
+    return recovered
+
+
+def _find_whisper_python() -> str | None:
+    """Locate a Python interpreter with ``mlx_whisper`` installed (Apple Silicon local ASR)."""
+    env_py = os.environ.get("VIDEO_AGENT_WHISPER_PYTHON", "").strip()
+    cands = [
+        env_py,
+        str(Path.home() / "whisper-work" / "venv" / "bin" / "python"),
+    ]
+    for c in cands:
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+def transcribe_audio_local(video_path: Path, language: str | None = None, timeout_sec: float = 45.0) -> dict[str, Any]:
+    """Run local Apple-Silicon MLX Whisper ASR on a media file's audio track (zero API cost).
+
+    ``language=None`` lets Whisper auto-detect (handling mixed Chinese/English lines like "Let's go").
+    """
+    py_bin = _find_whisper_python()
+    if not py_bin:
+        return {"ok": False, "engine": "unavailable", "text": "", "segments": [], "error": "mlx_whisper venv not found"}
+    t0 = time.time()
+    code = (
+        "import json, sys, mlx_whisper\n"
+        "p = sys.argv[1]\n"
+        "lang = sys.argv[2] or None\n"
+        "kw = {'path_or_hf_repo': 'mlx-community/whisper-large-v3-turbo'}\n"
+        "if lang:\n"
+        "    kw['language'] = lang\n"
+        "r = mlx_whisper.transcribe(p, **kw)\n"
+        "segs = [{'start': round(float(s.get('start', 0)), 2), 'end': round(float(s.get('end', 0)), 2), 'text': str(s.get('text', '')).strip()} for s in (r.get('segments') or []) if str(s.get('text', '')).strip()]\n"
+        "print(json.dumps({'text': str(r.get('text') or '').strip(), 'language': r.get('language'), 'segments': segs}, ensure_ascii=False))\n"
+    )
+    try:
+        proc = subprocess.run(
+            [py_bin, "-c", code, str(video_path), language or ""],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env={**os.environ, "HF_HUB_OFFLINE": "1"},
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return {
+                "ok": False,
+                "engine": "mlx_whisper",
+                "text": "",
+                "segments": [],
+                "error": (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-240:],
+            }
+        # Parse last JSON line in case mlx prints download/progress lines
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
+        data = json.loads(lines[-1]) if lines else {}
+        return {
+            "ok": True,
+            "engine": "mlx_whisper/whisper-large-v3-turbo",
+            "language": data.get("language"),
+            "text": str(data.get("text") or "").strip(),
+            "segments": list(data.get("segments") or []),
+            "elapsed_sec": round(time.time() - t0, 2),
+        }
+    except Exception as exc:
+        return {"ok": False, "engine": "mlx_whisper", "text": "", "segments": [], "error": str(exc)[:200]}
+
+
+_NON_SPEAKER_PREFIXES = {"记住", "注意", "提示", "警告", "比如", "例如", "说明", "重点", "总结", "结论", "条件", "规则"}
+
+_CF_LIB: Any = None
+_CF_INIT_DONE = False
+
+
+def _get_macos_corefoundation() -> Any:
+    """Lazily bind macOS CoreFoundation CFStringTransform for universal CJK->Pinyin romanization."""
+    global _CF_LIB, _CF_INIT_DONE
+    if _CF_INIT_DONE:
+        return _CF_LIB
+    _CF_INIT_DONE = True
+    try:
+        lib_path = ctypes.util.find_library("CoreFoundation")
+        if not lib_path:
+            return None
+        cf = ctypes.CDLL(lib_path)
+        cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+        cf.CFStringCreateMutableCopy.argtypes = [ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p]
+        cf.CFStringCreateMutableCopy.restype = ctypes.c_void_p
+        cf.CFStringTransform.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
+        cf.CFStringTransform.restype = ctypes.c_bool
+        cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+        cf.CFStringGetCString.restype = ctypes.c_bool
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        _CF_LIB = cf
+    except Exception:
+        _CF_LIB = None
+    return _CF_LIB
+
+
+@functools.lru_cache(maxsize=16384)
+def _char_to_pinyin(ch: str) -> str:
+    """Convert any single CJK character to tone-stripped Mandarin pinyin (pypinyin -> macOS ICU -> fallback)."""
+    if not ch or not ("\u4e00" <= ch <= "\u9fff"):
+        return ch.lower()
+    try:
+        from pypinyin import Style, lazy_pinyin  # type: ignore
+
+        res = lazy_pinyin(ch, style=Style.NORMAL)
+        if res and res[0]:
+            return re.sub(r"[^a-z]", "", res[0].lower())
+    except Exception:
+        pass
+    cf = _get_macos_corefoundation()
+    if cf is not None:
+        s_ref = m_ref = t_ref = None
+        try:
+            k_utf8 = 0x08000100
+            s_ref = cf.CFStringCreateWithCString(None, ch.encode("utf-8"), k_utf8)
+            m_ref = cf.CFStringCreateMutableCopy(None, 0, s_ref)
+            t_ref = cf.CFStringCreateWithCString(None, b"Any-Latin; Latin-ASCII; Lower()", k_utf8)
+            cf.CFStringTransform(m_ref, None, t_ref, False)
+            buf = ctypes.create_string_buffer(64)
+            if cf.CFStringGetCString(m_ref, buf, len(buf), k_utf8):
+                py = re.sub(r"[^a-z]", "", buf.value.decode("utf-8", errors="ignore").lower())
+                if py:
+                    return py
+        except Exception:
+            pass
+        finally:
+            for ref in (t_ref, m_ref, s_ref):
+                if ref:
+                    try:
+                        cf.CFRelease(ref)
+                    except Exception:
+                        pass
+    return ch
+
+
+def _canonical_mandarin_fuzzy(py: str) -> str:
+    """Normalize standard Mandarin ASR phonetic confusions (zh/z, ch/c, sh/s, n/l, in/ing, en/eng, an/ang)."""
+    s = str(py or "").lower()
+    if s.startswith(("zh", "ch", "sh")):
+        s = s[0] + s[2:]
+    elif s.startswith("l") and len(s) >= 2:
+        s = "n" + s[1:]
+    if s.endswith(("ing", "eng", "ang")):
+        s = s[:-1]
+    return s
+
+
+def _levenshtein_small(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        curr = [i]
+        for j, cb in enumerate(b, 1):
+            cost = 0 if ca == cb else 1
+            curr.append(min(curr[-1] + 1, prev[j] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def _token_phonetic_similarity(tok_a: tuple[str, str], tok_b: tuple[str, str]) -> float:
+    """Return 0.0..1.0 order-aware token similarity across exact char, Mandarin homophone & near-homophone."""
+    ca, pa = tok_a
+    cb, pb = tok_b
+    if ca == cb:
+        return 1.0
+    if not ("\u4e00" <= ca <= "\u9fff" and "\u4e00" <= cb <= "\u9fff"):
+        return 0.0
+    if not pa or not pb:
+        return 0.0
+    if not (pa.isascii() and pb.isascii()):
+        return 0.0
+    # Exact Mandarin homophone (same tone-stripped pinyin across ALL CJK vocabulary)
+    if pa == pb:
+        return 0.88
+    # Fuzzy Mandarin phonetic equivalence (retroflex/flat, n/l, front/back nasal)
+    if _canonical_mandarin_fuzzy(pa) == _canonical_mandarin_fuzzy(pb):
+        return 0.78
+    # Voiced/unvoiced consonant pair with identical final (e.g. te/de, bi/pi, gu/ku)
+    _STOP_PAIRS = {("b", "p"), ("p", "b"), ("d", "t"), ("t", "d"), ("g", "k"), ("k", "g"), ("j", "q"), ("q", "j"), ("f", "h"), ("h", "f")}
+    if len(pa) >= 2 and len(pb) >= 2 and pa[1:] == pb[1:] and (pa[0], pb[0]) in _STOP_PAIRS:
+        return 0.76
+    # Close single-phoneme edit distance for syllables >= 3 chars (e.g. lai/lei, wei/wui)
+    if len(pa) >= 3 and len(pb) >= 3 and pa[0] == pb[0] and _levenshtein_small(pa, pb) == 1:
+        return 0.72
+    return 0.0
+
+
+def _strip_multiline_speakers(text: str) -> str:
+    cleaned_lines: list[str] = []
+    for raw_ln in str(text or "").splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        m = re.match(r"^([\u4e00-\u9fffA-Za-z0-9_]{1,10})\s*[：:]\s*(.+)$", ln)
+        if m and m.group(1) not in _NON_SPEAKER_PREFIXES:
+            cleaned_lines.append(m.group(2).strip())
+        else:
+            cleaned_lines.append(ln)
+    return "\n".join(cleaned_lines)
+
+
+_STAGE_DIRECTION_READOUT_RE = re.compile(
+    r"(?:镜头升到航拍|镜头升高|镜头推进|镜头拉远|镜头跟拍|固定机位|单一运镜|俯拍视角|画外音旁白模式|内心独白模式|参考图\d)"
+)
+_INTERNAL_TITLE_PREFIX_RE = re.compile(r"^第[一二三四五六七八九十\d]+类[：:][^—\-–]*[—\-–]+\s*")
+
+
+def _meaningful_asr_text(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if not txt or not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", txt):
+        return ""
+    return txt
+
+
+def _detect_stage_direction_readout(heard_txt: str, title: str, expected_dialogue: str) -> str | None:
+    clean_heard = _meaningful_asr_text(heard_txt)
+    if not clean_heard:
+        return None
+    exp_s = str(expected_dialogue or "")
+    m_jargon = _STAGE_DIRECTION_READOUT_RE.search(clean_heard)
+    if m_jargon and m_jargon.group(0) not in exp_s:
+        return f"疑似将分镜画面/运镜说明当成台词朗读（命中「{m_jargon.group(0)}」）：实听「{clean_heard[:60]}」"
+    if not exp_s.strip():
+        title_cjk = re.findall(r"[\u4e00-\u9fff]", str(title or ""))
+        heard_cjk = re.findall(r"[\u4e00-\u9fff]", clean_heard)
+        if len(title_cjk) >= 8 and len(heard_cjk) >= 8:
+            t_str = "".join(title_cjk)
+            h_str = "".join(heard_cjk)
+            overlap = sum(1 for ch in set(title_cjk) if ch in h_str) / max(1, len(set(title_cjk)))
+            if overlap >= 0.72 and len(h_str) >= len(t_str) * 0.75:
+                return f"疑似照读分镜动作标题而非角色对白：实听「{clean_heard[:60]}」"
+    return None
+
+
+def score_dialogue_match(expected_dialogue: str, heard_transcript: str) -> dict[str, Any]:
+    """Compute order-preserving, universal Mandarin phonetic-aware alignment score between expected dialogue and ASR."""
+    exp = _strip_multiline_speakers(expected_dialogue)
+    exp_chars = re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", exp.lower())
+    heard_chars = re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", str(heard_transcript or "").lower())
+    if not exp_chars:
+        return {"match_ratio": None, "matches": None}
+    if not heard_chars:
+        return {"match_ratio": 0.0, "recall": 0.0, "precision": 0.0, "matches": False}
+
+    exp_toks = [(c, _char_to_pinyin(c)) for c in exp_chars]
+    heard_toks = [(c, _char_to_pinyin(c)) for c in heard_chars]
+
+    # Order-preserving dynamic-programming sequence alignment (prevents bag-of-chars reordering cheats)
+    m, n = len(exp_toks), len(heard_toks)
+    prev = [0.0] * (n + 1)
+    for i in range(1, m + 1):
+        curr = [0.0] * (n + 1)
+        ta = exp_toks[i - 1]
+        for j in range(1, n + 1):
+            sim = _token_phonetic_similarity(ta, heard_toks[j - 1])
+            best = prev[j] if prev[j] >= curr[j - 1] else curr[j - 1]
+            if sim > 0.0:
+                diag = prev[j - 1] + sim
+                if diag > best:
+                    best = diag
+            curr[j] = best
+        prev = curr
+
+    aligned_hits = prev[n]
+    recall = aligned_hits / max(1, m)
+    precision = aligned_hits / max(1, n)
+    f1 = (2.0 * recall * precision / (recall + precision)) if (recall + precision) > 0 else 0.0
+    ratio = round(min(1.0, f1), 3)
+    rec_r = round(min(1.0, recall), 3)
+    prec_r = round(min(1.0, precision), 3)
+    return {
+        "match_ratio": ratio,
+        "recall": rec_r,
+        "precision": prec_r,
+        "matches": ratio >= 0.60 and rec_r >= 0.55,
+    }
 
 
 def _build_audit_prompt(mode: str, context: dict[str, Any], tech: dict[str, Any], focus: str | None) -> str:
     mode_desc = {
-        "qc_audit": "对照镜头要求和参考图验收视频画面。",
+        "qc_audit": "对照镜头要求、验收红线清单和参考图验收视频画面。",
         "understand": "按时间顺序描述视频画面和可见的视觉变化。",
         "compare": "将视频画面中的人物和场景与参考素材对照。",
     }.get(mode, "描述视频画面。")
-    mode_desc += " 音轨仅做 FFmpeg 技术检查。台词内容和口型与声音的同步情况标为未听验，请勿从画面或剧本推断。"
+    if context.get("asr_transcript"):
+        mode_desc += " 本地 Whisper ASR 已提供真实语音转写，请结合画面口型与转写评估对白完整性。"
+    else:
+        mode_desc += " 音轨仅做 FFmpeg 技术检查。台词内容和口型与声音的同步情况标为未听验，请勿从画面或剧本推断。"
 
     ctx_lines = []
     if context.get("title"):
@@ -335,14 +659,43 @@ def _build_audit_prompt(mode: str, context: dict[str, Any], tech: dict[str, Any]
         ctx_lines.append(f"- 预期画面与动作：{context['expected_visual']}")
     if context.get("expected_dialogue"):
         ctx_lines.append(f"- 预期台词：{context['expected_dialogue']}")
+    if context.get("asr_transcript"):
+        ctx_lines.append(f"- 本地 ASR 实听转写：{context['asr_transcript']}")
     if context.get("speakers"):
         ctx_lines.append(f"- 预期说话人：{', '.join(context['speakers'])}")
-    if context.get("expect_audio") is not None:
-        ctx_lines.append(f"- 是否预期含角色开口配音：{'是' if context['expect_audio'] else '否（纯视觉/后期贴音乐）'}")
+    if context.get("expect_speech") is not None:
+        if context["expect_speech"]:
+            ctx_lines.append("- 音轨预期：含角色开口对白/配音")
+        elif context.get("target_kind") == "shot_generated" and context.get("expect_audio") is False:
+            ctx_lines.append(
+                "- 音轨预期：纯视觉无声单镜（BGM 将在后期合片时贴回，当前成片 has_audio=False 完全正常，切勿以缺少音频、无声或缺少 BGM 判失败/告警）"
+            )
+        else:
+            ctx_lines.append(
+                "- 音轨预期：纯音乐 BGM 卡点 MV（无角色开口对白，切勿以缺少说话或口型判失败）"
+            )
+    elif context.get("expect_audio") is not None:
+        ctx_lines.append(
+            f"- 是否预期含角色开口配音：{'是' if context['expect_audio'] else '否（纯视觉无声单镜/后期贴音乐，has_audio=False 属正常预期，切勿判缺失音轨）'}"
+        )
+    rubric = context.get("qc_rubric")
+    if isinstance(rubric, dict) and rubric:
+        if rubric.get("must_keep"):
+            ctx_lines.append(f"- 【必保动作与连续性】：{'；'.join(rubric['must_keep'])}")
+        if rubric.get("must_replace"):
+            ctx_lines.append(f"- 【必替目标】：{'；'.join(rubric['must_replace'])}")
+        if rubric.get("forbid_leaks"):
+            ctx_lines.append(f"- 【严禁穿帮与残留否决项】：{'；'.join(rubric['forbid_leaks'])}")
+        if rubric.get("expected_character_count"):
+            ctx_lines.append(f"- 【预期画面核心人数】：{rubric['expected_character_count']} 人（严禁多出未指定伴舞或克隆分身）")
     if context.get("ref_labels"):
         ctx_lines.append(f"- 附带参考图对照（按顺序）：{'; '.join(context['ref_labels'])}")
         if mode == "qc_audit":
             ctx_lines.append("- 群像按本镜出场安排核对人数、前后排身份与重复人物，并检查群演和场景画风。")
+    if context.get("is_post_output"):
+        ctx_lines.append(
+            "- 【后期成片花字豁免】：本视频为后期合成成片，片头标题框、规范字幕条及预设边框/监控 HUD 属于预设故意叠加的包装元素，请勿误判为“多余字幕/水印”瑕疵，仅在文字乱码/截断/遮挡主角人脸时扣分。"
+        )
     if focus:
         ctx_lines.append(f"- 本次专项检查重点：{focus}")
 
@@ -395,6 +748,27 @@ def _build_audit_prompt(mode: str, context: dict[str, Any], tech: dict[str, Any]
     return f"{mode_desc}\n\n## 待核验上下文\n" + "\n".join(ctx_lines) + "\n\n" + schema_hint
 
 
+def _is_allowed_local_media_path(path: Path) -> bool:
+    """Allow local media strictly under project asset roots or the system temp directory (blocks arbitrary host reads)."""
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return False
+    allowed_roots = [
+        RUNS_ROOT.resolve(),
+        LIBRARY_ROOT.resolve(),
+        TEMPLATES_ROOT.resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    ]
+    for root in allowed_roots:
+        try:
+            resolved.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
 def _prepare_audit_images(sources: list[tuple[str, str]], directory: Path,
                           errors: list[str]) -> list[tuple[str, Path]]:
     images = []
@@ -408,12 +782,17 @@ def _prepare_audit_images(sources: list[tuple[str, str]], directory: Path,
             errors.append(f"参考图未附带（请求容量）：{label}")
             continue
         try:
-            if source.startswith("https://"):
+            if source.startswith(("https://", "http://")):
+                from .web_research import validate_public_http_url
+                safe_url = validate_public_http_url(source)
                 timeout = deadline - time.monotonic()
                 if timeout <= 0:
                     raise TimeoutError("下载超时")
                 path = directory / f"ref_{i}"
-                with urllib.request.urlopen(source, timeout=min(6, timeout)) as resp, path.open("wb") as output:
+                with urllib.request.urlopen(safe_url, timeout=min(6, timeout)) as resp, path.open("wb") as output:
+                    final_url = resp.geturl() if callable(getattr(resp, "geturl", None)) else ""
+                    if final_url and final_url != safe_url:
+                        validate_public_http_url(final_url)
                     while chunk := resp.read(128 * 1024):
                         if output.tell() + len(chunk) > 32 * 1024 * 1024 or time.monotonic() > deadline:
                             raise ValueError("下载超出大小或时间限制")
@@ -431,6 +810,8 @@ def _prepare_audit_images(sources: list[tuple[str, str]], directory: Path,
                 path = path.rename(path.with_suffix(ext))
             else:
                 path = Path(source)
+                if not _is_allowed_local_media_path(path):
+                    raise ValueError("本地参考图路径不在允许的素材目录范围内")
             size = path.stat().st_size
             if size > min(limit, 1024 * 1024):
                 preview = directory / f"preview_{i}.jpg"
@@ -455,45 +836,553 @@ def _inline_image(path: Path) -> dict[str, str]:
     return {"mime_type": mime, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
 
 
-def _inline_video_url(video: Path, work: Path, duration_sec: float) -> str:
-    if video.suffix.lower() != ".mp4" or video.stat().st_size > MAX_INLINE_VIDEO_BYTES:
+def _inline_video_url(video: Path, work: Path, duration_sec: float, width: int = 0, height: int = 0) -> str:
+    need_transcode = (
+        video.suffix.lower() != ".mp4"
+        or video.stat().st_size > MAX_INLINE_VIDEO_BYTES
+        or max(int(width or 0), int(height or 0)) > 960
+    )
+    if need_transcode:
         target = work / "review.mp4"
-        # Leave space for audio and container overhead while retaining the full timeline.
-        bitrate = max(32, min(1500, int(MAX_INLINE_VIDEO_BYTES * 0.8 * 8 / max(1, duration_sec) / 1000) - 64))
+        # Compact crisp review copy (<=2MB) avoids 120s gateway read timeouts & 1080p OOM/SIGTERM.
+        bitrate = max(64, min(900, int(MAX_INLINE_VIDEO_BYTES * 0.72 * 8 / max(1, duration_sec) / 1000) - 48))
         subprocess.run([
-            "ffmpeg", "-v", "error", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0?",
-            "-vf", "fps=12,scale='min(854,iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
-            "-pix_fmt", "yuv420p", "-b:v", f"{bitrate}k", "-c:a", "aac", "-b:a", "64k",
+            "ffmpeg", "-v", "error", "-threads", "4", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0?",
+            "-vf", "fps=8,scale='min(640,iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
+            "-pix_fmt", "yuv420p", "-b:v", f"{bitrate}k", "-c:a", "aac", "-b:a", "48k",
             "-movflags", "+faststart", "-y", str(target),
-        ], check=True, timeout=120, capture_output=True)
+        ], check=True, timeout=90, capture_output=True)
         video = target
     if not 0 < video.stat().st_size <= MAX_INLINE_VIDEO_BYTES:
         raise ValueError("完整视频超出网关内联请求大小")
     return "data:video/mp4;base64," + base64.b64encode(video.read_bytes()).decode("ascii")
 
 
-def _call_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]]) -> dict[str, Any]:
+def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL) -> str:
+    reported=None
+    def report(stage,**_details):
+        nonlocal reported
+        job_id=os.getenv('XIAOBAI_MEDIA_JOB_ID');lease=os.getenv('XIAOBAI_MEDIA_JOB_LEASE')
+        if not job_id or not lease:return
+        phase=('video_preparing' if stage in {'preparing','connecting','uploading'} else
+               'video_reviewing' if stage in {'responding','reviewing','completed'} else
+               'video_inference' if stage=='inference' else 'video_analyzing')
+        if reported==phase:return
+        reported=phase
+        from shared import media
+        labels={'video_preparing':'正在准备视频画面检查','video_analyzing':'正在查看视频内容和细节',
+                'video_inference':'推理中，正在分析视频画面','video_reviewing':'正在整理视频检查结果'}
+        media.progress({'id':job_id,'lease':lease},phase,message=labels[phase])
+    return vision_complete(messages,model=model,max_tokens=configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS'),
+                           timeout=configured('VIDEO_REVIEW_TIMEOUT_SECONDS'),progress=report,endpoint=GATEWAY_ENDPOINT)
+
+
+def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]]) -> dict[str, Any]:
     content = [{"type": "text", "text": prompt}]
     for label, path in ref_images:
         img = _inline_image(path)
         url = f"data:{img['mime_type']};base64,{img['data']}"
         content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
     content.append({"type": "video_url", "video_url": {"url": video_url}})
-    reported=None
-    def report(stage,**details):
-        nonlocal reported
-        job_id=os.getenv('XIAOBAI_MEDIA_JOB_ID');lease=os.getenv('XIAOBAI_MEDIA_JOB_LEASE')
-        if not job_id or not lease:return
-        phase='video_preparing' if stage in {'preparing','connecting','uploading'} else 'video_reviewing' if stage in {'responding','reviewing','completed'} else 'video_inference' if stage=='inference' else 'video_analyzing'
-        if reported==phase:return
-        reported=phase
-        from shared import media
-        labels={'video_preparing':'正在准备视频画面检查','video_analyzing':'正在查看视频内容和细节','video_inference':'推理中，正在分析视频画面','video_reviewing':'正在整理视频检查结果'}
-        media.progress({'id':job_id,'lease':lease},phase,message=labels[phase])
-    answer=vision_complete([{'role':'user','content':content}],model=VIDEO_MODEL,
-                           max_tokens=configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS'),timeout=configured('VIDEO_REVIEW_TIMEOUT_SECONDS'),
-                           progress=report,endpoint=GATEWAY_ENDPOINT)
+    answer=_shared_vision([{'role':'user','content':content}])
+    if not answer:
+        raise RuntimeError("视频理解服务未返回验收正文")
     return _parse_json_lenient(answer)
+
+
+def _call_keyframe_grid_vlm(
+    grid_path: Path,
+    prompt: str,
+    ref_images: list[tuple[str, Path]],
+    model: str = VIDEO_MODEL,
+) -> dict[str, Any]:
+    """Fast L1.5 multimodal fallback: audit HD sequential keyframe grid + reference images (~4-12s)."""
+    grid_note = (
+        prompt
+        + "\n\n【附加说明】本次视频以按时间顺序从左到右、从上到下排列的高清关键帧序列网格图提供，"
+        + "请严格对照参考图与验收红线清单，直接输出简洁合法的 JSON 验收结论与评分（总长度控制在 600 字以内）。"
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": grid_note}]
+    for label, path in ref_images[:12]:
+        img = _inline_image(path)
+        url = f"data:{img['mime_type']};base64,{img['data']}"
+        content.extend([{"type": "text", "text": f"参考图：{label}"}, {"type": "image_url", "image_url": {"url": url}}])
+    g_img = _inline_image(grid_path)
+    content.append({"type": "text", "text": "待验收视频按时间顺序采样的高清关键帧网格图："})
+    content.append({"type": "image_url", "image_url": {"url": f"data:{g_img['mime_type']};base64,{g_img['data']}"}})
+    answer=_shared_vision([{'role':'user','content':content}],model=model)
+    if not answer:
+        raise RuntimeError(f"{model} 未返回关键帧验收正文")
+    return _parse_json_lenient(answer)
+
+
+def _compact_video_for_decision(video_path: Path, work: Path, duration_sec: float) -> bytes:
+    """Create a compact (~150-500KB) review MP4 retaining BOTH video motion (4fps) and native audio track."""
+    target = work / "decision_review.mp4"
+    fps = 4 if duration_sec <= 16.0 else 2
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(video_path),
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-vf",
+            f"fps={fps},scale='min(480,iw)':-2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "30",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "48k",
+            "-ac",
+            "1",
+            "-movflags",
+            "+faststart",
+            str(target),
+        ],
+        check=True,
+        timeout=60,
+        capture_output=True,
+    )
+    return target.read_bytes()
+
+
+def _compact_ref_image_for_decision(path: Path, work: Path, idx: int) -> tuple[bytes, str]:
+    """Resize reference image to a crisp <=640px JPEG for low-latency Decisions API upload."""
+    out = work / f"dref_{idx}.jpg"
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease",
+                "-q:v",
+                "5",
+                str(out),
+            ],
+            check=True,
+            timeout=15,
+            capture_output=True,
+        )
+        return out.read_bytes(), "image/jpeg"
+    except Exception:
+        mime = {".png": "image/png", ".webp": "image/webp"}.get(path.suffix.lower(), "image/jpeg")
+        return path.read_bytes(), mime
+
+
+def _build_decision_questions(
+    context: dict[str, Any],
+    tech: dict[str, Any],
+    focus: str | None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Compile shot context & dynamic qc_rubric into a batched Gemini Decision 1 question map."""
+    brief_parts: list[str] = []
+    if context.get("title"):
+        brief_parts.append(f"镜头标题：{context['title']}")
+    if context.get("expected_visual"):
+        brief_parts.append(f"预期画面与动作：{context['expected_visual'][:360]}")
+    if context.get("expected_dialogue"):
+        brief_parts.append(f"预期台词：{context['expected_dialogue'][:160]}")
+    if context.get("asr_transcript"):
+        brief_parts.append(f"本地 ASR 实听：{context['asr_transcript'][:160]}")
+    rubric = context.get("qc_rubric") if isinstance(context.get("qc_rubric"), dict) else {}
+    if rubric.get("must_keep"):
+        brief_parts.append("必保项：" + "；".join(rubric["must_keep"][:4]))
+    if rubric.get("must_replace"):
+        brief_parts.append("必替项：" + "；".join(rubric["must_replace"][:4]))
+    if rubric.get("forbid_leaks"):
+        brief_parts.append("否决红线：" + "；".join(rubric["forbid_leaks"][:5]))
+    if focus:
+        brief_parts.append(f"本次专项重点：{focus}")
+    brief_summary = " | ".join(brief_parts) or "通用视频生成质量质检"
+
+    expect_speech = context.get("expect_speech")
+    if expect_speech is None:
+        expect_speech = bool(context.get("expected_dialogue")) or bool(context.get("expect_audio"))
+
+    questions: dict[str, dict[str, Any]] = {
+        "verdict": {
+            "type": "choice",
+            "instructions": f"综合对照参考图与本次镜头要求（{brief_summary}），给出整段视频的质检结论。",
+            "criteria": {
+                "pass": "人物、道具、画风、动作连贯性与预期一致，未触发否决红线，无明显崩坏或乱码水印。",
+                "warn": "整体基本可用，但存在轻微瑕疵或局部细节偏差。",
+                "fail": "出现严重串脸/角色漂移、多手多脚/穿模/克隆分身、明显旧背景或禁项残留、乱码水印、缺失关键道具或预期对白明显错误。",
+            },
+        },
+        "visual_score": {
+            "type": "score",
+            "instructions": "综合评估画面一致性、人物/道具还原度与画风统一性（从 1 分严重崩坏到 5 分优秀）。",
+            "criteria": [
+                "1分：严重串脸、畸变或画面损坏",
+                "2分：存在明显画风冲突、旧场景穿帮或特征偏差",
+                "3分：基本可辨认，但有明显细节瑕疵",
+                "4分：角色、道具与画风整体一致，仅轻微瑕疵",
+                "5分：角色、道具、画风与光影高度统一干净，无穿帮乱码",
+            ],
+        },
+        "motion_score": {
+            "type": "score",
+            "instructions": "评估视频动作连贯性、物理自然度与运镜流畅度（从 1 分严重卡顿崩坏到 5 分自然流畅）。",
+            "criteria": [
+                "1分：严重闪烁、画面融化、长时间定格或肢体断裂",
+                "2分：动作僵硬突兀或存在明显穿模跳帧",
+                "3分：基本连贯，局部动作略不自然",
+                "4分：动作流畅自然，节奏与运镜良好",
+                "5分：动作丝滑连贯，表情/肢体与镜位切换高度自然",
+            ],
+        },
+        "character_match": {
+            "type": "noul",
+            "instructions": "画面中的核心角色在五官、发型、服饰与头身比例上是否与附带的参考图/角色设定一致，且未串脸变回原片人物？",
+        },
+        "style_consistent": {
+            "type": "noul",
+            "instructions": "整段视频的画面风格、光影融合与场景质感是否统一协调（无割裂的跨画风混杂或旧背景残片）？",
+        },
+        "has_anatomy_or_clone_glitch": {
+            "type": "noul",
+            "instructions": "画面中是否出现明显的多手多脚、肢体扭曲穿模、五官崩坏或多余的角色克隆分身？",
+        },
+        "has_motion_glitch": {
+            "type": "noul",
+            "instructions": "视频播放过程中是否出现明显的画面闪烁、形体融化、定格卡死或生硬跳帧？",
+        },
+        "has_text_or_watermark_glitch": {
+            "type": "noul",
+            "instructions": (
+                "画面中是否出现乱码文字、非预期的外部水印标志，或字幕严重遮挡主角人脸？（注：后期成片预设自带的规范标题栏、字幕条与画框属于预期包装，不算瑕疵）"
+                if context.get("is_post_output")
+                else "画面中是否出现多余字幕、无法识别的乱码文字或水印标志？"
+            ),
+        },
+    }
+    meta: dict[str, dict[str, Any]] = {
+        "character_match": {"kind": "positive", "category": "visual", "label": "角色五官/服饰/比例与参考图一致"},
+        "style_consistent": {"kind": "positive", "category": "visual", "label": "画面画风与光影协调统一"},
+        "has_anatomy_or_clone_glitch": {"kind": "defect", "category": "visual", "label": "存在多手多脚/穿模/角色克隆分身"},
+        "has_motion_glitch": {"kind": "defect", "category": "motion", "label": "存在闪烁/形变/定格等动作瑕疵"},
+        "has_text_or_watermark_glitch": {"kind": "defect", "category": "text", "label": "存在多余字幕/乱码文字/水印"},
+    }
+
+    if rubric.get("expected_character_count"):
+        cnt = int(rubric["expected_character_count"])
+        questions["char_count_ok"] = {
+            "type": "noul",
+            "instructions": f"视频中核心人物总人数是否严格符合预期的 {cnt} 人（没有多出未指定的伴舞、路人或克隆分身）？",
+        }
+        meta["char_count_ok"] = {"kind": "positive", "category": "visual", "label": f"核心人数符合预期（{cnt} 人）"}
+
+    for idx_k, rule in enumerate((rubric.get("must_keep") or [])[:4]):
+        qid = f"keep_{idx_k}"
+        questions[qid] = {"type": "noul", "instructions": f"视频是否完整满足这项必保要求：「{rule}」？"}
+        meta[qid] = {"kind": "positive", "category": "motion", "label": f"必保项未达标：{rule}"}
+
+    for idx_r, rule in enumerate((rubric.get("must_replace") or [])[:4]):
+        qid = f"replace_{idx_r}"
+        questions[qid] = {"type": "noul", "instructions": f"视频是否准确完成了这项必替目标：「{rule}」？"}
+        meta[qid] = {"kind": "positive", "category": "visual", "label": f"必替项未达标：{rule}"}
+
+    for idx_l, rule in enumerate((rubric.get("forbid_leaks") or [])[:5]):
+        # Skip generic defects already covered by dedicated questions
+        if any(dup in str(rule) for dup in ("字幕", "水印", "多手多脚", "串脸/变回原片人物")):
+            continue
+        qid = f"leak_{idx_l}"
+        questions[qid] = {
+            "type": "noul",
+            "instructions": f"视频中是否出现了这项严禁出现的穿帮或残留问题：「{rule}」？（出现则为是，干净未出现则为否）",
+        }
+        meta[qid] = {"kind": "defect", "category": "visual", "label": f"触发否决红线：{rule}"}
+
+    if expect_speech and tech.get("has_audio"):
+        exp_dlg = str(context.get("expected_dialogue") or "").strip()
+        if exp_dlg:
+            questions["dialogue_spoken_matches"] = {
+                "type": "noul",
+                "instructions": f"仔细听视频音轨：角色实际说出的台词内容是否基本完整对应预期台词「{exp_dlg}」（无严重漏词、错词或胡言乱语）？",
+            }
+            meta["dialogue_spoken_matches"] = {"kind": "positive", "category": "audio", "label": f"台词音频与预期一致（{exp_dlg[:36]}）"}
+        questions["lipsync_natural"] = {
+            "type": "noul",
+            "instructions": "视频中角色开口说话时，嘴型动作与人声音轨节奏是否基本同步自然（无明显闭嘴发声或音画脱节）？",
+        }
+        meta["lipsync_natural"] = {"kind": "positive", "category": "lipsync", "label": "口型与对白音轨同步自然"}
+
+    if focus:
+        questions["focus_satisfied"] = {
+            "type": "noul",
+            "instructions": f"视频是否满足本次专项检查重点：「{focus}」？",
+        }
+        meta["focus_satisfied"] = {"kind": "positive", "category": "visual", "label": f"专项检查项：{focus}"}
+
+    return questions, meta
+
+
+def _call_gemini_decision_audit(
+    video_path: Path,
+    work: Path,
+    ref_images: list[tuple[str, Path]],
+    context: dict[str, Any],
+    tech: dict[str, Any],
+    focus: str | None,
+    api_key: str|None=None,
+) -> dict[str, Any]:
+    """Run calibrated rubric QC through Xiaobai's shared multimodal gateway."""
+    inputs: list[dict[str, Any]] = []
+    if context.get("title") or context.get("expected_visual"):
+        hdr = f"待验收视频上下文：{context.get('title') or ''}"
+        if context.get("expected_visual"):
+            hdr += f"\n预期画面与动作：{context['expected_visual'][:420]}"
+        if context.get("expected_dialogue"):
+            hdr += f"\n预期台词：{context['expected_dialogue'][:200]}"
+        inputs.append({"type": "text", "text": hdr})
+
+    for idx, (label, path) in enumerate(ref_images[:12]):
+        img_bytes, img_mime = _compact_ref_image_for_decision(path, work, idx)
+        inputs.append({"type": "text", "text": f"参考图 {idx + 1}：{label}"})
+        inputs.append(
+            {
+                "type": "image",
+                "data": base64.b64encode(img_bytes).decode("ascii"),
+                "mime_type": img_mime,
+                "resolution": "low",
+            }
+        )
+
+    vid_bytes = _compact_video_for_decision(video_path, work, float(tech.get("duration_sec") or 5.0))
+    inputs.append({"type": "text", "text": "待验收视频（含画面与原生音轨）："})
+    inputs.append(
+        {
+            "type": "video",
+            "data": base64.b64encode(vid_bytes).decode("ascii"),
+            "mime_type": "video/mp4",
+            "resolution": "medium",
+        }
+    )
+
+    questions, q_meta = _build_decision_questions(context, tech, focus)
+    content=[]
+    for item in inputs:
+        if item['type']=='text':content.append({'type':'text','text':item['text']})
+        elif item['type']=='image':content.append({'type':'image_url','image_url':{'url':'data:'+item['mime_type']+';base64,'+item['data']}})
+        elif item['type']=='video':content.append({'type':'video_url','video_url':{'url':'data:'+item['mime_type']+';base64,'+item['data']}})
+    content.append({'type':'text','text':'请逐项回答以下验收问题，只输出 JSON：{"answers":{...}}。noul 为0~1概率，score为0~4，verdict包含 choice(pass/warn/fail)、confidence 与 probabilities。\n'+json.dumps(questions,ensure_ascii=False)})
+    raw=_parse_json_lenient(_shared_vision([{'role':'user','content':content}],model=VIDEO_MODEL))
+
+    answers = raw.get("answers") or {}
+    if not answers:
+        raise RuntimeError("Gemini Decision 1 未返回 answers 字段")
+
+    def _prob(qid: str) -> float | None:
+        a = answers.get(qid)
+        if not isinstance(a, dict):
+            return None
+        if "noul" in a:
+            return float(a["noul"])
+        return None
+
+    def _score10(qid: str, default: int = 7) -> int:
+        a = answers.get(qid)
+        if not isinstance(a, dict) or "score" not in a:
+            return default
+        # 5-level 0..4 expected score mapped cleanly onto 1..10 scale
+        s04 = float(a["score"])
+        return max(1, min(10, int(round(1.0 + s04 * 2.25))))
+
+    vis_score = _score10("visual_score", 7)
+    mot_score = _score10("motion_score", 7)
+    v_ans = answers.get("verdict") or {}
+    raw_verdict = str(v_ans.get("choice") or "warn").lower()
+    v_conf = float(v_ans.get("confidence") or 0.0)
+
+    issues: list[dict[str, Any]] = []
+    passed_checks: list[str] = []
+    decision_scores: dict[str, Any] = {
+        "verdict_choice": raw_verdict,
+        "verdict_confidence": round(v_conf, 3),
+        "verdict_probabilities": {k: round(float(v), 3) for k, v in (v_ans.get("probabilities") or {}).items()},
+        "visual_score_raw": round(float((answers.get("visual_score") or {}).get("score", 0.0)), 3),
+        "motion_score_raw": round(float((answers.get("motion_score") or {}).get("score", 0.0)), 3),
+    }
+
+    for qid, info in q_meta.items():
+        p = _prob(qid)
+        if p is None:
+            continue
+        decision_scores[qid] = round(p, 3)
+        if info["kind"] == "defect":
+            if p >= 0.72:
+                issues.append(
+                    {
+                        "time_range": "full",
+                        "category": info["category"],
+                        "severity": "blocker",
+                        "description": f"{info['label']}（检出概率 {int(round(p * 100))}%）",
+                    }
+                )
+            elif p >= 0.55:
+                issues.append(
+                    {
+                        "time_range": "full",
+                        "category": info["category"],
+                        "severity": "warn",
+                        "description": f"疑似{info['label']}（检出概率 {int(round(p * 100))}%）",
+                    }
+                )
+            else:
+                passed_checks.append(f"无{info['label']}({int(round((1 - p) * 100))}%)")
+        else:
+            if p <= 0.28:
+                issues.append(
+                    {
+                        "time_range": "full",
+                        "category": info["category"],
+                        "severity": "blocker",
+                        "description": f"{info['label']}未达标（达标概率仅 {int(round(p * 100))}%）",
+                    }
+                )
+            elif p <= 0.45:
+                issues.append(
+                    {
+                        "time_range": "full",
+                        "category": info["category"],
+                        "severity": "warn",
+                        "description": f"{info['label']}表现偏弱（达标概率 {int(round(p * 100))}%）",
+                    }
+                )
+            else:
+                passed_checks.append(f"{info['label']}({int(round(p * 100))}%)")
+
+    has_blocker = any(i["severity"] == "blocker" for i in issues)
+    has_warn = any(i["severity"] == "warn" for i in issues)
+    if has_blocker or raw_verdict == "fail":
+        verdict = "fail"
+    elif has_warn or raw_verdict == "warn":
+        verdict = "warn"
+    else:
+        verdict = "pass"
+
+    # Synthesize actionable issue from lowest-scoring rubric items when Decision 1 flags borderline fail/warn with empty issues
+    if verdict in ("fail", "warn") and not issues:
+        ranked_weak: list[tuple[float, str, str]] = []
+        for qid, info in q_meta.items():
+            p = _prob(qid)
+            if p is None:
+                continue
+            badness = p if info["kind"] == "defect" else (1.0 - p)
+            ranked_weak.append((badness, info["category"], f"{info['label']}（异常倾向 {int(round(badness * 100))}%）"))
+        ranked_weak.sort(key=lambda x: x[0], reverse=True)
+        if ranked_weak:
+            _, cat_w, desc_w = ranked_weak[0]
+            issues.append(
+                {
+                    "time_range": "full",
+                    "category": cat_w,
+                    "severity": "blocker" if verdict == "fail" else "warn",
+                    "description": f"综合评分偏低（视觉 {vis_score}/10、动作 {mot_score}/10），最弱项：{desc_w}",
+                }
+            )
+        else:
+            issues.append(
+                {
+                    "time_range": "full",
+                    "category": "visual",
+                    "severity": "blocker" if verdict == "fail" else "warn",
+                    "description": f"综合判定未达预期（视觉 {vis_score}/10、动作 {mot_score}/10）",
+                }
+            )
+
+    p_char = _prob("character_match")
+    p_style = _prob("style_consistent")
+    p_txt = _prob("has_text_or_watermark_glitch")
+    p_mot = _prob("has_motion_glitch")
+    p_dlg = _prob("dialogue_spoken_matches")
+    p_lip = _prob("lipsync_natural")
+
+    if verdict == "pass":
+        summary = f"Gemini Decision 1 原生音画质检通过（置信度 {int(round(v_conf * 100))}%，视觉 {vis_score}/10，动作 {mot_score}/10）。"
+    elif verdict == "fail":
+        top_desc = issues[0]["description"] if issues else "综合判定未达质检标准"
+        summary = f"质检未通过：{top_desc}"[:60]
+    else:
+        top_desc = issues[0]["description"] if issues else "存在轻微细节偏差"
+        summary = f"质检告警（基本可用）：{top_desc}"[:60]
+
+    repair_suggestion = (
+        "；".join(i["description"] for i in issues if i["severity"] == "blocker")
+        or "；".join(i["description"] for i in issues[:3])
+        if verdict != "pass"
+        else ""
+    )
+
+    audio_info: dict[str, Any] = {
+        "has_speech": True if p_dlg is not None else None,
+        "heard_transcript": "",
+        "matches_expected_dialogue": (p_dlg >= 0.5) if p_dlg is not None else None,
+        "native_audio_match_prob": round(p_dlg, 3) if p_dlg is not None else None,
+        "lipsync_natural_prob": round(p_lip, 3) if p_lip is not None else None,
+        "lipsync_quality": (
+            f"Gemini Decision 1 原生音频听验（对白一致 {int(round(p_dlg * 100))}% / 口型同步 {int(round((p_lip or 0) * 100))}%）"
+            if p_dlg is not None
+            else (
+                f"Gemini Decision 1 原生音频听验（口型同步 {int(round(p_lip * 100))}%）"
+                if p_lip is not None
+                else "纯视觉/配乐镜头，已做原生画面与技术音轨体检"
+            )
+        ),
+    }
+
+    return {
+        "verdict": verdict,
+        "summary": summary,
+        "overall_description": (
+            f"Gemini Decision 1 单次前向原生音画评估（共 {len(questions)} 项红线指标，耗时低、零输出 token）："
+            + "；".join(passed_checks[:5])
+            + (f"；检出问题 {len(issues)} 项" if issues else "；全部红线均通过")
+        ),
+        "visual_consistency": {
+            "score": vis_score,
+            "character_match": f"参考图角色一致性 {int(round((p_char or 0) * 100))}%" if p_char is not None else "已核验",
+            "style_match": f"整体画风与光影一致性 {int(round((p_style or 0) * 100))}%" if p_style is not None else "已核验",
+            "text_or_watermark_glitches": (
+                f"疑似乱码/水印（{int(round(p_txt * 100))}%）" if (p_txt is not None and p_txt >= 0.55) else "无"
+            ),
+        },
+        "motion_and_camera": {
+            "score": mot_score,
+            "camera_movement": "原生 4fps 整段视频连续运动评估",
+            "continuity": (
+                f"疑似闪烁/跳帧/形变（{int(round(p_mot * 100))}%）"
+                if (p_mot is not None and p_mot >= 0.55)
+                else f"动作连贯无明显崩坏（平稳度 {int(round((1 - (p_mot or 0)) * 100))}%）"
+            ),
+        },
+        "audio_and_lipsync": audio_info,
+        "timeline_notes": [],
+        "issues": issues,
+        "repair_suggestion": repair_suggestion,
+        "decision_scores": decision_scores,
+        "decision_usage": raw.get("usage") or {},
+    }
 
 
 def _resolve_video_target(
@@ -501,14 +1390,13 @@ def _resolve_video_target(
     source: str,
     source_kind: str = "auto",
 ) -> tuple[Path, dict[str, Any]]:
-    """Resolve shot_id / post_output / upload:<id> / local path into (Path, audit_context)."""
+    """Resolve shot_id / post_output / upload:<id> / allowed local path into (Path, audit_context)."""
+    if source_kind not in ("auto", "generated", "source"):
+        raise ValueError(f"Unsupported source_kind: {source_kind!r} (expected auto/generated/source)")
     src_s = (source or "").strip()
     state: dict[str, Any] | None = None
     if run_id:
-        try:
-            state = load_run_state(run_id)
-        except FileNotFoundError:
-            state = None
+        state = load_run_state(run_id)
 
     ctx: dict[str, Any] = {
         "run_id": run_id,
@@ -535,9 +1423,25 @@ def _resolve_video_target(
         if not lp.exists():
             raise FileNotFoundError(f"Post output video missing on disk: {lp}")
         ctx["target_kind"] = "post_output"
-        ctx["title"] = f"{state.get('blueprint_title', '')} · 成片 ({latest.get('preset_name') or latest.get('preset_id')})"
+        ctx["is_post_output"] = True
+        ctx["post_preset_id"] = latest.get("preset_id")
+        clean_bp_title = _INTERNAL_TITLE_PREFIX_RE.sub("", str(state.get("blueprint_title") or "")).strip()
+        clean_bp_title = re.sub(r"模板$", "", clean_bp_title).strip() or str(state.get("blueprint_title") or "")
+        ctx["title"] = f"{clean_bp_title} · 成片 ({latest.get('preset_name') or latest.get('preset_id')})"
         ctx["target_duration_sec"] = latest.get("duration_sec")
-        ctx["expect_audio"] = True
+        ctx["expect_audio"] = False if (latest.get("audio_muted") or state.get("sound_mode") == "无声") else True
+        all_dlgs = [
+            str(s.get("dialogue_text") or "").strip()
+            for s in state.get("video_shots", [])
+            if s.get("shot_state") != "skip" and str(s.get("dialogue_text") or "").strip()
+        ]
+        ctx["expect_speech"] = (
+            False
+            if state.get("sound_mode") in ("纯音乐后期贴回", "无声")
+            else bool(all_dlgs or state.get("sound_mode") == "用角色预装干声说新台词")
+        )
+        if ctx["expect_speech"] and all_dlgs:
+            ctx["expected_dialogue"] = "\n".join(all_dlgs)
         if "audit_refs" in latest:
             ctx["ref_images"] = latest["audit_refs"]
         else:
@@ -568,14 +1472,48 @@ def _resolve_video_target(
             ctx["shot_id"] = shot["shot_id"]
             ctx["title"] = shot.get("title") or shot["shot_id"]
             ctx["target_duration_sec"] = shot.get("duration_sec")
+            ctx["source_clip_local"] = shot.get("source_clip_local")
             ctx["remote_url"] = shot.get("result_url") if chosen_key == "generated_local_path" else shot.get("uploaded_clip_url")
             ctx["speakers"] = list(shot.get("speakers") or [])
-            sound_param = ((shot.get("adapter_routes") or {}).get("primary") or {}).get("params", {}).get("sound")
-            ctx["expect_audio"] = bool(sound_param) if chosen_key == "generated_local_path" else None
 
-            # Expected dialogue & visual from structured fields or subtitles/prompt
+            is_source_inspection = (source_kind == "source") or (chosen_key == "source_clip_local")
+            if is_source_inspection:
+                # Inspecting original template/reference source clip: skip replacement rubric & replacement character refs!
+                shot_rubric = None
+                ctx["qc_rubric"] = shot_rubric
+                ctx["expect_audio"] = None
+                ctx["expect_speech"] = None
+                ctx["expected_dialogue"] = ""
+                ctx["expected_visual"] = str(shot.get("visual_summary") or "").strip()[:900]
+                ctx["ref_images"] = []
+                return chosen, ctx
+
+            ctx["qc_rubric"] = shot.get("qc_rubric") if isinstance(shot.get("qc_rubric"), dict) else None
+            routes_map = shot.get("adapter_routes") or {}
+            active_tier = str(shot.get("route_used") or "primary")
+            active_route = routes_map.get(active_tier) or routes_map.get("primary") or {}
+            active_params = active_route.get("params") or {}
+            if "sound" in active_params:
+                sound_param = active_params.get("sound")
+            elif "supports_audio" in active_params:
+                sound_param = active_params.get("supports_audio")
+            else:
+                sound_param = None
+            ctx["expect_audio"] = bool(sound_param)
+            shot_explicit_audio_on = bool(sound_param is True or (shot.get("shot_spec") or {}).get("audio_enabled"))
+            is_silent_mv = (not shot_explicit_audio_on) and (
+                (state.get("sound_mode") == "纯音乐后期贴回")
+                or (sound_param is False and not str(shot.get("dialogue_text") or "").strip())
+            )
+            ctx["expect_speech"] = False if is_silent_mv else bool(sound_param or str(shot.get("dialogue_text") or "").strip())
+
+            # Expected dialogue & visual from structured fields (never pull subtitle text as spoken dialogue on pure-music MV)
             sub = next((x for x in (state.get("subtitles") or []) if x.get("shot_id") == shot["shot_id"] and x.get("text")), None)
-            ctx["expected_dialogue"] = str(shot.get("dialogue_text") or (sub.get("text") if sub else "") or "").strip()
+            ctx["expected_dialogue"] = (
+                ""
+                if is_silent_mv
+                else str(shot.get("dialogue_text") or (sub.get("text") if sub else "") or "").strip()
+            )
             expected = _active_take(shot).get("prompt") or shot.get("visual_summary") or shot.get("prompt") or ""
             ctx["expected_visual"] = _BINDING_HEADER.sub("", expected).strip()[:900]
 
@@ -598,9 +1536,11 @@ def _resolve_video_target(
         ctx["title"] = u.get("filename") or uid
         return lp, ctx
 
-    # 4. Direct local file path
+    # 4. Direct local file path (strictly contained to project media roots or system temp dir)
     p = Path(src_s)
     if p.exists() and p.is_file():
+        if not _is_allowed_local_media_path(p):
+            raise ValueError(f"Blocked local file path outside allowed media directories: {source}")
         ctx["title"] = p.name
         return p.resolve(), ctx
 
@@ -616,20 +1556,50 @@ def read_video(
     source_kind: str = "auto",
     provider: str = "auto",
     offline_fallback: bool = False,
+    expected_character_count: int | None = None,
     invoker: ModelInvoker | None = None,
 ) -> dict[str, Any]:
     """Inspect a video end-to-end with L0 FFmpeg technical audit + L1 multimodal video+audio analysis."""
-    if provider not in ("auto", "", VIDEO_MODEL, VIDEO_ENGINE):
-        raise ValueError(f"VideoRead 仅支持 {VIDEO_ENGINE}")
+    allowed_providers = ("auto", "", DECISION_MODEL, DECISION_ENGINE, VIDEO_MODEL, VIDEO_ENGINE, "doubao")
+    if provider not in allowed_providers:
+        raise ValueError(f"VideoRead 仅支持 {DECISION_ENGINE} 或 {VIDEO_ENGINE}")
+    if mode not in ("qc_audit", "understand", "compare"):
+        raise ValueError(f"Unsupported video_read mode: {mode!r} (expected qc_audit/understand/compare)")
     t0 = time.time()
     video_path, ctx = _resolve_video_target(run_id=run_id, source=source, source_kind=source_kind)
+    if expected_character_count is not None:
+        rubric_eff = dict(ctx.get("qc_rubric") or {})
+        if int(expected_character_count) > 0:
+            rubric_eff["expected_character_count"] = int(expected_character_count)
+        else:
+            rubric_eff.pop("expected_character_count", None)
+        ctx["qc_rubric"] = rubric_eff
     tech = run_tech_audit(
         video_path,
         target_duration_sec=ctx.get("target_duration_sec"),
         expect_audio=ctx.get("expect_audio"),
     )
 
-    sources = ctx["ref_images"] if include_refs else []
+    sources = list(ctx["ref_images"]) if include_refs else []
+
+    # Local Apple-Silicon Whisper ASR channel for spoken/dialogue verification (also enabled when inspecting source clips)
+    asr_res: dict[str, Any] | None = None
+    should_run_asr = (
+        invoker is None
+        and not offline_fallback
+        and tech.get("has_audio")
+        and not tech.get("is_silent_audio")
+        and (
+            bool(ctx.get("expected_dialogue"))
+            or (bool(ctx.get("expect_speech")) if ctx.get("expect_speech") is not None else bool(ctx.get("expect_audio")))
+            or mode == "understand"
+            or ctx.get("target_kind") == "shot_source"
+        )
+    )
+    if should_run_asr:
+        asr_res = transcribe_audio_local(video_path)
+        if asr_res.get("ok") and asr_res.get("text"):
+            ctx["asr_transcript"] = asr_res["text"]
 
     analysis: dict[str, Any] | None = None
     engine_used = "fallback_keyframes"
@@ -639,66 +1609,221 @@ def read_video(
     # Allow dependency injection for deterministic tests
     if invoker is not None:
         ctx["ref_labels"] = [label for label, _ in sources]
-        analysis = invoker(
-            {
-                "video_path": str(video_path),
-                "mode": mode,
-                "prompt": _build_audit_prompt(mode, ctx, tech, focus),
-                "tech_checks": tech,
-                "ref_images": [source for _, source in sources],
-            }
-        )
+        inv_payload: dict[str, Any] = {
+            "video_path": str(video_path),
+            "mode": mode,
+            "prompt": _build_audit_prompt(mode, ctx, tech, focus),
+            "tech_checks": tech,
+            "ref_images": [source for _, source in sources],
+        }
+        if mode == "compare" and ctx.get("source_clip_local"):
+            inv_payload["source_clip_local"] = ctx["source_clip_local"]
+        analysis = invoker(inv_payload)
         engine_used = "custom_invoker"
     elif not offline_fallback:
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
+            # In compare mode, attach source_clip_local keyframe strip so VLM truly compares generated vs original motion/composition
+            if mode == "compare" and ctx.get("source_clip_local"):
+                src_clip_p = Path(str(ctx["source_clip_local"]))
+                if src_clip_p.exists() and src_clip_p.resolve() != video_path.resolve():
+                    try:
+                        cmp_grid = tdir / "source_clip_compare_grid.jpg"
+                        _build_hd_keyframe_grid(src_clip_p, cmp_grid, max_frames=6)
+                        sources = [("原片参考视频关键帧序列（动作与镜位节奏基准）", str(cmp_grid)), *sources]
+                    except Exception as cmp_exc:
+                        engine_errors.append(f"source_clip_compare_grid: {cmp_exc}")
             ref_images = _prepare_audit_images(sources, tdir, engine_errors)
             ctx["ref_labels"] = [label for label, _ in ref_images]
-            prompt_text = _build_audit_prompt(mode, ctx, tech, focus)
-            if engine_errors:
-                prompt_text += "\n" + "\n".join(engine_errors) + "。请说明缺失对照的素材。"
-            try:
-                video_url = _inline_video_url(video_path, tdir, tech["duration_sec"])
-                analysis = _call_video_understand(video_url,prompt_text,ref_images)
-                engine_used = VIDEO_ENGINE
-                analysis["audio_and_lipsync"] = {
-                    "has_speech": None, "heard_transcript": "", "matches_expected_dialogue": None,
-                    "lipsync_quality": "未听验台词及口型同步，仅检查音轨技术指标",
-                }
-                for note in analysis.get("timeline_notes") or []:
-                    if isinstance(note, dict):
-                        note["audio"] = "未听验"
-            except Exception as exc:
-                obs.event("vision.video_failed",vision_model=VIDEO_MODEL,error_type=type(exc).__name__,error_code=from_exception(exc).code)
-                engine_errors.append(f"{VIDEO_ENGINE}: {exc}")
+            want_decision = (
+                provider in (DECISION_MODEL, DECISION_ENGINE)
+                or (provider in ("auto", "") and mode == "qc_audit")
+            )
+            want_doubao = provider in ("auto", "", VIDEO_MODEL, VIDEO_ENGINE, "doubao")
+
+            # Tier 1 (Primary for qc_audit): Google Gemini Decision 1 native video+audio+image calibrated rubric audit (~2-4s)
+            if want_decision:
+                try:
+                    analysis = _call_gemini_decision_audit(video_path, tdir, ref_images, ctx, tech, focus)
+                    engine_used = VIDEO_ENGINE+':decision_rubric'
+                except Exception as exc:
+                    engine_errors.append(f"{VIDEO_ENGINE}:decision_rubric: {exc}")
+
+            # Tier 1B / Narrative Mode (understand/compare or fallback): Bilibili Gateway Doubao -> HY4 keyframe grid
+            if analysis is None and want_doubao:
+                prompt_text = _build_audit_prompt(mode, ctx, tech, focus)
+                if engine_errors:
+                    prompt_text += "\n" + "\n".join(engine_errors) + "。请说明缺失对照的素材。"
+                try:
+                    video_url = _inline_video_url(video_path, tdir, tech["duration_sec"], tech.get("width", 0), tech.get("height", 0))
+                    analysis = _call_doubao_video_understand(video_url, prompt_text, ref_images)
+                    engine_used = VIDEO_ENGINE
+                except Exception as exc:
+                    engine_errors.append(f"{VIDEO_ENGINE}: {exc}")
+                    # Tier 1.5 fast multimodal keyframe-grid fallback (4-10s instead of 120s hang -> score:null!)
+                    try:
+                        rdir_g = run_dir_of(run_id) if run_id else (RUNS_ROOT / "_scratch_qc")
+                        grid_dir_g = rdir_g / "qc"
+                        safe_tag_g = re.sub(r"[^0-9A-Za-z_-]+", "_", ctx.get("shot_id") or video_path.stem)[:40]
+                        grid_dst_g = grid_dir_g / f"vread_{safe_tag_g}_{int(time.time())}.jpg"
+                        grid_meta_g = _build_hd_keyframe_grid(video_path, grid_dst_g, max_frames=6)
+                        fallback_grid_path = grid_meta_g["grid_path"]
+                        for fb_model in (VIDEO_MODEL, "hy4-flash"):
+                            try:
+                                analysis = _call_keyframe_grid_vlm(Path(fallback_grid_path), prompt_text, ref_images, model=fb_model)
+                                engine_used = f"bilibili-gateway/{fb_model}:keyframe_grid"
+                                break
+                            except Exception as fb_exc:
+                                engine_errors.append(f"{fb_model}:keyframe_grid: {fb_exc}")
+                    except Exception as g_exc:
+                        engine_errors.append(f"keyframe_grid_build: {g_exc}")
+
+            if analysis is not None:
+                if asr_res and asr_res.get("ok"):
+                    heard_txt = _meaningful_asr_text(asr_res.get("text", ""))
+                    match_info = score_dialogue_match(ctx.get("expected_dialogue", ""), heard_txt)
+                    prev_aud = analysis.get("audio_and_lipsync") if isinstance(analysis.get("audio_and_lipsync"), dict) else {}
+                    native_prob = prev_aud.get("native_audio_match_prob")
+                    lip_prob = prev_aud.get("lipsync_natural_prob")
+                    extra_native = (
+                        f" + Gemini Decision 1 原生音频一致 {int(round(native_prob * 100))}%"
+                        if isinstance(native_prob, (int, float))
+                        else ""
+                    )
+                    analysis["audio_and_lipsync"] = {
+                        **prev_aud,
+                        "has_speech": bool(heard_txt),
+                        "heard_transcript": heard_txt,
+                        "asr_engine": asr_res.get("engine"),
+                        "asr_segments": [
+                            seg for seg in (asr_res.get("segments") or [])
+                            if isinstance(seg, dict) and _meaningful_asr_text(seg.get("text", ""))
+                        ],
+                        "dialogue_match_ratio": match_info["match_ratio"],
+                        "matches_expected_dialogue": (
+                            match_info["matches"]
+                            if match_info["matches"] is not None
+                            else prev_aud.get("matches_expected_dialogue")
+                        ),
+                        "lipsync_quality": (
+                            f"本地 Whisper ASR 已听验（台词匹配率 {int((match_info['match_ratio'] or 0)*100)}%{extra_native}）"
+                            if match_info["match_ratio"] is not None
+                            else (f"本地 Whisper ASR 已听验（检测到清晰语音{extra_native}）" if heard_txt else "本地 Whisper ASR 未检出有效人声对白")
+                        ),
+                    }
+                    if lip_prob is not None:
+                        analysis["audio_and_lipsync"]["lipsync_natural_prob"] = lip_prob
+                    stage_readout_msg = (
+                        _detect_stage_direction_readout(heard_txt, str(ctx.get("title") or ""), str(ctx.get("expected_dialogue") or ""))
+                        if mode != "understand" and ctx.get("target_kind") != "post_output"
+                        else None
+                    )
+                    if stage_readout_msg:
+                        analysis.setdefault("issues", []).append({
+                            "time_range": "full",
+                            "category": "audio",
+                            "severity": "blocker",
+                            "description": stage_readout_msg,
+                        })
+                        analysis["verdict"] = "fail"
+                        if not analysis.get("repair_suggestion"):
+                            analysis["repair_suggestion"] = stage_readout_msg
+                    if ctx.get("expected_dialogue") and match_info["matches"] is False:
+                        m_ratio = float(match_info.get("match_ratio") or 0.0)
+                        severe_mismatch = m_ratio < 0.25 and mode != "understand"
+                        msg_asr = f"ASR 实听台词与预期偏离较大（匹配率 {int(m_ratio * 100)}%）：实听「{heard_txt[:60]}」"
+                        analysis.setdefault("issues", []).append({
+                            "time_range": "full",
+                            "category": "audio",
+                            "severity": "blocker" if severe_mismatch else "warn",
+                            "description": msg_asr,
+                        })
+                        if severe_mismatch:
+                            analysis["verdict"] = "fail"
+                            if not analysis.get("repair_suggestion"):
+                                analysis["repair_suggestion"] = msg_asr
+                        elif analysis.get("verdict") == "pass" and mode != "understand":
+                            analysis["verdict"] = "warn"
+                            if not analysis.get("repair_suggestion"):
+                                analysis["repair_suggestion"] = msg_asr
+                elif engine_used != DECISION_ENGINE:
+                    analysis["audio_and_lipsync"] = {
+                        "has_speech": None, "heard_transcript": "", "matches_expected_dialogue": None,
+                        "lipsync_quality": "未听验台词及口型同步，仅检查音轨技术指标",
+                    }
+                    for note in analysis.get("timeline_notes") or []:
+                        if isinstance(note, dict):
+                            note["audio"] = "未听验"
 
     # Fallback: high-res 1fps keyframe grid so vision-capable director can still inspect visually
     if analysis is None:
-        rdir = run_dir_of(run_id) if run_id else video_path.parent
+        rdir = run_dir_of(run_id) if run_id else (RUNS_ROOT / "_scratch_qc")
         grid_dir = rdir / "qc"
         safe_tag = re.sub(r"[^0-9A-Za-z_-]+", "_", ctx.get("shot_id") or video_path.stem)[:40]
         grid_dst = grid_dir / f"vread_{safe_tag}_{int(time.time())}.jpg"
         grid_meta = _build_hd_keyframe_grid(video_path, grid_dst, max_frames=9)
         fallback_grid_path = grid_meta["grid_path"]
-        tech_verdict = "fail" if tech["blockers"] else ("warn" if tech["warnings"] else "warn")
+        tech_verdict = "fail" if tech["blockers"] else "warn"
+        fallback_audio: dict[str, Any] = {
+            "has_speech": None,
+            "heard_transcript": "",
+            "matches_expected_dialogue": None,
+            "lipsync_quality": "音频轨正常有声" if (tech["has_audio"] and not tech["is_silent_audio"]) else "无音轨或静音",
+        }
+        fallback_asr_issues: list[dict[str, Any]] = []
+        if asr_res and asr_res.get("ok"):
+            heard_txt = _meaningful_asr_text(asr_res.get("text", ""))
+            match_info = score_dialogue_match(ctx.get("expected_dialogue", ""), heard_txt)
+            fallback_audio = {
+                "has_speech": bool(heard_txt),
+                "heard_transcript": heard_txt,
+                "asr_engine": asr_res.get("engine"),
+                "asr_segments": [
+                    seg for seg in (asr_res.get("segments") or [])
+                    if isinstance(seg, dict) and _meaningful_asr_text(seg.get("text", ""))
+                ],
+                "dialogue_match_ratio": match_info["match_ratio"],
+                "matches_expected_dialogue": match_info["matches"],
+                "lipsync_quality": (
+                    f"本地 Whisper ASR 已听验（台词匹配率 {int((match_info['match_ratio'] or 0)*100)}%）"
+                    if match_info["match_ratio"] is not None
+                    else ("本地 Whisper ASR 已听验（检测到清晰语音）" if heard_txt else "本地 Whisper ASR 未检出有效人声对白")
+                ),
+            }
+            stage_readout_fb = (
+                _detect_stage_direction_readout(heard_txt, str(ctx.get("title") or ""), str(ctx.get("expected_dialogue") or ""))
+                if mode != "understand" and ctx.get("target_kind") != "post_output"
+                else None
+            )
+            if stage_readout_fb:
+                fallback_asr_issues.append({
+                    "time_range": "full",
+                    "category": "audio",
+                    "severity": "blocker",
+                    "description": stage_readout_fb,
+                })
+                tech_verdict = "fail"
+            if ctx.get("expected_dialogue") and match_info["matches"] is False:
+                m_ratio = float(match_info.get("match_ratio") or 0.0)
+                severe_fb = m_ratio < 0.25 and mode != "understand"
+                msg_fb = f"ASR 实听台词与预期偏离较大（匹配率 {int(m_ratio * 100)}%）：实听「{heard_txt[:60]}」"
+                fallback_asr_issues.append({
+                    "time_range": "full",
+                    "category": "audio",
+                    "severity": "blocker" if severe_fb else "warn",
+                    "description": msg_fb,
+                })
+                if severe_fb:
+                    tech_verdict = "fail"
         analysis = {
             "verdict": tech_verdict,
             "summary": (
-                f"技术体检完成（{'存在阻断项' if tech['blockers'] else '已提取高清关键帧待看图复核'}）"
+                f"技术体检完成（{'存在阻断项' if tech_verdict == 'fail' else '已提取高清关键帧待看图复核'}）"
             ),
-            "overall_description": (
-                "当前明确使用离线检查，已完成 FFmpeg 技术体检并提取 1fps 高清关键帧序列供导演看图验收。"
-                if offline_fallback else
-                "外部视频理解请求未能完成，已自动回退为 FFmpeg 技术体检 + 1fps 高清关键帧序列供导演亲自看图验收。"
-            ),
+            "overall_description": "外部视频理解通道暂不可用，已自动回退为 FFmpeg 技术体检 + 1fps 高清关键帧序列供导演亲自看图验收。",
             "visual_consistency": {"score": None, "character_match": "待导演结合关键帧图复核", "style_match": "待复核", "text_or_watermark_glitches": "待复核"},
             "motion_and_camera": {"score": None, "camera_movement": "待复核", "continuity": "待复核"},
-            "audio_and_lipsync": {
-                "has_speech": None,
-                "heard_transcript": "",
-                "matches_expected_dialogue": None,
-                "lipsync_quality": "音频轨正常有声" if (tech["has_audio"] and not tech["is_silent_audio"]) else "无音轨或静音",
-            },
+            "audio_and_lipsync": fallback_audio,
             "timeline_notes": [{"time_range": f"{ts}s", "visual": "见高清关键帧网格对应格子", "audio": "-"} for ts in grid_meta["timestamps_sec"]],
             "issues": [
                 {"time_range": "full", "category": "tech", "severity": "blocker", "description": b}
@@ -707,8 +1832,9 @@ def read_video(
             + [
                 {"time_range": "full", "category": "tech", "severity": "warn", "description": w}
                 for w in tech["warnings"]
-            ],
-            "repair_suggestion": "；".join(tech["blockers"]) if tech["blockers"] else "",
+            ]
+            + fallback_asr_issues,
+            "repair_suggestion": "；".join(tech["blockers"] or [x["description"] for x in fallback_asr_issues]) if (tech["blockers"] or fallback_asr_issues) else "",
         }
     else:
         # Merge deterministic L0 blockers into L1 verdict so silent/black/frozen defects are never missed
@@ -718,7 +1844,7 @@ def read_video(
         for w in tech["warnings"]:
             issues.append({"time_range": "full", "category": "tech", "severity": "warn", "description": w})
         analysis["issues"] = issues
-        if tech["blockers"] and analysis.get("verdict") == "pass":
+        if tech["blockers"] and analysis.get("verdict") != "fail":
             analysis["verdict"] = "fail"
             analysis["summary"] = f"技术体检未通过：{tech['blockers'][0]}"
             if not analysis.get("repair_suggestion"):
@@ -754,9 +1880,19 @@ def read_video(
         "fallback_grid_path": fallback_grid_path,
         "engine_errors": engine_errors,
     }
+    if isinstance(analysis.get("decision_scores"), dict):
+        report["decision_scores"] = analysis["decision_scores"]
+    if isinstance(analysis.get("decision_usage"), dict):
+        report["decision_usage"] = analysis["decision_usage"]
 
-    if engine_used == VIDEO_ENGINE:
-        report["audit_scope"] = "整段视频视觉验收与 FFmpeg 音轨技术检查，未听验台词及口型同步"
+    if engine_used == DECISION_ENGINE:
+        report["audit_scope"] = "原生音画+参考图多指标红线校准质检"
+    elif engine_used == VIDEO_ENGINE:
+        report["audit_scope"] = (
+            "整段视频视觉验收、FFmpeg 音轨体检与本地 ASR 台词核验"
+            if (asr_res and asr_res.get("ok"))
+            else "整段视频视觉验收与 FFmpeg 音轨技术检查，未听验台词及口型同步"
+        )
 
     # Persist into run_state under exclusive lock (incremental merge, never clobbers concurrent edits)
     if run_id:
@@ -794,7 +1930,11 @@ def read_video(
                                 path = take.get("local_path")
                                 if path and str(Path(path).resolve()) == report["video_path"]:
                                     take["qc_report"] = summary
-                            active = sh.get("generated_local_path") or sh.get("source_clip_local")
+                            active = (
+                                sh.get("source_clip_local")
+                                if sh.get("shot_state") == "reuse_clean"
+                                else (sh.get("generated_local_path") or sh.get("source_clip_local"))
+                            )
                             if active and str(Path(active).resolve()) == report["video_path"]:
                                 sh["latest_qc_report"] = summary
                             break

@@ -5,7 +5,7 @@ from .runtime_config import value
 
 TABLES=(
  ('material_task_refs','id'),('conversation_material_refs','id'),('tool_receipts','pk_id'),
- ('provider_attempts','pk_id'),('sandbox_agent_updates','pk_id'),('sandbox_agent_jobs','pk_id'),
+ ('provider_attempts','pk_id'),('reference_candidates','pk_id'),('sandbox_agent_updates','pk_id'),('sandbox_agent_jobs','pk_id'),
  ('conversation_workspace_files','id'),('conversation_events','pk_id'),('approvals','pk_id'),
  ('media_jobs','pk_id'),('asset_uploads','pk_id'),('assets','pk_id'),('turns','sequence_id'),('conversation_activity_state','id'),
 )

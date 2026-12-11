@@ -5,27 +5,68 @@ Uses only stdlib + ffmpeg/ffprobe + updream CLI (zero Pillow dependency).
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
+import os
+import re
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from shared import telemetry as obs
-from shared.errors import Failure, OperationError, provider_failure, record
+from shared.errors import Failure,OperationError,provider_failure,record
 
-from .loader import TEMPLATES_ROOT, load_blueprint, load_json
-from .orchestrator import _run_state_lock, load_run_state, run_dir_of, save_run_state
+from .loader import LIBRARY_ROOT, TEMPLATES_ROOT, load_blueprint, load_json
+from .orchestrator import RUNS_ROOT, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
+
+
+def _is_allowed_local_video_path(path: Path) -> bool:
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return False
+    for root in (RUNS_ROOT.resolve(), LIBRARY_ROOT.resolve(), TEMPLATES_ROOT.resolve(), Path(tempfile.gettempdir()).resolve()):
+        try:
+            resolved.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+@contextmanager
+def _upload_cache_lock(cache_path: Path) -> Iterator[None]:
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = cache_path.with_suffix(".lock")
+    fh = lock_file.open("a+", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp_p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_p, path)
 
 
 def _run_cmd(args: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(args, capture_output=True, text=True)
     if check and proc.returncode != 0:
-        obs.capture("media.command", "output", {"stderr": proc.stderr[-600:]})
-        raise OperationError(Failure("media_conversion_failed", f"媒体读取或转换失败（代码 {proc.returncode}）",
-                                     "media_conversion", "检查文件编码和完整性，或使用排查编号查看转换日志"))
+        obs.capture('media.command','output',{'stderr':proc.stderr[-600:]})
+        raise OperationError(Failure('media_conversion_failed',f'媒体读取或转换失败（代码 {proc.returncode}）',
+                                     'media_conversion','检查文件编码和完整性，或使用排查编号查看转换日志'))
     return proc
 
 
@@ -46,7 +87,11 @@ def probe_media(path: Path) -> dict[str, Any]:
     streams = data.get("streams", [])
     v_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
     a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
-    dur = float(data.get("format", {}).get("duration") or 0.0)
+    raw_dur = data.get("format", {}).get("duration")
+    try:
+        dur = float(raw_dur) if raw_dur not in (None, "", "N/A") else 0.0
+    except (TypeError, ValueError):
+        dur = 0.0
     return {
         "duration_sec": round(dur, 3),
         "width": int(v_stream.get("width") or 0),
@@ -240,44 +285,63 @@ def _resolve_video_source_for_frame(state: dict[str, Any], source: str) -> tuple
                                 return Path(str(lp)), f"{bp['title']}·{sh.get('title') or sh_id}"
                     raise FileNotFoundError(f"Blueprint '{bp_id}' shot '{sh_id}' has no local video clip")
 
-    # 4. Direct existing file path
+    # 4. Direct existing file path (restricted to project media roots / temp dir)
     p = Path(src_s)
     if p.exists() and p.is_file():
+        if not _is_allowed_local_video_path(p):
+            raise ValueError(f"Blocked local file path outside allowed media directories: {source}")
         return p.resolve(), p.stem
 
     raise FileNotFoundError(f"Could not resolve video source for frame extraction: {source}")
 
 
 def extract_run_style_frame(
-    run_id: str,
+    run_id: str | None,
     source: str,
     timestamp_sec: float | None = None,
     ratio: float = 0.5,
     frame_id: str | None = None,
     label: str | None = None,
 ) -> dict[str, Any]:
-    """Extract a high-res reference still frame from a clip and register it on run_state['style_frames']."""
-    state = load_run_state(run_id)
+    """Extract a high-res reference still frame from a clip and register it on run_state['style_frames'].
+
+    Also works BEFORE ``plan_init`` (when ``run_id`` is empty/None) by saving to ``runs/_scratch/style_frames/``
+    so the director can visually inspect reference frames during early ideation without crashing.
+    """
+    rid = str(run_id or "").strip()
+    is_scratch = not rid
+    state: dict[str, Any] = {} if is_scratch else load_run_state(rid)
     src_path, default_label = _resolve_video_source_for_frame(state, source)
-    rdir = run_dir_of(run_id)
-    frames_dir = rdir / "style_frames"
+    if is_scratch:
+        frames_dir = run_dir_of("_scratch") / "style_frames"
+    else:
+        frames_dir = run_dir_of(rid) / "style_frames"
     frames_dir.mkdir(parents=True, exist_ok=True)
 
     existing_ids = {f.get("frame_id") for f in state.get("style_frames", []) if isinstance(f, dict)}
     fid = (frame_id or "").strip()
     if not fid:
         idx = len(existing_ids) + 1
-        fid = f"frame_{idx:02d}"
-        while fid in existing_ids:
+        prefix = "scratch_frame" if is_scratch else "frame"
+        fid = f"{prefix}_{idx:02d}"
+        while fid in existing_ids or (is_scratch and (frames_dir / f"{fid}.png").exists()):
             idx += 1
-            fid = f"frame_{idx:02d}"
-    fid = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in fid)
+            fid = f"{prefix}_{idx:02d}"
+    else:
+        fid = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in fid)
+        # Prevent cross-session silent overwrite when two sessions pass the same custom frame_id in _scratch!
+        if is_scratch and (frames_dir / f"{fid}.png").exists():
+            suffix_idx = 2
+            while (frames_dir / f"{fid}_{suffix_idx}.png").exists():
+                suffix_idx += 1
+            fid = f"{fid}_{suffix_idx}"
 
     dst = frames_dir / f"{fid}.png"
     meta = extract_video_frame(src_path, dst, ratio=ratio, timestamp_sec=timestamp_sec)
     entry = {
         "frame_id": fid,
-        "ref_token": f"frame:{fid}",
+        "ref_token": f"scratch_frame:{fid}" if is_scratch else f"frame:{fid}",
+        "scratch": is_scratch,
         "label": (label or "").strip() or f"{default_label} ({meta['timestamp_sec']}s)",
         "source": source,
         "source_video_path": str(src_path),
@@ -287,12 +351,13 @@ def extract_run_style_frame(
         "local_path": str(dst.resolve()),
     }
 
-    with _run_state_lock(run_id):
-        live = load_run_state(run_id)
-        frames = [f for f in live.get("style_frames", []) if isinstance(f, dict) and f.get("frame_id") != fid]
-        frames.append(entry)
-        live["style_frames"] = frames
-        save_run_state(live)
+    if not is_scratch:
+        with _run_state_lock(rid):
+            live = load_run_state(rid)
+            frames = [f for f in live.get("style_frames", []) if isinstance(f, dict) and f.get("frame_id") != fid]
+            frames.append(entry)
+            live["style_frames"] = frames
+            save_run_state(live)
     return entry
 
 
@@ -309,6 +374,8 @@ def trim_audio_for_ref(src: Path, dst: Path, max_sec: float) -> dict[str, Any]:
     elif ext == ".mp3":
         cmd = ["ffmpeg", "-y", "-i", str(src), "-t", f"{max_sec:.2f}", "-c:a", "libmp3lame", "-q:a", "2", str(dst)]
     else:
+        if dst.suffix.lower() not in (".m4a", ".mp4", ".aac"):
+            dst = dst.with_suffix(".m4a")
         cmd = ["ffmpeg", "-y", "-i", str(src), "-t", f"{max_sec:.2f}", "-c:a", "aac", "-b:a", "192k", str(dst)]
     _run_cmd(cmd)
     out_info = probe_media(dst)
@@ -354,11 +421,31 @@ def _safe_remote_asset_name(local_path: Path, digest: str, max_len: int = 64) ->
     import re
     stem = re.sub(r"^(?:[0-9a-f]{8,10}_|upl_[0-9a-f]{10}_)+", "", stem)
     stem = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff._-]+", "_", stem).strip("._") or "asset"
-    prefix = f"{digest[:8]}_"
+    prefix = f"{digest[:16]}_"
     budget = max(8, max_len - len(prefix) - len(ext))
     if len(stem) > budget:
         stem = stem[:budget].rstrip("._-")
     return f"{prefix}{stem}{ext}"
+
+
+def _recover_uploaded_asset(project_id: str|None,name: str) -> dict[str,Any]|None:
+    """Reconcile an upload whose response was lost by its deterministic remote name."""
+    if not project_id:return None
+    from shared.runtime_config import value
+    for page in range(value('PROVIDER_ASSET_RECOVERY_PAGES')):
+        cmd=['updream','--project',project_id,'asset','list','--limit','500','--offset',str(page*500)]
+        proc=subprocess.run(cmd,capture_output=True,text=True,timeout=60)
+        try:envelope=record(json.loads(proc.stdout))
+        except (ValueError,TypeError):return None
+        if envelope.get('ok') is not True:return None
+        data=record(envelope.get('data'));rows=data.get('items') or data.get('assets') or data.get('files') or []
+        if not isinstance(rows,list):return None
+        for row in rows:
+            if isinstance(row,dict) and row.get('name')==name and isinstance(row.get('url'),str) and row['url']:
+                return row
+        if len(rows)<500:return None
+    raise OperationError(Failure('provider_asset_reconciliation_limit','参考素材上传状态需要进一步核对',
+                                 'provider_input_transfer','使用排查编号检查 UpDream 项目素材列表',False,'unknown'))
 
 
 def upload_asset_cached(
@@ -367,12 +454,13 @@ def upload_asset_cached(
     project_id: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    cache: dict[str, Any] = load_json(cache_path) if cache_path.exists() else _seed_existing_upload_cache()
     digest = sha256_file(local_path)
-    if digest in cache:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
-        return {**cache[digest], "cache_hit": True, "sha256": digest}
+    with _upload_cache_lock(cache_path):
+        cache: dict[str, Any] = load_json(cache_path) if cache_path.exists() else _seed_existing_upload_cache()
+        if digest in cache:
+            if not cache_path.exists():
+                _atomic_write_json(cache_path, cache)
+            return {**cache[digest], "cache_hit": True, "sha256": digest}
 
     unique_name = _safe_remote_asset_name(local_path, digest)
     if dry_run:
@@ -391,22 +479,28 @@ def upload_asset_cached(
     if project_id:
         cmd += ["--project", project_id]
     cmd += ["asset", "upload", str(local_path), "--name", unique_name]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    raw = proc.stdout.strip()
     try:
-        env = record(json.loads(proc.stdout))
-    except ValueError:
-        env = {}
-    if env.get("ok") is not True:
-        failure = provider_failure(record(env.get("error")).get("code"))
-        raise OperationError(Failure("provider_asset_upload_failed", "生成参考素材上传失败",
-                                     "provider_input_transfer",
-                                     failure.message + "。使用排查编号查看上传记录" if failure
-                                     else "上游未返回有效的上传结果，使用排查编号查看上传记录"))
-    data = record(env.get("data"))
-    asset = record(data.get("asset")) or data
-    if not isinstance(asset.get("url"), str) or not asset["url"]:
-        raise OperationError(Failure("provider_asset_receipt_invalid", "上游未返回有效的参考素材地址",
-                                     "provider_input_transfer", "使用排查编号检查上传结果"))
+        env=record(json.loads(raw))
+    except (json.JSONDecodeError,TypeError):
+        brace = raw.find("{")
+        if brace > 0:
+            try:env=record(json.loads(raw[brace:]))
+            except (json.JSONDecodeError,TypeError):env={}
+        else:env={}
+    if env.get('ok') is not True:
+        recovered=_recover_uploaded_asset(project_id,unique_name)
+        if recovered:
+            env={'ok':True,'data':{'asset':recovered}}
+        else:
+            failure=provider_failure(record(env.get('error')).get('code'))
+            raise OperationError(Failure('provider_asset_upload_failed','生成参考素材上传失败','provider_input_transfer',
+                failure.message+'。使用排查编号查看上传记录' if failure else '上游未返回有效的上传结果，使用排查编号查看上传记录'))
+    data=record(env.get('data'));asset=record(data.get('asset')) or data
+    if not isinstance(asset.get('url'),str) or not asset['url']:
+        raise OperationError(Failure('provider_asset_receipt_invalid','上游未返回有效的参考素材地址',
+                                     'provider_input_transfer','使用排查编号检查上传结果'))
     entry = {
         "url": asset["url"],
         "asset_id": str(asset.get("id", "")),
@@ -414,9 +508,10 @@ def upload_asset_cached(
         "local_path": str(local_path),
         "sha256": digest,
     }
-    cache[digest] = entry
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _upload_cache_lock(cache_path):
+        live_cache: dict[str, Any] = load_json(cache_path) if cache_path.exists() else _seed_existing_upload_cache()
+        live_cache[digest] = entry
+        _atomic_write_json(cache_path, live_cache)
     return {**entry, "cache_hit": False}
 
 
@@ -447,7 +542,8 @@ def preprocess_run_media(
                 ref["preprocessed_local"] = res["dst"]
                 if upload:
                     up = upload_asset_cached(Path(res["dst"]), cache_path, project_id=project_id, dry_run=dry_run)
-                    ref["uploaded_url"] = up["url"]
+                    if not dry_run:
+                        ref["uploaded_url"] = up["url"]
                     res["upload"] = up
                 report["images"].append(res)
             else:
@@ -498,7 +594,8 @@ def preprocess_run_media(
             shot["preprocessed_clip_local"] = vres["dst"]
             if upload:
                 up = upload_asset_cached(Path(vres["dst"]), cache_path, project_id=project_id, dry_run=dry_run)
-                shot["uploaded_clip_url"] = up["url"]
+                if not dry_run:
+                    shot["uploaded_clip_url"] = up["url"]
                 vres["upload"] = up
             report["videos"].append({"shot_id": shot["shot_id"], **vres})
         elif shot.get("source_clip_asset_id"):
@@ -517,7 +614,8 @@ def preprocess_run_media(
                 ref["preprocessed_local"] = ires["dst"]
                 if upload:
                     up = upload_asset_cached(Path(ires["dst"]), cache_path, project_id=project_id, dry_run=dry_run)
-                    ref["uploaded_url"] = up["url"]
+                    if not dry_run:
+                        ref["uploaded_url"] = up["url"]
                     ires["upload"] = up
                 report["images"].append({"shot_id": shot["shot_id"], "role_tag": ref.get("role_tag"), **ires})
             elif ref.get("uploaded_url") or str(ref.get("cloud_asset_id") or "").startswith("https://"):
@@ -544,26 +642,38 @@ def preprocess_run_media(
             elif aud.get("cloud_asset_id"):
                 report["missing_local_assets"].append({"shot_id": shot["shot_id"], "asset": aud["cloud_asset_id"]})
 
-        # If this shot explicitly declares speakers (e.g. only 奶蛙 speaks), keep only matching speaker voices
-        # so silent bystanders' 9s audio clips don't push combined audio_urls over Wan 3.0's 15s limit!
-        active_auds = list(ready_auds)
-        if speakers_raw and ready_auds:
-            matched_auds = [
-                a
-                for a in ready_auds
-                if any(
-                    sp == str(a.get("canonical_name") or "").strip()
-                    or sp == str(a.get("pack_id") or "").strip()
-                    or (a.get("canonical_name") and str(a["canonical_name"]) in sp)
-                    for sp in speakers_raw
-                )
-            ]
-            if matched_auds:
-                active_auds = matched_auds
-                # Mark non-speaking audios as inactive so executor won't submit them
-                active_ids = {id(a) for a in active_auds}
-                for a in all_auds:
-                    a["inactive_for_shot"] = id(a) not in active_ids
+        # If LLM explicitly bound ref_audios for this shot, respect its exact selection without fuzzy speaker deactivation!
+        # Otherwise, when speakers are declared, keep ONLY matching speaker voices so silent bystanders never leak.
+        if speakers_raw and not shot.get("explicit_ref_audios"):
+            speakers_low = {sp.lower() for sp in speakers_raw}
+            bc_name_by_pid = {
+                str(bc.get("pack_id") or "").strip().lower(): str(bc.get("canonical_name") or "").strip().lower()
+                for bc in (state.get("bound_characters") or [])
+                if isinstance(bc, dict) and bc.get("pack_id") and bc.get("canonical_name")
+            }
+
+            def _aud_matches_speakers(a: dict[str, Any]) -> bool:
+                cn = str(a.get("canonical_name") or "").strip().lower()
+                pid = str(a.get("pack_id") or "").strip().lower()
+                acode = str(a.get("asset_code") or "").strip().lower()
+                bc_cn = bc_name_by_pid.get(pid, "") if pid else ""
+                if (cn and cn in speakers_low) or (pid and pid in speakers_low) or (acode and acode in speakers_low) or (bc_cn and bc_cn in speakers_low):
+                    return True
+                # Built-in template NPC audio (no pack_id, e.g. AUD_NPC_SELLER '水果摊老板') matches short/styled variants like '老板' or '绘本风水果摊老板'
+                if not pid and acode and len(cn) >= 2:
+                    if any(len(sp) >= 2 and (sp in cn or cn in sp) for sp in speakers_low):
+                        return True
+                return False
+
+            matched_auds = [a for a in ready_auds if _aud_matches_speakers(a)]
+            active_auds = matched_auds
+            active_ids = {id(a) for a in active_auds}
+            for a in all_auds:
+                a["inactive_for_shot"] = id(a) not in active_ids
+        else:
+            active_auds = list(ready_auds)
+            for a in all_auds:
+                a["inactive_for_shot"] = False
 
         # Measure durations (local files can be trimmed; verified cloud HTTPS audios are already <= 5s)
         max_total_audio_sec = 14.5
@@ -582,16 +692,16 @@ def preprocess_run_media(
                 cloud_dur_sum += float(aud.get("duration_sec") or 5.0)
 
         total_audio_sec = cloud_dur_sum + sum(d for _, _, d in measured_local)
-        avail_for_local = max(3.5, max_total_audio_sec - cloud_dur_sum - 0.5)
+        avail_for_local = max(1.0, max_total_audio_sec - cloud_dur_sum - 0.5)
         per_cap = (
-            max(3.5, round(avail_for_local / max(1, len(measured_local)), 2))
+            max(1.0, round(avail_for_local / max(1, len(measured_local)), 2))
             if total_audio_sec > max_total_audio_sec and len(measured_local) >= 1
             else None
         )
         for aud, src_a, dur_a in measured_local:
             eff_src = src_a
             if per_cap is not None and dur_a > per_cap:
-                ext_a = src_a.suffix.lower() or ".wav"
+                ext_a = src_a.suffix.lower() if src_a.suffix.lower() in (".wav", ".mp3") else ".m4a"
                 trimmed_dst = prep_dir / "audio" / f"{sha256_file(src_a)[:10]}_{int(per_cap * 10)}ds{ext_a}"
                 tres = trim_audio_for_ref(src_a, trimmed_dst, max_sec=per_cap)
                 eff_src = Path(tres["dst"])
@@ -599,11 +709,42 @@ def preprocess_run_media(
                 aud["effective_duration_sec"] = tres.get("duration_sec", per_cap)
             if upload:
                 up = upload_asset_cached(eff_src, cache_path, project_id=project_id, dry_run=dry_run)
-                aud["uploaded_url"] = up["url"]
+                if not dry_run:
+                    aud["uploaded_url"] = up["url"]
+
+    def _ref_match_key(item: dict[str, Any]) -> tuple[str, ...]:
+        return (
+            str(item.get("stage_ref") or ""),
+            str(item.get("local_path") or ""),
+            str(item.get("upload_id") or ""),
+            str(item.get("pack_id") or ""),
+            str(item.get("cloud_asset_id") or ""),
+            str(item.get("uploaded_url") or ""),
+            str(item.get("role_tag") or ""),
+        )
+
+    def _find_matching_ref(src_list: list[dict[str, Any]], target_item: dict[str, Any], fallback_idx: int) -> dict[str, Any] | None:
+        t_key = _ref_match_key(target_item)
+        if any(t_key):
+            # Match by strongest stable identifiers first
+            for cand in src_list:
+                if _ref_match_key(cand) == t_key:
+                    return cand
+            for field in ("stage_ref", "local_path", "upload_id", "cloud_asset_id", "uploaded_url"):
+                val = target_item.get(field)
+                if val:
+                    for cand in src_list:
+                        if cand.get(field) == val:
+                            return cand
+        if 0 <= fallback_idx < len(src_list):
+            t_pid = target_item.get("pack_id")
+            if t_pid is not None and src_list[fallback_idx].get("pack_id") == t_pid:
+                return src_list[fallback_idx]
+        return None
 
     with _run_state_lock(run_id):
         live = load_run_state(run_id)
-        # Merge only preprocessed/uploaded fields so concurrent edits to other shots/scripts are never clobbered
+        # Merge only preprocessed/uploaded fields by stable identity so concurrent ref edits never misalign URLs
         d_by_id = {d["design_id"]: d for d in state.get("design_image_stage", [])}
         for live_d in live.get("design_image_stage", []):
             src_d = d_by_id.get(live_d.get("design_id"))
@@ -612,10 +753,11 @@ def preprocess_run_media(
             src_refs = src_d.get("ref_images", [])
             live_refs = live_d.get("ref_images", [])
             for idx_r, lr in enumerate(live_refs):
-                if idx_r < len(src_refs):
+                matched = _find_matching_ref(src_refs, lr, idx_r)
+                if matched:
                     for k in ("preprocessed_local", "uploaded_url"):
-                        if src_refs[idx_r].get(k):
-                            lr[k] = src_refs[idx_r][k]
+                        if matched.get(k):
+                            lr[k] = matched[k]
         s_by_id = {s["shot_id"]: s for s in state.get("video_shots", [])}
         for live_s in live.get("video_shots", []):
             src_s = s_by_id.get(live_s.get("shot_id"))
@@ -628,10 +770,11 @@ def preprocess_run_media(
                 src_list = src_s.get(list_key, [])
                 live_list = live_s.get(list_key, [])
                 for idx_i, li in enumerate(live_list):
-                    if idx_i < len(src_list):
+                    matched = _find_matching_ref(src_list, li, idx_i)
+                    if matched:
                         for fk in ("preprocessed_local", "uploaded_url", "inactive_for_shot", "effective_duration_sec"):
-                            if fk in src_list[idx_i]:
-                                li[fk] = src_list[idx_i][fk]
+                            if fk in matched:
+                                li[fk] = matched[fk]
         save_run_state(live)
     return report
 
@@ -659,29 +802,71 @@ def extract_qc_sheet(run_id: str, shot_ids: list[str] | None = None, include_des
     # Collect generated design images alongside locked character reference images for visual consistency QC
     design_rows: list[tuple[str, list[Path], Path]] = []
     if include_designs:
+        ref_cache_dir = qc_dir / "_ref_cache"
+
+        def _resolve_ref_img_path(lp_val: str | None, url_val: str | None) -> Path | None:
+            if lp_val and Path(str(lp_val)).exists():
+                return Path(str(lp_val))
+            u = str(url_val or "").strip()
+            if u.startswith("https://"):
+                try:
+                    import urllib.request
+                    from .web_research import validate_public_http_url
+                    safe_u = validate_public_http_url(u)
+                    ref_cache_dir.mkdir(parents=True, exist_ok=True)
+                    h = hashlib.sha256(safe_u.encode("utf-8")).hexdigest()[:14]
+                    ext = Path(safe_u.split("?", 1)[0]).suffix.lower()
+                    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+                        ext = ".jpg"
+                    dst_c = ref_cache_dir / f"ref_{h}{ext}"
+                    if not dst_c.exists() or dst_c.stat().st_size == 0:
+                        req = urllib.request.Request(safe_u, headers={"User-Agent": "UpDream-VideoAgent/1.0"})
+                        with urllib.request.urlopen(req, timeout=8) as resp:
+                            final_u = resp.geturl() if callable(getattr(resp, "geturl", None)) else ""
+                            if final_u and final_u != safe_u:
+                                validate_public_http_url(final_u)
+                            dst_c.write_bytes(resp.read(10 * 1024 * 1024))
+                    if dst_c.exists() and dst_c.stat().st_size > 0:
+                        return dst_c
+                except Exception:
+                    return None
+            return None
+
         bound_ref_paths: list[Path] = []
         for bc in state.get("bound_characters", []):
-            lp = bc.get("selected_view_local")
-            if lp and Path(lp).exists():
-                p = Path(lp)
-                if p not in bound_ref_paths:
-                    bound_ref_paths.append(p)
+            p = _resolve_ref_img_path(bc.get("selected_view_local"), bc.get("selected_view_url"))
+            if p and p not in bound_ref_paths:
+                bound_ref_paths.append(p)
+        explicit_design_target = bool(
+            target_set and any(d.get("design_id") in target_set for d in state.get("design_image_stage", []))
+        )
+        # When the caller explicitly targeted completed video shots (and NO design IDs), keep the QC sheet focused on those video shots.
+        skip_global_designs_for_video_qc = bool(target_set and rows and not explicit_design_target)
         for d in state.get("design_image_stage", []):
+            if skip_global_designs_for_video_qc:
+                break
             d_lp = d.get("local_path")
             if not (d_lp and Path(d_lp).exists()):
                 continue
-            if target_set and d.get("shot_id") not in target_set and d.get("design_id") not in target_set:
+            bound_shots = set(d.get("bind_to_shots") or [])
+            if target_set and (
+                d.get("shot_id") not in target_set
+                and d.get("design_id") not in target_set
+                and not (bound_shots & target_set)
+            ):
                 continue
             ref_paths: list[Path] = []
             for r in d.get("ref_images", []):
-                rlp = r.get("local_path")
-                if rlp and Path(rlp).exists():
-                    rp = Path(rlp)
-                    if rp not in ref_paths:
-                        ref_paths.append(rp)
+                rp = _resolve_ref_img_path(
+                    r.get("local_path"),
+                    r.get("uploaded_url") or (r.get("cloud_asset_id") if str(r.get("cloud_asset_id") or "").startswith("https://") else None),
+                )
+                if rp and rp not in ref_paths:
+                    ref_paths.append(rp)
             # Compare each generated ref/design image against its own actual source_refs (e.g. style frame,
-            # character sheets, or both); only fall back to bound_ref_paths when no source_refs were attached.
-            if not ref_paths:
+            # character sheets, or both); only fall back to bound_ref_paths for non-scene designs with no source_refs.
+            is_scene_design = str(d.get("layer_role") or "").strip().lower() == "scene" or "场景" in str(d.get("role_tag") or "")
+            if not ref_paths and not is_scene_design:
                 for bp_img in bound_ref_paths:
                     if bp_img not in ref_paths:
                         ref_paths.append(bp_img)
@@ -690,8 +875,14 @@ def extract_qc_sheet(run_id: str, shot_ids: list[str] | None = None, include_des
     if not rows and not design_rows:
         raise FileNotFoundError(f"No video or design image files available to extract QC sheet for run {run_id}")
 
-    tag = "_".join(shot_ids[:3]) if shot_ids else "all"
-    out_jpg = qc_dir / f"qc_sheet_{tag}.jpg"
+    safe_tags = [re.sub(r"[^0-9A-Za-z_-]+", "_", str(s)).strip("_") for s in (shot_ids or [])[:3]]
+    safe_tags = [t for t in safe_tags if t]
+    tag = "_".join(safe_tags) if safe_tags else "all"
+    out_jpg = (qc_dir / f"qc_sheet_{tag}.jpg").resolve()
+    try:
+        out_jpg.relative_to(qc_dir.resolve())
+    except ValueError as exc:
+        raise ValueError(f"Unsafe QC sheet output path blocked for shot_ids={shot_ids}") from exc
 
     with tempfile.TemporaryDirectory() as td:
         tdir = Path(td)
@@ -732,9 +923,14 @@ def extract_qc_sheet(run_id: str, shot_ids: list[str] | None = None, include_des
             strips.append(strip)
             row_labels.append(f"{d_label}(refs={len(ref_imgs)}+gen)")
 
-        # 2. Video 3-frame (15%/50%/85%) strips, 3 * 320 = 960px wide
+        # 2. Video 3-frame (15%/50%/85%) strips, 3 * 320 = 960px wide (adaptive portrait/landscape height)
         for label, clip in rows:
-            dur = max(0.2, probe_media(clip)["duration_sec"])
+            c_info = probe_media(clip)
+            dur = max(0.2, float(c_info.get("duration_sec") or 0.2))
+            cw = int(c_info.get("width") or 0)
+            ch = int(c_info.get("height") or 0)
+            tile_w = 320
+            tile_h = 480 if (ch > cw and ch > 0) else 180
             frames: list[Path] = []
             for idx, frac in enumerate((0.15, 0.50, 0.85)):
                 ts = max(0.05, min(dur - 0.05, dur * frac))
@@ -750,7 +946,7 @@ def extract_qc_sheet(run_id: str, shot_ids: list[str] | None = None, include_des
                         "-frames:v",
                         "1",
                         "-vf",
-                        "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:color=black",
+                        f"scale={tile_w}:{tile_h}:force_original_aspect_ratio=decrease,pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2:color=black",
                         str(fp),
                     ]
                 )

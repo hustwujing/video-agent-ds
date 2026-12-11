@@ -131,6 +131,18 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
         KEY ix_provider_conversation (conversation_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS reference_candidates (
+  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  conversation_id CHAR(32) NOT NULL COMMENT '所属对话', ref_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '候选业务标识',
+  discovery_job_id CHAR(32) NOT NULL COMMENT '发现任务', discovery_turn_id CHAR(32) NOT NULL COMMENT '触发发现的轮次',
+  direct_confirmed TINYINT(1) NOT NULL DEFAULT 0 COMMENT '原用户轮次已明确要求直接分析链接',
+  state VARCHAR(16) NOT NULL DEFAULT 'available' COMMENT 'available/analyzing/analyzed', analysis_job_id CHAR(32),
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY(pk_id), UNIQUE KEY uk_reference_candidate(conversation_id,ref_id),
+  KEY idx_reference_candidate_job(discovery_job_id,is_deleted,pk_id), KEY idx_reference_candidate_state(conversation_id,state,is_deleted,pk_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='联网参考候选确认与分析权威';
+
 CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', template VARCHAR(128) NOT NULL, runner CHAR(64) NOT NULL, capabilities JSON NOT NULL,
   checked_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),

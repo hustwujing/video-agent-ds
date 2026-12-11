@@ -1,4 +1,5 @@
 import os
+import re
 import time
 
 from . import db, telemetry as obs, turns, workflow,media_queue
@@ -34,6 +35,8 @@ def cancel(cur, cid, jid):
         cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s AND is_deleted=0",
                     (jid,))
         media_queue.cancel_queued(cur,job)
+        if job['kind']=='reference_analyze':
+            cur.execute("UPDATE reference_candidates SET state='available',analysis_job_id=NULL,mtime=NOW(6) WHERE conversation_id=%s AND analysis_job_id=%s AND is_deleted=0",(cid,jid))
         publish(cur, job, "cancelled", {"message": "任务已取消"}, [])
         from .materials import release
         release(cur,'media',jid)
@@ -127,7 +130,7 @@ def submit(cid, lease, turn, kind, selected, args):
             checked_id(value)
     if args.get("target_shot_id"):
         checked_id(args["target_shot_id"])
-    if kind not in {"agent_edit", "edit_script", "video_read"} and not selected:
+    if kind not in {"agent_edit", "edit_script", "video_read", "reference_discover", "reference_analyze"} and not selected:
         raise ValueError("请先编译计划")
     if kind == "post_assemble" and args.get("editing_preset"):
         checked_id(args["editing_preset"])
@@ -156,6 +159,8 @@ def submit(cid, lease, turn, kind, selected, args):
         artifact_names(args.get("expected_artifacts", []))
     if kind == "video_read" and sum(bool(args.get(field)) for field in ("asset_id", "path", "source")) != 1:
         raise ValueError("请指定一个视频素材 ID、工作区路径或镜头")
+    if kind=='reference_analyze' and not args.get('user_confirmed'):
+        raise ValueError('只有用户在后续消息中明确确认候选后才能解析参考视频')
     key = db.fingerprint([turn, kind, selected, args])
     with db.tx() as cur:
         turns.assert_running(cur, cid, turn, lease)
@@ -164,6 +169,25 @@ def submit(cid, lease, turn, kind, selected, args):
             review = completed_review_followup(cur, cid, turn, selected, args)
             if review:
                 return review
+        candidate=None
+        if kind=='reference_analyze':
+            ref_id=str(args.get('ref_id') or '')
+            asset_id=args.get('asset_id')
+            if bool(ref_id)==bool(asset_id):raise ValueError('请选择一个联网参考候选或当前对话视频附件')
+            if asset_id:
+                cur.execute('SELECT media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',(asset_id,cid));asset=cur.fetchone()
+                if not asset or not asset['media_type'].startswith('video/'):raise ValueError('参考分析附件必须是当前对话的视频')
+            elif not re.fullmatch(r'[A-Za-z0-9:_-]{1,100}',ref_id):raise ValueError('参考候选编号无效')
+            cur.execute('SELECT source,origin_turn_id,created_at FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(turn,cid));source_turn=cur.fetchone()
+            if asset_id:
+                if not source_turn or source_turn['source']!='user':raise ValueError('只有用户消息可以授权分析上传的视频')
+            else:
+                cur.execute('SELECT pk_id,ctime,state,direct_confirmed,discovery_turn_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 FOR UPDATE',(cid,ref_id));candidate=cur.fetchone()
+                if not candidate:raise ValueError('当前对话没有这个参考候选，请先重新查找')
+                later_user=bool(source_turn and source_turn['source']=='user' and source_turn['created_at']>candidate['ctime'])
+                direct_followup=bool(source_turn and source_turn['source']=='media' and candidate['direct_confirmed'] and source_turn['origin_turn_id']==candidate['discovery_turn_id'])
+                if not (later_user or direct_followup):raise ValueError('请先把候选展示给用户，并在用户后续消息明确确认后再分析')
+                if candidate['state']=='analyzing':raise ValueError('这个参考候选已经在分析中')
         manifest = db.decode(row["workspace"]) or {}
         if kind == "agent_edit":
             from .task_inputs import resolve
@@ -185,14 +209,15 @@ def submit(cid, lease, turn, kind, selected, args):
             return {"job_id": existing["id"], "status": existing["status"]}
         if active_media(cur, cid):
             raise ValueError("当前对话已有媒体任务在运行")
-        if kind == "run_generation":
+        if kind in {"run_generation","post_assemble"}:
+            approval_phase=args["phase"] if kind=="run_generation" else "post"
             cur.execute("SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 "
-                        "FOR UPDATE", (args.get("approval_id"), cid, selected, args["phase"]))
+                        "FOR UPDATE", (args.get("approval_id"), cid, selected, approval_phase))
             approval = cur.fetchone()
             scope = {"workspace": db.fingerprint(db.decode(row["workspace"])),
                      "shot_ids": sorted(set(args.get("shot_ids", [])))}
             if not approval or approval["status"] != "approved" or db.decode(approval["scope"]) != scope:
-                raise ValueError("生成需要用户确认当前版本和镜头范围")
+                raise ValueError("当前步骤需要用户确认最新方案和范围")
             cur.execute("UPDATE approvals SET status='consumed' WHERE id=%s AND is_deleted=0", (approval["id"],))
             from .materials import release
             release(cur,'approval',approval['id'])
@@ -205,6 +230,8 @@ def submit(cid, lease, turn, kind, selected, args):
                     (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
                      obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at'],wait_seconds))
         cur.execute('SELECT id,owner_id,kind,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
+        if candidate:
+            cur.execute("UPDATE reference_candidates SET state='analyzing',analysis_job_id=%s,mtime=NOW(6) WHERE pk_id=%s",(jid,candidate['pk_id']))
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
                         (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
@@ -417,6 +444,19 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             )}
         if current["kind"] in {"agent_edit", "edit_script"}:
             result = {**result, "execution": execution_summary(cur, job, outputs)}
+        if current['kind']=='reference_discover' and outcome=='completed':
+            candidates=list(result.get('video_candidates') or [])[:5]
+            if result.get('ref_id'):candidates.append({'ref_id':result['ref_id']})
+            for item in candidates:
+                ref_id=str(item.get('ref_id') or '')
+                if re.fullmatch(r'[A-Za-z0-9:_-]{1,100}',ref_id):
+                    args=db.decode(current['payload']) or {}
+                    cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,direct_confirmed,state) VALUES(%s,%s,%s,%s,%s,'available') "
+                                "ON DUPLICATE KEY UPDATE discovery_job_id=VALUES(discovery_job_id),discovery_turn_id=VALUES(discovery_turn_id),direct_confirmed=VALUES(direct_confirmed),state='available',analysis_job_id=NULL,is_deleted=0,mtime=NOW(6)",
+                                (cid,ref_id,jid,current['turn_id'],int(bool(args.get('direct_analyze')))))
+        if current['kind']=='reference_analyze':
+            cur.execute("UPDATE reference_candidates SET state=%s,mtime=NOW(6) WHERE conversation_id=%s AND analysis_job_id=%s AND is_deleted=0",
+                        ('analyzed' if outcome=='completed' else 'available',cid,jid))
         final_phase="done" if clean or not current["allocation_deadline"] else "cleanup"
         if final_phase == 'cleanup':
             cur.priority_cleanup.add(jid)

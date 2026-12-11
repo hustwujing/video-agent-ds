@@ -141,17 +141,31 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
     renderer = os.environ.get("RENDER_TEXT_BIN", "").strip()
     if not renderer or not Path(renderer).exists():
         raise RuntimeError("RENDER_TEXT_BIN is not available in this environment")
+    allowed_roots: list[Path] = []
+    if os.environ.get("WORK_DIR", "").strip():
+        allowed_roots.append(Path(os.environ["WORK_DIR"]).resolve())
+    if os.environ.get("OUTPUT_PATH", "").strip():
+        allowed_roots.append(Path(os.environ["OUTPUT_PATH"]).resolve().parent)
+    if not allowed_roots:
+        allowed_roots.append(Path.cwd().resolve())
+
     normalized: list[dict[str, Any]] = []
     out_paths: list[Path] = []
     for sp in specs:
-        out_p = Path(str(sp["output"]))
+        width = int(sp["width"])
+        height = int(sp["height"])
+        if width <= 0 or height <= 0:
+            raise ValueError(f"Invalid render_text dimensions: {width}x{height} (must be > 0)")
+        out_p = Path(str(sp["output"])).resolve()
+        if not any(out_p == root or root in out_p.parents for root in allowed_roots):
+            raise PermissionError(f"render_text output path escapes sandbox work/output directory: {out_p}")
         out_p.parent.mkdir(parents=True, exist_ok=True)
         out_paths.append(out_p)
         normalized.append(
             {
                 "output": str(out_p),
-                "width": int(sp["width"]),
-                "height": int(sp["height"]),
+                "width": width,
+                "height": height,
                 "text": str(sp["text"]),
                 "fontSize": float(sp.get("fontSize", 42)),
                 "primaryHex": str(sp.get("primaryHex", "#FFFFFF")),
@@ -171,6 +185,9 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
             raise RuntimeError(f"render_text failed ({r.returncode}): {r.stderr[-400:]}")
     finally:
         spec_file.unlink(missing_ok=True)
+    for out_p in out_paths:
+        if not out_p.exists() or out_p.stat().st_size <= 0:
+            raise RuntimeError(f"render_text did not produce a valid non-empty PNG at {out_p}")
     return out_paths
 
 

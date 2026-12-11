@@ -14,21 +14,25 @@ Key invariants enforced in code:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .loader import load_adapter_policy
 from shared.generation_receipts import committed_result,reuse_completion,reconcile_receipts
+from shared.errors import Failure,OperationError
 from .media_ops import preprocess_run_media, probe_media
 from .orchestrator import (
     _BINDING_HEADER,
@@ -39,12 +43,11 @@ from .orchestrator import (
     _collect_shot_design_deps,
     _recompute_summary,
     _run_state_lock,
-    estimate_plan_credits,
     load_run_state,
-    patch_run_stage,
     run_dir_of,
     save_run_state,
 )
+from .shot_compiler import deduplicate_superseded_refs
 
 CommandRunner = Callable[[list[str]], dict[str, Any]]
 
@@ -66,22 +69,30 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         obs.capture("updream.cli", "input", cmd)
         if "--params-json" in cmd:
             try:
-                parameters = json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text())
-                obs.capture("updream.cli.params", "input", parameters)
+                obs.capture("updream.cli.params", "input", json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text()))
             except (OSError, ValueError):
                 pass
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=660)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": {"code": "TASK_TIMEOUT", "message": "updream CLI execution timed out"}}
+    except OSError as exc:
+        return {"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": f"updream CLI exec error: {exc}"}}
     raw = proc.stdout.strip()
     if observed:
-        try:
-            detail = json.loads(raw)
-        except ValueError:
-            detail = {"stdout": raw[:16384]}
+        try:detail = json.loads(raw)
+        except ValueError:detail = {"stdout": raw[:16384]}
         obs.capture("updream.cli", "output", {"returncode": proc.returncode, "body": detail, "stderr": proc.stderr[-8192:]})
     if not raw:
+        stderr_txt = proc.stderr.strip() or f"exit={proc.returncode}"
+        low = stderr_txt.lower()
+        if any(tok in low for tok in ("usage:", "unrecognized arguments", "unknown flag", "no such file", "command not found", "invalid argument")):
+            err_code = "INVALID_ARGUMENT"
+        else:
+            err_code = "NETWORK_ERROR"
         return {
             "ok": False,
-            "error": {"code": "NETWORK_ERROR", "message": proc.stderr.strip() or f"exit={proc.returncode}"},
+            "error": {"code": err_code, "message": stderr_txt},
         }
     try:
         return json.loads(raw)
@@ -95,7 +106,8 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         return {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": raw[:500]}}
 
 
-def _submit_media(cmd, item_id, tier, runner):
+def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner) -> dict[str, Any]:
+    """Route paid submissions through Xiaobai's durable provider ledger in workers."""
     if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and runner is default_updream_runner:
         from shared.provider import submit_and_wait
         return submit_and_wait(cmd, item_id, tier, runner)
@@ -267,7 +279,7 @@ def _try_recover_inflight_task(
     if not tid:
         return None
     item_id = item["design_id"] if media_kind == "design" else item["shot_id"]
-    model = str(item.get("active_task_model") or item.get("model_used") or "wan-3.0")
+    model = str(item.get("active_task_model") or item.get("model_used") or "happywan")
     tier = str(item.get("active_task_route") or item.get("route_used") or "primary")
     _emit_progress(
         f"{media_kind}_recover",
@@ -284,8 +296,21 @@ def _try_recover_inflight_task(
     tcmd += ["task", "get", tid]
     tresp = runner(tcmd)
     if not tresp.get("ok"):
-        _persist_active_task_locked(run_id, media_kind, item_id, None)
-        return None
+        err_obj = tresp.get("error") if isinstance(tresp.get("error"), dict) else {"code": "NETWORK_ERROR", "message": str(tresp.get("error") or "task get failed")}
+        err_code = str(err_obj.get("code") or "").upper()
+        if err_code in ("NOT_FOUND", "TASK_NOT_FOUND", "404"):
+            _persist_active_task_locked(run_id, media_kind, item_id, None)
+            return None
+        # Preserve active_task_id on transient/service/auth errors — never clear & resubmit blindly!
+        id_key = "design_id" if media_kind == "design" else "shot_id"
+        return {
+            id_key: item_id,
+            "status": "halted",
+            "timeout_pending": True,
+            "task_id": tid,
+            "error": err_obj,
+            "attempts": [{"route": tier, "model": model, "task_id": tid, "status": "recover_pending", "error": err_obj}],
+        }
     tdata = tresp.get("data") or {}
     task_obj = tdata.get("task") if isinstance(tdata.get("task"), dict) else tdata
     t_status = str(task_obj.get("status") or "").lower()
@@ -305,6 +330,17 @@ def _try_recover_inflight_task(
             wait_timeout="8m",
         )
         if outcome != "completed":
+            w_code = str(wpayload.get("code") or "").upper() if isinstance(wpayload, dict) else ""
+            if outcome == "halted" or w_code in ("TASK_TIMEOUT", "NETWORK_ERROR", "INTERRUPTED", "SERVICE_UNAVAILABLE", "RATE_LIMITED"):
+                id_key = "design_id" if media_kind == "design" else "shot_id"
+                return {
+                    id_key: item_id,
+                    "status": "halted",
+                    "timeout_pending": True,
+                    "task_id": tid,
+                    "error": wpayload if isinstance(wpayload, dict) else {"code": "TASK_TIMEOUT", "message": str(wpayload)},
+                    "attempts": [{"route": tier, "model": model, "task_id": tid, "status": "timeout_pending", "error": wpayload}],
+                }
             if outcome == "failed":
                 _persist_active_task_locked(run_id, media_kind, item_id, None)
             return None
@@ -324,8 +360,19 @@ def _try_recover_inflight_task(
         downloaded_path = _download_url(res_url, local_out)
         if media_kind == "video":
             dur_actual = probe_media(downloaded_path)["duration_sec"]
-    except Exception:
-        downloaded_path = None
+    except Exception as dl_exc:
+        # Keep active_task_id so the next retry can re-download the already-succeeded cloud asset instead of re-generating
+        id_key = "design_id" if media_kind == "design" else "shot_id"
+        return {
+            id_key: item_id,
+            "status": "download_failed",
+            "model": model,
+            "task_id": resolved_tid or tid,
+            "node_id": node_id or item.get("node_id"),
+            "result_url": res_url,
+            "error": {"code": "DOWNLOAD_FAILED", "message": f"云端任务回收成功但下载失败：{dl_exc}"},
+            "attempts": [{"route": tier, "model": model, "task_id": resolved_tid or tid, "status": "download_failed"}],
+        }
     _persist_active_task_locked(run_id, media_kind, item_id, None)
     if media_kind == "design":
         return {
@@ -414,8 +461,6 @@ def _resolve_task_result_url(
 def _classify_error(err_obj: dict[str, Any], policy: dict[str, Any]) -> str:
     ep = policy.get("error_handling_policy", {})
     code = str(err_obj.get("code") or "")
-    if code in {"SUBMISSION_UNKNOWN", "PROVIDER_PENDING", "GENERATION_NOT_SUBMITTED", "COLLECTION_FAILED"}:
-        return "halt"
     backend_code = str((err_obj.get("details") or {}).get("backend_code") or "")
     msg = str(err_obj.get("message") or "")
 
@@ -438,14 +483,55 @@ def _classify_error(err_obj: dict[str, Any], policy: dict[str, Any]) -> str:
     for cand in (backend_code, code):
         if cand and cand in halt_codes:
             return "halt"
-    if "CONTENT_POLICY" in msg or "敏感" in msg:
+    # Policy / copyright / invalid-input rejections MUST switch route immediately (never misclassified as transient!)
+    if (
+        code in ("INVALID_INPUT", "INVALID_ARGUMENT", "CONTENT_POLICY")
+        or "CONTENT_POLICY" in msg
+        or any(tok in msg for tok in ("敏感", "版权限制", "侵犯版权", "合规", "违规", "审核未通过"))
+    ):
         return "switch_fallback"
+    # Infrastructure / gateway transient errors (HTTP 502/503/504/429/Canvas timeout) retry same route with backoff.
+    # Use strict HTTP status pattern so e.g. "输入高度 504px 不支持" is NEVER misclassified as HTTP 504!
+    msg_low = msg.lower()
+    http_status = int(err_obj.get("http_status") or 0)
+    has_http_transient_code = bool(
+        re.search(r"(?:http|status|code|error|gateway|server)[^0-9a-z]{0,8}(429|502|503|504)(?![0-9a-z])", msg_low)
+        or re.search(r"(?<![0-9a-z])(429|502|503|504)\s+(?:bad gateway|service unavailable|gateway timeout|too many requests)", msg_low)
+    )
+    if (
+        http_status in (429, 502, 503, 504)
+        or has_http_transient_code
+        or any(tok in msg_low for tok in ("timed out", "timeout", "temporarily unavailable", "rate limit", "canvas project resolution"))
+    ):
+        return "replay_same_key"
     for cand in (backend_code, code):
         if cand and cand in replay_codes:
             return "replay_same_key"
         if cand and cand in switch_codes:
             return "switch_fallback"
     return "switch_fallback"
+
+
+@contextmanager
+def _acquire_generation_lock(run_id: str) -> Iterator[None]:
+    """Non-blocking single-flight generation lock per run_id to prevent duplicate concurrent billing."""
+    rdir = run_dir_of(run_id)
+    rdir.mkdir(parents=True, exist_ok=True)
+    lock_path = rdir / ".generation.lock"
+    lf = lock_path.open("a+")
+    try:
+        try:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError(
+                f"GENERATION_ALREADY_RUNNING: 任务 {run_id} 已有生成批次正在后台运行，已拦截重复提交以防重复扣费。"
+            ) from exc
+        yield
+    finally:
+        try:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        finally:
+            lf.close()
 
 
 def check_updream_auth(runner: CommandRunner = default_updream_runner) -> dict[str, Any]:
@@ -477,6 +563,19 @@ def create_updream_project(
 ) -> dict[str, Any]:
     """Create a fresh, isolated UpDream project for a conversation/run WITHOUT mutating ~/.updream/cli.json."""
     clean_name = _sanitize_project_name(name)
+    if os.getenv('XIAOBAI_MEDIA_JOB_ID') and runner is default_updream_runner:
+        found=runner(['updream','project','list','--search',clean_name,'--size','100'])
+        if found.get('ok'):
+            data=found.get('data') or {};rows=data.get('items') or data.get('projects') or data.get('list') or []
+            exact=[row for row in rows if isinstance(row,dict) and str(row.get('name') or '')==clean_name]
+            if len(exact)>1:
+                return {'ok':False,'error':{'code':'PROJECT_RECONCILIATION_CONFLICT','message':'存在多个同名项目，无法安全选择'}}
+            if exact:
+                pid=str(exact[0].get('project_id') or exact[0].get('id') or '')
+                if pid:
+                    opened=runner(['updream','project','open',pid]);url=''
+                    if opened.get('ok'):url=str((opened.get('data') or {}).get('url') or '')
+                    return {'ok':True,'project_id':pid,'name':clean_name,'url':url,'recovered':True}
     res = runner(["updream", "project", "create", "--name", clean_name])
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or {"code": "PROJECT_CREATE_FAILED", "message": "创建 UpDream 项目失败"}}
@@ -521,13 +620,19 @@ def rename_updream_project(
 
 
 def _resolve_op_constraints(policy: dict[str, Any], model: str, gen_type: str) -> dict[str, Any]:
-    live_ops = policy.get("live_operation_constraints", {}).get(model, {})
+    all_live = policy.get("live_operation_constraints", {})
+    live_ops = all_live.get(model) or (all_live.get("wan-3.0") if model == "wan-3.0-enhanced" else {}) or {}
     op_cfg = dict(live_ops.get(gen_type) or {})
     if "aspect_ratios" in live_ops:
         op_cfg["aspect_ratios"] = live_ops["aspect_ratios"]
     if not op_cfg:
         base = policy.get("updream_field_map", {}).get("model_reference_limits", {}).get(model, {})
         op_cfg = dict(base)
+    if gen_type == "t2v":
+        op_cfg["max_ref_images"] = 0
+        op_cfg["max_ref_videos"] = 0
+        op_cfg["max_ref_audios"] = 0
+        op_cfg["supports_audio_url"] = False
     return op_cfg
 
 
@@ -596,6 +701,37 @@ def _selected_image_refs(ref_images: list[dict[str, Any]]) -> list[dict[str, Any
     return selected
 
 
+def _align_design_prompt_refs(design: dict[str, Any], selected_refs: list[dict[str, Any]]) -> str:
+    """Align [参考图N] tags in design['prompt'] strictly to the submitted selected_refs order."""
+    prompt_txt = str(design.get("prompt") or "")
+    if not _IMAGE_TAG_WS.search(prompt_txt):
+        return prompt_txt
+    orig_refs = list(design.get("ref_images") or [])
+    by_url = {_resolve_ref_https_url(r): i for i, r in enumerate(selected_refs, 1) if _resolve_ref_https_url(r)}
+    by_stage = {str(r["stage_ref"]): i for i, r in enumerate(selected_refs, 1) if r.get("stage_ref")}
+    by_upload = {str(r["upload_id"]): i for i, r in enumerate(selected_refs, 1) if r.get("upload_id")}
+    by_local = {str(r["local_path"]): i for i, r in enumerate(selected_refs, 1) if r.get("local_path")}
+    by_pack = {str(r["pack_id"]): i for i, r in enumerate(selected_refs, 1) if r.get("pack_id")}
+
+    def _remap(match: re.Match[str]) -> str:
+        num = int(match.group(1))
+        ref = orig_refs[num - 1] if 1 <= num <= len(orig_refs) else {}
+        if not ref:
+            raise ValueError(f"设计图提示词引用了不存在的[参考图{num}]（当前仅绑定 {len(selected_refs)} 张有效参考图）")
+        idx = (
+            by_url.get(_resolve_ref_https_url(ref))
+            or by_stage.get(str(ref.get("stage_ref") or ""))
+            or by_upload.get(str(ref.get("upload_id") or ""))
+            or by_local.get(str(ref.get("local_path") or ""))
+            or (by_pack.get(str(ref.get("pack_id") or "")) if ref.get("pack_id") else None)
+        )
+        if idx is None:
+            raise ValueError(f"设计图提示词引用的[参考图{num}]未就绪/未上传，无法提交以免参考图错位")
+        return f"[参考图{idx}]"
+
+    return _IMAGE_TAG_WS.sub(_remap, prompt_txt)
+
+
 def _execute_single_design_image(
     run_id: str,
     run_dir: Path,
@@ -632,7 +768,8 @@ def _execute_single_design_image(
             return recovered
 
     field_map = policy.get("updream_field_map", {}).get("image", {})
-    ref_urls = [_resolve_ref_https_url(r) for r in _selected_image_refs(design.get("ref_images", []))]
+    selected_design_refs = _selected_image_refs(design.get("ref_images", []))
+    ref_urls = [_resolve_ref_https_url(r) for r in selected_design_refs]
     # Guard: never silently degrade an image task that declared reference inputs into 0-ref blind text-to-image!
     if (design.get("require_source_refs") or design.get("ref_images")) and not ref_urls:
         return {
@@ -645,6 +782,15 @@ def _execute_single_design_image(
                     "已拦截以防零参考图盲画跑偏；请先用 extract_style_frame / upload / char 绑定有效参考图，或改为显式无参考生图。"
                 ),
             },
+            "attempts": [],
+        }
+    try:
+        effective_design_prompt = _align_design_prompt_refs(design, selected_design_refs)
+    except ValueError as exc:
+        return {
+            "design_id": did,
+            "status": "halted",
+            "error": {"code": "REFERENCE_MISMATCH", "message": str(exc)},
             "attempts": [],
         }
     attempts: list[dict[str, Any]] = []
@@ -663,8 +809,8 @@ def _execute_single_design_image(
             rc_fmap.get("aspect_ratio") or rc_fmap.get("aspect_ratio_field", "ratio"): aspect_ratio,
         }
         res_key = rc_fmap.get("resolution") or rc_fmap.get("resolution_field", "image_resolution")
-        # A resumed run can still contain a saved 1K route. Apply the current generation size on submit.
-        params[res_key] = "2K"
+        if not params.get(res_key):
+            params[res_key] = "2K"
         if ref_urls:
             ref_key = rc_fmap.get("ref_images") or rc_fmap.get("ref_images_field", "reference_images")
             params[ref_key] = ref_urls
@@ -691,7 +837,7 @@ def _execute_single_design_image(
                 "image",
                 *node_flags,
                 "--prompt",
-                design["prompt"],
+                effective_design_prompt,
                 "--model",
                 model,
                 "--params-json",
@@ -710,11 +856,19 @@ def _execute_single_design_image(
                 if res_url:
                     try:
                         downloaded_path = _download_url(res_url, local_out)
-                    except Exception:
-                        downloaded_path = None
-                if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and downloaded_path is None:
-                    return {"design_id": did, "status": "halted",
-                            "error": {"code": "COLLECTION_FAILED", "data": {"task_id": task_id}}}
+                    except Exception as dl_exc:
+                        _persist_active_task_locked(run_id, "design", did, None)
+                        attempts.append({"route": tier, "model": model, "task_id": task_id, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
+                        return {
+                            "design_id": did,
+                            "status": "download_failed",
+                            "model": model,
+                            "result_url": res_url,
+                            "task_id": task_id,
+                            "node_id": node_id or reuse_node_id,
+                            "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生图成功但下载失败：{dl_exc}"},
+                            "attempts": attempts,
+                        }
                 _persist_active_task_locked(run_id, "design", did, None)
                 attempts.append({"route": tier, "model": model, "task_id": task_id, "node_id": node_id, "status": "completed"})
                 return {
@@ -737,51 +891,58 @@ def _execute_single_design_image(
             if action == "halt":
                 _persist_active_task_locked(run_id, "design", did, None)
                 return {"design_id": did, "status": "halted", "error": err, "attempts": attempts}
-            if action == "replay_same_key" and retry_idx + 1 < max_attempts:
-                timeout_tid = _extract_task_id_from_error(err)
-                if err.get("code") == "TASK_TIMEOUT" and timeout_tid:
-                    _persist_active_task_locked(run_id, "design", did, timeout_tid, model, tier)
-                    outcome, wpayload = _continue_waiting_task(
-                        task_id=timeout_tid,
-                        media_kind="design",
-                        item_id=did,
-                        model=model,
-                        tier=tier,
-                        project_id=project_id,
-                        runner=runner,
-                        max_wait_rounds=3,
-                        wait_timeout="5m",
-                    )
-                    if outcome == "completed":
-                        res_url, resolved_tid, node_id = _resolve_task_result_url(wpayload, "image", project_id, runner)
-                        final_tid = resolved_tid or timeout_tid
-                        _emit_progress("design_done", f"参考图 {did} 生成完成（{model} · v{ver}）", design_id=did, model=model, task_id=final_tid)
-                        local_out = run_dir / "generated" / f"{did}_v{ver}.png"
-                        downloaded_path = None
-                        if res_url:
-                            try:
-                                downloaded_path = _download_url(res_url, local_out)
-                            except Exception:
-                                downloaded_path = None
-                        _persist_active_task_locked(run_id, "design", did, None)
-                        attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "completed_after_wait"})
-                        return {
-                            "design_id": did,
-                            "status": "completed",
-                            "model": model,
-                            "task_id": final_tid,
-                            "node_id": node_id or reuse_node_id,
-                            "result_url": res_url,
-                            "local_path": str(downloaded_path) if downloaded_path else None,
-                            "version": ver,
-                            "attempts": attempts,
-                        }
-                    if outcome == "halted":
-                        attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "halted_verify_task", "error": wpayload})
-                        return {"design_id": did, "status": "halted", "error": wpayload, "attempts": attempts}
+            timeout_tid = _extract_task_id_from_error(err)
+            if err.get("code") == "TASK_TIMEOUT" and timeout_tid:
+                _persist_active_task_locked(run_id, "design", did, timeout_tid, model, tier)
+                outcome, wpayload = _continue_waiting_task(
+                    task_id=timeout_tid,
+                    media_kind="design",
+                    item_id=did,
+                    model=model,
+                    tier=tier,
+                    project_id=project_id,
+                    runner=runner,
+                    max_wait_rounds=3,
+                    wait_timeout="5m",
+                )
+                if outcome == "completed":
+                    res_url, resolved_tid, node_id = _resolve_task_result_url(wpayload, "image", project_id, runner)
+                    final_tid = resolved_tid or timeout_tid
+                    _emit_progress("design_done", f"参考图 {did} 生成完成（{model} · v{ver}）", design_id=did, model=model, task_id=final_tid)
+                    local_out = run_dir / "generated" / f"{did}_v{ver}.png"
+                    downloaded_path = None
+                    if res_url:
+                        try:
+                            downloaded_path = _download_url(res_url, local_out)
+                        except Exception as dl_exc:
+                            _persist_active_task_locked(run_id, "design", did, None)
+                            attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
+                            return {"design_id": did, "status": "download_failed", "result_url": res_url, "task_id": final_tid, "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生成成功但下载失败：{dl_exc}"}, "attempts": attempts}
                     _persist_active_task_locked(run_id, "design", did, None)
-                    attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "failed_after_wait", "error": wpayload})
-                    break
+                    attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "completed_after_wait"})
+                    return {
+                        "design_id": did,
+                        "status": "completed",
+                        "model": model,
+                        "task_id": final_tid,
+                        "node_id": node_id or reuse_node_id,
+                        "result_url": res_url,
+                        "local_path": str(downloaded_path) if downloaded_path else None,
+                        "version": ver,
+                        "attempts": attempts,
+                    }
+                w_code = str(wpayload.get("code") or "").upper() if isinstance(wpayload, dict) else ""
+                if outcome == "halted" or w_code in ("TASK_TIMEOUT", "NETWORK_ERROR", "INTERRUPTED", "SERVICE_UNAVAILABLE"):
+                    # Keep active_task_id persisted — NEVER clear and switch route to avoid double billing!
+                    attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "timeout_pending", "error": wpayload})
+                    return {"design_id": did, "status": "halted", "timeout_pending": True, "task_id": timeout_tid, "error": wpayload, "attempts": attempts}
+                _persist_active_task_locked(run_id, "design", did, None)
+                w_action = _classify_error(wpayload, policy)
+                attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "failed_after_wait", "error": wpayload, "action": w_action})
+                if w_action == "halt":
+                    return {"design_id": did, "status": "halted", "error": wpayload, "attempts": attempts}
+                break
+            if action == "replay_same_key" and retry_idx + 1 < max_attempts:
                 idem_key = err_data.get("idempotency_key") or idem_key
                 continue
             short_err = str(err.get("message") or err.get("code") or "未知错误")[:100]
@@ -799,8 +960,9 @@ def _execute_single_design_image(
 
 _SEEDANCE_MODELS = {"sed2-5", "sed2-5-flash", "sed2", "sed2-fast", "sed2-mini", "seedance2.0", "seedance-2.0", "seedance2.5", "seedance-2.5"}
 _SEEDANCE25_EDIT_PREFIX_MODELS = {"sed2-5", "sed2-5-flash"}
-_WAN30_MODELS = {"wan-3.0", "wan-3.0-enhanced"}
+_WAN30_MODELS = {"wan-3.0", "wan-3.0-enhanced", "happywan"}
 _HAILUO_H3_MODELS = {"hailuo-h3", "minimax-h3"}
+_KLING_OMNI_MODELS = {"kling-v3-omni", "kling-omni"}
 
 
 def _format_prompt_for_video_model(prompt: str, model: str, generate_type: str) -> str:
@@ -821,26 +983,172 @@ def _format_prompt_for_video_model(prompt: str, model: str, generate_type: str) 
         text = re.sub(r"\[\s*参考音频\s*(\d+)\s*\]", r"参考音频\1", text)
     elif m in _HAILUO_H3_MODELS:
         text = re.sub(r"\[\s*参考图\s*(\d+)\s*\]", r"<Picture \1>", text)
+        text = re.sub(r"\[\s*参考视频\s*(\d+)\s*\]", r"<Video \1>", text)
+        text = re.sub(r"\[\s*参考音频\s*(\d+)\s*\]", r"<Audio \1>", text)
+    elif m in _KLING_OMNI_MODELS:
+        text = re.sub(r"\[\s*参考图\s*(\d+)\s*\]", r"<<<image_\1>>>", text)
+        text = re.sub(r"\[\s*参考视频\s*(\d+)\s*\]", r"<<<video_\1>>>", text)
     return text
 
 
-def _submission_prompt(shot: dict[str, Any], images: list[dict[str, Any]]) -> str:
-    """Render image numbers from exactly the references submitted on this route."""
+_IMAGE_TAG_WS = re.compile(r"\[\s*参考图\s*(\d+)\s*\]")
+_AUDIO_TAG = re.compile(r"\[\s*参考音频\s*(\d+)\s*\]")
+_VIDEO_TAG = re.compile(r"\[\s*参考视频\s*(\d+)\s*\]")
+
+
+def _submission_prompt(
+    shot: dict[str, Any],
+    images: list[dict[str, Any]],
+    audios: list[dict[str, Any]] | None = None,
+    state: dict[str, Any] | None = None,
+    has_ref_video: bool | None = None,
+) -> str:
+    """Render image, audio & video numbers from exactly the references submitted on this route while preserving state/designs."""
+    raw_prompt = str(shot.get("prompt", "") or "")
+    header_match = _BINDING_HEADER.match(raw_prompt)
+    header_text = header_match.group(0) if header_match else ""
     original = [r for r in shot.get("ref_images", []) if _is_concrete_ref(r)]
-    body = _align_named_image_tags(_BINDING_HEADER.sub("", shot.get("prompt", "")), original)
-    by_url = {_resolve_ref_https_url(r): i for i, r in enumerate(images, 1)}
+    body = _align_named_image_tags(_BINDING_HEADER.sub("", raw_prompt), original)
+    by_url = {_resolve_ref_https_url(r): i for i, r in enumerate(images, 1) if _resolve_ref_https_url(r)}
+    by_stage = {str(r["stage_ref"]): i for i, r in enumerate(images, 1) if r.get("stage_ref")}
+    by_upload = {str(r["upload_id"]): i for i, r in enumerate(images, 1) if r.get("upload_id")}
+    by_local = {str(r["local_path"]): i for i, r in enumerate(images, 1) if r.get("local_path")}
     by_pack = {r["pack_id"]: i for i, r in enumerate(images, 1) if r.get("pack_id")}
 
     def wire_index(match: re.Match[str]) -> str:
         number = int(match[1])
         ref = original[number - 1] if 1 <= number <= len(original) else {}
-        index = by_url.get(_resolve_ref_https_url(ref)) or by_pack.get(ref.get("pack_id"))
+        index = (
+            by_url.get(_resolve_ref_https_url(ref))
+            or by_stage.get(str(ref.get("stage_ref") or ""))
+            or by_upload.get(str(ref.get("upload_id") or ""))
+            or by_local.get(str(ref.get("local_path") or ""))
+            or by_pack.get(ref.get("pack_id"))
+        )
         if index is None:
             raise ValueError(f"本路由未绑定正文引用的[参考图{number}]")
         return f"[参考图{index}]"
 
-    wire = {**shot, "ref_images": images, "prompt": _IMAGE_TAG.sub(wire_index, body)}
-    _sync_shot_ref_index_block(wire)
+    body = _IMAGE_TAG_WS.sub(wire_index, body)
+
+    # Align and validate [参考音频N] against the exact audio list submitted on this route
+    orig_all_auds = [a for a in shot.get("ref_audios", []) if _is_concrete_ref(a)]
+    orig_active_auds = [a for a in orig_all_auds if not a.get("inactive_for_shot")]
+    wire_auds = (
+        list(audios)
+        if audios is not None
+        else list(orig_active_auds)
+    )
+    if _AUDIO_TAG.search(body):
+        aud_by_url = {_resolve_ref_https_url(a): i for i, a in enumerate(wire_auds, 1) if _resolve_ref_https_url(a)}
+        aud_by_local = {str(a.get("local_path")): i for i, a in enumerate(wire_auds, 1) if a.get("local_path")}
+        aud_by_key: dict[tuple[str, str], int] = {}
+        aud_by_pack: dict[str, int] = {}
+        aud_by_name: dict[str, list[int]] = {}
+        orig_known_names: set[str] = set()
+        for a in orig_all_auds:
+            cn = str(a.get("canonical_name") or "").strip()
+            if cn:
+                orig_known_names.add(cn)
+        for i, a in enumerate(wire_auds, 1):
+            pid = str(a.get("pack_id") or "")
+            aid = str(a.get("audio_id") or a.get("asset_code") or a.get("upload_id") or "")
+            if pid and aid:
+                aud_by_key[(pid, aid)] = i
+            if pid and pid not in aud_by_pack:
+                aud_by_pack[pid] = i
+            cname = str(a.get("canonical_name") or "").strip()
+            if cname:
+                aud_by_name.setdefault(cname, []).append(i)
+
+        # Named annotation lookup from BOTH header ("- [参考音频N] = <name>干声") and body ("[参考音频N]（<name>干声...）")
+        named_aud_map: dict[int, int] = {}
+        for tag_num, ann in re.findall(r"\[\s*参考音频\s*(\d+)\s*\]\s*=\s*([^\n·（(]+)", header_text):
+            clean_ann = re.sub(r"(?:参考)?(?:角色)?干声.*$", "", ann.strip()).strip()
+            cands = aud_by_name.get(clean_ann, [])
+            if len(cands) == 1:
+                named_aud_map[int(tag_num)] = cands[0]
+            elif clean_ann in orig_known_names and not cands:
+                raise ValueError(f"本路由未绑定正文引用的[参考音频{tag_num}]（{clean_ann}）")
+        for tag_num, ann in re.findall(r"\[\s*参考音频\s*(\d+)\s*\]\s*[（(]([^，,·：:）)\n]+)", body):
+            clean_ann = re.sub(r"(?:参考)?干声$", "", ann.strip()).strip()
+            cands = aud_by_name.get(clean_ann, [])
+            if len(cands) == 1:
+                old_n = int(tag_num)
+                if old_n in named_aud_map and named_aud_map[old_n] != cands[0]:
+                    raise ValueError(f"[参考音频{old_n}] 同时指向两条不同干声，请修正提示词")
+                named_aud_map[old_n] = cands[0]
+            elif clean_ann in orig_known_names and not cands:
+                raise ValueError(f"本路由未绑定正文引用的[参考音频{tag_num}]（{ann.strip()}）")
+
+        has_inactive_auds = any(a.get("inactive_for_shot") for a in orig_all_auds)
+        header_has_auds = bool(_AUDIO_TAG.search(header_text))
+        # If there are inactive audios and no active-only binding header mapped them, resolve against full orig_all_auds
+        # so an unannotated [参考音频1] pointing to inactive track #1 fails strictly instead of silently swapping to track #2!
+        if has_inactive_auds and not header_has_auds:
+            orig_aud_base = orig_all_auds
+        else:
+            mentioned_aud_nums = [int(n) for n in _AUDIO_TAG.findall(body)]
+            use_all_base = any(n > len(orig_active_auds) for n in mentioned_aud_nums) and len(orig_all_auds) >= max(mentioned_aud_nums, default=0)
+            orig_aud_base = orig_all_auds if use_all_base else orig_active_auds
+
+        def wire_audio_index(match: re.Match[str]) -> str:
+            number = int(match[1])
+            if number in named_aud_map:
+                return f"[参考音频{named_aud_map[number]}]"
+            ref_a = orig_aud_base[number - 1] if 1 <= number <= len(orig_aud_base) else {}
+            if not ref_a:
+                raise ValueError(f"本路由未绑定正文引用的[参考音频{number}]")
+            if ref_a.get("inactive_for_shot"):
+                raise ValueError(f"本路由未绑定正文引用的[参考音频{number}]（该音频已标记为本镜非说话人）")
+            pid = str(ref_a.get("pack_id") or "")
+            aid = str(ref_a.get("audio_id") or ref_a.get("asset_code") or ref_a.get("upload_id") or "")
+            index = (
+                aud_by_url.get(_resolve_ref_https_url(ref_a))
+                or (aud_by_local.get(str(ref_a.get("local_path"))) if ref_a.get("local_path") else None)
+                or (aud_by_key.get((pid, aid)) if (pid and aid) else None)
+                or (aud_by_pack.get(pid) if pid else None)
+            )
+            if index is None:
+                cname = str(ref_a.get("canonical_name") or "").strip()
+                cands = aud_by_name.get(cname, [])
+                if len(cands) == 1:
+                    index = cands[0]
+            if index is None:
+                raise ValueError(f"本路由未绑定正文引用的[参考音频{number}]")
+            return f"[参考音频{index}]"
+
+        body = _AUDIO_TAG.sub(wire_audio_index, body)
+
+    # Determine whether this submission actually carries a reference video
+    if has_ref_video is None:
+        if "uploaded_clip_url" in shot and shot.get("uploaded_clip_url") is None:
+            eff_has_video = False
+        else:
+            eff_has_video = bool(shot.get("uploaded_clip_url") or shot.get("source_clip_local") or shot.get("source_clip_asset_id"))
+    else:
+        eff_has_video = bool(has_ref_video)
+
+    if not eff_has_video and _VIDEO_TAG.search(body):
+        raise ValueError("本路由未提交参考视频，但正文仍引用了[参考视频N]")
+
+    # Clear superseded_ref_images on the wire copy so _sync_shot_ref_index_block never mutates the already-frozen images list
+    wire: dict[str, Any] = {
+        **shot,
+        "ref_images": list(images),
+        "ref_audios": list(wire_auds),
+        "superseded_ref_images": [],
+        "prompt": body,
+    }
+    if not eff_has_video:
+        wire["source_clip_local"] = None
+        wire["source_clip_asset_id"] = None
+        wire["uploaded_clip_url"] = None
+    _sync_shot_ref_index_block(wire, state)
+    if not eff_has_video and _VIDEO_TAG.search(wire.get("prompt", "")):
+        # Strip any dangling [参考视频1] synthesized by shot_spec when no ref video is actually submitted
+        wire["prompt"] = re.sub(r"参考\s*\[\s*参考视频\s*\d+\s*\][^，。；;]*[，。；;]?", "", wire["prompt"])
+        wire["prompt"] = re.sub(r"^\s*-\s*\[\s*参考视频\s*\d+\s*\][^\n]*\n?", "", wire["prompt"], flags=re.MULTILINE)
     return wire["prompt"]
 
 
@@ -853,6 +1161,8 @@ def _execute_single_video_shot(
     dry_run: bool,
     runner: CommandRunner,
     is_repair: bool = False,
+    state_snapshot: dict[str, Any] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     sid = shot["shot_id"]
     if not dry_run:
@@ -863,6 +1173,23 @@ def _execute_single_video_shot(
     if shot.get("prefer_route") in routes:
         pref = shot["prefer_route"]
         tier_order = [pref] + [t for t in tier_order if t != pref]
+    elif is_repair and shot.get("attempts"):
+        # Remember non-transient model incompatibilities (CONTENT_POLICY / INVALID_INPUT / Chinese UPSTREAM_ERROR copyright)
+        # so repair runs don't blindly hit the exact same rejected model first!
+        bad_tiers: set[str] = set()
+        for prev in shot.get("attempts", []):
+            if prev.get("status") == "failed" and prev.get("action") == "switch_fallback":
+                err_code = str((prev.get("error") or {}).get("code") or "")
+                err_msg = str((prev.get("error") or {}).get("message") or "")
+                if (
+                    err_code in ("INVALID_INPUT", "CONTENT_POLICY", "UPSTREAM_ERROR")
+                    or "CONTENT_POLICY" in err_msg
+                    or any(k in err_msg for k in ("版权限制", "侵犯版权", "敏感", "违规", "合规"))
+                ):
+                    if prev.get("route"):
+                        bad_tiers.add(str(prev["route"]))
+        if bad_tiers:
+            tier_order = [t for t in tier_order if t not in bad_tiers] + [t for t in tier_order if t in bad_tiers]
 
     ver = _next_take_version(shot.get("takes"), run_dir / "generated" / f"{sid}.mp4")
 
@@ -886,13 +1213,18 @@ def _execute_single_video_shot(
             return recovered
 
     field_map = policy.get("updream_field_map", {}).get("video", {})
-    selected_images = _selected_image_refs(shot.get("ref_images", []))
+    # Deduplicate superseded refs BEFORE freezing params['ref_images'] so wire indices stay strictly 1:1
+    prep_shot = {**shot, "ref_images": list(shot.get("ref_images", []))}
+    if state_snapshot is not None:
+        deduplicate_superseded_refs(prep_shot, state_snapshot)
+    selected_images = _selected_image_refs(prep_shot.get("ref_images", []))
     ref_img_urls = [_resolve_ref_https_url(r) for r in selected_images]
-    ref_aud_urls = [
-        u
+    selected_audios = [
+        a
         for a in shot.get("ref_audios", [])
-        if not a.get("inactive_for_shot") and (u := _resolve_ref_https_url(a))
+        if not a.get("inactive_for_shot") and _resolve_ref_https_url(a)
     ]
+    ref_aud_urls = [_resolve_ref_https_url(a) for a in selected_audios]
     clip_url = shot.get("uploaded_clip_url")
     max_attempts = _retry_limit(policy) + 1
     # canvas_sync_policy: qc_repair_attempt reuses existing shot node_id
@@ -900,6 +1232,8 @@ def _execute_single_video_shot(
 
     attempts: list[dict[str, Any]] = []
     for tier in tier_order:
+        if cancel_event is not None and cancel_event.is_set():
+            return {"shot_id": sid, "status": "halted", "error": {"code": "CANCELLED_BY_HALT", "message": "同批其他镜头触发中止，已跳过本镜后续重试"}, "attempts": attempts}
         rc = routes.get(tier)
         if not rc:
             continue
@@ -908,10 +1242,10 @@ def _execute_single_video_shot(
         gen_type = str(params.get("generate_type") or "ref2v")
         eff_videos = [clip_url] if clip_url else []
 
-        # Live Wan 3.0 modality guard:
+        # Live Wan / HappyWan / Seedance modality guard:
         # - Never submit video_edit without a video, or ref2v with 0 references
         # - Never silently drop ref_images into t2v when reference images exist on a reference-driven mode!
-        if model == "wan-3.0":
+        if model in _WAN30_MODELS or model in _SEEDANCE_MODELS:
             if gen_type == "video_edit" and not eff_videos:
                 gen_type = "ref2v" if (ref_img_urls or ref_aud_urls) else "t2v"
             if gen_type == "t2v" and ref_img_urls and shot.get("generation_mode") in ("多图配干声重拍", "定妆图生视频", "原片视觉换角"):
@@ -928,13 +1262,18 @@ def _execute_single_video_shot(
         rc_fmap = rc.get("updream_field_map") or field_map.get("by_generate_type", {}).get(gen_type, {}) or field_map
         op_limits = _resolve_op_constraints(policy, model, gen_type)
 
-        # Enforce live operation_constraints (aspect_ratio, conditional_max ref_images, audio support)
+        # Enforce live operation_constraints (orientation-preserving aspect_ratio fallback: 3:4 -> 9:16 portrait!)
         allowed_ar = op_limits.get("aspect_ratios")
         if allowed_ar and params.get("aspect_ratio") and params["aspect_ratio"] not in allowed_ar:
-            params["aspect_ratio"] = "16:9" if "16:9" in allowed_ar else allowed_ar[0]
+            req_ar = str(params["aspect_ratio"])
+            if req_ar in ("3:4", "9:16", "2:3", "4:5"):
+                params["aspect_ratio"] = "9:16" if "9:16" in allowed_ar else ("3:4" if "3:4" in allowed_ar else allowed_ar[0])
+            else:
+                params["aspect_ratio"] = "16:9" if "16:9" in allowed_ar else allowed_ar[0]
 
         max_v = int(op_limits.get("max_ref_videos", 10))
-        if eff_videos and max_v > 0:
+        has_wire_video = bool(eff_videos and max_v > 0)
+        if has_wire_video:
             eff_videos = eff_videos[:max_v]
             params[rc_fmap.get("ref_videos") or rc_fmap.get("ref_videos_field", "ref_videos")] = eff_videos
 
@@ -942,19 +1281,23 @@ def _execute_single_video_shot(
         if ref_img_urls:
             max_i = int(
                 op_limits.get("max_ref_images_with_video", op_limits.get("max_ref_images", 10))
-                if (eff_videos and max_v > 0)
+                if has_wire_video
                 else op_limits.get("max_ref_images", 10)
             )
             if max_i > 0:
                 wire_images = selected_images[:max_i]
                 params[rc_fmap.get("ref_images") or rc_fmap.get("ref_images_field", "ref_images")] = ref_img_urls[:max_i]
 
+        wire_audios: list[dict[str, Any]] = []
         if ref_aud_urls and op_limits.get("supports_audio_url", True) and int(op_limits.get("max_ref_audios", 0)) > 0:
             max_a = int(op_limits.get("max_ref_audios", 3))
+            wire_audios = selected_audios[:max_a]
             params[rc_fmap.get("ref_audios") or rc_fmap.get("ref_audios_field", "audio_urls")] = ref_aud_urls[:max_a]
 
         try:
-            canonical_prompt = _submission_prompt(shot, wire_images)
+            canonical_prompt = _submission_prompt(
+                shot, wire_images, wire_audios, state=state_snapshot, has_ref_video=has_wire_video
+            )
         except ValueError as exc:
             attempts.append({"route": tier, "model": model, "status": "failed",
                              "error": {"code": "REFERENCE_MISMATCH", "message": str(exc)}})
@@ -1014,11 +1357,31 @@ def _execute_single_video_shot(
                     try:
                         downloaded_path = _download_url(res_url, local_out)
                         dur_actual = probe_media(downloaded_path)["duration_sec"]
-                    except Exception:
-                        downloaded_path = None
-                if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and downloaded_path is None:
-                    return {"shot_id": sid, "status": "halted",
-                            "error": {"code": "COLLECTION_FAILED", "data": {"task_id": task_id}}}
+                    except Exception as dl_exc:
+                        _persist_active_task_locked(run_id, "video", sid, None)
+                        attempts.append(
+                            {
+                                "route": tier,
+                                "model": model,
+                                "task_id": task_id,
+                                "node_id": node_id or reuse_node_id,
+                                "idempotency_key": idem_key,
+                                "status": "download_failed",
+                                "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)},
+                            }
+                        )
+                        return {
+                            "shot_id": sid,
+                            "status": "download_failed",
+                            "route_used": tier,
+                            "model": model,
+                            "task_id": task_id,
+                            "node_id": node_id or reuse_node_id,
+                            "result_url": res_url,
+                            "local_path": None,
+                            "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生成已完成但下载本地失败（可零费用补下）：{dl_exc}"},
+                            "attempts": attempts,
+                        }
                 _persist_active_task_locked(run_id, "video", sid, None)
                 _emit_progress(
                     "video_done",
@@ -1079,101 +1442,116 @@ def _execute_single_video_shot(
                     route=tier,
                 )
                 return {"shot_id": sid, "status": "halted", "error": err, "attempts": attempts}
-            if action == "replay_same_key" and retry_idx + 1 < max_attempts:
-                timeout_tid = _extract_task_id_from_error(err)
-                # CRITICAL: When updream CLI reports TASK_TIMEOUT with a task_id (in data OR message),
-                # ALWAYS persist task_id immediately and continue polling via `updream task wait <task_id>`
-                # instead of re-calling `generate` (which triggers duplicate spend).
-                if err.get("code") == "TASK_TIMEOUT" and timeout_tid:
-                    _persist_active_task_locked(run_id, "video", sid, timeout_tid, model, tier)
-                    outcome, wpayload = _continue_waiting_task(
-                        task_id=timeout_tid,
-                        media_kind="video",
-                        item_id=sid,
-                        model=model,
-                        tier=tier,
-                        project_id=project_id,
-                        runner=runner,
-                        max_wait_rounds=3,
-                        wait_timeout="10m",
-                    )
-                    if outcome == "completed":
-                        res_url, resolved_tid, node_id = _resolve_task_result_url(wpayload, "video", project_id, runner)
-                        final_tid = resolved_tid or timeout_tid
-                        _emit_progress(
-                            "video_download",
-                            f"{sid} 云端生成完成（{model}，续等回收），正在下载成片到本地…",
-                            shot_id=sid,
-                            model=model,
-                            route=tier,
-                            task_id=final_tid,
-                        )
-                        local_out = run_dir / "generated" / f"{sid}_v{ver}.mp4"
-                        downloaded_path = None
-                        dur_actual = float(shot["duration_sec"])
-                        if res_url:
-                            try:
-                                downloaded_path = _download_url(res_url, local_out)
-                                dur_actual = probe_media(downloaded_path)["duration_sec"]
-                            except Exception:
-                                downloaded_path = None
-                        _persist_active_task_locked(run_id, "video", sid, None)
-                        _emit_progress(
-                            "video_done",
-                            f"{sid} 已完成（{model} · v{ver}，{dur_actual:.1f}s）",
-                            shot_id=sid,
-                            model=model,
-                            route=tier,
-                            task_id=final_tid,
-                        )
-                        attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "completed_after_wait"})
-                        return {
-                            "shot_id": sid,
-                            "status": "completed",
-                            "ref_images": wire_images,
-                            "prompt": canonical_prompt,
-                            "route_used": tier,
-                            "model": model,
-                            "task_id": final_tid,
-                            "node_id": node_id or reuse_node_id,
-                            "result_url": res_url,
-                            "local_path": str(downloaded_path) if downloaded_path else None,
-                            "duration_actual_sec": dur_actual,
-                            "version": ver,
-                            "attempts": attempts,
-                        }
-                    if outcome == "halted":
-                        attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "halted_verify_task", "error": wpayload})
-                        return {"shot_id": sid, "status": "halted", "error": wpayload, "attempts": attempts}
-                    _persist_active_task_locked(run_id, "video", sid, None)
-                    w_action = _classify_error(wpayload, policy)
-                    attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "failed_after_wait", "error": wpayload, "action": w_action})
-                    if w_action == "halt":
-                        _emit_progress(
-                            "video_halted",
-                            f"{sid} 在 {model} 中止：{str(wpayload.get('message') or wpayload.get('code') or '')[:120]}",
-                            shot_id=sid,
-                            model=model,
-                            route=tier,
-                        )
-                        return {"shot_id": sid, "status": "halted", "error": wpayload, "attempts": attempts}
-                    short_err = str(wpayload.get("message") or wpayload.get("code") or "续等失败")[:100]
+            timeout_tid = _extract_task_id_from_error(err)
+            # CRITICAL: Handle TASK_TIMEOUT with a task_id EVEN on the final retry attempt!
+            # NEVER clear active_task_id and switch to fallback_1 if the cloud task may still be running (prevents double billing!).
+            if err.get("code") == "TASK_TIMEOUT" and timeout_tid:
+                _persist_active_task_locked(run_id, "video", sid, timeout_tid, model, tier)
+                outcome, wpayload = _continue_waiting_task(
+                    task_id=timeout_tid,
+                    media_kind="video",
+                    item_id=sid,
+                    model=model,
+                    tier=tier,
+                    project_id=project_id,
+                    runner=runner,
+                    max_wait_rounds=3,
+                    wait_timeout="10m",
+                )
+                if outcome == "completed":
+                    res_url, resolved_tid, node_id = _resolve_task_result_url(wpayload, "video", project_id, runner)
+                    final_tid = resolved_tid or timeout_tid
                     _emit_progress(
-                        "video_fallback",
-                        f"{sid} 在 {model}（{tier}）续等后失败：{short_err}，准备切换备选路由重试…",
+                        "video_download",
+                        f"{sid} 云端生成完成（{model}，续等回收），正在下载成片到本地…",
+                        shot_id=sid,
+                        model=model,
+                        route=tier,
+                        task_id=final_tid,
+                    )
+                    local_out = run_dir / "generated" / f"{sid}_v{ver}.mp4"
+                    downloaded_path = None
+                    dur_actual = float(shot["duration_sec"])
+                    if res_url:
+                        try:
+                            downloaded_path = _download_url(res_url, local_out)
+                            dur_actual = probe_media(downloaded_path)["duration_sec"]
+                        except Exception as dl_exc:
+                            _persist_active_task_locked(run_id, "video", sid, None)
+                            attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
+                            return {
+                                "shot_id": sid,
+                                "status": "download_failed",
+                                "route_used": tier,
+                                "model": model,
+                                "task_id": final_tid,
+                                "node_id": node_id or reuse_node_id,
+                                "result_url": res_url,
+                                "local_path": None,
+                                "error": {"code": "DOWNLOAD_FAILED", "message": f"云端续等完成但下载本地失败：{dl_exc}"},
+                                "attempts": attempts,
+                            }
+                    _persist_active_task_locked(run_id, "video", sid, None)
+                    _emit_progress(
+                        "video_done",
+                        f"{sid} 已完成（{model} · v{ver}，{dur_actual:.1f}s）",
+                        shot_id=sid,
+                        model=model,
+                        route=tier,
+                        task_id=final_tid,
+                    )
+                    attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "completed_after_wait"})
+                    return {
+                        "shot_id": sid,
+                        "status": "completed",
+                        "ref_images": wire_images,
+                        "prompt": canonical_prompt,
+                        "route_used": tier,
+                        "model": model,
+                        "task_id": final_tid,
+                        "node_id": node_id or reuse_node_id,
+                        "result_url": res_url,
+                        "local_path": str(downloaded_path) if downloaded_path else None,
+                        "duration_actual_sec": dur_actual,
+                        "version": ver,
+                        "attempts": attempts,
+                    }
+                w_code = str(wpayload.get("code") or "").upper() if isinstance(wpayload, dict) else ""
+                if outcome == "halted" or w_code in ("TASK_TIMEOUT", "NETWORK_ERROR", "INTERRUPTED", "SERVICE_UNAVAILABLE"):
+                    # Keep active_task_id persisted so caller can safely resume waiting without double billing!
+                    attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "timeout_pending", "error": wpayload})
+                    return {"shot_id": sid, "status": "halted", "timeout_pending": True, "task_id": timeout_tid, "error": wpayload, "attempts": attempts}
+                _persist_active_task_locked(run_id, "video", sid, None)
+                w_action = _classify_error(wpayload, policy)
+                attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "failed_after_wait", "error": wpayload, "action": w_action})
+                if w_action == "halt":
+                    _emit_progress(
+                        "video_halted",
+                        f"{sid} 在 {model} 中止：{str(wpayload.get('message') or wpayload.get('code') or '')[:120]}",
                         shot_id=sid,
                         model=model,
                         route=tier,
                     )
-                    break
-
+                    return {"shot_id": sid, "status": "halted", "error": wpayload, "attempts": attempts}
+                short_err = str(wpayload.get("message") or wpayload.get("code") or "续等失败")[:100]
                 _emit_progress(
-                    "video_retry",
-                    f"{sid} 遇到 {err.get('code') or '超时/网络抖动'}，保持幂等键继续等待/重试 {model}…",
+                    "video_fallback",
+                    f"{sid} 在 {model}（{tier}）续等后失败：{short_err}，准备切换备选路由重试…",
                     shot_id=sid,
                     model=model,
                     route=tier,
                 )
+                break
+            if action == "replay_same_key" and retry_idx + 1 < max_attempts:
+                _emit_progress(
+                    "video_retry",
+                    f"{sid} 遇到 {err.get('code') or '超时/网络抖动'}，保持幂等键短暂退避后继续重试 {model}…",
+                    shot_id=sid,
+                    model=model,
+                    route=tier,
+                )
+                if runner is default_updream_runner:
+                    time.sleep(min(6.0, 2.0 * (retry_idx + 1)))
                 idem_key = err_data.get("idempotency_key") or idem_key
                 continue
             short_err = str(err.get("message") or err.get("code") or "未知错误")[:100]
@@ -1212,16 +1590,65 @@ def run_generation(
       - ``batch``: run remaining pending video shots concurrently
       - ``repair``: re-run specified shot_ids (or pending_repair shots)
     """
-    _ = confirmed  # Kept in signature for CLI/API backward compatibility (flow confirmation lives in Extension gates)
+    if not dry_run and not confirmed:
+        raise PermissionError(
+            "CONFIRMATION_REQUIRED: 未经用户确认门放行，底层拒绝执行付费云端生成。"
+        )
     state = load_run_state(run_id)
     policy = load_adapter_policy()
-    rdir = run_dir_of(run_id)
     if not dry_run:
         with _run_state_lock(run_id):
             state=load_run_state(run_id)
             old_basis=state.get('credits_spent_basis')
             reconciliation=reconcile_receipts(state,policy)
             if reconciliation['duplicate_receipts'] or old_basis!='local_estimate':save_run_state(state)
+    if not dry_run and isinstance(state.get("generation_auth"), dict):
+        auth = state["generation_auth"]
+        cur_ver = int(state.get("plan_version") or 1)
+        cur_scope_ver = int(state.get("billing_scope_version") or 1)
+        if auth.get("approved_run_id") and auth["approved_run_id"] != run_id:
+            raise PermissionError(f"AUTHORIZATION_RUN_MISMATCH: 授权记录属于 {auth['approved_run_id']}，禁止对 {run_id} 扣费")
+        if auth.get("stale"):
+            reason = f"（变更项：{auth.get('stale_reason')}）" if auth.get("stale_reason") else ""
+            raise PermissionError(
+                f"PLAN_VERSION_STALE: 方案的付费范围/成本已更新至 v{cur_ver}{reason}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
+            )
+        if "approved_scope_version" in auth and auth.get("approved_scope_version") is not None:
+            if int(auth.get("approved_scope_version") or -1) != cur_scope_ver:
+                raise PermissionError(
+                    f"PLAN_VERSION_STALE: 方案的付费范围已变更至 v{cur_ver}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
+                )
+        elif int(auth.get("approved_plan_version") or -1) != cur_ver:
+            raise PermissionError(
+                f"PLAN_VERSION_STALE: 方案已变更至 v{cur_ver}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
+            )
+    with _acquire_generation_lock(run_id):
+        return _run_generation_locked(
+            run_id=run_id,
+            state=state,
+            phase=phase,
+            shot_ids=shot_ids,
+            dry_run=dry_run,
+            project_id=project_id,
+            max_concurrency=max_concurrency,
+            runner=runner,
+            auto_create_project=auto_create_project,
+        )
+
+
+def _run_generation_locked(
+    run_id: str,
+    state: dict[str, Any],
+    phase: str,
+    shot_ids: list[str] | None,
+    dry_run: bool,
+    project_id: str | None,
+    max_concurrency: int,
+    runner: CommandRunner,
+    auto_create_project: bool | None,
+) -> dict[str, Any]:
+    policy = load_adapter_policy()
+    rdir = run_dir_of(run_id)
 
     # Resolve isolated UpDream project for this conversation/run (never silently pile onto global default project!)
     effective_project_id: str | None = (
@@ -1235,7 +1662,8 @@ def run_generation(
         or (auto_create_project is None and runner is default_updream_runner)
     )
     if not dry_run and not effective_project_id and should_auto_create:
-        proj_title = state.get("blueprint_title") or state.get("topic") or run_id
+        base_title=state.get("blueprint_title") or state.get("topic") or 'VideoAgent'
+        proj_title=f'{base_title}-{run_id[-8:]}'
         _emit_progress("project_init", f"正在为本次对话初始化独立 UpDream 项目（{proj_title}）…", phase=phase)
         created = create_updream_project(proj_title, runner=runner)
         if created.get("ok") and created.get("project_id"):
@@ -1249,6 +1677,9 @@ def run_generation(
                     live["updream_project_name"] = created["name"]
                 save_run_state(live)
                 state = live
+        elif os.getenv('XIAOBAI_MEDIA_JOB_ID'):
+            raise OperationError(Failure('provider_project_unconfirmed','未能确认本次创作的独立项目',
+                                         'provider_project','使用排查编号核对原项目，确认前不会提交生成',False,'unknown'))
     elif effective_project_id and not state.get("updream_project_id"):
         with _run_state_lock(run_id):
             live = load_run_state(run_id)
@@ -1256,6 +1687,8 @@ def run_generation(
             save_run_state(live)
             state = live
 
+    if phase not in ("design", "smoke", "batch", "repair"):
+        raise ValueError(f"Unsupported generation phase: {phase!r} (expected one of design/smoke/batch/repair)")
     # Select target video shots & required design/ref image tasks
     all_gen_shots = [s for s in state["video_shots"] if s["shot_state"] == "generate"]
     all_designs = list(state.get("design_image_stage", []))
@@ -1273,36 +1706,45 @@ def run_generation(
         else:
             hero = next((s for s in all_gen_shots if s["shot_id"] == hero_id), all_gen_shots[0] if all_gen_shots else None)
             target_shots = [hero] if hero else []
-        dep_ids: set[str] = set()
+        dep_order: list[str] = []
         for s in target_shots:
-            dep_ids.update(_collect_shot_design_deps(s))
-        target_designs = [d for d in all_designs if d["design_id"] in dep_ids and d.get("status") != "completed"]
+            for did in _collect_shot_design_deps(s, state):
+                if did not in dep_order:
+                    dep_order.append(did)
+        designs_map = {d["design_id"]: d for d in all_designs}
+        target_designs = [designs_map[did] for did in dep_order if did in designs_map and designs_map[did].get("status") != "completed"]
     elif phase == "repair":
         if shot_ids:
             req_set = set(shot_ids)
             target_designs = [d for d in all_designs if d["design_id"] in req_set]
-            target_shots = [s for s in state["video_shots"] if s["shot_id"] in req_set]
+            target_shots = [s for s in state["video_shots"] if s["shot_id"] in req_set and s.get("shot_state") == "generate"]
         else:
             target_designs = [d for d in all_designs if d.get("status") == "pending_repair"]
-            target_shots = [s for s in state["video_shots"] if s.get("status") == "pending_repair"]
-        # Also run any pending/pending_repair designs depended upon by the repaired video shots
-        dep_ids_rep: set[str] = set()
+            target_shots = [s for s in state["video_shots"] if s.get("status") == "pending_repair" and s.get("shot_state") == "generate"]
+        # Also run any pending/pending_repair designs depended upon transitively by the repaired video shots
+        dep_order_rep: list[str] = []
         for s in target_shots:
-            dep_ids_rep.update(_collect_shot_design_deps(s))
+            for did in _collect_shot_design_deps(s, state):
+                if did not in dep_order_rep:
+                    dep_order_rep.append(did)
+        designs_map = {d["design_id"]: d for d in all_designs}
         seen_td = {d["design_id"] for d in target_designs}
-        for d in all_designs:
-            if d["design_id"] in dep_ids_rep and d["design_id"] not in seen_td and d.get("status") != "completed":
-                target_designs.append(d)
-                seen_td.add(d["design_id"])
+        ordered_extra = [designs_map[did] for did in dep_order_rep if did in designs_map and did not in seen_td and designs_map[did].get("status") != "completed"]
+        target_designs = [*ordered_extra, *target_designs]
     else:  # batch
         if shot_ids:
             target_shots = [s for s in all_gen_shots if s["shot_id"] in set(shot_ids)]
         else:
             target_shots = [s for s in all_gen_shots if s.get("status") != "completed"]
-        dep_ids_b: set[str] = set()
+        dep_order_b: list[str] = []
         for s in target_shots:
-            dep_ids_b.update(_collect_shot_design_deps(s))
-        target_designs = [d for d in all_designs if (d["design_id"] in dep_ids_b or not d.get("optional")) and d.get("status") != "completed"]
+            for did in _collect_shot_design_deps(s, state):
+                if did not in dep_order_b:
+                    dep_order_b.append(did)
+        designs_map = {d["design_id"]: d for d in all_designs}
+        ordered_b = [designs_map[did] for did in dep_order_b if did in designs_map and designs_map[did].get("status") != "completed"]
+        seen_b = {d["design_id"] for d in ordered_b}
+        target_designs = [*ordered_b, *[d for d in all_designs if d["design_id"] not in seen_b and not d.get("optional") and d.get("status") != "completed"]]
 
     # Informational cost rates only (never blocks execution)
     ce = policy.get("credit_estimates", {})
@@ -1372,69 +1814,70 @@ def run_generation(
                 is_repair=(phase == "repair" or d_live_snap.get("status") == "pending_repair"),
             )
             design_results.append(dres)
-            with _run_state_lock(run_id):
-                live = load_run_state(run_id)
-                d_live = next((x for x in live.get("design_image_stage", []) if x["design_id"] == dres["design_id"]), None)
-                if d_live is not None:
-                    if dres['status']=='completed':reuse_completion(d_live,dres)
-                    d_live["status"] = dres["status"]
-                    d_live.setdefault("attempts", []).extend(dres.get("attempts", []))
-                    if dres.get("node_id"):
-                        d_live["node_id"] = dres["node_id"]
-                    if dres["status"] == "completed":
-                        d_live["model_used"] = dres.get("model")
-                        d_live["result_url"] = dres.get("result_url")
-                        d_live["local_path"] = dres.get("local_path")
-                        d_live.pop("repair_note", None)
-                        d_live.pop("active_task_id", None)
-                        if not dry_run and not dres.get('reused'):
-                            takes = list(d_live.get("takes") or [])
-                            ver_num = int(dres.get("version") or (len(takes) + 1))
-                            takes.append(
-                                {
-                                    "take_id": f"{dres['design_id']}_v{ver_num}",
-                                    "version": ver_num,
-                                    "local_path": dres.get("local_path"),
-                                    "result_url": dres.get("result_url"),
-                                    "model": dres.get("model"),
-                                    "task_id": dres.get("task_id"),
-                                    "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
-                                    "estimated_credits": img_cost,
-                                    "created_at": _now_iso(),
-                                }
-                            )
-                            d_live["takes"] = takes
-                            d_live["active_take_index"] = len(takes) - 1
-                            live["credits_spent"] = int(live.get("credits_spent", 0)) + img_cost
-                        # Propagate bound URLs/paths to referencing shots & chained designs
-                        stage_key = f"design:{dres['design_id']}"
-                        for sh in live.get("video_shots", []):
-                            for ref in sh.get("ref_images", []):
-                                if ref.get("stage_ref") == stage_key:
-                                    if dres.get("result_url"):
-                                        ref["uploaded_url"] = dres["result_url"]
-                                    if dres.get("local_path"):
-                                        ref["local_path"] = dres["local_path"]
-                        for d_other in live.get("design_image_stage", []):
-                            for ref in d_other.get("ref_images", []):
-                                if ref.get("stage_ref") == stage_key:
-                                    if dres.get("result_url"):
-                                        ref["uploaded_url"] = dres["result_url"]
-                                    if dres.get("local_path"):
-                                        ref["local_path"] = dres["local_path"]
-                _recompute_summary(live)
-                save_run_state(live)
-                state = live
+            if not dry_run:
+                with _run_state_lock(run_id):
+                    live = load_run_state(run_id)
+                    d_live = next((x for x in live.get("design_image_stage", []) if x["design_id"] == dres["design_id"]), None)
+                    if d_live is not None:
+                        if dres['status']=='completed':reuse_completion(d_live,dres)
+                        d_live["status"] = dres["status"]
+                        d_live.setdefault("attempts", []).extend(dres.get("attempts", []))
+                        if dres.get("node_id"):
+                            d_live["node_id"] = dres["node_id"]
+                        if dres["status"] == "completed":
+                            d_live["model_used"] = dres.get("model")
+                            d_live["result_url"] = dres.get("result_url")
+                            d_live["local_path"] = dres.get("local_path")
+                            d_live.pop("repair_note", None)
+                            d_live.pop("active_task_id", None)
+                            if not dres.get('reused'):
+                                takes = list(d_live.get("takes") or [])
+                                ver_num = int(dres.get("version") or (len(takes) + 1))
+                                takes.append(
+                                    {
+                                        "take_id": f"{dres['design_id']}_v{ver_num}",
+                                        "version": ver_num,
+                                        "local_path": dres.get("local_path"),
+                                        "result_url": dres.get("result_url"),
+                                        "model": dres.get("model"),
+                                        "task_id": dres.get("task_id"),
+                                        "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+                                        "estimated_credits": img_cost,
+                                        "created_at": _now_iso(),
+                                    }
+                                )
+                                d_live["takes"] = takes
+                                d_live["active_take_index"] = len(takes) - 1
+                                live["credits_spent"] = int(live.get("credits_spent", 0)) + img_cost
+                            # Propagate bound URLs/paths to referencing shots & chained designs
+                            stage_key = f"design:{dres['design_id']}"
+                            for sh in live.get("video_shots", []):
+                                for ref in sh.get("ref_images", []):
+                                    if ref.get("stage_ref") == stage_key:
+                                        if dres.get("result_url"):
+                                            ref["uploaded_url"] = dres["result_url"]
+                                        if dres.get("local_path"):
+                                            ref["local_path"] = dres["local_path"]
+                            for d_other in live.get("design_image_stage", []):
+                                for ref in d_other.get("ref_images", []):
+                                    if ref.get("stage_ref") == stage_key:
+                                        if dres.get("result_url"):
+                                            ref["uploaded_url"] = dres["result_url"]
+                                        if dres.get("local_path"):
+                                            ref["local_path"] = dres["local_path"]
+                    _recompute_summary(live)
+                    save_run_state(live)
+                    state = live
 
-            if dres["status"] == "halted":
+            if dres.get("status") in ("halted", "failed", "download_failed"):
                 return {
                     "ok": False,
-                    "halted": True,
+                    "halted": dres.get("status") == "halted",
                     "stage": "design",
                     "design_results": design_results,
                     "video_results": [],
                     "results": design_results,
-                    "error": dres.get("error"),
+                    "error": dres.get("error") or {"code": "DESIGN_FAILED", "message": f"上游必需定妆图 {dres.get('design_id')} 生成失败，已中止后续视频批次以保护积分。"},
                 }
 
     # 2. Run video shots concurrently and merge each completed shot under exclusive lock
@@ -1448,63 +1891,89 @@ def run_generation(
         done_so_far = 0
         failed_so_far = 0
 
+        cancel_event = threading.Event()
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futs = {
-                pool.submit(_execute_single_video_shot, run_id, rdir, sh, policy, effective_project_id, dry_run, runner, phase == "repair"): sh["shot_id"]
+                pool.submit(_execute_single_video_shot, run_id, rdir, sh, policy, effective_project_id, dry_run, runner, phase == "repair", state, cancel_event): sh["shot_id"]
                 for sh in live_targets
             }
             for fut in as_completed(futs):
-                vres = fut.result()
+                if fut.cancelled():
+                    continue
+                sid_f = futs[fut]
+                try:
+                    vres = fut.result()
+                except Exception as exc:
+                    vres = {
+                        "shot_id": sid_f,
+                        "status": "failed",
+                        "error": {"code": "WORKER_EXCEPTION", "message": f"{type(exc).__name__}: {exc}"},
+                        "attempts": [{"status": "failed", "error": {"code": "WORKER_EXCEPTION", "message": str(exc)}}],
+                    }
                 video_results.append(vres)
-                with _run_state_lock(run_id):
-                    live = load_run_state(run_id)
-                    sh = next((x for x in live.get("video_shots", []) if x["shot_id"] == vres["shot_id"]), None)
-                    if sh is not None:
-                        if vres['status']=='completed':reuse_completion(sh,vres)
-                        sh.setdefault("attempts", []).extend(vres.get("attempts", []))
-                        sh["status"] = vres["status"]
-                        if vres.get("node_id"):
-                            sh["node_id"] = vres["node_id"]
-                        if vres["status"] == "completed":
-                            done_so_far += 1
-                            sh["model_used"] = vres.get("model")
-                            sh["route_used"] = vres.get("route_used")
-                            sh["task_id"] = vres.get("task_id")
-                            sh["result_url"] = vres.get("result_url")
-                            sh.pop("active_task_id", None)
-                            sh.pop("repair_note", None)
-                            if vres.get("duration_actual_sec") is not None:
-                                sh["duration_actual_sec"] = vres["duration_actual_sec"]
-                            if vres.get("local_path"):
-                                sh["generated_local_path"] = vres["local_path"]
-                            if not dry_run and not vres.get('reused'):
-                                takes = list(sh.get("takes") or [])
-                                ver_num = int(vres.get("version") or (len(takes) + 1))
-                                takes.append(
-                                    {
-                                        **{k: vres[k] for k in ("prompt", "ref_images") if k in vres},
-                                        "take_id": f"{vres['shot_id']}_v{ver_num}",
-                                        "version": ver_num,
-                                        "local_path": vres.get("local_path"),
-                                        "result_url": vres.get("result_url"),
-                                        "model": vres.get("model"),
-                                        "route_used": vres.get("route_used"),
-                                        "task_id": vres.get("task_id"),
-                                        "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
-                                        "estimated_credits": int(round(float(sh['duration_sec'])*rate)),
-                                        "duration_actual_sec": vres.get("duration_actual_sec"),
-                                        "created_at": _now_iso(),
-                                    }
-                                )
-                                sh.pop("latest_qc_report", None)
-                                sh["takes"] = takes
-                                sh["active_take_index"] = len(takes) - 1
-                                live["credits_spent"] = int(live.get("credits_spent", 0)) + int(round(float(sh["duration_sec"]) * rate))
-                        else:
-                            failed_so_far += 1
-                    _recompute_summary(live)
-                    save_run_state(live)
-                    state = live
+                if vres.get("status") == "halted":
+                    cancel_event.set()
+                    for pending_f in futs:
+                        if pending_f is not fut:
+                            pending_f.cancel()
+                if not dry_run:
+                    with _run_state_lock(run_id):
+                        live = load_run_state(run_id)
+                        sh = next((x for x in live.get("video_shots", []) if x["shot_id"] == vres["shot_id"]), None)
+                        if sh is not None:
+                            if vres['status']=='completed':reuse_completion(sh,vres)
+                            sh.setdefault("attempts", []).extend(vres.get("attempts", []))
+                            sh["status"] = vres["status"]
+                            if vres.get("node_id"):
+                                sh["node_id"] = vres["node_id"]
+                            if vres["status"] == "completed":
+                                done_so_far += 1
+                                sh["model_used"] = vres.get("model")
+                                sh["route_used"] = vres.get("route_used")
+                                sh["task_id"] = vres.get("task_id")
+                                sh["result_url"] = vres.get("result_url")
+                                sh.pop("active_task_id", None)
+                                sh.pop("repair_note", None)
+                                sh.pop("needs_regen", None)
+                                sh.pop("stale_reason", None)
+                                if vres.get("duration_actual_sec") is not None:
+                                    sh["duration_actual_sec"] = vres["duration_actual_sec"]
+                                if vres.get("local_path"):
+                                    sh["generated_local_path"] = vres["local_path"]
+                                if not vres.get('reused'):
+                                    takes = list(sh.get("takes") or [])
+                                    ver_num = int(vres.get("version") or (len(takes) + 1))
+                                    estimated=int(round(float(sh["duration_sec"]) * rate))
+                                    takes.append(
+                                        {
+                                            **{k: vres[k] for k in ("prompt", "ref_images") if k in vres},
+                                            "take_id": f"{vres['shot_id']}_v{ver_num}",
+                                            "version": ver_num,
+                                            "local_path": vres.get("local_path"),
+                                            "result_url": vres.get("result_url"),
+                                            "model": vres.get("model"),
+                                            "route_used": vres.get("route_used"),
+                                            "task_id": vres.get("task_id"),
+                                            "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+                                            "estimated_credits": estimated,
+                                            "duration_actual_sec": vres.get("duration_actual_sec"),
+                                            "created_at": _now_iso(),
+                                        }
+                                    )
+                                    sh.pop("latest_qc_report", None)
+                                    sh["takes"] = takes
+                                    sh["active_take_index"] = len(takes) - 1
+                                    live["credits_spent"] = int(live.get("credits_spent", 0)) + estimated
+                            else:
+                                failed_so_far += 1
+                        _recompute_summary(live)
+                        save_run_state(live)
+                        state = live
+                else:
+                    if vres["status"] == "completed":
+                        done_so_far += 1
+                    else:
+                        failed_so_far += 1
 
                 _emit_progress(
                     "batch_progress",
@@ -1520,16 +1989,18 @@ def run_generation(
                 )
 
     halted = any(r.get("status") == "halted" for r in video_results) or any(r.get("status") == "halted" for r in design_results)
-    failed = any(r.get("status") == "failed" for r in video_results) or any(r.get("status") == "failed" for r in design_results)
-    with _run_state_lock(run_id):
-        live = load_run_state(run_id)
-        if phase == "smoke" and not halted and not failed:
-            live["phase"] = "SMOKE"
-        elif phase in ("batch", "repair") and not halted and not failed:
-            live["phase"] = "BATCH"
-        _recompute_summary(live)
-        save_run_state(live)
-        state = live
+    failed = any(r.get("status") in ("failed", "download_failed") for r in video_results) or any(r.get("status") in ("failed", "download_failed") for r in design_results)
+    if not dry_run:
+        with _run_state_lock(run_id):
+            live = load_run_state(run_id)
+            if phase == "smoke" and not halted and not failed:
+                live["phase"] = "SMOKE"
+            elif phase == "batch" and not halted and not failed:
+                live["phase"] = "BATCH"
+            # CRITICAL: phase == "repair" MUST preserve current phase (NEVER promote SMOKE -> BATCH silently!)
+            _recompute_summary(live)
+            save_run_state(live)
+            state = live
 
     return {
         "ok": not halted and not failed,

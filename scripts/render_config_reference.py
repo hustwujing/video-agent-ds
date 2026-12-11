@@ -158,6 +158,7 @@ QUEUE_GENERATION_MAX_WAIT_SECONDS|生成队列最大等待秒数；不限制已�
 QUEUE_EDITING_MAX_WAIT_SECONDS|剪辑队列最大等待秒数；不限制已运行任务的执行时长。
 PROVIDER_INFLIGHT_LIMIT|集群上游在途请求上限；已受理、正在提交和受理未知均占位；完成或明确拒绝后释放。
 PROVIDER_REQUESTS_PER_MINUTE|集群滚动一分钟内允许的新生成提交数，由 MySQL 提交意图记录统一计数；查询原任务不算新提交。
+PROVIDER_ASSET_RECOVERY_PAGES|上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。
 MEDIA_ADMISSION_SLOTS|旧版兼容参数；当前线程数由 CLUSTER_MEDIA_ADMISSION_SLOTS 计算，此值不再用于线程分配。
 MEDIA_POLL_SLOTS|旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。

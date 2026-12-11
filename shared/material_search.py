@@ -153,6 +153,8 @@ def _text(document,descriptor):
     values=[document.get('title',''),descriptor.get('title',''),descriptor.get('description',''),*(document.get('aliases') or []),
             *(document.get('tags') or []),*(document.get('trigger_scenarios') or []),*(document.get('negative_boundaries') or []),
             document.get('template_category',''),document.get('source_video_mode',''),document.get('sound_mode',''),
+            *(document.get('layer_kinds') or []),*(document.get('supported_layer_modes') or []),*(document.get('supported_cast_modes') or []),
+            document.get('voice_mode',''),*(document.get('voice_asset_ids') or []),
             descriptor.get('entity_id',''),descriptor.get('slug','')]
     return _varchar(' '.join(str(entry) for entry in values if entry),16384)
 

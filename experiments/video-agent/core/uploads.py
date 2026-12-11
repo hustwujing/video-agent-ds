@@ -7,25 +7,49 @@ slot (e.g. ``Slot_B="upload:<upload_id>"``) or free-create run.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .loader import RUNS_ROOT
 
 UPLOADS_DIR = RUNS_ROOT / "uploads"
 INDEX_PATH = UPLOADS_DIR / "index.json"
+INDEX_LOCK_PATH = UPLOADS_DIR / ".index.lock"
+_THREAD_LOCK = threading.RLock()
 
-IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp", ".gif"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
+
+_GENERIC_CAMERA_STEM_RE = re.compile(
+    r"^(?:img|dsc|pxl|mvimg|screenshot|wx_camera|mmexport|wechatimg|photo|pic|image|url_asset|upload)[_\-\s0-9]*$",
+    re.IGNORECASE,
+)
+
+
+@contextmanager
+def _uploads_index_lock() -> Iterator[None]:
+    """Process + thread safe lock guarding runs/uploads/index.json."""
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    with _THREAD_LOCK:
+        with INDEX_LOCK_PATH.open("a+") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
 def _now_iso() -> str:
@@ -34,15 +58,20 @@ def _now_iso() -> str:
 
 def _safe_filename(name: str, max_stem_len: int = 40) -> str:
     raw = Path(name or "asset").name
-    suffix = Path(raw).suffix.lower()[:12]
+    raw_suffix = Path(raw).suffix.lower()[:12]
+    suffix = re.sub(r"[^a-z0-9.]", "", raw_suffix)
+    if suffix and not suffix.startswith("."):
+        suffix = f".{suffix}"
+    if suffix == ".":
+        suffix = ""
     stem = Path(raw).stem
     # Strip duplicated upload/hash prefixes if re-uploaded from previous runs
-    stem = re.sub(r"^(?:[0-9a-f]{8}_|upl_[0-9a-f]{10}_)+", "", stem)
+    stem = re.sub(r"^(?:[0-9a-f]{8}_|upl_[0-9a-f]{10,16}_)+", "", stem)
     cleaned_stem = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff._-]+", "_", stem).strip("._")
-    if not cleaned_stem:
-        cleaned_stem = f"upload_{uuid.uuid4().hex[:6]}"
     if len(cleaned_stem) > max_stem_len:
         cleaned_stem = cleaned_stem[:max_stem_len].rstrip("._-")
+    if not cleaned_stem:
+        cleaned_stem = f"upload_{uuid.uuid4().hex[:6]}"
     return f"{cleaned_stem}{suffix}"
 
 
@@ -56,11 +85,12 @@ def _sha256(path: Path) -> str:
 
 def _detect_kind(path: Path, mime_hint: str = "") -> str:
     ext = path.suffix.lower()
-    if ext in IMAGE_EXTS or mime_hint.startswith("image/"):
+    mime_l = (mime_hint or "").strip().lower()
+    if ext in IMAGE_EXTS or mime_l.startswith("image/"):
         return "image"
-    if ext in VIDEO_EXTS or mime_hint.startswith("video/"):
+    if ext in VIDEO_EXTS or mime_l.startswith("video/"):
         return "video"
-    if ext in AUDIO_EXTS or mime_hint.startswith("audio/"):
+    if ext in AUDIO_EXTS or mime_l.startswith("audio/"):
         return "audio"
     guessed, _ = mimetypes.guess_type(str(path))
     if guessed:
@@ -111,14 +141,24 @@ def _load_index() -> dict[str, Any]:
     if not INDEX_PATH.exists():
         return {"items": []}
     try:
-        return json.loads(INDEX_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return {"items": []}
+        data = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError("Invalid uploads index structure")
+        return data
+    except Exception as exc:
+        backup = INDEX_PATH.with_name(f"index.corrupt.{int(time.time())}.{uuid.uuid4().hex[:6]}.json")
+        try:
+            shutil.copy2(INDEX_PATH, backup)
+        except Exception:
+            pass
+        raise RuntimeError(f"Uploads index is corrupted (backed up to {backup.name}): {exc}") from exc
 
 
 def _save_index(data: dict[str, Any]) -> None:
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    INDEX_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp = INDEX_PATH.with_name(f".index.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(INDEX_PATH)
 
 
 def register_upload_file(
@@ -127,104 +167,186 @@ def register_upload_file(
     role_tag: str = "参考素材",
     note: str = "",
     mime_hint: str = "",
+    conversation_id: str = "",
 ) -> dict[str, Any]:
     """Copy a local file into the uploads store and register its probed metadata."""
     src = Path(src_path).resolve()
-    if not src.exists():
-        raise FileNotFoundError(f"Upload source not found: {src}")
+    if not src.exists() or not src.is_file():
+        raise FileNotFoundError(f"Upload source file not found: {src}")
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     safe_name = _safe_filename(filename or src.name)
     digest = _sha256(src)
-    upload_id = f"upl_{digest[:10]}"
+    conv_id = str(conversation_id or "").strip()
+    if conv_id:
+        conv_tag = hashlib.sha256(conv_id.encode("utf-8")).hexdigest()[:4]
+        upload_id = f"upl_{digest[:10]}{conv_tag}"
+    else:
+        upload_id = f"upl_{digest[:10]}"
 
-    # Deduplicate by sha256 if already stored — still refresh display filename/role_tag if user renamed it
-    idx = _load_index()
-    for existing in idx["items"]:
-        if existing.get("upload_id") == upload_id and Path(existing["local_path"]).exists():
-            if filename:
-                existing["filename"] = safe_name
-            if role_tag and role_tag != "参考素材":
-                existing["role_tag"] = role_tag
-            if note:
-                existing["note"] = note
-            _save_index(idx)
-            return existing
+    with _uploads_index_lock():
+        # Deduplicate strictly within the same conversation scope so sessions never overwrite each other's metadata
+        idx = _load_index()
+        for existing in idx["items"]:
+            if existing.get("upload_id") == upload_id and Path(existing["local_path"]).exists():
+                if filename:
+                    existing["filename"] = safe_name
+                if role_tag and role_tag != "参考素材":
+                    existing["role_tag"] = role_tag
+                if note:
+                    existing["note"] = note
+                if conv_id:
+                    cids = list(existing.get("conversation_ids") or [])
+                    if existing.get("conversation_id") and existing["conversation_id"] not in cids:
+                        cids.append(existing["conversation_id"])
+                    if conv_id not in cids:
+                        cids.append(conv_id)
+                    existing["conversation_id"] = conv_id
+                    existing["conversation_ids"] = cids
+                _save_index(idx)
+                return existing
 
-    # Store on disk with short deterministic name (<= 24 chars) so downstream upload --name never overflows 100 chars
-    ext = Path(safe_name).suffix.lower() or src.suffix.lower() or ".bin"
-    dst = UPLOADS_DIR / f"{upload_id}{ext}"
-    if src != dst:
-        shutil.copy2(src, dst)
-    kind = _detect_kind(dst, mime_hint=mime_hint)
-    meta = _probe_meta(dst)
-    entry: dict[str, Any] = {
-        "upload_id": upload_id,
-        "filename": safe_name,
-        "kind": kind,
-        "role_tag": role_tag or ("角色参考图" if kind == "image" else ("参考视频" if kind == "video" else "参考音频")),
-        "note": note,
-        "local_path": str(dst.resolve()),
-        "size_bytes": dst.stat().st_size,
-        "sha256": digest,
-        "created_at": _now_iso(),
-        **meta,
-    }
-    idx["items"].insert(0, entry)
-    _save_index(idx)
-    return entry
+        # Store on disk with short content-addressed name (<= 24 chars) so downstream upload --name never overflows 100 chars
+        ext = Path(safe_name).suffix.lower() or src.suffix.lower() or ".bin"
+        dst = (UPLOADS_DIR / f"upl_{digest[:10]}{ext}").resolve()
+        if src != dst and not dst.exists():
+            shutil.copy2(src, dst)
+        kind = _detect_kind(dst, mime_hint=mime_hint)
+        meta = _probe_meta(dst)
+        entry: dict[str, Any] = {
+            "upload_id": upload_id,
+            "filename": safe_name,
+            "kind": kind,
+            "role_tag": role_tag or ("角色参考图" if kind == "image" else ("参考视频" if kind == "video" else "参考音频")),
+            "note": note,
+            "local_path": str(dst.resolve()),
+            "size_bytes": dst.stat().st_size,
+            "sha256": digest,
+            "conversation_id": conv_id,
+            "conversation_ids": [conv_id] if conv_id else [],
+            "created_at": _now_iso(),
+            **meta,
+        }
+        idx["items"].insert(0, entry)
+        _save_index(idx)
+        return entry
 
 
-def list_uploads() -> list[dict[str, Any]]:
-    # A distributed worker may hydrate only the files it needs for this operation.
-    return [it for it in _load_index().get("items", [])
-            if it.get("local_path") and Path(it["local_path"]).is_file()]
+def list_uploads(conversation_id: str | None = None) -> list[dict[str, Any]]:
+    with _uploads_index_lock():
+        idx = _load_index()
+        alive = [it for it in idx.get("items", []) if it.get("local_path") and Path(it["local_path"]).exists()]
+        if len(alive) != len(idx.get("items", [])):
+            _save_index({"items": alive})
+    if conversation_id is not None and str(conversation_id).strip():
+        target = str(conversation_id).strip()
+        filtered: list[dict[str, Any]] = []
+        for it in alive:
+            cids = set(it.get("conversation_ids") or [])
+            if it.get("conversation_id"):
+                cids.add(str(it["conversation_id"]))
+            if target in cids:
+                filtered.append(it)
+        return filtered
+    return alive
 
 
-def get_upload(upload_id: str) -> dict[str, Any]:
+def get_upload(upload_id: str, conversation_id: str | None = None) -> dict[str, Any]:
     clean_id = upload_id.removeprefix("upload:").strip()
-    for it in list_uploads():
-        if it.get("upload_id") == clean_id:
+    for it in list_uploads(conversation_id=conversation_id):
+        if it["upload_id"] == clean_id:
             return it
     raise FileNotFoundError(f"Uploaded asset not found: {upload_id}")
 
 
-def delete_upload(upload_id: str) -> bool:
+def delete_upload(upload_id: str, conversation_id: str | None = None) -> bool:
     clean_id = upload_id.removeprefix("upload:").strip()
-    idx = _load_index()
-    kept = []
-    removed = False
-    for it in idx.get("items", []):
-        if it.get("upload_id") == clean_id:
-            removed = True
-            lp = Path(it.get("local_path", ""))
-            if lp.exists() and str(lp.resolve()).startswith(str(UPLOADS_DIR.resolve())):
+    target_conv = str(conversation_id or "").strip()
+    uploads_root = UPLOADS_DIR.resolve()
+    with _uploads_index_lock():
+        idx = _load_index()
+        kept: list[dict[str, Any]] = []
+        removed_paths: list[Path] = []
+        removed = False
+        for it in idx.get("items", []):
+            if it.get("upload_id") == clean_id:
+                if target_conv:
+                    cids = set(it.get("conversation_ids") or [])
+                    if it.get("conversation_id"):
+                        cids.add(str(it["conversation_id"]))
+                    if target_conv not in cids:
+                        kept.append(it)
+                        continue
+                removed = True
+                if it.get("local_path"):
+                    removed_paths.append(Path(str(it["local_path"])))
+            else:
+                kept.append(it)
+        if removed:
+            still_referenced = {
+                str(Path(str(k["local_path"])).resolve())
+                for k in kept
+                if k.get("local_path")
+            }
+            for lp in removed_paths:
                 try:
-                    lp.unlink()
-                except Exception:
-                    pass
-        else:
-            kept.append(it)
-    _save_index({"items": kept})
-    return removed
+                    resolved = lp.resolve()
+                    resolved.relative_to(uploads_root)
+                except ValueError:
+                    continue
+                if str(resolved) in still_referenced:
+                    continue
+                if resolved.exists():
+                    try:
+                        resolved.unlink()
+                    except Exception:
+                        pass
+            _save_index({"items": kept})
+        return removed
 
 
-def resolve_user_character_spec(spec: str | dict[str, Any]) -> dict[str, Any] | None:
-    """Turn a user-uploaded slot spec (``upload:upl_xxx``, ``file:/abs/path``, or dict) into a normalized character pack.
+def _validate_safe_upload_local_path(raw_path: str) -> Path:
+    """Restrict local file path specs strictly to files already inside UPLOADS_DIR (block arbitrary disk reads)."""
+    fp = Path(raw_path.removeprefix("file://").removeprefix("file:")).resolve()
+    allowed_root = UPLOADS_DIR.resolve()
+    try:
+        fp.relative_to(allowed_root)
+    except ValueError as exc:
+        raise PermissionError(
+            f"禁止直接读取上传目录之外的本机路径: {raw_path}（请先通过上传接口提交素材再传 upload:<upload_id>）"
+        ) from exc
+    return fp
+
+
+def _is_bare_upload_id(token: str) -> bool:
+    return bool(re.fullmatch(r"upl_[0-9a-f]{8,16}", (token or "").strip(), re.IGNORECASE))
+
+
+def resolve_user_character_spec(
+    spec: str | dict[str, Any],
+    *,
+    conversation_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Turn a user-uploaded slot spec (``upload:upl_xxx``, bare ``upl_xxx``, or dict) into a normalized character pack.
 
     Returns ``None`` when ``spec`` is a normal library ``pack_id`` (e.g. ``char_unico``).
+    Rejects arbitrary ``file:`` / absolute filesystem paths outside ``UPLOADS_DIR``.
     """
     if isinstance(spec, str):
         s = spec.strip()
-        if not (s.startswith("upload:") or s.startswith("file:") or s.startswith("/")):
-            return None
         parts = [p.strip() for p in s.split(",") if p.strip()]
+        if not parts:
+            return None
+        def _is_upload_token(tok: str) -> bool:
+            return tok.startswith("upload:") or tok.startswith("file:") or tok.startswith("/") or _is_bare_upload_id(tok)
+        if not all(_is_upload_token(p) for p in parts):
+            return None
         uploads: list[dict[str, Any]] = []
         for p in parts:
-            if p.startswith("upload:"):
-                uploads.append(get_upload(p))
+            if p.startswith("upload:") or _is_bare_upload_id(p):
+                uploads.append(get_upload(p, conversation_id=conversation_id))
             else:
-                fp = Path(p.removeprefix("file:")).resolve()
-                uploads.append(register_upload_file(fp, role_tag="角色参考图"))
+                fp = _validate_safe_upload_local_path(p)
+                uploads.append(register_upload_file(fp, role_tag="角色参考图", conversation_id=conversation_id or ""))
         return _pack_from_uploads(uploads)
 
     if isinstance(spec, dict) and (spec.get("upload_id") or spec.get("upload_ids") or spec.get("local_path")):
@@ -233,9 +355,10 @@ def resolve_user_character_spec(spec: str | dict[str, Any]) -> dict[str, Any] | 
             ids.append(str(spec["upload_id"]))
         for uid in spec.get("upload_ids") or []:
             ids.append(str(uid))
-        uploads = [get_upload(uid) for uid in ids]
+        uploads = [get_upload(uid, conversation_id=conversation_id) for uid in ids]
         if spec.get("local_path"):
-            uploads.append(register_upload_file(spec["local_path"], role_tag="角色参考图"))
+            fp = _validate_safe_upload_local_path(str(spec["local_path"]))
+            uploads.append(register_upload_file(fp, role_tag="角色参考图", conversation_id=conversation_id or ""))
         return _pack_from_uploads(
             uploads,
             canonical_name=str(spec.get("name") or spec.get("canonical_name") or ""),
@@ -244,6 +367,21 @@ def resolve_user_character_spec(spec: str | dict[str, Any]) -> dict[str, Any] | 
             visual_domain=str(spec.get("visual_domain") or "混合风格"),
         )
     return None
+
+
+def _clean_upload_display_name(first: dict[str, Any], canonical_name: str = "") -> str:
+    """Derive a clean, secret-free human display name for an uploaded character pack."""
+    if canonical_name and canonical_name.strip():
+        return canonical_name.strip()[:40]
+    raw_note = str(first.get("note") or "").strip()
+    # NEVER promote URLs, tokens, query strings, or "来自直链 ..." into character names / prompts!
+    if raw_note and not re.search(r"https?://|token=|sig=|auth=|secret|来自.*直链", raw_note, re.IGNORECASE) and len(raw_note) <= 24:
+        return raw_note
+    raw_stem = Path(str(first.get("filename") or "角色")).stem
+    stem_name = re.sub(r"_\d{4}_\d{6}$", "", raw_stem).strip("._-") or raw_stem
+    if _GENERIC_CAMERA_STEM_RE.fullmatch(stem_name) or len(stem_name) <= 1:
+        return "自设角色"
+    return stem_name[:32]
 
 
 def _pack_from_uploads(
@@ -259,35 +397,42 @@ def _pack_from_uploads(
         raise ValueError("绑定到角色槽位的上传素材必须至少包含 1 张参考图片")
     first = img_items[0]
     raw_stem = Path(first["filename"]).stem
-    # Strip trailing download timestamp suffixes like _1201_134027 for cleaner prompts
     stem_name = re.sub(r"_\d{4}_\d{6}$", "", raw_stem).strip("._-") or raw_stem
-    name = canonical_name or first.get("note") or stem_name
+    name = _clean_upload_display_name(first, canonical_name=canonical_name)
     views = []
     default_tags = ["三视图", "正面", "侧面", "面部特写"]
     for i, u in enumerate(img_items):
         tag = u.get("role_tag") if u.get("role_tag") in ("三视图", "正面", "侧面", "背面", "面部特写", "常用表情") else default_tags[min(i, len(default_tags) - 1)]
+        safe_note = str(u.get("note") or "").strip()
+        if re.search(r"https?://|token=|sig=|auth=|secret", safe_note, re.IGNORECASE):
+            safe_note = ""
         views.append(
             {
+                "view_id": f"view_{u['upload_id']}",
                 "role_tag": tag,
                 "path": u["filename"],
                 "local_path": u["local_path"],
                 "cloud_asset_id": f"upload://{u['upload_id']}",
-                "desc": u.get("note") or f"{name}·{tag}",
+                "desc": safe_note or f"{name}·{tag}",
                 "upload_id": u["upload_id"],
             }
         )
-    audios = [
-        {
-            "audio_id": u["upload_id"],
-            "path": u["filename"],
-            "local_path": u["local_path"],
-            "cloud_asset_id": f"upload://{u['upload_id']}",
-            "duration_sec": u.get("duration_sec", 0.0),
-            "desc": u.get("note") or f"{name}参考干声",
-            "upload_id": u["upload_id"],
-        }
-        for u in aud_items
-    ]
+    audios = []
+    for u in aud_items:
+        safe_aud_note = str(u.get("note") or "").strip()
+        if re.search(r"https?://|token=|sig=|auth=|secret", safe_aud_note, re.IGNORECASE):
+            safe_aud_note = ""
+        audios.append(
+            {
+                "audio_id": u["upload_id"],
+                "path": u["filename"],
+                "local_path": u["local_path"],
+                "cloud_asset_id": f"upload://{u['upload_id']}",
+                "duration_sec": u.get("duration_sec", 0.0),
+                "desc": safe_aud_note or f"{name}参考干声",
+                "upload_id": u["upload_id"],
+            }
+        )
     return {
         "schema_version": "template.character/user-upload",
         "pack_id": f"user_{first['upload_id']}",

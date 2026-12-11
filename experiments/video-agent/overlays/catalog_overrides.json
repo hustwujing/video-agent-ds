@@ -1,0 +1,132 @@
+{
+  "schema_version": "experiment.catalog_overrides/v2",
+  "description": "兼容层 Overlay：补充真实 Day0 检索变体别名、动作线索词、剪辑策略与压测扩展索引（不修改 templates/ 只读契约）。",
+  "blueprints": {
+    "bp_feifan_zhi_ai": {
+      "extra_aliases": [
+        "非凡之爱画风",
+        "绘本风转场",
+        "西装男红裙女",
+        "撑伞接伞追抱",
+        "撑伞追抱"
+      ],
+      "extra_trigger_scenarios": [
+        "西装男给红裙女撑伞、接伞、披大衣、公主抱、追抱的2D绘本风浪漫转场换角"
+      ],
+      "editing": {
+        "default_editing_preset": "edit_mv_beat_sync",
+        "recommended_editing_presets": ["edit_mv_beat_sync", "edit_douyin_hook_frame", "edit_clean_draft_fast"],
+        "skip_shot_audio_policy": "trim_bgm_segment"
+      }
+    },
+    "bp_trouble_maker": {
+      "extra_aliases": [
+        "troublemaker",
+        "trouble marker",
+        "troublemarker",
+        "tm双人舞",
+        "吹口哨双人舞"
+      ],
+      "extra_trigger_scenarios": [
+        "用任意画风或原片舞台演绎 Trouble Maker / troublemaker 双人热舞换角、伴舞替换或单人高光剪辑"
+      ],
+      "editing": {
+        "default_editing_preset": "edit_mv_beat_sync",
+        "recommended_editing_presets": ["edit_mv_beat_sync", "edit_douyin_hook_frame", "edit_kichiku_punch", "edit_clean_draft_fast"],
+        "skip_shot_audio_policy": "trim_bgm_segment"
+      }
+    },
+    "bp_tian_xia_di_yi_hao": {
+      "extra_aliases": [
+        "陶俑舞",
+        "双人陶俑舞",
+        "咏春DJ",
+        "咏春双人舞",
+        "猫咪跳陶俑舞"
+      ],
+      "extra_trigger_scenarios": [
+        "复刻《天下第一好》双人陶俑舞 / 咏春DJ 卡点双人舞换角与真人Coser演绎"
+      ],
+      "editing": {
+        "default_editing_preset": "edit_mv_beat_sync",
+        "recommended_editing_presets": ["edit_mv_beat_sync", "edit_douyin_hook_frame", "edit_clean_draft_fast"],
+        "skip_shot_audio_policy": "trim_bgm_segment"
+      }
+    },
+    "bp_huaqiang_maigua": {
+      "extra_aliases": [
+        "华强卖瓜",
+        "华强买花",
+        "华强买挂",
+        "华强买显卡",
+        "华强买",
+        "生瓜蛋子",
+        "保熟吗",
+        "西瓜视角"
+      ],
+      "extra_trigger_scenarios": [
+        "华强买瓜 / 华强卖瓜 / 华强买花 / 华强买显卡等经典买瓜借壳改词、反差视角或原声换角二创"
+      ],
+      "editing": {
+        "default_editing_preset": "edit_kichiku_punch",
+        "recommended_editing_presets": ["edit_kichiku_punch", "edit_douyin_hook_frame", "edit_clean_draft_fast"],
+        "skip_shot_audio_policy": "keep_dialogue_flow"
+      }
+    },
+    "bp_feifan_parody_beat": {
+      "editing": {
+        "default_editing_preset": "edit_mv_beat_sync",
+        "recommended_editing_presets": ["edit_mv_beat_sync", "edit_kichiku_punch", "edit_douyin_hook_frame", "edit_clean_draft_fast"],
+        "skip_shot_audio_policy": "realign_full_bgm"
+      }
+    },
+    "bp_dafeiyu_pet_comedy": {
+      "editing": {
+        "default_editing_preset": "edit_comic_drama_landscape",
+        "recommended_editing_presets": ["edit_comic_drama_landscape", "edit_douyin_hook_frame", "edit_kichiku_punch", "edit_clean_draft_fast"],
+        "skip_shot_audio_policy": "keep_dialogue_flow"
+      }
+    }
+  },
+  "characters": {},
+  "distractor_catalog_entries": [
+    {
+      "entity_type": "blueprint",
+      "id": "bp_pipa_xing_demo",
+      "title": "琵琶曲 / 琵琶行高燃快切换角",
+      "aliases": ["琵琶曲", "琵琶行", "成都超人", "国风高燃快切"],
+      "template_category": "纯视觉替换",
+      "source_video_mode": "带原片切片",
+      "sound_mode": "纯音乐后期贴回",
+      "default_aspect_ratio": "16:9 横屏",
+      "safety_risk_tier": "high_copyright_ip",
+      "retrieval": {
+        "trigger_scenarios": ["琵琶曲快切打斗换角", "高燃国风动作MV人物替换"],
+        "negative_boundaries": ["不要用于浪漫双人纯爱或对白短剧"],
+        "required_slots": ["Slot_Main"],
+        "popularity_prior": 0.95,
+        "tags": ["纯换角", "琵琶曲", "快切", "高燃", "打斗"]
+      },
+      "is_index_only": true
+    },
+    {
+      "entity_type": "blueprint",
+      "id": "bp_world_tour_demo",
+      "title": "世界巡演 / 巡回演唱会复古换角",
+      "aliases": ["世界巡演", "三界巡演", "巡回演唱会", "4:3复古演唱会"],
+      "template_category": "纯视觉替换",
+      "source_video_mode": "带原片切片",
+      "sound_mode": "纯音乐后期贴回",
+      "default_aspect_ratio": "4:3",
+      "safety_risk_tier": "medium_live_action",
+      "retrieval": {
+        "trigger_scenarios": ["世界巡演单人登台唱歌换角", "4:3复古画幅跨界开演唱会"],
+        "negative_boundaries": ["不要用于16:9双人纯爱MV或剧情改写"],
+        "required_slots": ["Slot_Singer"],
+        "popularity_prior": 0.87,
+        "tags": ["纯换角", "演唱会", "4:3", "复古", "单人"]
+      },
+      "is_index_only": true
+    }
+  ]
+}

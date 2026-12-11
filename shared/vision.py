@@ -160,6 +160,44 @@ def complete(messages,*,model=None,max_tokens=None,timeout=None,progress=None,re
     return _complete(None,None,messages=messages,model=model,max_tokens=max_tokens,timeout=timeout,progress=progress,request_id=request_id,endpoint=endpoint)
 
 
+def responses(body,*,timeout=None,request_id=None):
+    """Bounded Responses API call for reference research; shares Xiaobai credentials and telemetry."""
+    if not isinstance(body,dict):raise ValueError('Responses body must be an object')
+    model=body.get('model')
+    if not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,96}',model):raise ValueError('Invalid responses model')
+    payload=dict(body);tokens=payload.get('max_output_tokens',value('VISION_MAX_OUTPUT_TOKENS'))
+    if type(tokens) is not int or not 1<=tokens<=value('GATEWAY_MAX_OUTPUT_TOKENS'):raise ValueError('Invalid responses output budget')
+    payload['max_output_tokens']=tokens
+    raw=json.dumps(payload,ensure_ascii=False).encode()
+    if len(raw)>value('GATEWAY_MAX_REQUEST_BYTES'):raise ValueError('Responses request exceeds byte budget')
+    key=os.getenv('BILIBILI_LLM_GATEWAY_API_KEY');host=os.getenv('XIAOBAI_VISION_HOST',HOST)
+    if not key:raise OperationError(Failure('vision_unavailable','当前服务未配置参考检索模型','reference_research'))
+    ident=request_id or uuid.uuid4().hex;started=monotonic();client=HTTPSConnection(host,timeout=timeout or value('VISION_TIMEOUT_SECONDS'))
+    with obs.bind(vision_request_id=ident,vision_model=model,job_id=obs.context.get().get('job_id') or os.getenv('XIAOBAI_MEDIA_JOB_ID')):
+        obs.event('vision.responses.start',host=host,request_bytes=len(raw))
+        try:
+            client.request('POST','/v1/responses',body=raw,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json',
+                           'Content-Length':str(len(raw)),'X-Client-Request-Id':ident})
+            with client.getresponse() as response:
+                result=response.read(value('VISION_MAX_RESPONSE_BYTES')+1)
+                if len(result)>value('VISION_MAX_RESPONSE_BYTES'):raise ValueError('Responses reply exceeds byte budget')
+                if response.status!=200:
+                    raise OperationError(Failure('vision_busy' if response.status==429 else 'vision_request_failed',
+                        '参考检索模型暂时无法返回结果','reference_research','请稍后重试',response.status==429 or response.status>=500,
+                        'unknown'))
+            decoded=json.loads(result)
+            if not isinstance(decoded,dict):raise ValueError('Invalid responses reply')
+            obs.event('vision.responses.end',outcome='completed',duration_ms=round((monotonic()-started)*1000),response_bytes=len(result))
+            return decoded
+        except OperationError:raise
+        except TimeoutError:
+            raise OperationError(Failure('vision_timeout','参考检索模型等待超时','reference_research','请稍后重试',True,'unknown')) from None
+        except (OSError,HTTPException,ValueError,json.JSONDecodeError) as error:
+            obs.event('vision.responses.end',outcome='failed',error_type=type(error).__name__,duration_ms=round((monotonic()-started)*1000))
+            raise OperationError(Failure('vision_failed','参考检索模型暂时无法返回完整结果','reference_research','请稍后重试',True,'unknown')) from error
+        finally:client.close()
+
+
 def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeout=None,progress=None,request_id=None,endpoint=None):
     key=os.getenv('BILIBILI_LLM_GATEWAY_API_KEY');host=os.getenv('XIAOBAI_VISION_HOST',HOST);model=model or os.getenv('XIAOBAI_VISION_MODEL',MODEL)
     path='/v1/chat/completions'

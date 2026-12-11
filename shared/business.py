@@ -13,7 +13,8 @@ from .errors import Cancelled, Failure, OPERATIONS, OperationError, provider_fai
 from .library_paths import pinned,current
 
 IDENTIFIER = r"^[\w.-]{1,100}$"
-MEDIA = {"run_generation", "edit_script", "post_assemble", "extract_qc", "media_preprocess", "video_read"}
+MEDIA = {"run_generation", "edit_script", "post_assemble", "extract_qc", "media_preprocess", "video_read",
+         "reference_discover","reference_analyze","extract_style_frame"}
 
 
 def run_cli(arguments, root, **options):
@@ -21,11 +22,27 @@ def run_cli(arguments, root, **options):
         return _run_cli(arguments,root,**options)
 
 
-def _forward_child_line(raw,operation):
+def _forward_child_line(raw,operation,job=None):
     if len(raw)>256*1024:return
     line=raw.decode(errors='replace') if isinstance(raw,bytes) else raw
-    if not line.startswith("{"):
+    if line.startswith('[PROGRESS] '):
+        if not job:return
+        try:entry=json.loads(line[len('[PROGRESS] '):])
+        except ValueError:return
+        stage=str(entry.get('stage') or '')
+        groups={
+          'reference_search':'reference_searching','reference_fallback':'reference_searching','reference_url':'reference_searching',
+          'reference_covers':'reference_collecting','reference_images':'reference_collecting','reference_crawl':'reference_collecting',
+          'reference_media':'reference_collecting','reference_asr':'reference_analyzing','reference_decompose':'reference_analyzing',
+        }
+        mapped=groups.get(stage)
+        if mapped:
+            from . import media
+            labels={'reference_searching':'正在查找匹配的创作参考','reference_collecting':'正在整理候选参考素材',
+                    'reference_analyzing':'正在理解参考内容并拆解拍法'}
+            media.progress(job,mapped,message=labels[mapped])
         return
+    if not line.startswith("{"):return
     try:
         entry = json.loads(line)
     except ValueError:
@@ -59,7 +76,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
         env["XIAOBAI_MEDIA_JOB_LEASE"] = job["lease"]
-        if job['kind']=='video_read':
+        if job['kind'] in {'video_read','reference_discover','reference_analyze'}:
             env.update({key:val for key,val in os.environ.items() if key.startswith(('XIAOBAI_VISION_','XIAOBAI_VIDEO_REVIEW_')) or key=='BILIBILI_LLM_GATEWAY_API_KEY'})
             if not env.get('BILIBILI_LLM_GATEWAY_API_KEY'):
                 path=Path(os.getenv('XIAOBAI_VISION_API_KEY_FILE',str(DATA/'vision-api-key')))
@@ -85,7 +102,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     def forward(line):
         nonlocal streamed_lines,forward_errors
         streamed_lines+=1
-        try:_forward_child_line(line,operation)
+        try:_forward_child_line(line,operation,job)
         except Exception:forward_errors+=1  # Diagnostics cannot interrupt work.
     try:
         completed=process.run(launch,cwd=BUSINESS,env=env,timeout=timeout,check=check,on_stderr=forward,output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
@@ -109,7 +126,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
                                      "使用排查编号检查程序输出"))
     stderr = completed.stderr.decode(errors="replace")
     if not streamed_lines:
-        for line in stderr.splitlines():_forward_child_line(line,operation)
+        for line in stderr.splitlines():_forward_child_line(line,operation,job)
     obs.capture("cli", "output", {"result": value, "stderr": stderr[-16384:]}, fields={"operation": operation})
     if not value["ok"]:
         error = record(value.get("error"))

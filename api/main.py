@@ -224,7 +224,9 @@ def health():
 
 @app.get("/api/limits")
 def limits():
+    fixed_model=os.getenv('XIAOBAI_DSH_MODEL','').strip()
     return {"pagination":{"default_page_size":configured("LIST_PAGE_SIZE"),"max_page_size":configured("LIST_MAX_PAGE_SIZE")}, "max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
+            "director_model":fixed_model,
             "capacity": {"api_instances": configured("API_INSTANCE_COUNT"),
                          "local_api_request_limit": request_gate.capacity,
                          "local_api_ordinary_limit": request_gate.ordinary_limit,

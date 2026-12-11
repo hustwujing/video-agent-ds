@@ -10,13 +10,15 @@
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
 
-真机验证使用 [144 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 83 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、15 条错误素材提示，新增 21 条优先消息 SQL／Redis／HTTP／真实进程异常契约 Case，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。另有 `RM-ULTIMATE-100K-001`「终极 10 万压力测试」，通过 `XIAOBAI_RUN_ULTIMATE_100K=1` 显式启用，观察三个任务完成清理及下一批进入，并输出 DB／Redis／CPU／内存报告。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+真机验证使用 [149 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 88 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、联网参考确认／取消／POST 确认、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、V3／错误素材提示、21 条优先消息 SQL／Redis／HTTP／真实进程异常契约 Case，以及 3 条需要显式授权的真实付费拍摄。旧模板专用拍摄 Case 已由新增 V3 手势控舞和 V3 海水过滤器 Case 替换，另保留用户视频+角色图重拍。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出带时间、selector 证据、断言面和 suite 完整输出的逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。发现程序错误或明显体验问题时暂停批次、修复并立即部署，检查并行 Case 恢复，重跑失败 Case，再按影响面回归已经通过的 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
 
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 
 队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
 
 集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件；Indexer 全量基准另使用一次性临时 SQLite 作为有界构建缓冲，发布或失败后立即删除，它不参与在线检索。每个任务视图自动固定 platform、shared_assets 和蓝图／小队依赖闭包，正式模式不回退旧模板目录。点开具体素材后才按游标查看各服务 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)、[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)和[运行链路审计](deploy/MATERIAL_LIBRARY_RUNTIME_AUDIT.md)。
+
+拍摄规则已按 ai-tool `744439a9693f28f090b7d88bc9bbdfa88a6d4bc3` 直切 V3：蓝图只接受 `template.blueprint/v3`，运行态只接受 `video_agent.run_state/v2`，不保留未上线旧协议兼容分支；角色／小队仍使用源项目当前 `template.character/v2`。素材馆展示正交画面层、场景重构、角色模式和声音能力，迁移保留素材 ID、归属、时间、历史版本与 BOSS 原件。完整协议、备份、迁移、X/Y 语义与回退方式见 [拍摄规则 V3 直切](deploy/SHOOTING_V3_CUTOVER.md)。
 
 登录用户可浏览、下载和上传新素材；修改／替换和软删除只能由原上传者执行，管理员也不能越权。系统迁入素材为只读；越权明确返回 403 和原上传者／只读原因，并保存在上传记录中。LIBRARY_DEFAULT_ADMIN 仅控制全部上传记录的查询能力，不绕过归属校验。删除保留记录、BOSS 文件和历史版本。
 
@@ -67,7 +69,7 @@ API 自带统一的速率／并发准入，在登录查库前用本地内存完�
 | 配置（均加 XIAOBAI_） | 含义 | 当前部署 |
 | --- | --- | ---: |
 | DSH_WORKER_COUNT | 集群 Python 导演服务进程总数 | 3 |
-| CLUSTER_DSH_HARNESS_COUNT | 集群原生 DS Harness 进程总数；每 Worker 向下均分 | 3 |
+| CLUSTER_DSH_HARNESS_COUNT | 集群原生 DS Harness 进程总数；每 Worker 向下均分 | 12 |
 | CLUSTER_DIRECTOR_CONCURRENCY | 集群同时执行的导演轮次上限；本地并发也向下均分，MySQL 再统一检查 | 3 |
 
 例如部署 3 个 Worker、全局 6 个 Harness、12 轮对话并发：每 Worker 管理 2 个 Harness，最多同时处理 4 轮不同对话。同一对话的轮次保持串行。余数不分配；增加服务副本数不会自动增加集群总预算。

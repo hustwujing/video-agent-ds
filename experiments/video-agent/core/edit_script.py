@@ -21,11 +21,13 @@ design images, and prior post outputs), while strictly preserving:
 
 from __future__ import annotations
 
-import functools
+import collections
 import importlib.util
 import json
 import os
+import pwd
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -38,10 +40,12 @@ from typing import Any, Callable
 from shared.edit_runtime import script_output
 from shared.errors import Failure, OperationError
 
-from .loader import EXPERIMENT_ROOT, WORKSPACE_ROOT
+from .loader import WORKSPACE_ROOT,load_adapter_policy
 from .media_ops import probe_media
 from .orchestrator import (
+    DEFAULT_VIDEO_RESOLUTION,
     RUNS_ROOT,
+    _ensure_shot_routes_for_generate,
     audit_ref_sources,
     _now_iso,
     _recompute_summary,
@@ -51,7 +55,7 @@ from .orchestrator import (
     save_run_state,
 )
 from .post_assemble import _build_final_contact_sheet, _ensure_swift_text_renderer
-from .remote_edit import backend as edit_backend, remote_context, run_remote
+from .remote_edit import backend as edit_backend,remote_context,run_remote
 from .uploads import list_uploads
 
 SANDBOX_KIT_DIR = Path(__file__).resolve().parent / "sandbox_kit"
@@ -66,6 +70,7 @@ MAX_LOG_RETURN_CHARS = 4000
 VIDEO_EXTS = {".mp4", ".mov", ".webm"}
 AUDIO_EXTS = {".mp3", ".wav", ".m4a"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+ALLOWED_OUTPUT_EXTS = VIDEO_EXTS | AUDIO_EXTS | IMAGE_EXTS
 
 # Minimal safety guard against accidental catastrophic host-destruction commands only
 _FORBIDDEN_PATTERNS: list[tuple[str, str]] = [
@@ -139,9 +144,17 @@ def _parse_fps_for_file(path: Path) -> float:
         return 0.0
 
 
-@functools.lru_cache(maxsize=1)
+_CAPS_CACHE_LOCK = threading.Lock()
+_CAPS_CACHE: dict[str, Any] | None = None
+
+
 def _probe_environment_capabilities() -> dict[str, Any]:
-    """Inspect local FFmpeg filters, Swift text renderer, and Python packages (cached)."""
+    """Inspect local FFmpeg filters, Swift text renderer, and Python packages (cached when healthy)."""
+    global _CAPS_CACHE
+    with _CAPS_CACHE_LOCK:
+        if _CAPS_CACHE is not None:
+            return dict(_CAPS_CACHE)
+
     ver_line = ""
     filters_text = ""
     try:
@@ -163,7 +176,7 @@ def _probe_environment_capabilities() -> dict[str, Any]:
         pkg: (importlib.util.find_spec(pkg) is not None)
         for pkg in ("PIL", "numpy", "cv2", "moviepy")
     }
-    return {
+    caps = {
         "ffmpeg_version": ver_line,
         "has_drawtext": _has_flt("drawtext"),
         "has_subtitles_filter": _has_flt("subtitles"),
@@ -177,6 +190,11 @@ def _probe_environment_capabilities() -> dict[str, Any]:
         "edit_kit_available": SANDBOX_KIT_DIR.exists(),
         "python_packages": py_pkgs,
     }
+    # Only cache healthy probes so transient ffmpeg/swiftc errors don't stick permanently
+    if ver_line and filters_text:
+        with _CAPS_CACHE_LOCK:
+            _CAPS_CACHE = dict(caps)
+    return caps
 
 
 def _next_shot_take_version(existing_takes: list[dict[str, Any]] | None, legacy_path: Path | None = None) -> int:
@@ -191,57 +209,47 @@ def _next_shot_take_version(existing_takes: list[dict[str, Any]] | None, legacy_
     return max_ver + 1
 
 
-def build_edit_context(
-    run_id: str | None = None, upload_ids: list[str] | None = None,
-    workspace_index: list[str] | None = None,
-) -> dict[str, Any]:
-    context = _build_local_edit_context(run_id, workspace_index)
+def build_edit_context(run_id: str | None = None, upload_ids: list[str] | None = None,
+                       workspace_index: list[str] | None = None) -> dict[str, Any]:
+    context=_build_local_edit_context(run_id,workspace_index)
     if workspace_index is not None:
-        context["execution_backend"] = edit_backend()
-        return context
-    if edit_backend() == "local":
-        return context
-    mapped, _ = _prepare_remote_edit_context(context, run_id, upload_ids)
+        context['execution_backend']=edit_backend();return context
+    if edit_backend()=='local':return context
+    mapped,_=_prepare_remote_edit_context(context,run_id,upload_ids)
     return mapped
 
 
-def _prepare_remote_edit_context(
-    context: dict[str, Any], run_id: str | None, upload_ids: list[str] | None,
-) -> tuple[dict[str, Any], dict[str, Path]]:
-    selected = set(upload_ids or [])
+def _prepare_remote_edit_context(context: dict[str,Any],run_id: str|None,
+                                 upload_ids: list[str]|None):
+    selected=set(upload_ids or [])
     if run_id:
-        pending = [load_run_state(run_id)]
+        pending=[load_run_state(run_id)]
         while pending:
-            item = pending.pop()
-            if isinstance(item, dict):
-                if isinstance(item.get("upload_id"), str):
-                    selected.add(item["upload_id"])
+            item=pending.pop()
+            if isinstance(item,dict):
+                if isinstance(item.get('upload_id'),str):selected.add(item['upload_id'])
                 pending.extend(item.values())
-            elif isinstance(item, list):
-                pending.extend(item)
-            elif isinstance(item, str) and item.startswith("upload://"):
-                selected.add(item.removeprefix("upload://"))
-    return remote_context(context, run_dir_of(run_id) if run_id else None, selected)
+            elif isinstance(item,list):pending.extend(item)
+            elif isinstance(item,str) and item.startswith('upload://'):selected.add(item.removeprefix('upload://'))
+    return remote_context(context,run_dir_of(run_id) if run_id else None,selected)
 
 
-def _build_local_edit_context(run_id: str | None = None, workspace_index: list[str] | None = None) -> dict[str, Any]:
+def _build_local_edit_context(run_id: str | None = None, workspace_index: list[str]|None=None) -> dict[str, Any]:
     """Build a complete, read-only media & capability manifest for custom editing scripts."""
-    local = edit_backend() == "local"
-    caps = _probe_environment_capabilities() if local else {"source": "aliyun", "verified": False}
-    known = set(workspace_index or [])
-
+    local=edit_backend()=='local'
+    caps = _probe_environment_capabilities() if local else {'source':'aliyun','verified':False}
+    state: dict[str, Any] | None = load_run_state(run_id) if run_id else None
+    known=set(workspace_index or [])
     def available(value):
-        if not value:
-            return False
-        path = Path(value)
-        return path.is_file() or (path.is_relative_to(WORKSPACE_ROOT)
-                                  and path.relative_to(WORKSPACE_ROOT).as_posix() in known)
-
+        if not value:return False
+        path=Path(value)
+        return path.is_file() or (path.is_relative_to(WORKSPACE_ROOT) and path.relative_to(WORKSPACE_ROOT).as_posix() in known)
     uploads_raw = list_uploads()
     uploads = [
         {
             "upload_id": u.get("upload_id"),
-            "media_type": u.get("media_type"),
+            "kind": u.get("kind") or u.get("media_type"),
+            "media_type": u.get("kind") or u.get("media_type"),
             "filename": u.get("filename"),
             "role_tag": u.get("role_tag"),
             "note": u.get("note") or "",
@@ -262,7 +270,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
     if local and not caps["has_drawtext"] and not caps["has_subtitles_filter"]:
         if caps["render_text_bin"]:
             tips.append(
-                "当前本机 FFmpeg 未内置 drawtext/subtitles 滤镜，加中文标题/花字/字幕请用 `edit_kit.render_text_png(png, w, h, text, ...)` 生成透明 PNG 后再 `overlay=0:0:enable='between(t,s,e)'` 叠画。"
+                "当前本机 FFmpeg 未内置 drawtext/subtitles 滤镜，加中文标题/花字/字幕请用 `edit_kit.render_text_png(output_png, width, height, text, *, font_size=42, primary_hex='#FFFFFF', stroke_hex='#000000', stroke_width=4.0, align='center', y_position='bottom', box_bg_hex=None)` 生成透明 PNG 后再 `overlay=0:0:enable='between(t,s,e)'` 叠画（注意第 5 个起为关键字参数，请勿误传位置参数或错写参数名）。"
             )
         else:
             tips.append("当前本机 FFmpeg 未内置 drawtext/subtitles 滤镜，请避免直接调用 drawtext/subtitles。")
@@ -287,7 +295,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
             "tips": tips,
         }
 
-    state = load_run_state(run_id)
+    assert state is not None
     pa = state.get("post_assembly") or {}
     t_seq_map = {x["shot_id"]: x for x in pa.get("video_sequence", []) if isinstance(x, dict) and x.get("shot_id")}
 
@@ -297,16 +305,16 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
         t_cfg = t_seq_map.get(sid, {})
         gen_raw = sh.get("generated_local_path")
         src_raw = sh.get("source_clip_local")
-        gen_exists = available(gen_raw)
-        src_exists = available(src_raw)
+        gen_exists = bool(gen_raw and Path(str(gen_raw)).exists())
+        src_exists = bool(src_raw and Path(str(src_raw)).exists())
 
         if sh.get("shot_state") == "reuse_clean":
             preferred = str(Path(str(src_raw)).resolve()) if src_exists else (str(Path(str(gen_raw)).resolve()) if gen_exists else None)
         else:
             preferred = str(Path(str(gen_raw)).resolve()) if gen_exists else (str(Path(str(src_raw)).resolve()) if src_exists else None)
 
-        pinfo = _safe_probe_media(preferred) if workspace_index is None else None
-        fps = _parse_fps_for_file(Path(preferred)) if preferred and workspace_index is None else 0.0
+        pinfo = _safe_probe_media(preferred)
+        fps = _parse_fps_for_file(Path(preferred)) if preferred else 0.0
         target_ms = t_cfg.get("target_duration_ms")
         target_sec = round(float(target_ms) / 1000.0, 3) if target_ms else float(sh.get("duration_sec") or 0.0)
 
@@ -319,7 +327,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
                 "duration_actual_sec": tk.get("duration_actual_sec"),
             }
             for tk in (sh.get("takes") or [])
-            if available(tk.get("local_path"))
+            if tk.get("local_path") and Path(str(tk["local_path"])).exists()
         ]
         shots_out.append(
             {
@@ -347,8 +355,8 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
 
     aligned = pa.get("aligned_audio_track") or {}
     bgm_raw = aligned.get("local_path")
-    bgm_path = str(Path(str(bgm_raw)).resolve()) if available(bgm_raw) else None
-    bgm_info = _safe_probe_media(bgm_path) if workspace_index is None else None
+    bgm_path = str(Path(str(bgm_raw)).resolve()) if bgm_raw and Path(str(bgm_raw)).exists() else None
+    bgm_info = _safe_probe_media(bgm_path)
 
     post_outputs = [
         {
@@ -362,7 +370,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
             "duration_sec": po.get("duration_sec"),
         }
         for i, po in enumerate(state.get("post_outputs") or [], start=1)
-        if available(po.get("output_video"))
+        if po.get("output_video") and Path(str(po["output_video"])).exists()
     ]
 
     design_images = [
@@ -373,7 +381,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
             "local_path": d.get("local_path"),
         }
         for d in (state.get("design_image_stage") or [])
-        if available(d.get("local_path"))
+        if d.get("local_path") and Path(str(d["local_path"])).exists()
     ]
 
     style_frames = [
@@ -383,7 +391,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
             "local_path": f.get("local_path"),
         }
         for f in (state.get("style_frames") or [])
-        if available(f.get("local_path"))
+        if f.get("local_path") and Path(str(f["local_path"])).exists()
     ]
 
     bound_characters = [
@@ -401,7 +409,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
         "run_dir": str(run_dir_of(run_id).resolve()),
         "blueprint_title": state.get("blueprint_title") or "",
         "aspect_ratio": state.get("aspect_ratio", "16:9"),
-        "resolution": state.get("resolution", "480p"),
+        "resolution": state.get("resolution", DEFAULT_VIDEO_RESOLUTION),
         "sound_mode": state.get("sound_mode", ""),
         "editing_preset_id": state.get("editing_preset_id") or "",
         "hook_title": state.get("hook_title") or "",
@@ -424,6 +432,9 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
     }
 
 
+_ENV_ALLOWLIST = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "SHELL")
+
+
 def _build_script_env(
     *,
     ctx_path: Path,
@@ -435,14 +446,29 @@ def _build_script_env(
     sandbox_tmp = work_dir / ".tmp"
     sandbox_tmp.mkdir(parents=True, exist_ok=True)
 
-    env = dict(os.environ)
-    env.setdefault("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+    # Strict allowlist sandbox environment: never inherit arbitrary host env vars, secrets, proxies, or PYTHONPATH
+    env: dict[str, str] = {}
+    for k in _ENV_ALLOWLIST:
+        v = os.environ.get(k)
+        if v:
+            env[k] = v
+    raw_path = os.environ.get("PATH") or "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    clean_path_parts: list[str] = []
+    for entry in raw_path.split(os.pathsep):
+        ep = entry.strip()
+        if not ep:
+            continue
+        p_dir = Path(ep)
+        # Drop any PATH segment hosting the paid `updream` CLI binary or user ~/.local/bin
+        if (p_dir / "updream").exists() or ep.rstrip("/").endswith("/.local/bin") or "updream" in ep.lower():
+            continue
+        clean_path_parts.append(ep)
+    env["PATH"] = os.pathsep.join(clean_path_parts) if clean_path_parts else "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    env["HOME"] = str(sandbox_tmp.resolve())
     env["TMPDIR"] = str(sandbox_tmp.resolve())
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    kit_dir = str(SANDBOX_KIT_DIR.resolve())
-    prev_py = env.get("PYTHONPATH", "").strip()
-    env["PYTHONPATH"] = f"{kit_dir}:{prev_py}" if prev_py else kit_dir
+    env["PYTHONPATH"] = str(SANDBOX_KIT_DIR.resolve())
     env["EDIT_CONTEXT_JSON"] = str(ctx_path.resolve())
     env["OUTPUT_PATH"] = str(out_path.resolve())
     env["WORK_DIR"] = str(work_dir.resolve())
@@ -476,16 +502,106 @@ def _is_within_root(target: Path, root: Path) -> bool:
         return False
 
 
+def _sbpl_escape(path_str: str) -> str:
+    return path_str.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _wrap_macos_sandbox_cmd(
+    cmd: list[str],
+    *,
+    work_dir: Path | None = None,
+    out_root: Path | None = None,
+) -> list[str]:
+    """Enforce OS-level macOS Seatbelt isolation: block outbound IP network, writes outside sandbox, credential reads & dangerous execs."""
+    if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists():
+        return cmd
+    try:
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+    except Exception:
+        real_home = str(Path.home())
+    esc_home = _sbpl_escape(real_home)
+    rules = [
+        "(version 1)",
+        "(allow default)",
+        "(deny network-outbound (remote ip))",
+        "(deny file-write*)",
+        '(allow file-write* (subpath "/dev"))',
+        '(allow file-write* (subpath "/private/tmp"))',
+        '(allow file-write* (subpath "/tmp"))',
+    ]
+    for w_dir in (work_dir, out_root):
+        if w_dir is not None:
+            resolved = str(w_dir.resolve())
+            rules.append(f'(allow file-write* (subpath "{_sbpl_escape(resolved)}"))')
+            raw_str = str(w_dir)
+            if raw_str != resolved:
+                rules.append(f'(allow file-write* (subpath "{_sbpl_escape(raw_str)}"))')
+    sensitive_subpaths = (
+        f"{esc_home}/.updream",
+        f"{esc_home}/.ssh",
+        f"{esc_home}/.aws",
+        f"{esc_home}/.pi",
+        f"{esc_home}/.kube",
+        f"{esc_home}/.gnupg",
+        f"{esc_home}/.config/gh",
+        f"{esc_home}/Library/Keychains",
+    )
+    for sp in sensitive_subpaths:
+        rules.append(f'(deny file-read* (subpath "{sp}"))')
+        rules.append(f'(deny file-write* (subpath "{sp}"))')
+    sensitive_literals = (
+        f"{esc_home}/.netrc",
+        f"{esc_home}/.git-credentials",
+        f"{esc_home}/.zshrc",
+        f"{esc_home}/.bashrc",
+        f"{esc_home}/.bash_history",
+        f"{esc_home}/.zsh_history",
+    )
+    for lit in sensitive_literals:
+        rules.append(f'(deny file-read* (literal "{lit}"))')
+        rules.append(f'(deny file-write* (literal "{lit}"))')
+    rules.append('(deny file-read* (regex #"/\\.env($|\\.)"))')
+
+    blocked_bins = [
+        "/usr/bin/security",
+        "/usr/bin/curl",
+        "/usr/bin/ssh",
+        "/usr/bin/scp",
+        "/usr/bin/sftp",
+        "/usr/bin/osascript",
+        "/usr/bin/nc",
+    ]
+    updream_bin = shutil.which("updream") or f"{real_home}/.local/bin/updream"
+    if updream_bin:
+        ub = Path(updream_bin).expanduser()
+        blocked_bins.append(str(ub))
+        try:
+            resolved_ub = str(ub.resolve())
+            if resolved_ub != str(ub):
+                blocked_bins.append(resolved_ub)
+        except Exception:
+            pass
+    for bpath in blocked_bins:
+        rules.append(f'(deny process-exec (literal "{_sbpl_escape(bpath)}"))')
+    profile = "\n".join(rules)
+    return ["/usr/bin/sandbox-exec", "-p", profile, *cmd]
+
+
+MAX_CAPTURE_CHARS = 2 * 1024 * 1024
+
+
 def _run_sandboxed_subprocess(
     cmd: list[str],
     *,
     cwd: Path,
+    out_root: Path | None = None,
     env: dict[str, str],
     timeout_sec: int,
 ) -> tuple[int, str, str, bool]:
-    """Run script in an isolated process group with live [PROGRESS] forwarding and hard timeout."""
+    """Run script in an isolated OS sandbox + process group with live [PROGRESS] forwarding, capped logs, and hard timeout."""
+    effective_cmd = _wrap_macos_sandbox_cmd(cmd, work_dir=cwd, out_root=out_root)
     proc = subprocess.Popen(
-        cmd,
+        effective_cmd,
         cwd=str(cwd),
         env=env,
         stdin=subprocess.DEVNULL,
@@ -497,13 +613,30 @@ def _run_sandboxed_subprocess(
         start_new_session=True,
     )
 
-    stdout_chunks: list[str] = []
-    stderr_chunks: list[str] = []
+    stdout_chunks: collections.deque[str] = collections.deque()
+    stderr_chunks: collections.deque[str] = collections.deque()
+    out_size = [0]
+    err_size = [0]
+    out_truncated = [False]
+    err_truncated = [False]
+
+    def _append_capped(buf: collections.deque[str], size_box: list[int], trunc_box: list[bool], line: str) -> None:
+        if len(line) > MAX_CAPTURE_CHARS:
+            line = line[-MAX_CAPTURE_CHARS:]
+            buf.clear()
+            size_box[0] = 0
+            trunc_box[0] = True
+        buf.append(line)
+        size_box[0] += len(line)
+        while size_box[0] > MAX_CAPTURE_CHARS and buf:
+            dropped = buf.popleft()
+            size_box[0] -= len(dropped)
+            trunc_box[0] = True
 
     def _read_stdout() -> None:
         assert proc.stdout is not None
         for line in proc.stdout:
-            stdout_chunks.append(line)
+            _append_capped(stdout_chunks, out_size, out_truncated, line)
 
     def _read_stderr() -> None:
         assert proc.stderr is not None
@@ -512,7 +645,7 @@ def _run_sandboxed_subprocess(
             if stripped.startswith("[PROGRESS] "):
                 print(stripped, file=sys.stderr, flush=True)
             else:
-                stderr_chunks.append(line)
+                _append_capped(stderr_chunks, err_size, err_truncated, line)
 
     t_out = threading.Thread(target=_read_stdout, daemon=True)
     t_err = threading.Thread(target=_read_stderr, daemon=True)
@@ -544,23 +677,9 @@ def _run_sandboxed_subprocess(
             proc.stdout.close()
         if proc.stderr is not None:
             proc.stderr.close()
-    return rc, "".join(stdout_chunks), "".join(stderr_chunks), timed_out
-
-
-def validate_edit_request(
-    code: str, language: str, run_id: str | None, output_target: str,
-    target_shot_id: str | None, output_ext: str,
-) -> tuple[str, str, str]:
-    lang = (language or "python").strip().lower()
-    _validate_script_safety(code, lang)
-
-    target, ext = script_output(output_target, output_ext)
-    for identifier in (run_id, target_shot_id):
-        if identifier and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", identifier):
-            raise ValueError("Invalid run or shot identity")
-    if target == "shot_take" and not (run_id and target_shot_id):
-        raise ValueError("shot_take requires a run and target shot")
-    return lang, target, ext
+    stdout_str = ("[...stdout truncated...]\n" if out_truncated[0] else "") + "".join(stdout_chunks)
+    stderr_str = ("[...stderr truncated...]\n" if err_truncated[0] else "") + "".join(stderr_chunks)
+    return rc, stdout_str, stderr_str, timed_out
 
 
 def run_edit_script(
@@ -568,23 +687,29 @@ def run_edit_script(
     *,
     language: str = "python",
     run_id: str | None = None,
-    title: str = "脚本任务",
-    output_target: str = "post_output",
+    title: str = "自定义脚本剪辑",
+    output_target: str | None = "post_output",
     target_shot_id: str | None = None,
     output_ext: str = ".mp4",
     timeout_sec: int = DEFAULT_TIMEOUT_SEC,
-    upload_ids: list[str] | None = None,
-    job_id: str | None = None,
-    frozen_context: dict | None = None,
-    execute_remote: Callable[..., tuple] | None = None,
-    before_register: Callable[[], None] | None = None,
-    workspace_inputs: list[str] | None = None,
-    attachment_inputs: list[dict[str, Any]] | None = None,
+    upload_ids: list[str]|None=None,
+    job_id: str|None=None,
+    frozen_context: dict|None=None,
+    execute_remote: Callable[...,tuple]|None=None,
+    before_register: Callable[[],None]|None=None,
+    workspace_inputs: list[str]|None=None,
+    attachment_inputs: list[dict[str,Any]]|None=None,
 ) -> dict[str, Any]:
-    """Validate, execute, probe, and register a custom editing script."""
-    lang, target, ext = validate_edit_request(code, language, run_id, output_target, target_shot_id, output_ext)
+    """Validate, execute, probe, and register a custom editing script (✦0 credits)."""
+    lang = (language or "python").strip().lower()
+    _validate_script_safety(code, lang)
+
+    target,ext=script_output(output_target,output_ext)
+    for identity in (run_id,target_shot_id):
+        if identity and not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',identity):raise ValueError('Invalid run or shot identity')
+
     timeout_clamped = max(MIN_TIMEOUT_SEC, min(MAX_TIMEOUT_SEC, int(timeout_sec or DEFAULT_TIMEOUT_SEC)))
-    clean_title = (title or "脚本任务").strip()[:80] or "脚本任务"
+    clean_title = (title or "自定义脚本剪辑").strip()[:80] or "自定义脚本剪辑"
 
     script_id = job_id or f"ed_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     target_shot_ver: int | None = None
@@ -601,10 +726,14 @@ def run_edit_script(
         rdir = run_dir_of(run_id)
         gen_dir = rdir / "generated"
         gen_dir.mkdir(parents=True, exist_ok=True)
-        legacy_p = Path(str(shot_obj["generated_local_path"])) if shot_obj.get("generated_local_path") else None
+        legacy_p = (
+            Path(str(shot_obj["generated_local_path"]))
+            if shot_obj.get("generated_local_path")
+            else (Path(str(shot_obj["source_clip_local"])) if shot_obj.get("shot_state") == "reuse_clean" and shot_obj.get("source_clip_local") else None)
+        )
         target_shot_ver = _next_shot_take_version(shot_obj.get("takes"), legacy_p)
         out_root = gen_dir
-        filename = f"{target_shot_id}_{job_id}{ext}" if job_id else f"{target_shot_id}_v{target_shot_ver}_{script_id[-6:]}{ext}"
+        filename=f'{target_shot_id}_{job_id}{ext}' if job_id else f"{target_shot_id}_v{target_shot_ver}_{script_id[-6:]}{ext}"
         out_path = gen_dir / filename
     elif run_id:
         rdir = run_dir_of(run_id)
@@ -626,17 +755,11 @@ def run_edit_script(
     work_dir = scripts_dir / f"{script_id}_work"
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    ctx_data = frozen_context if frozen_context is not None else _build_local_edit_context(
-        run_id=run_id, workspace_index=workspace_inputs,
-    )
-    backend = edit_backend()
-    remote_files = {}
-    if backend == "aliyun" and frozen_context is None:
-        if workspace_inputs is None:
-            ctx_data, remote_files = _prepare_remote_edit_context(ctx_data, run_id, upload_ids)
-        else:
-            ctx_data, remote_files = remote_context(ctx_data, rdir if run_id else None,
-                                                   set(upload_ids or []), workspace_inputs, attachment_inputs)
+    ctx_data=frozen_context if frozen_context is not None else _build_local_edit_context(run_id,workspace_inputs)
+    backend=edit_backend();remote_files={}
+    if backend=='aliyun' and frozen_context is None:
+        if workspace_inputs is None:ctx_data,remote_files=_prepare_remote_edit_context(ctx_data,run_id,upload_ids)
+        else:ctx_data,remote_files=remote_context(ctx_data,rdir if run_id else None,set(upload_ids or []),workspace_inputs,attachment_inputs)
     ctx_path = scripts_dir / f"{script_id}_context.json"
     ctx_path.write_text(json.dumps(ctx_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -646,33 +769,24 @@ def run_edit_script(
 
     _emit_progress("edit_script_start", f"开始执行自定义剪辑脚本「{clean_title}」({lang})…", script_id=script_id)
     t0 = time.time()
-    delivery = {}
-    if execute_remote is not None or backend == "aliyun":
-        executor = execute_remote or run_remote
-        rc, stdout_full, stderr_full, timed_out, *details = executor(
-            ctx_data, remote_files, script_file, out_path,
-            language=lang, timeout_sec=timeout_clamped, script_id=script_id,
-        )
-        if details:
-            delivery = details[0]
+    delivery={}
+    if execute_remote is not None or backend=='aliyun':
+        executor=execute_remote or run_remote
+        result=executor(ctx_data,remote_files,script_file,out_path,language=lang,
+                        timeout_sec=timeout_clamped,script_id=script_id)
+        rc,stdout_full,stderr_full,timed_out,*details=result
+        if details:delivery=details[0]
     else:
-        env = _build_script_env(
-            ctx_path=ctx_path,
-            out_path=out_path,
-            work_dir=work_dir,
-            run_dir=rdir if run_id else None,
-            render_text_bin=ctx_data["capabilities"].get("render_text_bin"),
-        )
-        cmd = (
-            [sys.executable, str(script_file.resolve())] if lang == "python"
-            else ["/bin/bash", "-e", "-o", "pipefail", str(script_file.resolve())]
-        )
-        rc, stdout_full, stderr_full, timed_out = _run_sandboxed_subprocess(
-            cmd, cwd=work_dir, env=env, timeout_sec=timeout_clamped,
-        )
+        env = _build_script_env(ctx_path=ctx_path,out_path=out_path,work_dir=work_dir,
+            run_dir=rdir if run_id else None,render_text_bin=ctx_data["capabilities"].get("render_text_bin"))
+        cmd=[sys.executable,str(script_file.resolve())] if lang=='python' else ['/bin/bash','-e','-o','pipefail',str(script_file.resolve())]
+        rc,stdout_full,stderr_full,timed_out=_run_sandboxed_subprocess(cmd,cwd=work_dir,out_root=out_root,
+                                                                      env=env,timeout_sec=timeout_clamped)
     elapsed_sec = round(time.time() - t0, 2)
 
     log_path = scripts_dir / f"{script_id}.log"
+    if log_path.is_symlink():
+        log_path.unlink(missing_ok=True)
     log_path.write_text(
         f"=== EXIT_CODE={rc} TIMED_OUT={timed_out} ELAPSED={elapsed_sec}s ===\n"
         f"--- STDOUT ---\n{stdout_full}\n"
@@ -704,14 +818,29 @@ def run_edit_script(
             "hint": "请查看 stderr_tail 定位 FFmpeg 滤镜或 Python 脚本报错，修正代码后重新调用 run_edit_script。",
         }
 
-    # Verify output path exists, is non-empty, and stays strictly inside out_root (no symlink escape)
-    main_output = bool(ext) and out_path.is_file()
-    has_artifacts = bool(delivery.get("artifacts"))
-    has_report = isinstance(delivery.get("execution_report"), dict)
-    if target == "report" and has_artifacts:
-        raise OperationError(Failure("edit_report_unexpected_artifacts", "报告任务生成了额外文件",
-                                     "sandbox_collection", "请选择文件交付，或仅返回执行报告"))
-    if not (main_output or (target == "artifact" and has_artifacts) or (target == "report" and has_report)):
+    main_output=bool(ext) and out_path.is_file()
+    has_artifacts=bool(delivery.get('artifacts'))
+    has_report=isinstance(delivery.get('execution_report'),dict)
+    if target=='report' and has_artifacts:
+        raise OperationError(Failure('edit_report_unexpected_artifacts','报告任务生成了额外文件',
+                                     'sandbox_collection','请选择文件交付，或仅返回执行报告'))
+    if not main_output and ((target=='artifact' and has_artifacts) or (target=='report' and has_report)):
+        if before_register:before_register()
+        report={"ok":True,"action":"run","script_id":script_id,"run_id":run_id,"title":clean_title,
+                "language":lang,"output_target":target,"target_shot_id":target_shot_id,
+                "media_kind":"report" if has_report else "files","output_path":None,"output_video":None,
+                "contact_sheet":None,"script_path":str(script_file.resolve()),"log_path":str(log_path.resolve()),
+                "elapsed_sec":elapsed_sec,"registration":{"registered":False},**delivery,
+                "stdout_tail":stdout_tail,"stderr_tail":stderr_tail}
+        meta_path=scripts_dir/f'{script_id}.meta.json';meta_path.write_text(json.dumps(report,ensure_ascii=False,indent=2))
+        _emit_progress('edit_script_done',f'自定义剪辑脚本「{clean_title}」执行完成（耗时 {elapsed_sec}s）',script_id=script_id)
+        return report
+
+    # Verify output path exists, is a regular non-symlink/non-hardlink file inside out_root
+    if out_path.is_symlink():
+        out_path.unlink(missing_ok=True)
+        raise PermissionError("Output file symlink is forbidden.")
+    if not out_path.exists() or out_path.is_dir():
         return {
             "ok": False,
             "script_id": script_id,
@@ -725,19 +854,22 @@ def run_edit_script(
             "elapsed_sec": elapsed_sec,
             "script_path": str(script_file.resolve()),
             "log_path": str(log_path.resolve()),
-            "error": "脚本执行完成但没有交付结果",
-            "error_code": "edit_report_missing" if target == "report" else "edit_output_missing",
+            "error": f"脚本返回 0 但未生成目标输出文件：{out_path.name}（请务必将最终文件写入 os.environ['OUTPUT_PATH']）",
             "stdout_tail": stdout_tail,
             "stderr_tail": stderr_tail,
-            "hint": "用 edit_kit.report() 返回报告，或将要交付的文件写入脚本指定的产物路径。",
+            "hint": "确认脚本已将最终成片输出到 edit_kit.output_path() / os.environ['OUTPUT_PATH']。",
         }
 
-    if main_output and not _is_within_root(out_path, out_root):
+    st_out = out_path.lstat()
+    if not _is_within_root(out_path, out_root):
         out_path.unlink(missing_ok=True)
-        raise PermissionError("Output file symlink resolves outside allowed output directory.")
+        raise PermissionError("Output file resolves outside allowed output directory.")
+    if st_out.st_nlink > 1:
+        out_path.unlink(missing_ok=True)
+        raise PermissionError("Output file hardlink is forbidden.")
 
-    size_bytes = out_path.stat().st_size if main_output else 0
-    if main_output and size_bytes <= 0:
+    size_bytes = st_out.st_size
+    if size_bytes <= 0:
         return {
             "ok": False,
             "script_id": script_id,
@@ -750,16 +882,12 @@ def run_edit_script(
             "script_path": str(script_file.resolve()),
             "log_path": str(log_path.resolve()),
             "error": "输出文件为空（0 字节）",
-            "error_code": "edit_output_empty",
             "stdout_tail": stdout_tail,
             "stderr_tail": stderr_tail,
         }
 
     # Probe media & generate visual contact sheet for videos
-    media_kind = "file"
-    if main_output:
-        media_kind = ("video" if ext in VIDEO_EXTS else "audio" if ext in AUDIO_EXTS
-                      else "image" if ext in IMAGE_EXTS else "file")
+    media_kind = "video" if ext in VIDEO_EXTS else ("audio" if ext in AUDIO_EXTS else "image")
     media_info: dict[str, Any] = {"file_size_bytes": size_bytes}
     contact_sheet_path: Path | None = None
 
@@ -790,32 +918,75 @@ def run_edit_script(
                 "script_path": str(script_file.resolve()),
                 "log_path": str(log_path.resolve()),
                 "error": f"输出视频文件校验失败（ffprobe 无法解析有效视频流）：{exc}",
-                "error_code": "edit_output_invalid",
                 "stdout_tail": stdout_tail,
                 "stderr_tail": stderr_tail,
             }
         sheet_dst = out_path.with_name(f"{out_path.stem}_sheet.jpg")
+        if sheet_dst.is_symlink():
+            sheet_dst.unlink(missing_ok=True)
         contact_sheet_path = _build_script_contact_sheet(out_path, sheet_dst)
+        # Fast black-screen audit so silent all-black FFmpeg mistakes are flagged immediately
+        try:
+            bd = subprocess.run(
+                ["ffmpeg", "-v", "info", "-i", str(out_path), "-vf", "blackdetect=d=0.35:pix_th=0.10", "-an", "-f", "null", "-"],
+                capture_output=True,
+                text=True,
+                timeout=20.0,
+            )
+            black_total = sum(float(m.group(1)) for m in re.finditer(r"black_duration:([\d.]+)", bd.stderr or ""))
+            dur_v = max(0.1, float(media_info.get("duration_sec") or 0.1))
+            if black_total >= dur_v * 0.9 and dur_v >= 0.5:
+                media_info["black_screen_warning"] = f"检测到输出视频几乎全黑（黑屏累计 {black_total:.2f}s / 总长 {dur_v:.2f}s），请检查 FFmpeg 滤镜或 overlay 参数。"
+        except Exception:
+            pass
     elif media_kind == "audio":
         pinfo = _safe_probe_media(out_path)
-        if pinfo:
-            media_info["duration_sec"] = pinfo.get("duration_sec")
-            media_info["has_audio"] = pinfo.get("has_audio", True)
+        if not pinfo or not pinfo.get("has_audio") or float(pinfo.get("duration_sec") or 0.0) <= 0.0:
+            return {
+                "ok": False,
+                "script_id": script_id,
+                "run_id": run_id,
+                "title": clean_title,
+                "language": lang,
+                "output_target": target,
+                "exit_code": rc,
+                "elapsed_sec": elapsed_sec,
+                "script_path": str(script_file.resolve()),
+                "log_path": str(log_path.resolve()),
+                "error": "输出音频文件校验失败（ffprobe 无法解析有效音频流）",
+                "stdout_tail": stdout_tail,
+                "stderr_tail": stderr_tail,
+            }
+        media_info["duration_sec"] = pinfo.get("duration_sec")
+        media_info["has_audio"] = True
     elif media_kind == "image":
         pinfo = _safe_probe_media(out_path)
-        if pinfo:
-            media_info["width"] = pinfo.get("width")
-            media_info["height"] = pinfo.get("height")
+        if not pinfo or int(pinfo.get("width") or 0) <= 0 or int(pinfo.get("height") or 0) <= 0:
+            return {
+                "ok": False,
+                "script_id": script_id,
+                "run_id": run_id,
+                "title": clean_title,
+                "language": lang,
+                "output_target": target,
+                "exit_code": rc,
+                "elapsed_sec": elapsed_sec,
+                "script_path": str(script_file.resolve()),
+                "log_path": str(log_path.resolve()),
+                "error": "输出图片文件校验失败（ffprobe 无法解析有效图像流）",
+                "stdout_tail": stdout_tail,
+                "stderr_tail": stderr_tail,
+            }
+        media_info["width"] = pinfo.get("width")
+        media_info["height"] = pinfo.get("height")
 
     # Register output cleanly in run_state.json (under lock; NEVER changes phase or spends credits)
     registered_as: dict[str, Any] = {"registered": False}
-    if before_register:
-        before_register()
+    if before_register:before_register()
     if run_id:
         with _run_state_lock(run_id):
             live = load_run_state(run_id)
-            if before_register:
-                before_register()
+            if before_register:before_register()
             if target == "post_output":
                 entry = {
                     "preset_id": f"custom_script:{script_id}",
@@ -831,22 +1002,21 @@ def run_edit_script(
                     "duration_sec": media_info.get("duration_sec"),
                     "created_at": _now_iso(),
                 }
-                outputs = live.setdefault("post_outputs", [])
-                index = next((i for i, item in enumerate(outputs) if item.get("script_id") == script_id), len(outputs))
-                if index == len(outputs):
-                    outputs.append(entry)
+                live.setdefault("post_outputs", []).append(entry)
                 _recompute_summary(live)
                 save_run_state(live)
                 registered_as = {
                     "registered": True,
                     "target": "post_output",
-                    "post_output_index": index + 1,
+                    "post_output_index": len(live["post_outputs"]),
                 }
             elif target == "shot_take" and target_shot_id:
                 sh = next((s for s in live.get("video_shots") or [] if s.get("shot_id") == target_shot_id), None)
                 if sh is not None:
                     takes = list(sh.get("takes") or [])
                     prev_local = sh.get("generated_local_path")
+                    was_reuse_clean = sh.get("shot_state") == "reuse_clean"
+                    src_local = sh.get("source_clip_local")
                     if not takes and prev_local and Path(str(prev_local)).exists() and Path(str(prev_local)).resolve() != out_path.resolve():
                         takes.append(
                             {
@@ -859,6 +1029,22 @@ def run_edit_script(
                                 "task_id": sh.get("task_id"),
                                 "duration_actual_sec": sh.get("duration_actual_sec") or sh.get("duration_sec"),
                                 "created_at": sh.get("updated_at") or live.get("updated_at") or _now_iso(),
+                            }
+                        )
+                    elif not takes and was_reuse_clean and src_local and Path(str(src_local)).exists() and Path(str(src_local)).resolve() != out_path.resolve():
+                        # Preserve original clean template clip as v1 so select_take can revert cleanly!
+                        takes.append(
+                            {
+                                "take_id": f"{target_shot_id}_v1",
+                                "version": 1,
+                                "local_path": str(Path(str(src_local)).resolve()),
+                                "result_url": None,
+                                "model": "original_source",
+                                "route_used": "reuse_clean_source",
+                                "is_original_source": True,
+                                "task_id": None,
+                                "duration_actual_sec": sh.get("duration_sec"),
+                                "created_at": live.get("created_at") or _now_iso(),
                             }
                         )
                     ver_num = max(target_shot_ver or 1, _next_shot_take_version(takes))
@@ -876,22 +1062,18 @@ def run_edit_script(
                         "note": clean_title,
                         "created_at": _now_iso(),
                     }
-                    existing = next((item for item in takes if item.get("script_id") == script_id), None)
-                    if existing is None:
-                        takes.append(take_entry)
-                        sh["takes"] = takes
-                        sh.pop("latest_qc_report", None)
-                        sh["active_take_index"] = len(takes) - 1
-                        sh["generated_local_path"] = str(out_path.resolve())
-                        sh["duration_actual_sec"] = media_info.get("duration_sec")
-                        sh["status"] = "completed"
-                        sh["model_used"] = "custom_script"
-                        sh["route_used"] = "custom_edit_script"
-                        if sh.get("shot_state") == "reuse_clean":
-                            sh["shot_state"] = "generate"
-                    else:
-                        take_entry = existing
-                        ver_num = existing["version"]
+                    takes.append(take_entry)
+                    sh["takes"] = takes
+                    sh.pop("latest_qc_report", None)
+                    sh["active_take_index"] = len(takes) - 1
+                    sh["generated_local_path"] = str(out_path.resolve())
+                    sh["duration_actual_sec"] = media_info.get("duration_sec")
+                    sh["status"] = "completed"
+                    sh["model_used"] = "custom_script"
+                    sh["route_used"] = "custom_edit_script"
+                    if was_reuse_clean:
+                        sh["shot_state"] = "generate"
+                        _ensure_shot_routes_for_generate(sh, live, load_adapter_policy())
                     _recompute_summary(live)
                     save_run_state(live)
                     registered_as = {
@@ -902,7 +1084,7 @@ def run_edit_script(
                         "version": ver_num,
                         "active_take_index": sh["active_take_index"],
                     }
-            elif target == "artifact" and main_output:
+            elif target == "artifact":
                 art_entry = {
                     "artifact_id": script_id,
                     "title": clean_title,
@@ -915,9 +1097,7 @@ def run_edit_script(
                     "duration_sec": media_info.get("duration_sec"),
                     "created_at": _now_iso(),
                 }
-                artifacts = live.setdefault("custom_edit_artifacts", [])
-                if not any(item.get("artifact_id") == script_id for item in artifacts):
-                    artifacts.append(art_entry)
+                live.setdefault("custom_edit_artifacts", []).append(art_entry)
                 save_run_state(live)
                 registered_as = {
                     "registered": True,
@@ -935,7 +1115,7 @@ def run_edit_script(
         "output_target": target,
         "target_shot_id": target_shot_id,
         "media_kind": media_kind,
-        "output_path": str(out_path.resolve()) if main_output else None,
+        "output_path": str(out_path.resolve()),
         "output_video": str(out_path.resolve()) if media_kind == "video" else None,
         "contact_sheet": str(contact_sheet_path.resolve()) if contact_sheet_path else None,
         "script_path": str(script_file.resolve()),
@@ -948,6 +1128,8 @@ def run_edit_script(
         "stderr_tail": stderr_tail,
     }
     meta_path = scripts_dir / f"{script_id}.meta.json"
+    if meta_path.is_symlink():
+        meta_path.unlink(missing_ok=True)
     meta_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     _emit_progress("edit_script_done", f"自定义剪辑脚本「{clean_title}」执行完成（耗时 {elapsed_sec}s）", script_id=script_id)
     return report

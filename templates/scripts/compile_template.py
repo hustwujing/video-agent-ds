@@ -439,8 +439,8 @@ def compile_template(
     editing_preset_id: str = "",
 ) -> dict[str, Any]:
     bp = _load_json(blueprint_dir / "manifest.json")
-    if bp.get("schema_version") != "template.blueprint/v2":
-        raise ValueError(f"仅支持 schema_version=template.blueprint/v2，当前为: {bp.get('schema_version')}")
+    if bp.get("schema_version") not in ("template.blueprint/v2", "template.blueprint/v3"):
+        raise ValueError(f"仅支持 schema_version=template.blueprint/v2 或 v3，当前为: {bp.get('schema_version')}")
 
     prompts_cfg = _load_json(blueprint_dir / bp["files"]["prompts"])["prompt_templates"]
     timeline = _load_json(blueprint_dir / bp["files"]["timeline"])

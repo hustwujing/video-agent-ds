@@ -29,6 +29,7 @@ INDEXES={
  'material_task_refs':'uk_material_task_ref / idx_material_task_active / idx_material_task_item','conversation_material_refs':'uk_conversation_material_ref',
  'material_version_usage':'uk_material_version_usage','material_sync_status':'uk_material_sync_node / idx_material_sync_page',
  'material_indexer_process_status':'uk_material_indexer_node / idx_material_indexer_page',
+ 'reference_candidates':'uk_reference_candidate / idx_reference_candidate_job / idx_reference_candidate_state',
 }
 
 
@@ -64,6 +65,10 @@ def review(row,context,old):
         worst='维护状态按scope_key唯一键单行；PROCESSLIST/SHOW为离线元数据检查，备份恢复按稳定索引流式全表'
         concurrency='本机EX锁、MySQL迁移命名锁和集群租约屏障；先拒绝新连接再排空旧连接，清理仅匹配原token'
         distributed='新连接、迁移入口和嵌套维护先检查丢权/单调时钟期限；心跳SQL同时验证原token和expires_at>NOW，禁止暂停或断链后的旧维护续活'
+    if file=='scripts/migrate_shooting_v3.py':
+        worst='停写迁移；素材版本按100个一页读取，对话引用按500个一页锁定和软删除，其余为活动数/发布状态核对或全量停写更新'
+        concurrency='全部写服务停止并持本机排他锁、MySQL维护屏障和advisory lock；单个发布事务内按角色→小队→共享→蓝图固定顺序更新'
+        distributed='迁移前要求turn/media/素材活动引用为零；保留素材业务key、owner、ctime和旧精确版本，清空旧checkpoint/run/ref后所有实例从同一V3 revision恢复'
     expected='; '.join(INDEXES[table] for table in found) if found else ('information_schema/SHOW contract or DDL target' if offline else '固定单行/内部白名单；无业务表索引')
     changed=not old or old.get('function_sha256')!=context_hash(context)
     return {**row,'review_status':'reviewed','function_sha256':context_hash(context),
@@ -73,7 +78,8 @@ def review(row,context,old):
         'authority_and_projection':'MySQL 业务表为权威；队列、活动、workspace、usage 和 SSE 计数若被本语句修改，均在同事务维护或仅在停写迁移重建',
         'pagination_and_memory':'唯一键单行、配置 LIMIT／游标页、受业务上限的 IN 批次，或停写流式扫描；未保留在线 OFFSET/JSON_TABLE/跨业务 JOIN',
         'leases_and_retries':'租约、取消、幂等和迟到回执按完整函数复核；无token/revision条件的语句只用于唯一键读取、派生清理或停写迁移',
-        'external_side_effects':'事务内仅数据库操作；BOSS/Milvus/模型/沙箱调用均在连接释放后，回执再以原身份短事务提交' if not offline else '迁移不调用模型/供应商；备份和恢复文件位于数据盘',
+        'external_side_effects':('V3候选包先以内容寻址写BOSS，全部成功后才开启MySQL发布事务；失败候选为无引用不可变对象，不覆盖旧包' if file=='scripts/migrate_shooting_v3.py' else
+                            '事务内仅数据库操作；BOSS/Milvus/模型/沙箱调用均在连接释放后，回执再以原身份短事务提交' if not offline else '迁移不调用模型/供应商；备份和恢复文件位于数据盘'),
         'business_and_soft_delete':'业务数据保留业务唯一键与原字段；在线读取排除is_deleted，短期session/SSE/upload ticket允许有界硬删除',
         'review_conclusion':'通过：索引、规模边界、锁顺序、软删除和分布式身份与最终 schema 一致；DDL/全表语句仅允许在停写迁移或只读审计',
         'remediation':'无需进一步修复；本轮已移除运行期 JOIN/JSON_TABLE/OFFSET/JSON 业务引用扫描，并为队首、workspace、结构化事件和游标补齐投影与索引',

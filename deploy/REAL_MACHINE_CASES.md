@@ -1,6 +1,6 @@
-# 122 个真机 Case 集合
+# 149 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 61 条、总计 122 条，Case ID 不重复。新增导演调度 Case 覆盖软删除孤儿投影不会饿死真实任务；新增重试 Case 验证无副作用参数错误在同一 turn 改正且不创建 job/approval；最后两条分别验证多精确素材包拍摄，以及用户上传视频和角色图的换角重拍。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 88 条、总计 149 条，Case ID 不重复。旧华强买瓜专用付费 Case 已删除，由新增 V3 手势控舞竖屏前景遮挡 Case 和 V3 海水过滤器双角色／改道具 Case 替换；用户上传视频和角色图的换角重拍继续保留。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |
@@ -15,12 +15,17 @@
 | 正常复杂业务 | 8 | 根链路、幂等、后台任务并行、复制、长历史、原子 workspace |
 | 多实例补充 | 4 | 同任务竞争、跨类别账号额度、取消竞争、投影 fail closed |
 | SSE 补充 | 4 | namespace、过期回收、close/reap、跨 Limiter 对话额度 |
-| 素材版本 | 6 | X/Y、软删除、撤销、引用交接、双 Indexer、SQLite 损坏恢复 |
+| 素材版本 | 7 | X/Y、软删除、撤销、引用交接、双 Indexer、SQLite 损坏恢复 |
 | BOSS/媒体 | 5 | 字节往返、内容寻址、缺失、摘要错误、namespace |
 | 压力边界 | 5 | 1 万 workspace、有界回收、分批删除、引用和确认卡上限 |
 | 依赖异常 | 4 | Redis、检索、准入漂移、磁盘空间及用户提示 |
 | 浏览器复杂 UX | 5 | 后台返回、错误指导、混合媒体、组合游标、依赖恢复提示 |
-| 错误素材 | 15 | ZIP、manifest、模板、角色、路径、JSON、权限和检索冲突 |
+| 错误素材 | 16 | ZIP、manifest、模板、角色、路径、JSON、权限和检索冲突 |
+| 联网参考 | 3 | 候选确认、取消释放和 POST 精确审批 |
+| 优先级协议 | 21 | MySQL/Redis/HTTP/真实进程下的缓存、续租、竞争与恢复 |
+| V3 真实付费拍摄 | 2 | 手势控舞前景遮挡竖屏、海水过滤器双角色改道具横屏，均要求可解码视频 |
+| 用户素材真实付费重拍 | 1 | 用户视频和角色图绑定、上游回执和可解码结果 |
+| 终极十万到达 | 1 | 10 万真实 HTTP 身份、受控准入、Chromium、周转和清理 |
 
 ## 执行
 

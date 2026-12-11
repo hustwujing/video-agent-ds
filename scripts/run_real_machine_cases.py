@@ -7,9 +7,38 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
+import time
 
 
 ROOT=Path(__file__).resolve().parents[1]
+
+
+def selector_result(selector, suite):
+    """Keep per-case truth when one case fails inside a shared unittest suite."""
+    if not suite:
+        return None
+    for line in suite['output'].splitlines():
+        try:
+            record=json.loads(line)
+        except (TypeError,ValueError):
+            record=None
+        if isinstance(record,dict) and record.get('case')==selector and isinstance(record.get('passed'),bool):
+            return record['passed']
+        stripped=line.strip()
+        if stripped.startswith(selector+' (') and ' ... ' in stripped:
+            result=stripped.rsplit(' ... ',1)[-1]
+            if result=='ok' or result.startswith('skipped '):
+                return True
+            if result in {'FAIL','ERROR'}:
+                return False
+    if not suite.get('passed'):
+        failed=('FAIL: '+selector, 'ERROR: '+selector)
+        if any(marker in suite['output'] for marker in failed):
+            return False
+        if selector in suite['output'] and 'Ran ' in suite['output']:
+            return True
+    return suite.get('passed')
 
 
 def main():
@@ -26,21 +55,39 @@ def main():
     commands=[]
     for case in runnable:
         if case['suite_command'] not in commands:commands.append(case['suite_command'])
-    results={};environment={**os.environ,'PYTHONPATH':str(ROOT)}
+    overall_started=datetime.now(timezone.utc);results={};environment={**os.environ,'PYTHONPATH':str(ROOT)}
     for command in commands:
         path=ROOT/command
-        if path.suffix=='.py':argv=[str(ROOT/'.venv/bin/python'),str(path)]
+        if path.suffix=='.py':argv=[sys.executable,str(path)]
         elif path.suffix=='.cjs':argv=['node',str(path)]
         elif path.suffix=='.sh':argv=['bash',str(path)]
         else:raise ValueError('Unsupported suite command: '+command)
+        started=datetime.now(timezone.utc);clock=time.monotonic()
         run=subprocess.run(argv,cwd=ROOT,env=environment,text=True,capture_output=True)
-        results[command]={'passed':run.returncode==0,'returncode':run.returncode,'stdout_tail':run.stdout[-12000:],'stderr_tail':run.stderr[-12000:]}
+        combined=(run.stdout+'\n'+run.stderr)[-1000000:]
+        results[command]={'passed':run.returncode==0,'returncode':run.returncode,
+                          'started_at':started.isoformat(),'finished_at':datetime.now(timezone.utc).isoformat(),
+                          'duration_seconds':round(time.monotonic()-clock,3),'output':combined}
         if run.returncode:
             break
-    case_results=[{**case,'status':'skipped' if case not in runnable else
-                   'passed' if results.get(case['suite_command'],{}).get('passed') else
-                   'failed' if case['suite_command'] in results else 'not_run'} for case in selected]
-    report={'started_at':datetime.now(timezone.utc).isoformat(),'manifest_total':manifest['total_cases'],'selected_cases':len(selected),
+    case_results=[]
+    for case in selected:
+        suite=results.get(case['suite_command'],{});lines=[]
+        outcome=selector_result(case['selector'],suite)
+        status=('skipped' if case not in runnable else 'passed' if outcome is True else
+                'failed' if outcome is False else 'not_run')
+        if suite:
+            lines=[line[-2000:] for line in suite['output'].splitlines() if case['selector'] in line][-20:]
+        case_results.append({**case,'status':status,'execution':{
+            'suite_started_at':suite.get('started_at'),'suite_finished_at':suite.get('finished_at'),
+            'suite_duration_seconds':suite.get('duration_seconds'),'selector_evidence':lines,
+            'assertion_surfaces':case.get('asserts',[]),
+            'note':('等待显式授权，未冒充通过' if status=='skipped' else
+                    '同一 suite 内逐测试执行；selector 证据为空时以 suite 的完整输出和退出码为准')}})
+    report={'started_at':overall_started.isoformat(),'finished_at':datetime.now(timezone.utc).isoformat(),
+            'duration_seconds':round((datetime.now(timezone.utc)-overall_started).total_seconds(),3),
+            'code_commit':subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,text=True,capture_output=True).stdout.strip(),
+            'manifest_total':manifest['total_cases'],'selected_cases':len(selected),
             'passed':sum(row['status']=='passed' for row in case_results),'failed':sum(row['status']=='failed' for row in case_results),
             'skipped':sum(row['status']=='skipped' for row in case_results),'not_run':sum(row['status']=='not_run' for row in case_results),
             'affected':args.affected,'suites':results,'cases':case_results}

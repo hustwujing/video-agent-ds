@@ -1,4 +1,4 @@
-"""Fifty-two additional real-machine cases using owned MySQL/files/loopback HTTP.
+"""Additional real-machine cases using owned MySQL/files/loopback HTTP.
 
 No paid model, cloud sandbox, production database, managed Redis or production
 Milvus object is touched. User-visible failures are asserted as product text.
@@ -330,6 +330,40 @@ class MaterialVersionCases(RealMySQL):
             self.assertTrue(Path(folder,'cache-state.sqlite').is_file());self.assertTrue(list(Path(folder).glob('cache-state.corrupt-*')))
 
 
+class ReferenceWorkflowCases(RealMySQL):
+    def test_candidate_requires_later_user_turn_and_cancel_releases_it(self):
+        uid,cid,_,lease=self.conversation(lease=True);discovery=db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(discovery,cid,uid,discovery))
+            cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,state,ctime) VALUES(%s,'ref_bv_BVTEST',%s,%s,'available',NOW(6)-INTERVAL 1 SECOND)",(cid,db.ident(),discovery))
+        current=db.ident();self.raw_turn(uid,cid,current,status='running')
+        result=media.submit(cid,lease,current,'reference_analyze',None,{'ref_id':'ref_bv_BVTEST','user_confirmed':True})
+        with db.tx() as cur:
+            cur.execute("SELECT state,analysis_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id='ref_bv_BVTEST'",(cid,));row=cur.fetchone();self.assertEqual((row['state'],row['analysis_job_id']),('analyzing',result['job_id']))
+            self.assertEqual(media.cancel(cur,cid,result['job_id']),'cancelled')
+        with db.tx() as cur:
+            cur.execute("SELECT state,analysis_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id='ref_bv_BVTEST'",(cid,));row=cur.fetchone();self.assertEqual((row['state'],row['analysis_job_id']),('available',None))
+
+    def test_candidate_cannot_be_analyzed_in_same_unconfirmed_user_turn(self):
+        uid,cid,tid,lease=self.conversation(lease=True);self.raw_turn(uid,cid,tid,status='running')
+        with db.tx() as cur:
+            cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,state) VALUES(%s,'ref_bv_BVBLOCK',%s,%s,'available')",(cid,db.ident(),tid))
+        with self.assertRaisesRegex(ValueError,'展示给用户'):
+            media.submit(cid,lease,tid,'reference_analyze',None,{'ref_id':'ref_bv_BVBLOCK','user_confirmed':True})
+
+    def test_post_assemble_requires_exact_approved_workspace(self):
+        uid,cid,tid,lease=self.conversation(lease=True);self.raw_turn(uid,cid,tid,status='running')
+        workspace={};run='run_post'
+        with db.tx() as cur:cur.execute('UPDATE conversations SET active_run=%s WHERE id=%s',(run,cid))
+        with self.assertRaisesRegex(ValueError,'需要用户确认'):
+            media.submit(cid,lease,tid,'post_assemble',run,{'approval_id':db.ident()})
+        aid=db.ident();scope={'workspace':db.fingerprint(workspace),'shot_ids':[]}
+        with db.tx() as cur:cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,%s,'post',%s,'approved','进入后期',%s)",(aid,cid,run,'a'*64,db.encode(scope)))
+        result=media.submit(cid,lease,tid,'post_assemble',run,{'approval_id':aid})
+        with db.tx() as cur:cur.execute('SELECT status FROM approvals WHERE id=%s',(aid,));self.assertEqual(cur.fetchone()['status'],'consumed')
+        self.assertEqual(result['status'],'queued')
+
+
 class BossMediaCases(RealMySQL):
     def setUp(self):
         self.http=HTTPServices();self.addCleanup(self.http.close)
@@ -388,8 +422,14 @@ class PressureExpansionCases(RealMySQL):
         with db.tx() as cur:
             cur.executemany("INSERT INTO conversation_events(conversation_id,seq,kind,payload) VALUES(%s,%s,'x','{}')",[(cid,index) for index in range(1,251)])
             cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting' WHERE id=%s",(cid,));conversation_deletion.enqueue(cur,cid)
-        with patch.dict(os.environ,{'XIAOBAI_CONVERSATION_DELETE_BATCH_SIZE':'100'}):conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one();conversation_deletion.process_one()
-        with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertLessEqual(cur.fetchone()['n'],150)
+        with patch.dict(os.environ,{'XIAOBAI_CONVERSATION_DELETE_BATCH_SIZE':'100'}):
+            for _ in range(len(conversation_deletion.TABLES)+1):
+                conversation_deletion.process_one()
+                with db.tx() as cur:
+                    cur.execute('SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND is_deleted=0',(cid,))
+                    remaining=cur.fetchone()['n']
+                if remaining<250:break
+        self.assertEqual(remaining,150)
 
     def test_material_reference_limit_rejects_limit_plus_one_without_partial_write(self):
         _,cid,tid,_=self.conversation()
@@ -405,7 +445,8 @@ class PressureExpansionCases(RealMySQL):
         from tools import Tools
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
-            with patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
+            state={'budget':{},'video_shots':[],'summary':{},'resolution':'720p'}
+            with patch.object(tool,'cli',return_value=state),patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
                 with self.assertRaisesRegex(ValueError,'确认记录较多.*修改方案'):tool.approval('r',{'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']})
 
 
@@ -477,7 +518,7 @@ class InvalidMaterialCases(RealMySQL):
         value.update(updates);return json.dumps(value,ensure_ascii=False)
 
     def blueprint(self,**updates):
-        value={'schema_version':'template.blueprint/v2','blueprint_id':'bp_ok','title':'模板','template_category':'剧情','source_video_mode':'none','sound_mode':'none',
+        value={'schema_version':'template.blueprint/v3','blueprint_id':'bp_ok','title':'模板','template_category':'剧情','source_video_mode':'none','sound_mode':'none',
                'base_visual_style':'写实','default_aspect_ratio':'16:9','slots':[],'variants':{},'files':{}}
         value.update(updates);return json.dumps(value,ensure_ascii=False)
 
@@ -493,7 +534,8 @@ class InvalidMaterialCases(RealMySQL):
         self.error([('manifest.json','{"schema_version":}')],'JSON 格式错误')
         self.error([('manifest.json','[]')],'必须是 JSON 对象')
     def test_unknown_schema_lists_supported_schema_names(self):self.error([('manifest.json',json.dumps({'schema_version':'v1'}))],'schema_version 无效')
-    def test_blueprint_missing_fields_lists_exact_names(self):self.error([('manifest.json',json.dumps({'schema_version':'template.blueprint/v2','blueprint_id':'x','title':'x'}))],'缺少字段')
+    def test_blueprint_v2_is_rejected_with_v3_guidance(self):self.error([('manifest.json',json.dumps({'schema_version':'template.blueprint/v2','blueprint_id':'x','title':'x'}))],'只接受 template.blueprint/v3')
+    def test_blueprint_v3_missing_fields_lists_exact_names(self):self.error([('manifest.json',json.dumps({'schema_version':'template.blueprint/v3','blueprint_id':'x','title':'x'}))],'缺少字段')
     def test_character_missing_visual_domain_is_specific(self):self.error([('manifest.json',json.dumps({'schema_version':'template.character/v2','pack_id':'x','canonical_name':'x','entry_type':'单角色'}))],'visual_domain')
     def test_invalid_character_identifier_suggests_where_chinese_belongs(self):self.error([('manifest.json',self.character(pack_id='中文 ID'))],'素材标识只能包含')
     def test_missing_referenced_file_names_the_file(self):self.error([('manifest.json',self.character(files={'portrait':'missing.png'}))],'missing.png')
