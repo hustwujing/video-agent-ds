@@ -33,6 +33,22 @@ def file_progress(job,stage,label):
     return report
 
 
+def staged_asset_path(workspace,kind,row):
+    """Place media inputs under the CLI's owner-scoped media root.
+
+    The child process applies its own path validation in addition to Landlock.
+    Video inspection inputs therefore belong below ``runs``; staging them at
+    the workspace root makes a valid BOSS attachment look like an arbitrary
+    host path to that second boundary.
+    """
+    root=workspace/'runs'/'_inputs' if kind in {'video_read','reference_analyze'} else workspace
+    root.mkdir(parents=True,exist_ok=True)
+    name=asset_filename(row['name'])
+    suffix=Path(name).suffix.lower()
+    extension=suffix if re.fullmatch(r'\.[a-z0-9]{1,12}',suffix) else ''
+    return root/('.asset-'+row['id']+extension),name
+
+
 def stage_workspace(job, args, workspace, store, manifest):
     progress=file_progress(job,'workspace_preparing','正在准备本次需要的素材') if job.get('phase')=='queued' else None
     if job["kind"] == "edit_script":
@@ -103,11 +119,8 @@ def process(job, workspace, store, prior, check=None):
     input_rows=media.inputs(cid,wanted)
     for index,row in enumerate(input_rows,1):
         media.progress(job,'processing_inputs',message=f'正在打开你选择的素材（{index}/{len(input_rows)}）')
-        name = asset_filename(row["name"])
+        dest,name=staged_asset_path(workspace,kind,row)
         ref = db.decode(row["object_ref"])
-        suffix = Path(name).suffix.lower()
-        extension = suffix if re.fullmatch(r"\.[a-z0-9]{1,12}", suffix) else ""
-        dest = workspace / (".asset-" + row["id"] + extension)
         store.get(ref, dest)
         inputs[row["id"]] = dest
         if kind == "edit_script":
