@@ -29,11 +29,33 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
   const progressTexts=await page.evaluate(stages=>stages.map(stage=>[stage,progressText(stage)]),requiredStages);
   assert.deepEqual(progressTexts.filter(([,text])=>!text),[],'backend stage lacks user-facing text');
   assert.deepEqual(progressTexts.filter(([,text])=>/SQL|SDK|provider|workspace|进程|堆栈/i.test(text)),[],'progress text exposes implementation details');
+  const turnOnly=new Set(['initialization','session_restore','working','checkpoint']);
+  const duplicatedStages=await page.evaluate(stages=>{
+   const tab=activeTab(),duplicates=[];
+   const display=stage=>stage==='provider_capacity_wait'?'waiting_capacity':stage.startsWith('provider_')?'generating':
+    ['workspace_preparing','processing_inputs'].includes(stage)?'preparing':
+    ['artifact_downloading','sandbox_collecting'].includes(stage)?'collecting':
+    ['agent_running','agent_activity','sandbox_running'].includes(stage)?'executing':stage;
+   for(const [index,stage] of stages.entries()) {
+    const id='stage-audit-'+index,at=Date.now();
+    tab.jobs.set(id,{job_id:id,kind:'agent_edit',phase:'执行任务',status:'running',started_at:at,
+      latest_message:'任务已进入队列',currentProgressLogPhase:'queued',progress_log:[{phase:'queued',message:'任务已进入队列',at}]});
+    const payload={job_id:id,stage,display_phase:display(stage),at,item_id:stage.startsWith('provider_')?'shot_01':null};
+    if(stage==='agent_activity')payload.activity={operations:1,current:{id:'operation',kind:'execute',elapsed_ms:10},recent:[]};
+    applyStudioEvent(tab,{seq:8000+index,kind:'job.progress',payload});
+    const job=tab.jobs.get(id),card=document.querySelector(`[data-live-job="${id}"]`),message=job.latest_message;
+    const occurrences=message&&card ? card.innerText.split(message).length-1 : 0;
+    if(occurrences>1)duplicates.push([stage,message,occurrences]);
+    tab.jobs.delete(id);renderStudioEvents(tab);
+   }
+   return duplicates;
+  },requiredStages.filter(stage=>!turnOnly.has(stage)));
+  assert.deepEqual(duplicatedStages,[],'current status is duplicated elsewhere in a job card');
   await page.evaluate(()=>{
    const tab=activeTab();tab.history=[...Array.from({length:24},(_,i)=>({kind:'assistant',id:'history-'+i,text:'历史消息 '.repeat(20)})),{kind:'media',id:'completed-image',title:'生成参考图',jobStatus:'已完成',items:[{type:'image',label:'ref_img_01_v1.png',url:'./preview-fixture.png'}]}];
    tab.view={overview:{title:'镜头刷新',total_shots:1},readable_shots:[],bound_characters:[],artifacts:[{id:'cover',kind:'image',label:'封面',url:'./preview-fixture.png'}]};
-   tab.jobs.set('generation',{job_id:'generation',kind:'run_generation',phase:'生成镜头',status:'running',started_at:Date.now(),progress_log:[{message:'日志1'}]});
-   renderChatStream();renderArchiveStrip();
+   tab.jobs.set('generation',{job_id:'generation',kind:'run_generation',phase:'生成镜头',status:'running',started_at:Date.now(),progress_log:[{phase:'seed',message:'日志1'}]});
+   renderStudioEvents(tab);renderArchiveStrip();
    const chat=document.querySelector('#chat');chat.scrollTop=Math.max(0,chat.scrollHeight-chat.clientHeight-120);window.savedProgressScroll=chat.scrollTop;
    window.savedImages=[...document.querySelectorAll('#chat img,#archive img')];window.mediaRemovals=0;
    window.savedProgress=document.querySelector('.progress-steps');

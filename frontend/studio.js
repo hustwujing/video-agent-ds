@@ -1376,8 +1376,9 @@ function renderProgressCardsHtml(tab, jobs) {
       const elapsed = Math.max(0, Math.floor((Date.now() - (job.started_at || Date.now())) / 1000));
       const shotsTag = job.shot_ids?.length ? ` · ${job.shot_ids.map(progressTarget).filter(Boolean).join("、")}` : "";
       const prog = job.total_count > 0 ? ` (${job.completed_count || 0}/${job.total_count})` : "";
-      const logs = (job.progress_log || []).length
-        ? `<ol class="progress-steps" aria-label="处理步骤">${job.progress_log.map((p,index,list) => `<li${index===list.length-1 ? ' class="current" aria-current="step"' : ''}><span>${esc(p.message)}</span>${p.at ? `<small>${new Date(p.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small>` : ''}</li>`).join("")}</ol>`
+      const previousLogs = (job.progress_log || []).filter((item) => item.phase !== job.currentProgressLogPhase);
+      const logs = previousLogs.length
+        ? `<ol class="progress-steps" aria-label="此前步骤">${previousLogs.map((p) => `<li><span>${esc(p.message)}</span>${p.at ? `<small>${new Date(p.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small>` : ''}</li>`).join("")}</ol>`
         : "";
       return `<div class="entry" data-render-key="job-${esc(job.job_id)}"><article class="gate-card progress" data-live-job="${esc(job.job_id)}" data-job-card="${esc(job.job_id)}">
         ${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ""}
@@ -1429,6 +1430,7 @@ function taskClock(data) {
 function recordJobProgress(job, phase, message, at) {
   if (!message) return;
   job.progress_log ||= [];
+  job.currentProgressLogPhase = phase;
   const existing = job.progress_log.find((entry) => entry.phase === phase);
   if (existing) {
     existing.message = message;
@@ -2694,6 +2696,7 @@ function applyStudioEvent(tab, event, batch = null) {
                                 ? submission.title : row.title || mediaLabel(row.kind),
                                 displayAnchor: submission?.receiptId,
                                 kind: row.kind, harness: row.harness, latest_message: "任务已进入队列", turnId: event.turn_id,
+                                currentProgressLogPhase:'queued',
                                 progress_log:[{phase:'queued',message:'任务已进入队列',at:row.queued_at || row.at || Date.now()}],
                                 started_at: row.queued_at || Date.now()});
       break;
