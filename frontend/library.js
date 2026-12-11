@@ -10,10 +10,12 @@ let detailCursors={},recordCursors={1:''};
 const packageStates={not_cached:'完整包未缓存',downloading:'完整包下载中',ready:'完整包已缓存',error:'完整包缓存失败',absent:'完整包未缓存'};
 const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
-async function api(path,options={}){
+async function api(path,options={},attempt=0){
  const r=await fetch('./api/library/'+path,{cache:'no-store',...options});
  if(r.status===401){location.href='./login.html';throw Error('请先登录')}
+ if(r.status===503&&path.startsWith('items?')&&attempt<2){const retry=Math.max(1,Number(r.headers.get('Retry-After'))||1);await sleep(retry*1000+Math.random()*250);return api(path,options,attempt+1)}
  if(!r.ok){let v;try{v=await r.json()}catch{}throw Error(v?.detail||'请求未完成，请稍后重试')}
  return r.json();
 }

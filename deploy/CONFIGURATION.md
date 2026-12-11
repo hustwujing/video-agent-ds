@@ -29,7 +29,8 @@
 | `LIBRARY_REFERENCE_LIMIT` | 1000 | 1～10000 | 单任务／单进程调度 | 一个素材元信息最多引用的角色或小队数量，默认 1000；发布前使用单表批量查询校验，防止异常包构造超大 IN 查询。 |
 | `LIBRARY_SEARCH_DOCS_PER_ITEM` | 5000 | 1～10000 | 单任务／单进程调度 | 单个素材包最多生成的 Milvus 文档数，默认 5000；共享包中的预设和风格分别计一条，超过时要求拆包。 |
 | `LIBRARY_SEARCH_CANDIDATES` | 300 | 20～5000 | 单任务／单进程调度 | 每次 Milvus 中文 BM25 最多召回并交给 Fit Check 的候选数，默认 300；Fit Check 只做负边界和意图冲突判定，不执行本地全文检索。 |
-| `CLUSTER_LIBRARY_SEARCH_RPS` | 20 | 1～10000 | 集群配置／按部署数计算 | API 和导演 Worker 合计的素材检索速率，默认 20 次／秒；按 API_INSTANCE_COUNT + DSH_WORKER_COUNT 向下均分，所有同类型实例配置相同，不积攒突发。 |
+| `CLUSTER_LIBRARY_SEARCH_RPS` | 20 | 1～10000 | 集群配置／按部署数计算 | API 和导演 Worker 合计的素材检索持续速率，默认 20 次／秒；按 API_INSTANCE_COUNT + DSH_WORKER_COUNT 向下均分，所有同类型实例配置相同。 |
+| `CLUSTER_LIBRARY_SEARCH_BURST` | 10 | 1～10000 | 集群配置／按部署数计算 | 素材检索集群可吸收的短突发令牌总量，默认 10；按 API 与 DSH 检索进程数向下均分，余数保留。令牌按持续 QPS 补充，避免一次页面输入或并行导演检索被误判为服务故障；不提高长期平均 QPS。 |
 | `CLUSTER_LIBRARY_SEARCH_CONCURRENCY` | 8 | 1～256 | 集群配置／按部署数计算 | API 和导演 Worker 合计同时执行的 Milvus 查询加 Fit Check 数量，默认 8；按检索进程总数向下均分，用于保护搜索服务和 Python 重排 CPU。 |
 | `LIBRARY_PATH_MAX_BYTES` | 512 | 64～4096 | 单任务／单进程调度 | ZIP 内单条 UTF-8 相对路径的最大字节数，默认 512；过长立即提示缩短路径，避免空文件和极长文件名放大索引内存。 |
 | `LIBRARY_DEFAULT_ADMIN` | 1 | 0～1 | 单任务／单进程调度 | 素材库默认记录管理权限：1（默认）允许已登录用户查询全部上传记录；0 时只有名单用户可查询全部记录。无论此值及管理员名单如何，修改／删除均严格限定原上传者，不能越权；删除始终为软删除。 |

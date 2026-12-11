@@ -22,6 +22,7 @@ GROUPS = {
         ("LIBRARY_SEARCH_DOCS_PER_ITEM", 5000, 1, 10000, "Maximum Milvus documents emitted by one material package"),
         ("LIBRARY_SEARCH_CANDIDATES", 300, 20, 5000, "Milvus BM25 candidates reranked by deterministic Fit Check"),
         ("CLUSTER_LIBRARY_SEARCH_RPS", 20, 1, 10000, "Catalog searches per second across API and director processes"),
+        ("CLUSTER_LIBRARY_SEARCH_BURST", 10, 1, 10000, "Catalog search burst tokens across API and director processes"),
         ("CLUSTER_LIBRARY_SEARCH_CONCURRENCY", 8, 1, 256, "Concurrent catalog searches across API and director processes"),
         ("LIBRARY_PATH_MAX_BYTES", 512, 64, 4096, "UTF-8 bytes per ZIP file path"),
         ("LIBRARY_DEFAULT_ADMIN", 1, 0, 1, "All authenticated users may view full upload records; never bypasses mutation ownership"),

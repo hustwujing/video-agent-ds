@@ -14,16 +14,19 @@ class Gate:
     def __init__(self):
         processes=value('API_INSTANCE_COUNT')+value('DSH_WORKER_COUNT')
         self.rate=max(0,value('CLUSTER_LIBRARY_SEARCH_RPS')//processes)
+        self.burst=max(0,value('CLUSTER_LIBRARY_SEARCH_BURST')//processes)
         capacity=max(0,value('CLUSTER_LIBRARY_SEARCH_CONCURRENCY')//processes)
-        self.slots=BoundedSemaphore(capacity) if capacity else None;self.lock=Lock();self.next=0.0
+        self.slots=BoundedSemaphore(capacity) if capacity else None;self.lock=Lock()
+        self.tokens=float(self.burst);self.updated=monotonic()
     @contextmanager
     def acquire(self):
         if not self.slots or not self.slots.acquire(blocking=False):raise Busy('素材检索正在处理较多请求，请稍后重试')
         try:
             with self.lock:
                 now=monotonic()
-                if not self.rate or now<self.next:raise Busy('素材检索请求较多，请稍后重试')
-                self.next=max(now,self.next)+1/self.rate
+                self.tokens=min(float(self.burst),self.tokens+max(0.,now-self.updated)*self.rate);self.updated=now
+                if not self.rate or self.tokens<1:raise Busy('素材检索请求较多，请稍后重试')
+                self.tokens-=1
             yield
         finally:self.slots.release()
 

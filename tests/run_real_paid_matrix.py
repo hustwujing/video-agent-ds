@@ -140,7 +140,8 @@ def wait_sandbox_cleanup(jid,timeout=300):
     while time.monotonic()<deadline:
         with db.tx() as cur:
             cur.execute('SELECT phase,sandbox_id FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));row=cur.fetchone()
-        if row and row['phase']=='done' and not row['sandbox_id']:return
+            cur.execute("SELECT COUNT(*) n FROM sandbox_allocation_attempts WHERE job_id=%s AND state<>'retired' AND is_deleted=0",(jid,));active=cur.fetchone()['n']
+        if row and row['phase']=='done' and not active:return
         time.sleep(2)
     raise TimeoutError('Sandbox cleanup did not finish')
 
