@@ -1,4 +1,4 @@
-"""Generate the versioned 122-case real-machine validation catalog."""
+"""Generate the versioned 123-case real-machine validation catalog."""
 
 import argparse
 import ast
@@ -82,8 +82,16 @@ def build():
         'suite_command':'tests/run_real_upload_reshoot.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    cases.append({'id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试',
+        'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors',
+        'selector':'ultimate_100k_arrival_turnover','suite_command':'tests/run_ultimate_100k.py',
+        'requires_env':['XIAOBAI_RUN_ULTIMATE_100K'],
+        'requires_env_values':{'XIAOBAI_RUN_ULTIMATE_100K':'1'},
+        'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible'],
+        'load_users':100000,'completed_task_target':3,'next_waiting_user_minimum':1,
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry']})
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,61,122):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,62,123):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

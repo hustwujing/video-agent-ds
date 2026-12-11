@@ -10,7 +10,7 @@
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
 
-真机验证使用 [122 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 61 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、15 条错误素材提示，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+真机验证使用 [123 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 62 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、15 条错误素材提示，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。另有 `RM-ULTIMATE-100K-001`「终极 10 万压力测试」，通过 `XIAOBAI_RUN_ULTIMATE_100K=1` 显式启用，观察三个任务完成清理及下一批进入，并输出 DB／Redis／CPU／内存报告。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
 
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 

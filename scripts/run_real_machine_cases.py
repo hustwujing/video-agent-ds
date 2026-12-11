@@ -21,7 +21,8 @@ def main():
         if args.origin and case['origin']!=args.origin:continue
         if args.affected and not set(args.affected)&set(case['impacts']):continue
         selected.append(case)
-    runnable=[case for case in selected if all(os.getenv(name) for name in case.get('requires_env',[]))]
+    runnable=[case for case in selected if all(os.getenv(name) for name in case.get('requires_env',[]))
+              and all(os.getenv(name)==value for name,value in case.get('requires_env_values',{}).items())]
     commands=[]
     for case in runnable:
         if case['suite_command'] not in commands:commands.append(case['suite_command'])

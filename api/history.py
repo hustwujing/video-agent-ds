@@ -47,7 +47,7 @@ def window(cid,uid,*,after=0,before=0,tail=False):
         if before:condition+=' AND e.seq<%s';args.append(before)
         elif not tail:condition+=' AND e.seq>%s';args.append(after)
         cur.execute(SELECT+'WHERE '+condition+' ORDER BY e.seq '+('DESC' if descending else 'ASC')+' LIMIT %s',(*args,size+1))
-        fetched=cur.fetchall();more=len(fetched)>size;rows=fetched[:size]
+        fetched=list(cur.fetchall());more=len(fetched)>size;rows=fetched[:size]
         if descending:rows.reverse()
         ids={row['turn_id'] for row in rows if row['turn_id']}
         if tail:

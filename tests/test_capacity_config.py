@@ -48,7 +48,21 @@ class CapacityConfigTests(unittest.TestCase):
             self.assertNotIn('limit_req',first+server)
             self.assertNotIn('limit_conn',first+server)
             self.assertEqual(first, second)
-            self.assertIn('proxy_pass http://127.0.0.1:3458/',server)
+            self.assertIn('proxy_pass http://xiaobai_ds_api/',server)
+            self.assertIn('zone xiaobai_ds_api',first)
+            self.assertIn('keepalive 1;',first)
+            self.assertIn('error_page 502 504 = @xiaobai_ds_upstream_busy;',server)
+            self.assertIn('add_header Retry-After 45 always;',server)
+
+    def test_zero_ingress_upstream_share_is_standby_not_unlimited(self):
+        with patch.dict('os.environ',{'XIAOBAI_INGRESS_INSTANCE_COUNT':'64',
+                                     'XIAOBAI_API_INSTANCE_COUNT':'1',
+                                     'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'2',
+                                     'XIAOBAI_CLUSTER_SSE_CONNECTION_LIMIT':'8',
+                                     'XIAOBAI_CLUSTER_RESOURCE_CONNECTION_LIMIT':'0'}):
+            http,_=render()
+            self.assertIn('server 127.0.0.1:3458 down;',http)
+            self.assertNotIn('max_conns=0',http)
 
 
 if __name__ == "__main__":

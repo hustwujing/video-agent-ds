@@ -15,8 +15,9 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 122 条，区分原有 61 条和新增 61 条。每条必须有唯一 ID、suite、selector、影响标签和用户／权威／投影或外部状态／日志断言。真实付费调用必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 123 条，区分原有 61 条和新增 62 条。每条必须有唯一 ID、suite、selector、影响标签和用户／权威／投影或外部状态／日志断言。真实付费调用必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
+- `RM-ULTIMATE-100K-001` 为「终极 10 万压力测试」，仅在 `XIAOBAI_RUN_ULTIMATE_100K=1` 时执行；十万真实 HTTP 身份与浏览器抽样分别计数，受控外部执行器与真实云调用分别报告。记录 DB、Redis、业务服务与压测客户端 CPU／内存的基线／峰值／收尾值，不能将跳过的重压 Case 记为通过。
 - 正常复杂链路、分布式竞争、SSE、素材版本、BOSS、容量、依赖异常、浏览器 UX 与错误素材提示必须同时覆盖；故障/压力 Case 不能替代正常业务 Case。
 - Case 失败后先修复并回归原失败 selector，再按 `impacts` 判断已通过 Case。受影响的 suite 必须回归，无共享代码、schema、配置、协议或用户界面的 suite 可以不跑，但报告必须写明判断依据。
 - 程序性错误必须清零。非程序性错误若表现为用户不知道哪里错、怎么改、是否已受理、是否可重试，视为发布阻断；错误提示至少包含发生了什么、定位和可执行指导。

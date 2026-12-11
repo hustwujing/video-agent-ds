@@ -1,0 +1,642 @@
+"""终极 10 万压力测试: real HTTP/SQL/Redis, bounded turnover, sampled Chromium.
+
+Owns a disposable database, Redis, ingress and child processes. No production
+traffic, paid model, cloud sandbox or production object storage is contacted.
+Controlled executors use actual subprocesses/files and an HTTP provider double;
+this is explicitly NOT 100000 Chromium pages or a cloud throughput certificate.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+from urllib.request import Request,ProxyHandler,build_opener
+
+import pymysql
+
+ROOT=Path(__file__).resolve().parents[1]
+PYTHON=Path(sys.executable)
+
+
+def atomic(path: Path,value):
+    pending=path.with_suffix('.'+secrets.token_hex(4)+'.tmp')
+    pending.write_text(json.dumps(value,ensure_ascii=False,default=str)+'\n')
+    pending.replace(path)
+
+
+def identity(nonce,index):
+    def key(kind):
+        return hashlib.sha256(f'{nonce}:{kind}:{index}'.encode()).hexdigest()[:32]
+    return key('owner'),key('conversation'),key('request'),f'ultimate-{nonce}-{index:x}'
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0))
+        return sock.getsockname()[1]
+
+
+def until(check,seconds,message):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        lab=os.getenv('ULTIMATE_WORK')
+        failures=list(Path(lab).glob('executor-error-*.json')) if lab else []
+        if failures:
+            raise AssertionError('Controlled executor failed: '+failures[0].read_text()[:1200])
+        result=check()
+        if result:
+            return result
+        time.sleep(.1)
+    raise AssertionError(message)
+
+
+def request(base,path,*,cookie=None,body=None):
+    headers={'Content-Type':'application/json'}
+    if cookie:
+        headers['Cookie']='xiaobai_session='+cookie
+    call=Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+    with build_opener(ProxyHandler({})).open(call,timeout=8) as response:
+        return response.read()
+
+
+class ProviderHTTP:
+    """Metered HTTP external-service substitute, separate from real SQL budgets."""
+    def __init__(self):
+        self.keys=[]
+        self.lock=threading.Lock()
+        owner=self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):
+                pass
+            def do_POST(self):
+                size=int(self.headers.get('Content-Length',0))
+                assert 0<size<4096
+                value=json.loads(self.rfile.read(size))
+                key=value['key']
+                with owner.lock:
+                    owner.keys.append(key)
+                self.reply({'ok':True,'data':{'task_id':'ultimate-'+key[:24],'node_id':'controlled'}})
+            def do_GET(self):
+                task=self.path.rsplit('/',1)[-1]
+                self.reply({'ok':True,'data':{'task_id':task,'task':{'id':task,'status':'completed'}}})
+            def reply(self,value):
+                data=json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header('Content-Length',str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        self.server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        self.server.daemon_threads=True
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
+        self.thread.start()
+        self.url='http://127.0.0.1:'+str(self.server.server_port)
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(2)
+
+
+class Telemetry:
+    """One-second bounded sampling; host/global DB values are explicitly shared."""
+    def __init__(self,work,processes,redis_client,name,environment):
+        self.work,self.processes,self.redis,self.name,self.environment=work,processes,redis_client,name,environment
+        self.done=threading.Event()
+        self.samples=[]
+        self.errors=[]
+        self.previous={}
+        self.thread=threading.Thread(target=self.run,daemon=True)
+    def start(self):
+        self.thread.start()
+    def close(self):
+        self.done.set()
+        self.thread.join(5)
+    def process(self,pid):
+        statline=Path(f'/proc/{pid}/stat').read_text().split(') ',1)[1].split()
+        ticks=int(statline[11])+int(statline[12])
+        now=time.monotonic()
+        old=self.previous.get(pid)
+        cpu=(ticks-old[0])/os.sysconf('SC_CLK_TCK')/(now-old[1])*100 if old else 0
+        self.previous[pid]=(ticks,now)
+        return {'cpu_percent_one_core':round(cpu,2),'rss_bytes':int(statline[21])*os.sysconf('SC_PAGE_SIZE'),
+            'fds':len(list(Path(f'/proc/{pid}/fd').iterdir()))}
+    def run(self):
+        connection=None
+        try:
+            connection=pymysql.connect(host=self.environment.get('XIAOBAI_DB_HOST','127.0.0.1'),port=int(self.environment.get('XIAOBAI_DB_PORT','13307')),
+                user='root',password=self.environment['XIAOBAI_DB_PASSWORD'],autocommit=True)
+            while not self.done.is_set():
+                sample={'at':time.time(),'groups':{}}
+                seen=set()
+                for process in tuple(self.processes):
+                    command=' '.join(map(str,process.args))
+                    role='browser' if 'check_ultimate_arrival_client' in command else 'clients' if '--actors' in command else 'executors' if '--executor' in command else 'redis' if 'redis-server' in command else 'nginx' if 'nginx' in command else 'api'
+                    pending=[process.pid]
+                    totals=sample['groups'].setdefault(role,{'cpu_percent_one_core':0,'rss_bytes':0,'fds':0})
+                    while pending:
+                        pid=pending.pop()
+                        if pid in seen:
+                            continue
+                        seen.add(pid)
+                        try:
+                            values=self.process(pid)
+                            pending.extend(map(int,Path(f'/proc/{pid}/task/{pid}/children').read_text().split()))
+                            for key,value_ in values.items():
+                                totals[key]+=value_
+                        except (OSError,ValueError,IndexError):
+                            pass
+                memory={key:int(value_.split()[0])*1024 for key,value_ in (line.split(':',1) for line in Path('/proc/meminfo').read_text().splitlines())}
+                sample['host_memory']={key:memory[key] for key in ('MemTotal','MemAvailable')}
+                cpu=list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:]))
+                old=self.previous.get('host_cpu')
+                total=sum(cpu)
+                idle=cpu[3]+cpu[4]
+                sample['host_cpu_percent']=round(100*(1-(idle-old[1])/max(1,total-old[0])),2) if old else 0
+                self.previous['host_cpu']=(total,idle)
+                info=self.redis.info()
+                sample['redis']={key:info.get(key,0) for key in ('used_memory','connected_clients','total_commands_processed','evicted_keys','rejected_connections','instantaneous_ops_per_sec','keyspace_hits','keyspace_misses')}
+                before=time.perf_counter()
+                self.redis.ping()
+                sample['redis']['ping_ms']=round((time.perf_counter()-before)*1000,3)
+                with connection.cursor(pymysql.cursors.DictCursor) as cur:
+                    probe_started=time.perf_counter()
+                    cur.execute("SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Threads_running','Questions','Slow_queries','Innodb_row_lock_current_waits','Innodb_row_lock_waits','Innodb_row_lock_time','Innodb_buffer_pool_bytes_data','Innodb_buffer_pool_bytes_dirty','Connections','Aborted_connects','Max_used_connections')")
+                    sample['mysql_global']={row['Variable_name']:int(row['Value']) for row in cur.fetchall()}
+                    cur.execute('SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB=%s',(self.name,))
+                    sample['mysql_test_connections']=cur.fetchone()['n']
+                    sample['mysql_probe_ms']=round((time.perf_counter()-probe_started)*1000,3)
+                if len(self.samples)<600:
+                    self.samples.append(sample)
+                with (self.work/'telemetry.ndjson').open('a') as out:
+                    out.write(json.dumps(sample)+'\n')
+                self.done.wait(1)
+        except Exception as error:
+            self.errors.append(type(error).__name__+': '+str(error)[:200])
+        finally:
+            if connection:
+                connection.close()
+    def summary(self):
+        if not self.samples:
+            return {'samples':0,'errors':self.errors}
+        groups={}
+        for name in {name for row in self.samples for name in row['groups']}:
+            rows=[row['groups'][name] for row in self.samples if name in row['groups']]
+            groups[name]={'baseline':rows[0],'peak':{key:max(row[key] for row in rows) for key in rows[0]},'end':rows[-1]}
+        return {'samples':len(self.samples),'errors':self.errors,'process_groups':groups,'host_shared':True,'mysql_global_shared':True,
+            'host_cpu_peak_percent':max(row['host_cpu_percent'] for row in self.samples),
+            'host_available_memory_min_bytes':min(row['host_memory']['MemAvailable'] for row in self.samples),
+            'mysql_probe_peak_ms':max(row['mysql_probe_ms'] for row in self.samples),
+            'mysql_test_connections_peak':max(row['mysql_test_connections'] for row in self.samples),
+            'mysql_global':{'baseline':self.samples[0]['mysql_global'],'end':self.samples[-1]['mysql_global'],
+                'peak':{key:max(row['mysql_global'][key] for row in self.samples) for key in self.samples[0]['mysql_global']}},
+            'redis':{'baseline':self.samples[0]['redis'],'end':self.samples[-1]['redis'],
+                'peak':{key:max(row['redis'][key] for row in self.samples) for key in self.samples[0]['redis']}}}
+
+
+def execute_canary(conversation,turn,kind,directory):
+    """Exercise real domain submission/claims/receipt/asset/cleanup transactions."""
+    from shared import db,media,media_queue,provider
+    from shared.objects import ObjectStore
+    cid=conversation['id']
+    lease=conversation['lease']
+    tid=turn['id']
+    if kind=='sandbox':
+        args={'title':'压力 CSV','instruction':'Compute CSV total','input_mode':'none','result_mode':'files',
+              'expected_artifacts':['result.csv'],'harness':'deepseek'}
+        accepted=media.submit(cid,lease,tid,'agent_edit',None,args)
+    else:
+        phase='design' if kind=='image' else 'smoke'
+        aid=db.ident()
+        shot='shot_01'
+        # An owned test approval fixture, not client-controlled authorization.
+        with db.tx() as cur:
+            db.fence(cur,cid,lease)
+            scope={'workspace':db.fingerprint({}),'shot_ids':[shot]}
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) VALUES(%s,%s,'ultimate',%s,%s,'isolated test authorization',%s,'approved')",(aid,cid,phase,aid,db.encode(scope)))
+        args={'phase':phase,'approval_id':aid,'shot_ids':[shot]}
+        accepted=media.submit(cid,lease,tid,'run_generation','ultimate',args)
+    role='editing' if kind=='sandbox' else 'generation'
+    # Each controlled executor has only its own eligible job of this role while
+    # creation/claim is serialized by the owned lab lock (never an app lock).
+    job=until(lambda:media.claim(role,admission=True),10,'Media job was not claimable')
+    assert job['id']==accepted['job_id'],'Controlled executor claimed another actor job'
+    media.started(job)
+    media.progress(job,'agent_running' if kind=='sandbox' else 'provider_waiting')
+    directory.mkdir(parents=True,exist_ok=True)
+    if kind=='sandbox':
+        output=directory/'result.csv'
+        subprocess.run([str(PYTHON),'-c',"import csv,sys;from pathlib import Path;Path(sys.argv[1]).write_text('owner,total\\n'+sys.argv[2]+',6\\n')",str(output),cid],check=True,timeout=10)
+        mime='text/csv'
+    else:
+        os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
+        def runner(command):
+            if 'generate' in command:
+                key=command[command.index('--idempotency-key')+1]
+                return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/submit',body={'key':key}))
+            task=command[command.index('--task')+1] if '--task' in command else command[-1]
+            return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/task/'+task))
+        result=provider.submit_and_wait(['updream','generate',kind,'--project','ultimate','--wait','--idempotency-key','placeholder'],'shot_01','primary',runner)
+        assert result.get('ok'),result
+        output=directory/('result.png' if kind=='image' else 'result.mp4')
+        command=['ffmpeg','-v','error','-threads','1','-f','lavfi','-i','color=c=blue:s=96x64:r=5','-t','0.4']
+        command+=['-frames:v','1','-threads','1'] if kind=='image' else ['-c:v','libx264','-threads','1','-pix_fmt','yuv420p']
+        subprocess.run(command+['-y',str(output)],check=True,timeout=15)
+        mime='image/png' if kind=='image' else 'video/mp4'
+    ref=ObjectStore().put(output)
+    cleanup=None
+    if kind=='sandbox':
+        with db.tx() as cur:
+            media.owned(cur,job,lock=True)
+            cur.execute('UPDATE media_jobs SET allocation_deadline=UNIX_TIMESTAMP()+60 WHERE id=%s AND is_deleted=0',(job['id'],))
+    assert media.finish(job,result={'title':'终极压力测试产物','controlled_executor':True},outputs=[(output.name,mime,ref)])=='completed'
+    if kind=='sandbox':
+        with db.tx() as cur:
+            cur.execute('SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['id'],))
+            row=cur.fetchone()
+            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+            before=cur.fetchone()['active_count']
+            assert row['phase']=='cleanup' and before>0,'Completed sandbox released capacity before cleanup'
+            # The local execution process has exited. Preserve published artifacts
+            # while releasing the same domain cleanup projection.
+            media_queue.cleanup_done(cur,row)
+            cur.execute("UPDATE media_jobs SET phase='done' WHERE id=%s AND is_deleted=0",(job['id'],))
+            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+            after=cur.fetchone()['active_count']
+            assert after==before-1
+            cleanup={'before':before,'after':after,'finished_at':time.time()}
+    return {'job_id':job['id'],'kind':kind,'ref':ref,'file':output.name,'cleanup':cleanup}
+
+
+def executor_child(path):
+    from shared import db,turns,lease
+    work=Path(path)
+    stop=work/'stop'
+    initial=work/'initial.json'
+    release=work/'release.json'
+    while not stop.exists():
+        claimed=turns.claim()
+        if not claimed:
+            time.sleep(.15)
+            continue
+        conversation,turn=claimed
+        tid=turn['id']
+        with lease.heartbeat('conversations',conversation['id'],conversation['lease']):
+            if turn['source']=='media':
+                turns.finish(conversation,turn)
+                continue
+            atomic(work/('claimed-'+tid+'.json'),{'turn_id':tid,'conversation_id':conversation['id'],'at':time.time()})
+            if initial.exists() and tid not in json.loads(initial.read_text()):
+                atomic(work/('replacement-'+tid+'.json'),{'turn_id':tid,'conversation_id':conversation['id'],'at':time.time()})
+            while not stop.exists():
+                selected=json.loads(release.read_text()) if release.exists() else {}
+                if tid in selected:
+                    kind=selected[tid]
+                    # A subprocess owns provider environment and execution
+                    # identity; no cross-thread os.environ mutations.
+                    import fcntl
+                    with (work/'canary.lock').open('a') as lock:
+                        fcntl.flock(lock,fcntl.LOCK_EX)
+                        result=execute_canary(conversation,turn,kind,work/'executions'/tid)
+                    with db.tx() as cur:
+                        db.fence(cur,conversation['id'],conversation['lease'])
+                        db.event(cur,conversation['id'],'assistant.message',{'text':'已完成 '+conversation['id']},tid)
+                    result['resource_released_at']=time.time()
+                    turns.finish(conversation,turn)
+                    atomic(work/('completed-'+tid+'.json'),{**result,'turn_id':tid,'conversation_id':conversation['id'],'at':time.time()})
+                    break
+                time.sleep(.1)
+            if stop.exists():
+                with db.tx() as cur:
+                    turns.cancel(cur,conversation['id'],tid)
+                turns.finish(conversation,turn)
+
+
+async def one_actor(index,nonce,base,deadline,start,local_ip):
+    uid,cid,rid,cookie=identity(nonce,index)
+    await asyncio.sleep(max(0,start+index%1000/1000*7-time.time()))
+    body=json.dumps({'text':'终极压力任务 '+cid,'request_id':rid},ensure_ascii=False).encode()
+    host='127.0.0.1'
+    number=int(base.rsplit(':',1)[-1])
+    sent=time.time()
+    writer=None
+    try:
+        async with asyncio.timeout(deadline):
+            reader,writer=await asyncio.open_connection(host,number,local_addr=(local_ip,0))
+            writer.write((f'POST /api/conversations/{cid}/messages HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nCookie: xiaobai_session={cookie}\r\nContent-Length: {len(body)}\r\n\r\n').encode()+body)
+            await writer.drain()
+            submitted=time.time()
+            headers=await reader.readuntil(b'\r\n\r\n')
+            code=int(headers.split(b' ',2)[1])
+            import re
+            length=re.search(br'(?im)^content-length: *(\d+)',headers)
+            data=await reader.readexactly(int(length[1])) if length else await reader.read(65536)
+            parsed=json.loads(data) if data.startswith(b'{') else {}
+            assert code in (202,429,503),(code,data[:100])
+            if code==202:
+                assert isinstance(parsed.get('turn_id'),str),parsed
+            return {'index':index,'status':code,'sent':submitted,'done':time.time(),'turn_id':parsed.get('turn_id'),'retry_after':30}
+    except Exception as error:
+        return {'index':index,'status':0,'sent':sent,'done':time.time(),'error':type(error).__name__}
+    finally:
+        if writer:
+            writer.close()
+
+
+def actors_child(directory,first,count,base,nonce,start,local_ip):
+    async def run():
+        tasks=[one_actor(index,nonce,base,30,start,local_ip) for index in range(first,first+count)]
+        return await asyncio.gather(*tasks)
+    rows=asyncio.run(run())
+    atomic(Path(directory)/f'actors-{first}.json',rows)
+
+
+def server_process(argv,environment,path):
+    log=path.open('w')
+    process=subprocess.Popen(argv,env=environment,cwd=ROOT,stdout=log,stderr=log,start_new_session=True)
+    log.close()
+    return process
+
+
+def run(preflight=False):
+    from shared import db,turns
+    from shared.runtime_config import value
+    nonce=secrets.token_hex(6)
+    users=1000 if preflight else 100000
+    work=Path(os.environ.get('XIAOBAI_AUDIT_OUTPUT',str(ROOT/'.data/ultimate-arrival')))/nonce
+    work.mkdir(parents=True,mode=0o700)
+    report={'case_id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试','users':users,
+        'status':'running','preflight':preflight,'scope':'real HTTP users; sampled Chromium; controlled executors/provider; no paid cloud calls'}
+    atomic(work/'report.json',report)
+    print(json.dumps({'event':'ultimate.start','users':users,'output':str(work)},ensure_ascii=False),flush=True)
+    previous=dict(os.environ)
+    processes=[]
+    provider_http=None
+    admin=None
+    created=False
+    monitor=None
+    name='xiaobai_claim_check_ultimate_'+nonce
+    try:
+        environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'} or key.startswith('XIAOBAI_DB_')}
+        environment.update(PYTHONPATH=str(ROOT),XIAOBAI_DATA=str(work),XIAOBAI_DB_NAME=name,
+            XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
+            XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',
+            XIAOBAI_REDIS_PREFIX='ultimate:'+nonce+':',XIAOBAI_DSH_WORKER_COUNT='3',
+            XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='3',XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='3',XIAOBAI_QUEUE_DIALOGUE_LIMIT='3',
+            XIAOBAI_SECURE_COOKIE='0',XIAOBAI_COOKIE_PATH='/',XIAOBAI_SERVICE='ultimate-test',
+            XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled',XIAOBAI_SANDBOX_HARNESSES='deepseek',
+            ULTIMATE_WORK=str(work))
+        redis_port=port()
+        environment['XIAOBAI_REDIS_URL']=f'redis://127.0.0.1:{redis_port}/0'
+        os.environ.update(environment)
+        for folder in ('tmp','objects'):
+             (work/folder).mkdir()
+        admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),port=int(os.getenv('XIAOBAI_DB_PORT','13307')),
+                              user='root',password=previous['MYSQL_ROOT_PASSWORD'],autocommit=True)
+        with admin.cursor() as cur:
+            cur.execute('CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+        created=True
+        with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+            for file in ('shared/schema.sql','shared/material_schema.sql'):
+                for statement in (ROOT/file).read_text().split(';'):
+                    if statement.strip():
+                        cur.execute(statement)
+        started=time.monotonic()
+        for first in range(0,users,1000):
+            rows=[identity(nonce,index) for index in range(first,min(users,first+1000))]
+            with db.tx() as cur:
+                cur.executemany("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",[(uid,'ultimate-'+uid) for uid,_,_,_ in rows])
+                cur.executemany("INSERT INTO conversations(id,owner_id,title,session_id,workspace) VALUES(%s,%s,'压力会话',%s,'{}')",[(cid,uid,cid) for uid,cid,_,_ in rows])
+                cur.executemany('INSERT INTO login_sessions(token_hash,owner_id,expires) VALUES(%s,%s,NOW(6)+INTERVAL 1 HOUR)',[(hashlib.sha256(token.encode()).hexdigest(),uid) for uid,_,_,token in rows])
+        report['test_profile']={'api_processes':2,'director_slots':3,'admitted_dialogue_limit':3,'same_role_configuration':'identical','ingress_workers':4,'ingress_connections_per_worker':65536,'external_calls':'controlled HTTP/local subprocess only'}
+        report['fixture_seconds']=round(time.monotonic()-started,3)
+        print(json.dumps({'event':'ultimate.fixture','seconds':report['fixture_seconds']},ensure_ascii=False),flush=True)
+        processes.append(server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),'--save','','--appendonly','no','--maxmemory','128mb','--maxmemory-policy','noeviction'],environment,work/'redis.log'))
+        import redis
+        redis_client=redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'])
+        def redis_ready():
+            try:
+                return redis_client.ping()
+            except redis.RedisError:
+                return False
+        until(redis_ready,10,'Redis startup')
+        monitor=Telemetry(work,processes,redis_client,name,environment)
+        monitor.start()
+        provider_http=ProviderHTTP()
+        environment['ULTIMATE_PROVIDER_URL']=provider_http.url
+        api_ports=[port(),port()]
+        for number in api_ports:
+            env={**environment,'XIAOBAI_SERVICE':'api'}
+            processes.append(server_process([str(PYTHON),'-m','uvicorn','api.main:app','--host','127.0.0.1','--port',str(number),'--no-access-log','--limit-concurrency','128','--backlog','8192'],env,work/f'api-{number}.log'))
+        def api_ready(number):
+            try:
+                return json.loads(request('http://127.0.0.1:'+str(number),'/healthz'))['status']=='ok'
+            except Exception:
+                return False
+        for number in api_ports:
+            until(lambda:api_ready(number),20,'API startup')
+        ingress=port()
+        nginx=work/'nginx'
+        nginx.mkdir()
+        from scripts.render_ingress import render
+        import re
+        for folder in ('http-cache','static','logs','http-tmp'):
+            (nginx/folder).mkdir()
+        for suffix,folder in (('FRONTEND_ROOT',str(ROOT/'frontend')),('CACHE_ROOT',str(nginx/'http-cache')),
+                              ('WAITING_ROOT',str(nginx/'static')),('LOG_ROOT',str(nginx/'logs')),('TEMP_ROOT',str(nginx/'http-tmp'))):
+            os.environ['XIAOBAI_INGRESS_'+suffix]=folder
+        http,server=render()
+        # Keep the real shared-zone/keepalive/fallback implementation. Only
+        # bind the two owned API endpoints and the isolated public URL prefix.
+        http=re.sub(r'server 127\.0\.0\.1:3458 max_conns=(\d+);',
+            lambda match:' '.join(f'server 127.0.0.1:{number} max_conns={int(match[1])//2};' for number in api_ports),http)
+        server=server.replace('/updream-video-agent-ds/','/')
+        server=server.replace('access_log off;',f'access_log {nginx}/access.log ultimate;')
+        config=(f'user root;\nworker_processes 4;\npid {nginx}/nginx.pid;\nerror_log {nginx}/error.log warn;\n'
+                'events { worker_connections 65536; }\nhttp { include /etc/nginx/mime.types;\n'
+                f"log_format ultimate '$msec $request_time $status $uri';\naccess_log {nginx}/access.log ultimate;\n"
+                +http+f'\nserver {{ listen 127.0.0.1:{ingress} backlog=8192;\n'+server+'\n} }\n')
+        (nginx/'nginx.conf').write_text(config)
+        processes.append(server_process(['nginx','-p',str(nginx),'-c',str(nginx/'nginx.conf'),'-g','daemon off;'],environment,work/'nginx.log'))
+        base=f'http://127.0.0.1:{ingress}'
+        until(lambda:api_ready(ingress),10,'Ingress startup')
+        executors=[]
+        for index in range(3):
+            child=server_process([str(PYTHON),str(Path(__file__).resolve()),'--executor',str(work)],environment,work/f'executor-{index}.log')
+            executors.append(child)
+            processes.append(child)
+        groups=32 if not preflight else 4
+        size=math.ceil(users/groups)
+        start=time.time()+3
+        actor_processes=[]
+        for group,first in enumerate(range(0,users,size)):
+            argv=[str(PYTHON),str(Path(__file__).resolve()),'--actors',str(work),str(first),str(min(size,users-first)),base,nonce,str(start),f'127.0.{group+1}.1']
+            child=server_process(argv,environment,work/f'load-{group}.log')
+            processes.append(child)
+            actor_processes.append(child)
+        for child in actor_processes:
+            child.wait(timeout=45)
+            assert child.returncode==0,'Load child failed'
+        rows=[]
+        for path in work.glob('actors-*.json'):
+            rows.extend(json.loads(path.read_text()))
+        assert len(rows)==users and len({row['index'] for row in rows})==users
+        counts={str(code):sum(row['status']==code for row in rows) for code in sorted({row['status'] for row in rows})}
+        report['http_status']=counts
+        report['transport_errors']=[row for row in rows if not row['status']][:20]
+        print(json.dumps({'event':'ultimate.arrived','statuses':counts},ensure_ascii=False),flush=True)
+        assert not report['transport_errors'],'Not all offered users received HTTP response'
+        sent=[row['sent'] for row in rows]
+        report['arrival_window_seconds']=round(max(sent)-min(sent),3)
+        assert report['arrival_window_seconds']<=10,'Offered HTTP arrivals missed the 10-second window'
+        observed=[]
+        for line in (nginx/'access.log').read_text().splitlines():
+            parts=line.split(' ',3)
+            if len(parts)==4 and parts[3].endswith('/messages'):
+                observed.append((float(parts[0])-float(parts[1]),int(parts[2]),parts[3].split('/')[3]))
+        assert len(observed)==users and len({row[2] for row in observed})==users,'Ingress did not observe every unique actor'
+        report['ingress_arrival_window_seconds']=round(max(row[0] for row in observed)-min(row[0] for row in observed),3)
+        assert report['ingress_arrival_window_seconds']<=10,'Actual ingress arrival window exceeded 10 seconds'
+        seeded=[]
+        for candidate in (row for row in rows if row['status'] in (429,503)):
+            if len(list(work.glob('claimed-*.json')))>=3:
+                break
+            time.sleep(max(0,candidate['done']+candidate['retry_after']-time.time()))
+            _,cid,rid,cookie=identity(nonce,candidate['index'])
+            retry=json.loads(request(base,'/api/conversations/'+cid+'/messages',cookie=cookie,
+                body={'text':'终极压力任务 '+cid,'request_id':rid}))
+            seeded.append(candidate['index'])
+            until(lambda:list(work.glob('claimed-*.json')) if len(list(work.glob('claimed-*.json')))>=len(seeded)+sum(row['status']==202 for row in rows) else None,5,'Waiting retry was not claimed')
+        report['initial_backoff_retries']=seeded
+        initial=until(lambda:list(work.glob('claimed-*.json')) if len(list(work.glob('claimed-*.json')))>=3 else None,40,'First three director slots did not fill')
+        initial_rows=[json.loads(path.read_text()) for path in initial]
+        initial_rows.sort(key=lambda row:row['at'])
+        initial_rows=initial_rows[:3]
+        atomic(work/'initial.json',[row['turn_id'] for row in initial_rows])
+        with db.tx() as cur:
+            cur.execute('SELECT running_count FROM director_queue_usage WHERE is_deleted=0')
+            running=sum(row['running_count'] for row in cur.fetchall())
+        assert running==3,'Director pool was not saturated'
+        report['saturated_directors']=running
+        waiting=next(row for row in rows if row['status'] in (429,503) and row['index'] not in seeded)
+        atomic(work/'browser-input.json',{'base':base,'nonce':nonce,'waiting':waiting['index'],'completed':[]})
+        browser_env={**environment,'ULTIMATE_BROWSER_INPUT':str(work/'browser-input.json')}
+        browser=server_process(['node',str(ROOT/'tests/check_ultimate_arrival_client.cjs'),'waiting'],browser_env,work/'browser-waiting.log')
+        processes.append(browser)
+        browser.wait(timeout=25)
+        assert browser.returncode==0,(work/'browser-waiting.log').read_text()[-2000:]
+        atomic(work/'release.json',{row['turn_id']:kind for row,kind in zip(initial_rows,('sandbox','image','video'))})
+        completed=until(lambda:list(work.glob('completed-*.json')) if len(list(work.glob('completed-*.json')))>=3 else None,60,'Three canaries did not complete')
+        report['completed']=[json.loads(path.read_text()) for path in completed]
+        # Retry one actually rejected actor after its original Retry-After,
+        # using the original body and request ID, as the product client does.
+        time.sleep(max(0,waiting['done']+waiting['retry_after']-time.time()))
+        _,cid,rid,cookie=identity(nonce,waiting['index'])
+        reply=json.loads(request(base,'/api/conversations/'+cid+'/messages',cookie=cookie,body={'text':'终极压力任务 '+cid,'request_id':rid}))
+        report['replacement_accepted_turn']=reply['turn_id']
+        replacements=until(lambda:list(work.glob('replacement-*.json')),20,'No waiting user entered released director slot')
+        report['replacement']=[json.loads(path.read_text()) for path in replacements]
+        assert all(row['conversation_id'] not in {entry['conversation_id'] for entry in initial_rows} for row in report['replacement'])
+        assert min(row['at'] for row in report['replacement'])>=min(row['resource_released_at'] for row in report['completed'])
+        report['provider_requests']=len(provider_http.keys)
+        assert len(provider_http.keys)==len(set(provider_http.keys))==2
+        report['redis']={key:redis_client.info().get(key) for key in ('used_memory','connected_clients','total_commands_processed','evicted_keys')}
+        assert report['redis']['evicted_keys']==0
+        report['http_users']=users
+        report['browser_pages']=0
+        atomic(work/'browser-input.json',{'base':base,'nonce':nonce,'completed':report['completed'],
+            'waiting':next(row['index'] for row in rows if row['status'] in (429,503))})
+        browser_env={**environment,'ULTIMATE_BROWSER_INPUT':str(work/'browser-input.json')}
+        browser=server_process(['node',str(ROOT/'tests/check_ultimate_arrival_client.cjs')],browser_env,work/'browser.log')
+        processes.append(browser)
+        browser.wait(timeout=45)
+        assert browser.returncode==0,(work/'browser.log').read_text()[-2000:]
+        report['browser_pages']=4
+        atomic(work/'stop',{'reason':'three completed and next users entered'})
+        for process in executors:
+            process.wait(timeout=15)
+        with db.tx() as cur:
+            cur.execute("SELECT id,conversation_id FROM turns WHERE status='queued' AND is_deleted=0")
+            queued=cur.fetchall()
+        for row in queued:
+            with db.tx() as cur:
+                turns.cancel(cur,row['conversation_id'],row['id'])
+        with db.tx() as cur:
+            for table,field in [('director_queue_usage','running_count'),('media_queue_usage','running_count'),('media_resource_usage','active_count'),('queue_admission_usage','active_count')]:
+                cur.execute('SELECT SUM('+field+') AS n FROM '+table+' WHERE is_deleted=0')
+                assert not cur.fetchone()['n'],table+' leaked'
+            cur.execute("SELECT COUNT(*) AS n FROM turns WHERE status IN ('queued','running') AND is_deleted=0")
+            assert cur.fetchone()['n']==0
+            cur.execute("SELECT COUNT(*) AS n FROM media_jobs WHERE status<>'completed' OR phase<>'done'")
+            assert cur.fetchone()['n']==0
+            cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state<>'completed'")
+            assert cur.fetchone()['n']==0
+            cur.execute("SELECT COUNT(*) AS n FROM assets WHERE is_deleted=0")
+            assert cur.fetchone()['n']==3
+        assert all(process.poll() is None for process in processes[:4]),'Service crashed'
+        report['cleanup']={'active_turns':0,'queue_and_resource_counters':0,'assets':3,'scope':'owned test resources only'}
+        monitor.close()
+        report['telemetry']=monitor.summary()
+        monitor=None
+        assert report['telemetry']['samples']>0 and not report['telemetry']['errors'],'Telemetry collection incomplete'
+        report['status']='passed'
+        report['elapsed_seconds']=round(time.monotonic()-started,3)
+        atomic(work/'report.json',report)
+        print(json.dumps({'event':'ultimate.pass','users':users,'http_status':counts,'completed':3,'replacement':len(replacements),'browser_pages':4,'output':str(work)},ensure_ascii=False),flush=True)
+    except BaseException as error:
+        report.update(status='failed',error_type=type(error).__name__,error=str(error)[:3000])
+        atomic(work/'report.json',report)
+        raise
+    finally:
+        if monitor:
+            monitor.close()
+            report['telemetry']=monitor.summary()
+            atomic(work/'report.json',report)
+        atomic(work/'stop',{'reason':'test teardown'})
+        for process in reversed(processes):
+            if process.poll() is None:
+                import signal
+                try:
+                    os.killpg(process.pid,signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid,signal.SIGKILL)
+                    process.wait()
+        if provider_http:
+            provider_http.close()
+        if created:
+            assert name.startswith('xiaobai_claim_check_ultimate_')
+            with admin.cursor() as cur:
+                cur.execute('DROP DATABASE `'+name+'`')
+        if admin:
+            admin.close()
+        os.environ.clear()
+        os.environ.update(previous)
+
+
+if __name__=='__main__':
+    if len(sys.argv)>1 and sys.argv[1]=='--executor':
+        try:
+            executor_child(sys.argv[2])
+        except Exception as error:
+            atomic(Path(sys.argv[2])/('executor-error-'+str(os.getpid())+'.json'),{'type':type(error).__name__,'message':str(error)[:1000]})
+            raise
+    elif len(sys.argv)>1 and sys.argv[1]=='--actors':
+        actors_child(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),sys.argv[5],sys.argv[6],float(sys.argv[7]),sys.argv[8])
+    else:
+        parser=argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--preflight',action='store_true')
+        args=parser.parse_args()
+        run(args.preflight)

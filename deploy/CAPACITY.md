@@ -18,6 +18,12 @@ Nginx 限流、SSE 连接限制和过载拦截已回退，API 响应按原状态
 
 客户端收到 429／503 后保留正文、附件和 request_id，显示等待提示；按 Retry-After 等待并增加 0–100% 随机抖动，最少等 5 秒，再直接重试原提交接口。页面隐藏或网络离线时暂停重试，取消等待后不再提交。客户端不再先查 /api/admission；该旧兼容接口也已改为纯内存提示，不查 MySQL／Redis。收到 202 才清除待提交记录，随后按任务编号查询状态。
 
+## 入口物理连接与过载返回
+
+Nginx 使用共享 zone 的上游连接池，启用每 Worker 仅 1 条空闲 keepalive 连接，避免十万到达时对每个拒绝请求新建 TCP 连接并耗尽临时端口。活跃连接预算由 API 实际总请求并发 + SSE 总连接 + 完整文件响应预算推导，再按 INGRESS_INSTANCE_COUNT 向下均分；份额为零的入口不代理 API，而返回可重试等待。它只保护物理连接，消息／队列／执行／供应商准入仍在 API 和 MySQL，不新增 Nginx 业务限速。
+
+上游无可用连接或连接失败（502／504）转换为带 Retry-After 的 503 JSON 等待响应；静态首页与 CSS／JS 不经过上游池。多节点入口仍要求相同配置。必须核对 Nginx 总 Worker／FD／连接预算与十万突发负载的匹配，不能仅提高业务并发。本次实测拓扑、失败修复和 DB／Redis／CPU／内存结果见[终极十万压力测试](ARRIVAL_100K_CASE.md)。
+
 ## 多 API 的状态与 SSE
 
 SSE 连接建立后持续由同一个 API 进程服务；独立 activity/history 请求及断线后的新连接可以落到其他 API，不要求粘性会话。所有 API、Worker 必须共享 MySQL、Redis URL、Redis prefix 及认证配置。B 提交事件并完成 MySQL 事务后，通过 Redis Pub/Sub 广播，A 的订阅收到通知并读取 MySQL，推送到 A 持有的 SSE。通知遗漏时由定时补查恢复；重连根据 after 或 Last-Event-ID 从共享 MySQL 补历史，前端按 seq 去重。

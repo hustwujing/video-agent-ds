@@ -22,6 +22,12 @@
 - 导演 `asset_list` 使用 `after/limit`，返回 `assets/next_cursor`，单页 1–200 条；不得恢复无界列表形状。复制对话按资产 ID 分批，超过 `CONVERSATION_COPY_MAX_ASSETS` 拒绝本次复制，不能截断原数据。
 - HEAD/Range/下载保持 HTTP 语义，预览失败给明确重试，不把 MP4 当图片。
 
+## 入口连接保护
+
+- 业务限速／队列／配额仍由 API／MySQL 执行；Nginx 上游连接池只限制物理 socket，使用共享 zone 跨 Worker 计数，按入口部署数均分，零份额不得解释为无限。
+- 上游使用有界小 keepalive 缓存，避免拥塞拒绝触发每请求新 TCP 连接及端口耗尽；连接失败／无可用上游以带 Retry-After 的 503 JSON 返回。该路径不得影响独立静态首页。
+- 压测统计必须包含连接被重置、未收到 HTTP 响应和未进入 API 的用户，不能只报告被受理请求。物理连接保护与 API 控制预留／SSE／慢文件预算一起验证。
+
 ## SSE
 
 - 只有运行中任务需要 SSE；排队和空闲使用低频轻量 activity 查询。

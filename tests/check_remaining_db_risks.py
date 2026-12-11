@@ -47,9 +47,28 @@ class FinalProtocol(unittest.TestCase):
             for file in ('shared/schema.sql','shared/material_schema.sql'):execute_schema(cur,(ROOT/file).read_text())
 
     def load_deployed(self):
+        # HEAD now contains the final schema. Recreate the pre-migration
+        # fixture from declared additions; otherwise the test compares rebuilt
+        # projections and newly backfilled metadata as if they were old data.
         with db.connect(autocommit=True) as connection,connection.cursor() as cur:
             for file in ('shared/schema.sql','shared/material_schema.sql'):
                 execute_schema(cur,subprocess.check_output(['git','show','HEAD:'+file],cwd=ROOT,text=True))
+            cur.execute('SHOW TRIGGERS')
+            for row in cur.fetchall():
+                if row['Trigger'].startswith('conversation_activity_'):
+                    cur.execute('DROP TRIGGER `'+row['Trigger']+'`')
+            for table in ('conversation_activity_state','conversation_workspace_files',
+                          'director_owner_queue','director_conversation_queue','director_queue_usage',
+                          'media_job_queue','media_owner_queue','media_owner_usage','media_queue_usage',
+                          'media_resource_usage','sse_quota_usage'):
+                cur.execute('DROP TABLE `'+table+'`')
+            for table,definitions in migrate_final_protocol.ALTERATIONS.items():
+                cur.execute('SHOW COLUMNS FROM `'+table+'`')
+                present={row['Field'] for row in cur.fetchall()}
+                for definition in definitions:
+                    column=definition.split()[2]
+                    if column in present:
+                        cur.execute('ALTER TABLE `'+table+'` DROP COLUMN `'+column+'`')
 
     def fixture(self,*,workspace=None):
         uid,cid,tid=(db.ident() for _ in range(3))

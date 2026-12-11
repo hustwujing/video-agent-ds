@@ -328,6 +328,15 @@ class DistributedFaults(unittest.TestCase):
             'AWS_REQUEST_CHECKSUM_CALCULATION':'when_required','AWS_RESPONSE_CHECKSUM_VALIDATION':'when_required'}
         from unittest.mock import patch
         with patch.dict(os.environ,storage):ref=ObjectStore().put(archive)
+        # Runtime views now pin the two shared foundations as exact packages.
+        # Publish real owned fixture archives rather than relying on a live
+        # deployment's catalog or bypassing the runtime dependency check.
+        from shared import materials
+        for slug in materials.RUNTIME_SHARED_SLUGS:
+            shared_archive=self.root/(slug+'.zip')
+            shared=materials.package_folder(ROOT/'templates'/slug,shared_archive,kind='shared',slug=slug)
+            with patch.dict(os.environ,storage):shared['package_ref']=ObjectStore().put(shared_archive)
+            materials.publish_item(shared,None,bootstrap=True)
         descriptor={'kind':'character','slug':'lab','package_ref':ref,'size_bytes':len(content)}
         with db.tx() as cur:
             cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,revision) VALUES(%s,'character','lab','lab','lab','','[]','ready','{}',%s,'[]',1,%s,1)",(db.ident(),db.encode(ref),len(content)))

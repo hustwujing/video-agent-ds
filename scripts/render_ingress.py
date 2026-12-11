@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-from shared.runtime_config import value, validate
+from shared.runtime_config import api_capacity, value, validate
 
 
 def render():
@@ -13,6 +13,19 @@ def render():
     public=root.parent/'updream-video-ds-public'
     http = (root / "deploy/nginx-http.conf").read_text()
     server = (root / "deploy/nginx.conf").read_text()
+    # Bound physical upstream sockets independently from business admission.
+    # The shared zone applies across all Nginx workers; tiny idle caches avoid
+    # multiplying transport occupancy by worker_processes=auto.
+    upstream_connections = ((api_capacity() * value('API_INSTANCE_COUNT')
+                             + value('CLUSTER_SSE_CONNECTION_LIMIT')
+                             + value('CLUSTER_RESOURCE_CONNECTION_LIMIT'))
+                            // value('INGRESS_INSTANCE_COUNT'))
+    if upstream_connections:
+        http = http.replace('__XIAOBAI_UPSTREAM_CONNECTIONS__', str(upstream_connections))
+    else:
+        # Nginx max_conns=0 means unlimited, so a zero share must be standby.
+        http = http.replace('max_conns=__XIAOBAI_UPSTREAM_CONNECTIONS__', 'down')
+    server = server.replace('__XIAOBAI_UPSTREAM_RETRY__', str(value('QUEUE_RETRY_SECONDS')))
     server = re.sub(r"proxy_cache_valid 200 \d+s", f"proxy_cache_valid 200 {value('ADMISSION_CACHE_SECONDS')}s", server)
     http = http.replace('/var/lib/nginx/xiaobai', os.getenv('XIAOBAI_INGRESS_CACHE_ROOT', str(public/'cache')))
     server = server.replace('/var/lib/nginx/xiaobai-static', os.getenv('XIAOBAI_INGRESS_WAITING_ROOT', str(public/'static')))

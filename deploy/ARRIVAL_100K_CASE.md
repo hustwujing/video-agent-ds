@@ -101,4 +101,6 @@
 
 报告包含提交／配置、实际到达人数与曲线、每类等待人数、约 3 个完成任务的 ID／耗时／产物与释放记录、下一批新用户进入记录、真实／替身边界、DB／Redis／沙箱／生成／队列指标和收尾对账。明确仍有多少人未进入、覆盖了哪些池、未执行哪些专项；不宣称十万人全量完成或长期稳定性已验证。
 
-本 Case 不自动修改现有 Case manifest 的数量，也不表示已获准对业务环境进行十万人流量或大规模付费调用；实施时应加入独立负载场景入口与结果账本，再接入现有回归选择和发布证据。
+本 Case 已注册为真机集合 `RM-ULTIMATE-100K-001`「终极 10 万压力测试」，集合共 123 条。执行 `XIAOBAI_RUN_ULTIMATE_100K=1 PYTHONPATH=. .venv/bin/python scripts/run_real_machine_cases.py --affected ultimate_100k --output .data/ultimate-arrival/manifest-result.json`。默认不运行重压场景；`--preflight` 仅为 1000 用户预检，不得记作本 Case 通过。
+
+执行器使用独立 MySQL 数据库、Redis、真实双 API／Nginx／调度事务、100000 HTTP 身份和 4 个 Chromium 页面抽样。受控外部执行器通过实际子进程生成 CSV／PNG／MP4，并通过真实 provider 回执协议与 HTTP 替身对账；没有付费模型或云沙箱调用。三槽位测试配置各实例一致，明确区别于线上实际容量配置。连接预算、入口接收时间窗、全体 HTTP 返回、样本产物 hash、下一批准入、清理以及 DB／Redis／CPU／内存采样均写入私有 `.data/ultimate-arrival/<run>/report.json` 和 `telemetry.ndjson`。

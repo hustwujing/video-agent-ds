@@ -34,7 +34,7 @@ def main():
                 assert turn['id']==root and turn['root_turn_id']==root
                 assert turn['queue_wait_ms']>=20,turn
                 aid=db.ident()
-                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,status,summary,scope) VALUES(%s,%s,'run','design','pending','确认生成','{}')",(aid,cid))
+                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'run','design',%s,'pending','确认生成','{}')",(aid,cid,aid))
                 db.event(cur,cid,'approval.required',{'id':aid,'summary':'确认生成','root_turn_id':root},root)
                 turns.finish(conversation,turn)
                 confirmation=workflow.approval_context(cur,cid,aid);assert confirmation['root_turn_id']==root and confirmation['confirmation_wait_ms'] is not None

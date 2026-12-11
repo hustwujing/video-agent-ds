@@ -27,7 +27,7 @@ class WorkerWakeupHistory(unittest.TestCase):
             cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(self.uid,'wake-'+self.uid[:12]))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'wake history',%s)",(self.cid,self.uid,self.cid))
             cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','running')",(self.tid,self.cid,self.uid,self.tid))
-            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,status,summary,scope) VALUES(%s,%s,'run','generate','pending','fixture','{}')",(self.aid,self.cid))
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'run','generate',%s,'pending','fixture','{}')",(self.aid,self.cid,self.aid))
             db.event(cur,self.cid,'turn.queued',{'source':'user','text':'fixture'},self.tid)
             db.event(cur,self.cid,'approval.required',{'id':self.aid,'summary':'fixture'},self.tid)
 
@@ -46,6 +46,19 @@ class WorkerWakeupHistory(unittest.TestCase):
         approval=next(row for row in page['events'] if row['kind']=='approval.required')
         self.assertEqual(queued['payload']['_turn_status'],'completed')
         self.assertEqual(approval['payload']['_approval_status'],'approved')
+
+    def test_empty_conversation_history_supports_tail_and_cursor_windows(self):
+        cid=db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'empty',%s)",
+                        (cid,self.uid,cid))
+        for options in ({'tail':True},{'after':0},{'before':1}):
+            with self.subTest(options=options):
+                page=history.window(cid,self.uid,**options)
+                self.assertEqual(page['events'],[])
+                self.assertEqual(page['context'],[])
+                self.assertEqual(page['cursor'],0)
+                self.assertFalse(page['more'])
 
     def test_media_wakeup_publishes_only_after_commit(self):
         job=db.ident()
