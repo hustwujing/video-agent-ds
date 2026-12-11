@@ -42,7 +42,7 @@ prepared 日志表示正在准备结果，不代替事务成功。最终以 Work
 | --- | --- | --- |
 | 导演轮次 | initialization → session_restore（恢复时）→ working／实际工具步骤 → checkpoint | recovering；图片／文档读取使用独立的 preparing → inference → reviewing → completed 阶段 |
 | 外部图片／视频生成 | workspace_preparing → processing_inputs → provider_capacity_wait（本系统名额不足时）→ provider_accepted → provider_waiting → artifact_downloading → publishing | provider_status_unavailable 可回到 provider_waiting；accepted、unknown、submitting 任一仍存在或本轮已失败时，禁止进入 publishing |
-| 通用执行沙箱 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → agent_reading／agent_writing／agent_running／agent_activity → agent_checking → sandbox_collecting → publishing | sandbox_allocation_checking、sandbox_observation_retry、sandbox_retrying、agent_applying_update、recovering |
+| 通用执行沙箱 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → agent_reading／agent_writing／agent_running／agent_activity → agent_checking → sandbox_collecting → publishing | sandbox_allocation_checking、sandbox_observation_retry、sandbox_retrying、agent_applying_update、recovering；agent_running 与 agent_activity 共用一个“正在执行任务”展示步骤 |
 | 剪辑脚本 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → sandbox_running → edit_analyzing／edit_transforming／edit_rendering／edit_checking → sandbox_collecting → publishing | 沙箱分配和观察旁路同上 |
 | 视频检查 | workspace_preparing → processing_inputs → video_preparing → video_analyzing → video_inference → video_reviewing → publishing | 每个视频阶段携带明确的业务文案，不暴露模型、进程或脚本细节 |
 | 结果保存 | publishing → job.completed | archive_retry 可回到 publishing；只有最终失败事件向用户展示失败原因 |
@@ -50,6 +50,8 @@ prepared 日志表示正在准备结果，不代替事务成功。最终以 Work
 相同的 job 阶段、展示阶段、目标项、百分比、生成计数和用户文案完全相同时，Worker 不再写一条新的 `job.progress`，只记录 `job.progress.unchanged` 诊断日志。重试辅助路径也比较最后阶段后再落事件。阶段真的变化、目标项变化、百分比变化或完成／待处理数量变化时仍会立即发出进度。
 
 浏览器收到纯 `job.progress`／`turn.progress` 更新时保留当前阅读位置；新增导演回复、结果卡、确认门或终态等结构变化仍按原交互决定是否跟随到底部。相同媒体地址继续复用原 DOM 节点，因此进度刷新不会重载封面或重置视频播放。
+
+沙箱准备超时或依赖检查等可重试准备失败，仅在 `side_effect_state=none` 且执行 ID 尚未生成时回收原沙箱，并在同一个 job 上按 `SANDBOX_PREPARATION_RETRIES` 有限重建。权威任务和调度投影在同一事务进入 continuation；模型已启动后绝不重放。上限用尽后才发布失败回执，失败回执轮次的导演工具被硬性禁止自行新建沙箱任务，等待用户明确发起重试。
 
 ## 串联一轮请求
 

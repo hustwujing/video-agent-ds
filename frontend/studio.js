@@ -2762,7 +2762,7 @@ function applyStudioEvent(tab, event, batch = null) {
           } else {
             job.activityKey=null;job.stageAt=null;job.latest_message='上一步已结束，正在继续任务';
           }
-          job.stage=row.stage;recordJobProgress(job,'agent_activity','正在执行任务',row.at);
+          job.stage=row.stage;recordJobProgress(job,'executing','正在执行任务',row.at);
           break;
         }
         if(['agent_checking','publishing','archive_retry','sandbox_collecting','recovering'].includes(row.stage)) {
@@ -2770,7 +2770,8 @@ function applyStudioEvent(tab, event, batch = null) {
         }
         if (["provider_waiting", "provider_status_unavailable"].includes(job.stage) &&
             ["workspace_preparing", "processing_inputs"].includes(row.stage)) break;
-        const phase=row.display_phase || (row.stage==='provider_capacity_wait' ? 'waiting_capacity' : row.stage.startsWith('provider_') ? 'generating' : row.stage);
+        const phase=row.display_phase || (['agent_running','agent_activity'].includes(row.stage) ? 'executing' :
+          row.stage==='provider_capacity_wait' ? 'waiting_capacity' : row.stage.startsWith('provider_') ? 'generating' : row.stage);
         job.phaseTimes ||= {};
         if (!(phase in job.phaseTimes)) job.phaseTimes[phase]=row.phase_started_at || row.at;
         if (job.progressPhase!==phase) job.stageAt=job.phaseTimes[phase];

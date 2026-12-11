@@ -183,7 +183,7 @@ VISION_TIMEOUT_SECONDS|宿主机单次图片识别请求总时限秒数，默认
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
 SANDBOX_PREPARATION_SECONDS|沙箱从开始分配到完成依赖检查和运行文件写入的墙钟上限；到期后停止续租并回收旧沙箱。
-SANDBOX_PREPARATION_RETRIES|确认模型尚未启动时，准备超时后重新创建沙箱的最大次数。
+SANDBOX_PREPARATION_RETRIES|确认模型尚未启动且没有副作用时，准备超时或可重试的分配、连接、依赖检查、输入传输失败后，回收原环境并在同一任务内创建新沙箱的最大次数。用尽后终态失败，导演不能自行另建任务，须等待用户明确要求重试。
 SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS|宿主 Worker 调用沙箱平台单个 SDK 请求的超时秒数；准备阶段仍受独立墙钟上限保护。
 SANDBOX_MAX_INPUT_FILES|一个沙箱任务显式选择的去重素材文件数量上限，独立于每条消息的附件数量限制。
 SANDBOX_MAX_UPDATES|单个沙箱任务允许追加的用户修改轮次数，默认 1000；达到上限后明确要求结束当前任务并新建任务，防止恢复时无界读取历史更新。
@@ -257,6 +257,7 @@ def scope(name, group):
         'MEDIA_CLAIM_SECONDS':'每个媒体 Worker',
         'MEDIA_LEASE_SECONDS':'每个媒体或清理任务租约',
         'LEASE_HEARTBEAT_SECONDS':'每份运行中租约',
+        'SANDBOX_PREPARATION_RETRIES':'单个媒体任务',
     }
     if name in specific: return specific[name]
     if name.startswith('DSH_PROXY_'): return '单个导演模型 HTTP 请求'

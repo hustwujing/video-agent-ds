@@ -29,6 +29,9 @@ from shared import (conversation_deletion,db,material_cache,material_indexer,mat
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tests'))
 sys.path.insert(0,str(ROOT/'dsh-worker'))
+sys.path.insert(0,str(ROOT/'edit-worker'))
+sys.path.insert(0,str(ROOT/'experiments'/'video-agent'))
+import aliyun
 from distributed_lab import HTTPServices
 
 
@@ -146,6 +149,7 @@ class NormalComplexCases(RealMySQL):
             cur.execute('SELECT COUNT(*) n FROM conversation_workspace_files WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertEqual(cur.fetchone()['n'],0)
 
     def test_terminal_job_event_carries_structured_reference(self):
+        from shared.errors import Failure
         from shared.workflow import generation_publish_ready
         self.assertFalse(generation_publish_ready({'accepted':1}));self.assertFalse(generation_publish_ready({},'provider_capacity'));self.assertTrue(generation_publish_ready({}))
         uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid,kind='run_generation');job=media.claim('generation',admission=True)
@@ -160,6 +164,20 @@ class NormalComplexCases(RealMySQL):
             cur.execute('SELECT * FROM media_jobs WHERE id=%s',(jid,));row=cur.fetchone();media._event_progress(cur,row,'archive_retry');media._event_progress(cur,row,'archive_retry')
             cur.execute("SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stage'))='archive_retry'",(cid,jid));retry_count=cur.fetchone()['n']
         self.assertEqual(structured,{'ref_type':'job','ref_id':jid});self.assertEqual(progress_count,2);self.assertEqual(retry_count,1)
+        retry_uid,retry_cid,retry_tid,_=self.conversation();self.raw_turn(retry_uid,retry_cid,retry_tid)
+        retry_jid=self.raw_job(retry_uid,retry_cid,retry_tid,kind='agent_edit');retry_job=media.claim('editing',admission=True)
+        with db.tx() as cur:
+            cur.execute('INSERT INTO sandbox_agent_jobs(job_id,conversation_id) VALUES(%s,%s)',(retry_jid,retry_cid))
+            cur.execute("UPDATE media_jobs SET phase='allocating',sandbox_id='sandbox-first',allocation_deadline=UNIX_TIMESTAMP()+60 WHERE id=%s",(retry_jid,))
+        retry_failure=Failure('sandbox_capabilities_failed','依赖检查失败','sandbox_capabilities',retryable=True)
+        with patch.object(aliyun,'retire',return_value=True),patch.object(aliyun,'configured',side_effect=lambda key:{'SANDBOX_PREPARATION_RETRIES':1,'MEDIA_RETRY_SECONDS':0}[key]):
+            self.assertTrue(aliyun.recover_failed_preparation(retry_job,retry_failure))
+        with db.tx() as cur:
+            cur.execute('SELECT status,phase,sandbox_id,sandbox_retries,lease FROM media_jobs WHERE id=%s',(retry_jid,));retry_state=cur.fetchone()
+            cur.execute('SELECT state,phase_class,lease_token FROM media_job_queue WHERE job_id=%s AND is_deleted=0',(retry_jid,));queue_state=cur.fetchone()
+        self.assertEqual(retry_state,{'status':'running','phase':'queued','sandbox_id':None,'sandbox_retries':1,'lease':None})
+        self.assertEqual(queue_state,{'state':'ready','phase_class':'continuation','lease_token':None})
+        reclaimed=media.claim('editing',admission=False);self.assertEqual(reclaimed['id'],retry_jid);self.assertEqual(reclaimed['sandbox_retries'],1)
 
 
 class MultiInstanceCases(RealMySQL):

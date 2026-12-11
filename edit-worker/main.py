@@ -20,7 +20,7 @@ from shared.workspace import asset_filename, hydrate_named, metadata, read_state
 
 import sys
 sys.path.append(str(BUSINESS))
-from aliyun import cleanup, recover_expired_preparation, retire
+from aliyun import cleanup, recover_expired_preparation, recover_failed_preparation, retire
 import agent_job
 
 log = logging.getLogger("xiaobai.edit")
@@ -324,6 +324,10 @@ def execute_pinned_job(job):
                     return
                 failure = Failure("sandbox_allocation_unconfirmed", "阿里云沙箱创建状态未能确认",
                                   "sandbox_allocation", "使用排查编号核对沙箱状态", False, "unknown")
+            if recover_failed_preparation(job, failure):
+                obs.event("job.deferred", phase="sandbox_preparation_retry", error_code=failure.code,
+                          error_phase=failure.phase)
+                return
             if job["kind"] == "edit_script" and failure.retryable:
                 if media.retry_remote(job, "archive_retry" if failure.phase == "storage_write" else None):
                     obs.event("job.deferred", error_code=failure.code, error_phase=failure.phase)

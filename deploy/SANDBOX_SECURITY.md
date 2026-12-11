@@ -35,7 +35,8 @@
 ## 准备阶段超时与恢复
 
 - `SANDBOX_PREPARATION_SECONDS` 覆盖沙箱分配、能力检查和运行文件写入的完整墙钟时间。到期后媒体租约停止续期，其他同配置 Worker 可以接管，不依赖实例编号。
-- 接管者必须先删除旧沙箱，并确认 `sandbox_agent_jobs.execution_id` 为空，才可按 `SANDBOX_PREPARATION_RETRIES` 创建新沙箱；模型已经启动的任务禁止自动重跑。
+- 接管者或当前 Worker 必须先删除旧沙箱，并确认 `sandbox_agent_jobs.execution_id` 为空，才可按 `SANDBOX_PREPARATION_RETRIES` 在同一媒体任务内创建新沙箱；准备超时和明确无副作用的可重试准备失败共用该上限。模型已经启动的任务禁止自动重跑。
+- 任务用尽准备重试次数后才产生终态失败回执。媒体失败回执所在的导演轮次禁止再次调用沙箱工具；只有后续用户明确要求重试的新轮次可以创建新任务，避免模型形成无界重提。
 - 沙箱平台单次 SDK 请求另受 `SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS` 约束。删除失败时任务进入原有清理队列，按 `SANDBOX_CLEANUP_RETRY_SECONDS` 重试，不允许旧沙箱和新沙箱同时执行。
 
 最终结构由停写入口 `scripts/migrate_final_protocol.py` 一次安装；不再保留单独的沙箱兼容迁移。发布前必须确认 provider／sandbox 在途状态并完整备份，新库校验通过后才切换应用配置。

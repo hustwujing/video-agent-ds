@@ -90,54 +90,88 @@ def preparation_timeout():
     ))
 
 
-def recover_expired_preparation(job):
-    """Retire an expired pre-execution sandbox and atomically queue one fresh attempt."""
-    if job["kind"] not in {"agent_edit", "edit_script"} or not preparation_expired(job):
+PREPARATION_RETRY_PHASES = {
+    "sandbox_allocation", "sandbox_connection", "sandbox_capabilities",
+    "sandbox_input_transfer", "sandbox_preparation",
+}
+
+
+def _preparation_retry_allowed(cur, row, failure):
+    if row["cancel_requested"] or row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES"):
         return False
-    with db.tx() as cur:
-        row = media.owned(cur, job, lock=True)
-        if not preparation_expired(row) or row["cancel_requested"]:
+    if failure is None:
+        if not preparation_expired(row):
             return False
-        if row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES"):
+    elif (not failure.retryable or failure.side_effect_state != "none"
+          or failure.phase not in PREPARATION_RETRY_PHASES
+          or row["phase"] not in {"allocating", "executing"}):
+        return False
+    if row["kind"] == "agent_edit":
+        cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (row["id"],))
+        state = cur.fetchone()
+        if state is None or state["execution_id"] is not None:
             return False
-        if row["kind"] == "agent_edit":
-            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (row["id"],))
-            state = cur.fetchone()
-            if state is None or state["execution_id"] is not None:
+    elif row["kind"] != "edit_script" or row["phase"] != "allocating":
+        return False
+    return True
+
+
+def _recover_preparation(job, failure=None):
+    """Retire one pre-execution sandbox and atomically queue a bounded fresh attempt."""
+    if job["kind"] not in {"agent_edit", "edit_script"}:
+        return False
+    try:
+        with db.tx() as cur:
+            row = media.owned(cur, job, lock=True)
+            if not _preparation_retry_allowed(cur, row, failure):
                 return False
-        sandbox_id = row["sandbox_id"]
+            sandbox_id, retry_number = row["sandbox_id"], row["sandbox_retries"]
+    except db.LeaseLost:
+        return False
     try:
         if not retire(row):
             return False
     except Exception as error:
         obs.event("sandbox.preparation_cleanup_failed", error_type=type(error).__name__)
         return False
-    with db.tx() as cur:
-        row = media.owned(cur, job, lock=True)
-        if (not preparation_expired(row) or row["cancel_requested"] or row["sandbox_id"] != sandbox_id
-                or row["sandbox_retries"] >= configured("SANDBOX_PREPARATION_RETRIES")):
-            return False
-        if row["kind"] == "agent_edit":
-            cur.execute("SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (row["id"],))
-            state = cur.fetchone()
-            if state is None or state["execution_id"] is not None:
+    try:
+        with db.tx() as cur:
+            row = media.owned(cur, job, lock=True)
+            if (row["sandbox_id"] != sandbox_id or row["sandbox_retries"] != retry_number
+                    or not _preparation_retry_allowed(cur, row, failure)):
                 return False
-            from shared.sandbox_authority import revoke
-            revoke(cur, row["id"])
-        attempt = row["sandbox_retries"] + 1
-        db.event(cur, row["conversation_id"], "job.progress", {
-            "job_id": row["id"], "stage": "sandbox_retrying", "attempt": attempt,
-            "max_attempts": configured("SANDBOX_PREPARATION_RETRIES"),
-        }, row["turn_id"])
-        cur.execute(
-            "UPDATE media_jobs SET phase='queued',sandbox_id=NULL,allocation_deadline=NULL,"
-            "execution_deadline=NULL,sandbox_retries=sandbox_retries+1,lease=NULL,lease_until=NULL,"
-            "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
-            (configured("MEDIA_RETRY_SECONDS"), row["id"]),
-        )
-        db.wake_media_after_commit(cur, row["id"])
-    obs.event("sandbox.preparation_retried", sandbox_id=sandbox_id, attempt=attempt)
+            if row["kind"] == "agent_edit":
+                from shared.sandbox_authority import revoke
+                revoke(cur, row["id"])
+            attempt = row["sandbox_retries"] + 1
+            db.event(cur, row["conversation_id"], "job.progress", {
+                "job_id": row["id"], "stage": "sandbox_retrying", "attempt": attempt,
+                "max_attempts": configured("SANDBOX_PREPARATION_RETRIES"),
+                "message": "处理环境检查未通过，正在重新准备" if failure else "处理环境准备时间较长，正在重新准备",
+            }, row["turn_id"])
+            cur.execute(
+                "UPDATE media_jobs SET phase='queued',sandbox_id=NULL,allocation_deadline=NULL,"
+                "execution_deadline=NULL,sandbox_retries=sandbox_retries+1,lease=NULL,lease_until=NULL,"
+                "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
+                (configured("MEDIA_RETRY_SECONDS"), row["id"]),
+            )
+            cur.execute("SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0", (row["id"],))
+            if not media_queue.pause(cur, row, cur.fetchone()["next_at"], "queued"):
+                raise db.LeaseLost()
+            db.wake_media_after_commit(cur, row["id"])
+    except db.LeaseLost:
+        return False
+    obs.event("sandbox.preparation_retried", sandbox_id=sandbox_id, attempt=attempt,
+              error_code=failure.code if failure else "sandbox_preparation_timeout")
     return True
+
+
+def recover_expired_preparation(job):
+    return _recover_preparation(job)
+
+
+def recover_failed_preparation(job, failure):
+    return _recover_preparation(job, failure)
 
 
 def allocation(job):

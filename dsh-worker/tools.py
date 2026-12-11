@@ -43,7 +43,8 @@ RUN = {"run_id": STRING}
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
                    ".srt", ".vtt", ".ass", ".log", ".xml"}
 READ_BYTES = 16 * 1024
-TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict"}
+TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict",
+                        "sandbox_retry_requires_user"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
@@ -181,6 +182,12 @@ class Tools:
         validate(name, args)
         if name == "run_sandbox_task":
             name = "agent_edit"
+        if (name == "agent_edit" and self.request.get("kind") == "agent_edit"
+                and self.request.get("status") == "failed"):
+            raise OperationError(Failure(
+                "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
+                "向用户说明最终失败原因；只有用户明确要求重试后才能新建任务",
+            ))
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             if name == "report_progress":
