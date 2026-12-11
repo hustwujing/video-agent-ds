@@ -1,0 +1,17 @@
+{
+  "generated_at": "2026-12-11T10:48:53+08:00",
+  "model": "qwen3.8-flash",
+  "engine": "bilibili-gateway/qwen3.8-flash",
+  "input_duration_sec": 7.0,
+  "http_status": 200,
+  "outcome": "completed",
+  "elapsed_ms": 27786,
+  "first_signal_ms": 3142,
+  "first_content_ms": 19855,
+  "stream_frames": 741,
+  "response_bytes": 200219,
+  "engine_errors": [],
+  "fallback_used": false,
+  "quality_verdict": "fail",
+  "user_data_included": false
+}

@@ -129,7 +129,7 @@ def process(job, workspace, store, prior, check=None):
             source = checked_id(args["source"])
         if not source:
             raise ValueError("当前对话不存在该素材")
-        command += ["--source", str(source), "--offline-only"] + options(args, {"mode": "--mode"})
+        command += ["--source", str(source)] + options(args, {"mode": "--mode"})
     elif kind == "post_assemble":
         command += options(args, {"editing_preset": "--editing-preset", "resolution": "--resolution",
                                   "hook_title": "--hook-title"})

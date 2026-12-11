@@ -686,7 +686,11 @@ def read_video(
             "summary": (
                 f"技术体检完成（{'存在阻断项' if tech['blockers'] else '已提取高清关键帧待看图复核'}）"
             ),
-            "overall_description": "外部视频理解通道暂不可用，已自动回退为 FFmpeg 技术体检 + 1fps 高清关键帧序列供导演亲自看图验收。",
+            "overall_description": (
+                "当前明确使用离线检查，已完成 FFmpeg 技术体检并提取 1fps 高清关键帧序列供导演看图验收。"
+                if offline_fallback else
+                "外部视频理解请求未能完成，已自动回退为 FFmpeg 技术体检 + 1fps 高清关键帧序列供导演亲自看图验收。"
+            ),
             "visual_consistency": {"score": None, "character_match": "待导演结合关键帧图复核", "style_match": "待复核", "text_or_watermark_glitches": "待复核"},
             "motion_and_camera": {"score": None, "camera_movement": "待复核", "continuity": "待复核"},
             "audio_and_lipsync": {
