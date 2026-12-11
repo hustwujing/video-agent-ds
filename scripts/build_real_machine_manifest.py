@@ -101,6 +101,8 @@ def build():
     for case_id,title,selector,impacts in paid_matrix:
         cases.append({'id':case_id,'title':title,'origin':'new','source':'paid provider or real sandbox workflow',
             'selector':selector,'suite_command':'tests/run_real_paid_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+            'suite_args':['--case',selector,'--output','.data/real-machine-results/'+selector+'.json'],
+            'execution_class':'exclusive' if selector in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} else 'parallel',
             'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试',
         'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors',

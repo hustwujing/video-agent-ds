@@ -2591,6 +2591,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_v3_seawater_single",
+        "--output",
+        ".data/real-machine-results/paid_v3_seawater_single.json"
+      ],
+      "execution_class": "parallel",
       "impacts": [
         "materials",
         "provider",
@@ -2613,6 +2620,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_v3_trouble_batch",
+        "--output",
+        ".data/real-machine-results/paid_v3_trouble_batch.json"
+      ],
+      "execution_class": "parallel",
       "impacts": [
         "materials",
         "provider",
@@ -2636,6 +2650,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_duplicate_confirmation",
+        "--output",
+        ".data/real-machine-results/paid_duplicate_confirmation.json"
+      ],
+      "execution_class": "parallel",
       "impacts": [
         "provider",
         "idempotency",
@@ -2659,6 +2680,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_cancel_after_acceptance",
+        "--output",
+        ".data/real-machine-results/paid_cancel_after_acceptance.json"
+      ],
+      "execution_class": "parallel",
       "impacts": [
         "provider",
         "cancellation",
@@ -2682,6 +2710,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_restart_after_acceptance",
+        "--output",
+        ".data/real-machine-results/paid_restart_after_acceptance.json"
+      ],
+      "execution_class": "exclusive",
       "impacts": [
         "provider",
         "lease",
@@ -2705,6 +2740,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_generation_change_mind",
+        "--output",
+        ".data/real-machine-results/paid_generation_change_mind.json"
+      ],
+      "execution_class": "parallel",
       "impacts": [
         "provider",
         "cancellation",
@@ -2728,6 +2770,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_edit_restart_mid_execution",
+        "--output",
+        ".data/real-machine-results/paid_edit_restart_mid_execution.json"
+      ],
+      "execution_class": "exclusive",
       "impacts": [
         "sandbox",
         "lease",
@@ -2751,6 +2800,13 @@
       "requires_env": [
         "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
       ],
+      "suite_args": [
+        "--case",
+        "paid_edit_change_mind",
+        "--output",
+        ".data/real-machine-results/paid_edit_change_mind.json"
+      ],
+      "execution_class": "parallel",
       "impacts": [
         "sandbox",
         "normal_flow",
