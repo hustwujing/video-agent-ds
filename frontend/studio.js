@@ -1414,10 +1414,20 @@ function renderGenerationSubmission(submission) {
 }
 
 function followupWaitText(item, running = false) {
-  if (item.status !== "completed") return running ? "导演已接手，正在查看任务结果" : "任务已结束，等待导演说明结果";
-  if (item.kind === "run_generation") return running ? "导演已接手，正在验收生成结果" : "画面已生成，等待导演验收";
-  if (item.kind === "video_read") return running ? "导演已接手，正在整理验收结论" : "画面检查已完成，等待导演整理结果";
-  return running ? "导演已接手，正在整理任务结果" : "任务已完成，等待导演整理结果";
+  if (item.source === "media") {
+    if (item.status !== "completed") return running ? "导演已接手，正在查看任务结果" : "任务已结束，等待导演说明结果";
+    if (item.kind === "run_generation") return running ? "导演已接手，正在验收生成结果" : "画面已生成，等待导演验收";
+    if (item.kind === "video_read") return running ? "导演已接手，正在整理验收结论" : "画面检查已完成，等待导演整理结果";
+    return running ? "导演已接手，正在整理任务结果" : "任务已完成，等待导演整理结果";
+  }
+  if (item.source === "studio") {
+    if (item.action === "video_read") return running ? "导演已接手，正在检查画面与声音" : "验收请求已提交，等待导演接手";
+    if (item.action === "post_assemble") return running ? "导演已接手，正在安排成片交付" : "成片请求已提交，等待导演接手";
+    return running ? "导演已接手，正在处理你的修改" : "修改已提交，等待导演处理";
+  }
+  if (item.source === "copy") return running ? "导演已接手，正在恢复复制的方案" : "复制方案已就绪，等待导演接手";
+  if (item.source === "approval") return running ? "导演已接手，正在继续处理你的选择" : "已收到你的选择，等待导演继续处理";
+  return running ? "导演已接手，正在继续处理" : "任务已进入系统队列，等待导演接手";
 }
 
 function renderFollowupWait(item) {
@@ -2569,9 +2579,10 @@ function applyStudioEvent(tab, event, batch = null) {
       } else {
         const parent = row.origin_turn_id || (row.source==='approval' ? tab.approvalOrigins.get(row.id) : tab.jobOrigins.get(row.job_id));
         if (parent) tab.turnOrigins.set(event.turn_id, originMessageId(tab, parent));
-        if (row.source === "media" && !terminal) {
-          tab.followupWaits.set(event.turn_id,{turnId:event.turn_id,jobId:row.job_id,kind:row.kind,status:row.status,
-            queuedAt:row.queued_at || row.at || Date.now()});
+        const coveredApproval=row.source === "approval" && row.status === "approved" && tab.generationSubmissions.has(row.id);
+        if (!terminal && !coveredApproval) {
+          tab.followupWaits.set(event.turn_id,{turnId:event.turn_id,source:row.source,action:row.action,jobId:row.job_id,
+            kind:row.kind,status:row.status,queuedAt:row.queued_at || row.at || Date.now()});
         }
         if (row.source === "media" && row.kind === "video_read") {
           const review = tab.completedReviews.get(row.job_id);

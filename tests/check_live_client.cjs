@@ -88,6 +88,18 @@ const {chromium} = require('playwright');
     assert((await status.innerText()).includes('系统排队'));
     await page.evaluate(at=>{
       const tab=activeTab();
+      applyStudioEvent(tab,{seq:5.1,kind:'turn.queued',turn_id:'studio-wait',payload:{source:'studio',action:'video_read',queued_at:at}});
+      applyStudioEvent(tab,{seq:5.2,kind:'turn.queued',turn_id:'copy-wait',payload:{source:'copy',queued_at:at}});
+    },start);
+    assert((await status.innerText()).includes('验收请求已提交，等待导演接手'));
+    assert((await status.innerText()).includes('复制方案已就绪，等待导演接手'));
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:5.3,kind:'turn.completed',turn_id:'studio-wait',payload:{}});
+      applyStudioEvent(tab,{seq:5.4,kind:'turn.completed',turn_id:'copy-wait',payload:{}});
+    });
+    await page.evaluate(at=>{
+      const tab=activeTab();
       applyStudioEvent(tab,{seq:6,kind:'turn.started',turn_id:'review',payload:{source:'media',at}});
     },start);
     assert((await status.innerText()).includes('导演已接手，正在验收生成结果'));
