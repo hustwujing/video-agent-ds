@@ -389,7 +389,8 @@ def run(preflight=False):
     monitor=None
     name='xiaobai_claim_check_ultimate_'+nonce
     try:
-        environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'} or key.startswith('XIAOBAI_DB_')}
+        environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'}
+                     or key.startswith(('XIAOBAI_DB_','XIAOBAI_S3_','AWS_'))}
         environment.update(PYTHONPATH=str(ROOT),XIAOBAI_DATA=str(work),XIAOBAI_DB_NAME=name,
             XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
             XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',

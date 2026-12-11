@@ -34,6 +34,9 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn("status IN ('queued','running')",cleanup)
         self.assertIn("state IN ('submitting','accepted','collecting')",cleanup)
         self.assertIn('real_case.cleanup_deferred',cleanup)
+        ultimate=(ROOT/'tests/run_ultimate_100k.py').read_text()
+        self.assertIn("'XIAOBAI_S3_'",ultimate)
+        self.assertIn("'AWS_'",ultimate)
 
 
 if __name__=='__main__':unittest.main()
