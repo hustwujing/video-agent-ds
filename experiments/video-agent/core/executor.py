@@ -114,6 +114,20 @@ def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner
     return runner(cmd)
 
 
+def _durable_pending_task(error: dict[str, Any] | None) -> str | None:
+    error=error if isinstance(error,dict) else {}
+    if error.get('code') not in {'PROVIDER_PENDING','COLLECTION_FAILED'}:return None
+    return _extract_task_id_from_error(error)
+
+
+def _reconcile_committed_provider_attempts(item_id: str, media_kind: str, runner: CommandRunner) -> None:
+    """Drain earlier accepted attempts without ever creating another provider task."""
+    if not os.environ.get('XIAOBAI_MEDIA_JOB_ID') or runner is not default_updream_runner:return
+    from shared.provider import poll_existing
+    for tier in ('primary','fallback_1','fallback_2'):
+        poll_existing(item_id,tier,media_kind,runner)
+
+
 _TASK_ID_PATTERNS = (
     re.compile(r"等待任务\s+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"),
     re.compile(r"task[_\s-]*id[=:\s]+([0-9a-fA-F-]{8,64})", re.IGNORECASE),
@@ -746,7 +760,9 @@ def _execute_single_design_image(
     did = design["design_id"]
     if not dry_run:
         committed=committed_result(design,'image')
-        if committed:return committed
+        if committed:
+            _reconcile_committed_provider_attempts(did,'image',runner)
+            return committed
     img_aliases = policy.get("image_model_frontend_aliases", {})
     ver = _next_take_version(design.get("takes"), run_dir / "generated" / f"{did}.png")
     if dry_run:
@@ -886,6 +902,10 @@ def _execute_single_design_image(
             err_data = err.get("data") or {}
             if err_data.get("node_id"):
                 reuse_node_id = str(err_data["node_id"])
+            pending_tid=_durable_pending_task(err)
+            if pending_tid:
+                attempts.append({'route':tier,'model':model,'task_id':pending_tid,'status':'provider_pending','error':err})
+                return {'design_id':did,'status':'halted','timeout_pending':True,'task_id':pending_tid,'error':err,'attempts':attempts}
             action = _classify_error(err, policy)
             attempts.append({"route": tier, "model": model, "status": "failed", "error": err, "action": action, "idempotency_key": idem_key})
             if action == "halt":
@@ -1167,7 +1187,9 @@ def _execute_single_video_shot(
     sid = shot["shot_id"]
     if not dry_run:
         committed=committed_result(shot,'video')
-        if committed:return committed
+        if committed:
+            _reconcile_committed_provider_attempts(sid,'video',runner)
+            return committed
     routes = shot.get("adapter_routes", {})
     tier_order = ["primary", "fallback_1", "fallback_2"]
     if shot.get("prefer_route") in routes:
@@ -1421,6 +1443,10 @@ def _execute_single_video_shot(
             err_data = err.get("data") or {}
             if err_data.get("node_id"):
                 reuse_node_id = str(err_data["node_id"])
+            pending_tid=_durable_pending_task(err)
+            if pending_tid:
+                attempts.append({'route':tier,'model':model,'task_id':pending_tid,'status':'provider_pending','error':err})
+                return {'shot_id':sid,'status':'halted','timeout_pending':True,'task_id':pending_tid,'error':err,'attempts':attempts}
             action = _classify_error(err, policy)
             attempts.append(
                 {

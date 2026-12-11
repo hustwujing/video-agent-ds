@@ -32,10 +32,12 @@ class ReceiptTests(unittest.TestCase):
 
     def test_committed_job_never_calls_upstream_again(self):
         runner=Mock(side_effect=AssertionError('upstream called'))
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'same-job'}):
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'same-job'}),patch('shared.provider.poll_existing',return_value=None) as poll:
             item={'shot_id':'s','takes':[{'media_job_id':'same-job','task_id':'receipt','version':1,'local_path':'v1.mp4'}]}
             result=executor._execute_single_video_shot('run',Path('.'),item,{},None,False,runner)
-            self.assertTrue(result['reused']);runner.assert_not_called()
+            self.assertTrue(result['reused']);runner.assert_not_called();poll.assert_not_called()
+            result=executor._execute_single_video_shot('run',Path('.'),item,{},None,False,executor.default_updream_runner)
+            self.assertTrue(result['reused']);self.assertEqual(poll.call_count,3)
         class Cursor:
             def execute(self,*args):pass
             def fetchall(self):return []

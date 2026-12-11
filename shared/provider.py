@@ -28,6 +28,10 @@ def error_code(error):
     return code if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,47}", code) else None
 
 
+def request_key(job_id,kind,item_id,tier):
+    return hashlib.sha256(f"xiaobai:{job_id}:{kind}:{item_id}:{tier}".encode()).hexdigest()
+
+
 def receipt_fields(data):
     task = record(data.get("task"))
     receipt = {}
@@ -96,7 +100,7 @@ def submit_and_wait(cmd, item_id, tier, runner):
     kind = cmd[cmd.index("generate") + 1]
     project = cmd[cmd.index("--project") + 1] if "--project" in cmd else None
     # UpDream accepts at most 64 characters in an idempotency key.
-    key = hashlib.sha256(f"xiaobai:{job['id']}:{kind}:{item_id}:{tier}".encode()).hexdigest()
+    key = request_key(job['id'],kind,item_id,tier)
     with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"]):
         capacity_reason=None;capacity_count=None;capacity_limit=None
         with db.tx() as cur:
@@ -192,3 +196,14 @@ def submit_and_wait(cmd, item_id, tier, runner):
         media.progress(job, "artifact_downloading", item_id=item_id)
         obs.event("provider.wait.end",provider_job_id=task_id,status="completed",media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
         return {**reply, "data": {**acceptance, **data, "task_id": str(task_id)}}
+
+
+def poll_existing(item_id,tier,kind,runner):
+    """Poll one durable attempt if it exists; never creates a new submission."""
+    job={"id":os.environ["XIAOBAI_MEDIA_JOB_ID"],"lease":os.environ["XIAOBAI_MEDIA_JOB_LEASE"]}
+    key=request_key(job['id'],kind,item_id,tier)
+    with db.tx() as cur:
+        media.owned(cur,job)
+        cur.execute('SELECT 1 FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0',(job['id'],key))
+        if not cur.fetchone():return None
+    return submit_and_wait(['updream','generate',kind,'--idempotency-key',key,'--wait'],item_id,tier,runner)
