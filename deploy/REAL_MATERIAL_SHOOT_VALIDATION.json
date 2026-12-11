@@ -5,7 +5,7 @@
   "passed": 11,
   "failed": 0,
   "cases": [
-    {"id":"RM-V3-GESTURE-001","status":"passed","provider_tasks":3,"final_video":{"duration_sec":5.041667,"width":1080,"height":1920,"video_packets":121},"note":"本 Case 暴露 pending 误切 fallback；修复滚动部署后 3 个既有任务全部对账终态且未出现第 4 次提交"},
+    {"id":"RM-V3-GESTURE-001","status":"passed","provider_tasks":1,"final_video":{"duration_sec":4.875,"width":720,"height":1280,"video_packets":117},"note":"原失败 Case 在修复后从干净前置条件重跑，只产生一个 provider task；首次运行暴露的 3 个旧任务也已全部对账终态"},
     {"id":"RM-V3-SEAWATER-001","status":"passed","provider_tasks":1,"final_video":{"duration_sec":6.041667,"width":1280,"height":720,"video_packets":145}},
     {"id":"RM-UPLOAD-RESHOOT-001","status":"passed","provider_tasks":1,"uploaded_video":true,"uploaded_character_image":true,"bound_user_reference_count":1,"final_video":{"duration_sec":4.875,"width":720,"height":1280,"video_packets":117}},
     {"id":"RM-PAID-SINGLE-001","status":"passed","provider_tasks":1,"final_video":{"duration_sec":6.041667,"width":1280,"height":720,"video_packets":145}},

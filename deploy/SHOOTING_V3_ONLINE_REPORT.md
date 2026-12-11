@@ -63,6 +63,8 @@ ai-tool `experiment/video-agent-20261211@744439a9693f28f090b7d88bc9bbdfa88a6d4bc
 
 修复通过滚动重启 generation Worker 验证：原 3 个 task 全部收敛为 completed，没有第 4 个提交，job 正常交付。后续海水过滤器、用户上传重拍、单角色、批量、去重、取消、改变想法和 Worker 重启 Case均符合一个业务动作对应一个持久 provider 身份的预期。
 
+随后从干净前置条件重跑原手势控舞失败 Case，只产生 1 个 provider task，输出 720×1280、4.875 秒、117 帧包且可解码；同批海水过滤器复核也只有 1 个 provider task并通过。
+
 ## 测试结果
 
 | 验证 | 结果 |
