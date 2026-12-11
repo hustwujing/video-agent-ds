@@ -8,7 +8,7 @@
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
 
-真机验证使用 [120 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 59 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、15 条错误素材提示，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+真机验证使用 [121 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 60 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、无副作用改参重试、15 条错误素材提示，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
 
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 
@@ -31,6 +31,8 @@ BOSS 公网签名地址 `XIAOBAI_BOS_PUBLIC_ENDPOINT` 未设置时使用 `https:
 相邻的导演消息按连续发言展示，只在第一条显示头像和名称；后续消息与正文对齐并保留段落间距，用户插话后重新显示头像。此规则同时适用于实时消息和历史恢复。
 
 任务卡不展示内部脚本的重试和报错历史。处理中正常展示进度，成功后展示结果，最终失败时只展示终态失败原因；原始过程保留在后台诊断事件中。
+
+全链路重试以副作用状态为准：无副作用的参数错误可同轮有限改参，无副作用的已知网络抖动可有限重连；accepted/completed 只续办原任务，unknown 只对账，权限与用户确认缺失等待条件变化。相同参数禁止原样重放，所有次数均配置化。完整矩阵见[重试与副作用语义](deploy/RETRY_SEMANTICS.md)。
 
 提交超限时浏览器保留内容、附件和 request_id，显示等待提示，按 Retry-After（至少 5 秒）加随机抖动直接重试原提交接口；隐藏页面或离线时暂停，取消等待后停止提交。重试不再查询 /api/admission；旧兼容接口仅返回 API 内存提示，不查询数据库或 Redis。收到 202 后才清除待提交记录。
 

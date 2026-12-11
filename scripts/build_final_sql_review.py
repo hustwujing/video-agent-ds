@@ -77,7 +77,7 @@ def review(row,context,old):
         'business_and_soft_delete':'业务数据保留业务唯一键与原字段；在线读取排除is_deleted，短期session/SSE/upload ticket允许有界硬删除',
         'review_conclusion':'通过：索引、规模边界、锁顺序、软删除和分布式身份与最终 schema 一致；DDL/全表语句仅允许在停写迁移或只读审计',
         'remediation':'无需进一步修复；本轮已移除运行期 JOIN/JSON_TABLE/OFFSET/JSON 业务引用扫描，并为队首、workspace、结构化事件和游标补齐投影与索引',
-        'evidence':'111 unit; 27 queue SQL; 7 final migration/bounded-maintenance cases; 120 real-machine cases (2 paid/explicit); isolated 100k report recorded separately',
+        'evidence':'113 unit; 27 queue SQL; 7 final migration/bounded-maintenance cases; 121 real-machine cases (2 paid/explicit); isolated 100k report recorded separately',
         'remaining_inference':'静态/隔离计划不能替代未来真实数据分布；上线继续观察连接、锁等待、P95、最老队列和索引水位',
         'findings':[], 'plan_status':'not_applicable' if call=='schema' else 'reviewed'}
 

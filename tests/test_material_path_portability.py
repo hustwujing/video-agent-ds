@@ -12,7 +12,7 @@ from threading import Barrier
 from unittest.mock import Mock,patch
 
 from shared import library_paths,objects
-from shared.errors import OperationError
+from shared.errors import Failure,OperationError
 
 
 class MemoryStore(objects.ObjectStore):
@@ -202,6 +202,32 @@ class MaterialPathPortability(unittest.TestCase):
         self.assertEqual(bound['support']['upload_ids'],['upl_image','upl_side'])
         with self.assertRaisesRegex(ValueError,'同时列在 asset_ids'):
             Tools.bind_slot_assets({'hero':{'asset_id':'c'*32}},mapping)
+
+    def test_tool_retry_policy_corrects_parameters_but_never_replays_unknown_effects(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'dsh-worker'))
+        from tools import Tools
+        invalid=OperationError(Failure('invalid_input','参数格式错误','input_validation'))
+        tools=Tools({'id':'c'*32,'lease':'l'*32},{'id':'t'*32},self.root/'workspace')
+        tools._call=Mock(side_effect=[invalid,{'ok':True}])
+        with self.assertRaises(OperationError):tools.call('plan_patch',{'payload':{'wrong':True}})
+        self.assertEqual(tools.call('plan_patch',{'payload':{'correct':True}}),{'ok':True})
+        self.assertEqual(tools._call.call_count,2)
+        same=Tools({'id':'c'*32,'lease':'l'*32},{'id':'t'*32},self.root/'workspace');same._call=Mock(side_effect=invalid)
+        with self.assertRaises(OperationError):same.call('plan_patch',{'payload':{'same':True}})
+        with self.assertRaises(OperationError) as repeated:same.call('plan_patch',{'payload':{'same':True}})
+        self.assertEqual(repeated.exception.failure.code,'tool_same_input_rejected');same._call.assert_called_once()
+        unknown=Tools({'id':'c'*32,'lease':'l'*32},{'id':'t'*32},self.root/'workspace')
+        uncertain=OperationError(Failure('provider_submission_unknown','结果未知','submission',retryable=False,side_effect_state='unknown'))
+        unknown._call=Mock(side_effect=uncertain)
+        with self.assertRaises(OperationError):unknown.call('run_generation',{'phase':'smoke'})
+        with self.assertRaises(OperationError):unknown.call('run_generation',{'phase':'repair'})
+        unknown._call.assert_called_once()
+        transient=Tools({'id':'c'*32,'lease':'l'*32},{'id':'t'*32},self.root/'workspace')
+        busy=OperationError(Failure('catalog_busy','检索服务暂时繁忙','admission',retryable=True))
+        transient._call=Mock(side_effect=[busy,{'ok':True}])
+        with self.assertRaises(OperationError):transient.call('catalog_search',{'query':'角色'})
+        self.assertEqual(transient.call('catalog_search',{'query':'角色'}),{'ok':True})
+        self.assertEqual(transient._call.call_count,2)
 
 
 if __name__=='__main__':unittest.main()

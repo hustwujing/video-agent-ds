@@ -45,6 +45,8 @@ TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl"
 READ_BYTES = 16 * 1024
 TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict",
                         "material_runtime_dependencies_unavailable","sandbox_retry_requires_user"}
+CORRECTABLE_TOOL_ERRORS={"invalid_input"}
+TRANSIENT_TOOL_ERRORS={"catalog_busy","database_unavailable","state_service_unavailable","vision_busy","vision_failed","vision_timeout"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
@@ -143,6 +145,9 @@ class Tools:
         self.image_read_count = 0
         self.image_batch = None
         self.blocked_tools = {}
+        self.failed_tool_calls = {}
+        self.tool_correction_failures = {}
+        self.tool_transient_failures = {}
 
     def cli(self, command, root):
         return run_cli(command, root, check=self.check)
@@ -170,12 +175,39 @@ class Tools:
                 "本轮已确认该工具不可用，请勿重复调用；向用户说明并保留排查编号",
                 False, blocked.side_effect_state,
             ))
+        fingerprint=db.fingerprint([name,args])
+        if fingerprint in self.failed_tool_calls.get(name,set()):
+            obs.event('tool.correction.blocked',operation=name,error_code='tool_same_input_rejected',reason='same_arguments')
+            raise OperationError(Failure('tool_same_input_rejected','相同参数已经校验失败','input_validation',
+                '根据上一条错误修改参数，不能原样重复调用'))
         try:
             if self.library_root is None:return self._call(name,args)
             from shared.library_paths import bound
             with bound(self.library_root):return self._call(name,args)
         except OperationError as error:
-            if error.failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=error.failure
+            failure=error.failure
+            if failure.side_effect_state!='none':
+                self.blocked_tools[name]=failure
+                obs.event('tool.retry.blocked',operation=name,error_code=failure.code,reason='side_effect_'+failure.side_effect_state)
+            elif failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=failure
+            elif (failure.code in CORRECTABLE_TOOL_ERRORS and failure.phase=='input_validation'
+                  and failure.side_effect_state=='none'):
+                self.failed_tool_calls.setdefault(name,set()).add(fingerprint)
+                count=self.tool_correction_failures.get(name,0)+1;self.tool_correction_failures[name]=count
+                limit=configured('DSH_TOOL_CORRECTION_RETRIES')
+                obs.event('tool.correction.allowed' if count<=limit else 'tool.correction.blocked',operation=name,
+                          error_code=failure.code,failed_attempt=count,retry_limit=limit)
+                if count>limit:self.blocked_tools[name]=Failure('tool_correction_exhausted','本轮参数修正次数已用完',
+                    'input_validation','向用户说明仍缺少的参数，等待下一轮补充')
+            elif failure.retryable and failure.code in TRANSIENT_TOOL_ERRORS:
+                count=self.tool_transient_failures.get(name,0)+1;self.tool_transient_failures[name]=count
+                limit=configured('DSH_TOOL_TRANSIENT_RETRIES')
+                obs.event('tool.transient_retry.allowed' if count<=limit else 'tool.transient_retry.blocked',operation=name,
+                          error_code=failure.code,failed_attempt=count,retry_limit=limit)
+                if count>limit:self.blocked_tools[name]=Failure('tool_transient_retry_exhausted','本轮临时错误重试次数已用完',
+                    failure.phase,'稍后继续原任务，不要创建新的外部任务')
+            elif not failure.retryable:
+                self.failed_tool_calls.setdefault(name,set()).add(fingerprint)
             raise
 
     def _call(self, name, args):

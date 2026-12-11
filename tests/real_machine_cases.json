@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 59,
-  "total_cases": 120,
+  "new_cases": 60,
+  "total_cases": 121,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -1979,6 +1979,25 @@
         "redis",
         "milvus",
         "storage",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-RETRY-001",
+      "title": "side effect free parameter error corrects in same turn",
+      "origin": "new",
+      "source": "RetryPolicyCases",
+      "selector": "test_side_effect_free_parameter_error_corrects_in_same_turn",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "retry_policy",
         "mysql",
         "user_visible"
       ],

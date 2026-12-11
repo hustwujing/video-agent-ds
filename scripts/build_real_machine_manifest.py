@@ -1,4 +1,4 @@
-"""Generate the versioned 120-case real-machine validation catalog."""
+"""Generate the versioned 121-case real-machine validation catalog."""
 
 import argparse
 import ast
@@ -60,6 +60,7 @@ def build():
       'BossMediaCases':('RM-BOSS',['storage','media_preview','cache']),
       'PressureExpansionCases':('RM-PRESSURE',['capacity','mysql','memory']),
       'DependencyFailureCases':('RM-DEPENDENCY',['redis','milvus','storage','mysql','user_visible']),
+      'RetryPolicyCases':('RM-RETRY',['retry_policy','mysql','user_visible']),
       'InvalidMaterialCases':('RM-INVALID',['materials','upload','user_visible','permissions']),
     }
     for klass,(prefix,impacts) in classes.items():
@@ -79,7 +80,7 @@ def build():
         'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,59,120):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,60,121):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

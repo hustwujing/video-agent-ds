@@ -192,8 +192,18 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                     payload={'model':model,'max_tokens':tokens,'stream':bool(value('VISION_STREAM_ENABLED')),'messages':messages}
                     for part in json.JSONEncoder(ensure_ascii=False).iterencode(payload):request.write(part.encode())
                 size=request.tell();request.seek(0)
-                with closing(HTTPSConnection(host,timeout=timeout)) as client:
-                    tracker.change('connecting');_remaining(client,deadline);client.connect()
+                client=None
+                for connect_attempt in range(value('VISION_CONNECT_RETRIES')+1):
+                    candidate=HTTPSConnection(host,timeout=timeout)
+                    try:
+                        tracker.change('connecting');_remaining(candidate,deadline);candidate.connect()
+                        client=candidate;break
+                    except OSError as error:
+                        candidate.close()
+                        if connect_attempt>=value('VISION_CONNECT_RETRIES'):raise
+                        obs.event('vision.connect_retry',attempt=connect_attempt+1,retry_limit=value('VISION_CONNECT_RETRIES'),
+                                  error_type=type(error).__name__)
+                with closing(client):
                     tracker.change('uploading');_remaining(client,deadline)
                     client.request('POST',path,body=request,headers={'Authorization':'Bearer '+key,
                                    'Content-Type':'application/json','Content-Length':str(size),'X-Client-Request-Id':tracker.request_id})
@@ -233,9 +243,11 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
         except TimeoutError:
             tracker.error_type='TimeoutError'
             tracker.error_code='vision_timeout'
-            raise OperationError(Failure('vision_timeout','图片识别等待超时','image_analysis','请稍后重试',True)) from None
+            raise OperationError(Failure('vision_timeout','图片识别等待超时','image_analysis','请稍后重试',True,
+                                         'unknown' if tracker.sent else 'none')) from None
         except (OSError,HTTPException,ValueError,IndexError,KeyError,TypeError) as error:
             tracker.error_type=type(error).__name__
             tracker.error_code='vision_failed'
-            raise OperationError(Failure('vision_failed','图片识别服务暂时无法返回完整结果','image_analysis','请稍后重试',True)) from None
+            raise OperationError(Failure('vision_failed','图片识别服务暂时无法返回完整结果','image_analysis','请稍后重试',True,
+                                         'unknown' if tracker.sent else 'none')) from None
         finally:tracker.finish()

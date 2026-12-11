@@ -128,6 +128,8 @@ GROUPS = {
     ),
     "Scheduling": (
         ("DSH_TOOL_TIMEOUT_SECONDS", 720, 60, 7200, "Director tool bridge and native tool execution timeout"),
+        ("DSH_TOOL_CORRECTION_RETRIES", 5, 0, 10, "Corrected retries per tool and director turn after side-effect-free input validation failures"),
+        ("DSH_TOOL_TRANSIENT_RETRIES", 5, 0, 10, "Same-argument retries per tool and director turn after known side-effect-free transient failures"),
         ("CLUSTER_DSH_HARNESS_COUNT", 3, 1, 1024, "Native director Harness processes across the cluster"),
         ("DSH_SUPERVISOR_SECONDS", 2, 1, 30, "Shared native process health check interval"),
         ("DSH_RESTART_MAX_SECONDS", 30, 1, 120, "Maximum native restart backoff"),
@@ -188,6 +190,7 @@ GROUPS = {
         ("VISION_PROGRESS_LOG_SECONDS", 30, 5, 300, "Vision stream progress log interval; never writes SQL per token"),
         ("VISION_REVIEW_BATCH_LIMIT", 16, 1, 100, "Maximum validated image references declared in a review batch"),
         ("VISION_TIMEOUT_SECONDS", 600, 1, 3600, "Host image recognition connection/read timeout"),
+        ("VISION_CONNECT_RETRIES", 2, 0, 5, "Fresh connection retries before any vision request bytes are sent"),
         ("SANDBOX_CAPACITY", 12, 1, 1000, "Global number of admitted sandboxes"),
         ("SANDBOX_TASK_SECONDS", 420, 15, 7200, "Sandbox task execution limit"),
         ("SANDBOX_TTL_BUFFER_SECONDS", 240, 30, 3600, "Sandbox TTL beyond execution limit"),

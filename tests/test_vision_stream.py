@@ -48,11 +48,17 @@ class Streaming(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.server.shutdown();cls.server.server_close()
 
-    def call(self,case,*,env=None,timeout=None):
+    def call(self,case,*,env=None,timeout=None,connect_failures=0):
         self.server.case=case;self.server.requests=0
         phases=[];logs=[]
+        failures=[connect_failures]
         def report(stage,**details):phases.append((stage,details))
-        def connection(host,timeout):return HTTPConnection('127.0.0.1',self.server.server_port,timeout=timeout)
+        def connection(host,timeout):
+            client=HTTPConnection('127.0.0.1',self.server.server_port,timeout=timeout);connect=client.connect
+            def flaky():
+                if failures[0]:failures[0]-=1;raise OSError('temporary connect failure')
+                return connect()
+            client.connect=flaky;return client
         original=value
         def setting(name):return timeout if name=='VISION_TIMEOUT_SECONDS' and timeout is not None else original(name)
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as root,patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'test-secret-only',**(env or {})}),patch('shared.vision.HTTPSConnection',side_effect=connection),patch('shared.vision.value',side_effect=setting),patch('shared.vision.obs.event',side_effect=lambda name,**fields:logs.append({'event':name,**fields})):
@@ -118,9 +124,16 @@ class Streaming(unittest.TestCase):
 
     def test_timeout_reports_the_phase_and_never_retries(self):
         result,_,logs=self.call({'headers_delay':.2},timeout=.08)
-        self.assertEqual(result.code,'vision_timeout');self.assertEqual(logs[-1]['phase'],'waiting_response');self.assertEqual(self.server.requests,1)
+        self.assertEqual(result.code,'vision_timeout');self.assertEqual(result.side_effect_state,'unknown');self.assertEqual(logs[-1]['phase'],'waiting_response');self.assertEqual(self.server.requests,1)
         result,_,logs=self.call({'parts':[frame({'reasoning_content':'r'}),.2,frame({'content':'late'},finish='stop')]},timeout=.08)
-        self.assertEqual(result.code,'vision_timeout');self.assertEqual(logs[-1]['phase'],'inference');self.assertEqual(self.server.requests,1)
+        self.assertEqual(result.code,'vision_timeout');self.assertEqual(result.side_effect_state,'unknown');self.assertEqual(logs[-1]['phase'],'inference');self.assertEqual(self.server.requests,1)
+
+    def test_connect_jitter_retries_only_before_request_is_sent(self):
+        result,_,logs=self.call({'parts':[frame({'content':'answer'},finish='stop')]},connect_failures=1)
+        self.assertEqual(result,'answer');self.assertEqual(self.server.requests,1)
+        self.assertEqual(sum(row['event']=='vision.connect_retry' for row in logs),1)
+        result,_,logs=self.call({'parts':[frame({'content':'unused'},finish='stop')]},connect_failures=3)
+        self.assertEqual(result.code,'vision_failed');self.assertEqual(result.side_effect_state,'none');self.assertEqual(self.server.requests,0)
 
 
 if __name__=='__main__':unittest.main()

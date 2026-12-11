@@ -1,4 +1,4 @@
-"""Fifty-one additional real-machine cases using owned MySQL/files/loopback HTTP.
+"""Fifty-two additional real-machine cases using owned MySQL/files/loopback HTTP.
 
 No paid model, cloud sandbox, production database, managed Redis or production
 Milvus object is touched. User-visible failures are asserted as product text.
@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 import zipfile
 
 import pymysql
@@ -407,6 +407,25 @@ class PressureExpansionCases(RealMySQL):
             tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
             with patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
                 with self.assertRaisesRegex(ValueError,'确认记录较多.*修改方案'):tool.approval('r',{'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']})
+
+
+class RetryPolicyCases(RealMySQL):
+    def test_side_effect_free_parameter_error_corrects_in_same_turn(self):
+        from shared.errors import Failure,OperationError
+        from tools import Tools
+        uid,cid,tid,lease=self.conversation(lease=True);self.raw_turn(uid,cid,tid,status='running')
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
+            tool=Tools({'id':cid,'lease':lease},{'id':tid},Path(folder))
+            invalid=OperationError(Failure('invalid_input','单镜返修参数格式错误','input_validation'))
+            tool._call=Mock(side_effect=[invalid,{'status':'updated'}])
+            with self.assertRaises(OperationError):tool.call('plan_patch',{'payload':{'shot_ids':['shot_03']}})
+            result=tool.call('plan_patch',{'payload':{'shot_id':'shot_03'}})
+        self.assertEqual(result,{'status':'updated'});self.assertEqual(tool._call.call_count,2)
+        with db.tx() as cur:
+            cur.execute('SELECT COUNT(*) n FROM turns WHERE conversation_id=%s AND is_deleted=0',(cid,));turns_count=cur.fetchone()['n']
+            cur.execute('SELECT COUNT(*) n FROM media_jobs WHERE conversation_id=%s AND is_deleted=0',(cid,));jobs_count=cur.fetchone()['n']
+            cur.execute('SELECT COUNT(*) n FROM approvals WHERE conversation_id=%s AND is_deleted=0',(cid,));approvals_count=cur.fetchone()['n']
+        self.assertEqual((turns_count,jobs_count,approvals_count),(1,0,0))
 
 
 class DependencyFailureCases(RealMySQL):

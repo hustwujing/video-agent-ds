@@ -136,6 +136,8 @@ DSH_SUPERVISOR_SECONDS|每个原生 Harness 进程的退出检测间隔秒数；
 DSH_RESTART_MAX_SECONDS|原生进程连续启动失败时的最大退避秒数；不是对话执行超时。
 DSH_SESSION_CLOSE_SECONDS|单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。
 DSH_TOOL_TIMEOUT_SECONDS|导演工具执行及桥接等待秒数；须覆盖文档预处理和 VISION_TIMEOUT_SECONDS，并留出回传余量，避免识别请求被外层提前截断。
+DSH_TOOL_CORRECTION_RETRIES|同一导演轮次内，同一工具因无副作用的输入参数校验失败后允许改参重试的次数，默认 5；相同参数立即拒绝，权限、素材绑定、授权和未知副作用错误不适用。
+DSH_TOOL_TRANSIENT_RETRIES|同一导演轮次内，同一工具遇到已知无副作用临时错误时允许原参数重试的次数，默认 5；queue_busy、用户授权错误和未知副作用不适用。
 CLUSTER_MEDIA_ADMISSION_SLOTS|每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。
 CLUSTER_MEDIA_POLL_SLOTS|每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。
 CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。
@@ -180,6 +182,7 @@ INGRESS_IP_RPS|兼容旧配置保留；Nginx 的单 IP 写入限流已回退，�
 ADMISSION_CACHE_SECONDS|可选 Nginx 缓存旧等待客户端的 API 内存可用提示的秒数；提示不查 MySQL 或 Redis，不保证提交成功。新客户端直接重试受保护的提交接口，不查询此提示。
 SANDBOX_CAPACITY|集群 Agent/脚本剪辑沙箱占用上限；运行和尚未完成清理的占用均计入。
 VISION_TIMEOUT_SECONDS|宿主机单次图片识别请求总时限秒数，默认 600；连接、上传、流式读取共用此预算，持续心跳不能无限延长。外层工具还须覆盖预处理和回传；不改变生图、生视频任务时限。
+VISION_CONNECT_RETRIES|图片／视频理解在尚未发送任何请求字节前，DNS、TCP 或 TLS 连接临时失败时重新建连的次数，默认 2；共享原总时限，发送后结果未知时不盲目重提。
 SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
 SANDBOX_PREPARATION_SECONDS|沙箱从开始分配到完成依赖检查和运行文件写入的墙钟上限；到期后停止续租并回收旧沙箱。
@@ -250,7 +253,10 @@ def scope(name, group):
         'DSH_RESTART_MAX_SECONDS':'每个原生 Harness',
         'DSH_SESSION_CLOSE_SECONDS':'单会话控制 RPC',
         'DSH_TOOL_TIMEOUT_SECONDS':'每次导演工具执行／桥接',
+        'DSH_TOOL_CORRECTION_RETRIES':'每个导演轮次／每个工具',
+        'DSH_TOOL_TRANSIENT_RETRIES':'每个导演轮次／每个工具',
         'VISION_TIMEOUT_SECONDS':'每次宿主机图片识别',
+        'VISION_CONNECT_RETRIES':'每次宿主机图片／视频识别',
         'DSH_CANCEL_POLL_SECONDS':'每轮运行中导演对话',
         'DSH_LEASE_SECONDS':'每个导演对话租约',
         'DSH_CLAIM_SECONDS':'每个导演 Worker',
