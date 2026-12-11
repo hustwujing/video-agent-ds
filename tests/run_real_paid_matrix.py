@@ -33,7 +33,10 @@ TROUBLE={'blueprint':'bp_trouble_maker','variant':'highlight_3shot','shot_id':'s
 def start_case(scenario):
     wanted=[('shared','platform'),('shared','shared_assets'),('blueprint',scenario['blueprint'])]
     wanted.extend(('character',character) for character in scenario['characters'])
-    items=select_items(tuple(wanted));case=create_case(items);plan,manifest=compile_plan(case,scenario)
+    items=select_items(tuple(wanted));case=create_case(items)
+    try:plan,manifest=compile_plan(case,scenario)
+    except BaseException:
+        cleanup(case);raise
     return case,plan,manifest,wanted
 
 

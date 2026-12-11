@@ -143,6 +143,7 @@ class CatalogProvider(ABC):
         filters: dict[str, Any] | None = None,
         top_k: int = 5,
         include_distractors: bool = False,
+        offset: int = 0,
     ) -> dict[str, Any]:
         raise NotImplementedError
 
@@ -158,7 +159,11 @@ class CatalogProvider(ABC):
 class LocalCatalogProvider(CatalogProvider):
     """Pure local hybrid lexical/alias catalog search (drop-in replaceable with online API)."""
 
-    def __init__(self) -> None:
+    def __init__(self,documents: list[dict[str,Any]]|None=None) -> None:
+        self._documents=list(documents) if documents is not None else None
+        if self._documents is not None:
+            self._blueprints={};self._characters={};self._shared={'editing_presets':{}};self._distractors=[]
+            return
         self._blueprints = load_all_blueprints()
         self._characters = load_all_characters()
         self._shared = load_shared_assets()
@@ -166,6 +171,7 @@ class LocalCatalogProvider(CatalogProvider):
         self._distractors = load_json(ov_path).get("distractor_catalog_entries", []) if ov_path.exists() else []
 
     def _build_documents(self, include_distractors: bool = False) -> list[dict[str, Any]]:
+        if self._documents is not None:return list(self._documents)
         docs: list[dict[str, Any]] = []
         for bid, bp in self._blueprints.items():
             ret = bp.get("retrieval", {})
@@ -408,7 +414,7 @@ class LocalCatalogProvider(CatalogProvider):
         q_compact = _compact_ascii(query)
         reasons: list[str] = []
         matched_aliases: list[str] = []
-        score = 0.0
+        score = float(doc.get('_milvus_score') or 0)
 
         # 1. Exact / boundary-aware / 1-edit ASCII alias matching
         alias_hit = False
@@ -483,6 +489,7 @@ class LocalCatalogProvider(CatalogProvider):
         filters: dict[str, Any] | None = None,
         top_k: int = 5,
         include_distractors: bool = False,
+        offset: int = 0,
     ) -> dict[str, Any]:
         allowed_types = set(entity_types) if entity_types else {"blueprint", "character"}
         filters = filters or {}
@@ -585,9 +592,10 @@ class LocalCatalogProvider(CatalogProvider):
 
         # Fair mixed ranking: when both blueprints and characters are requested, ensure top
         # matching blueprints aren't crowded out of top_k by multiple character alias hits.
-        all_bp_hits = [x for x in scored if x["entity_type"] == "blueprint"]
+        page=scored[max(0,int(offset)):]
+        all_bp_hits = [x for x in page if x["entity_type"] == "blueprint"]
         if q_stripped and {"blueprint", "character"}.issubset(allowed_types) and all_bp_hits:
-            top = scored[:top_k]
+            top = page[:top_k]
             top_ids = {(x["entity_type"], x["id"]) for x in top}
             missing_bps = [b for b in all_bp_hits[:2] if (b["entity_type"], b["id"]) not in top_ids and b["score"] >= 1.5]
             if missing_bps:
@@ -602,7 +610,7 @@ class LocalCatalogProvider(CatalogProvider):
                 )[: max(0, top_k - len(must_bps))]
                 top = sorted([*must_bps, *rem], key=lambda x: x["score"], reverse=True)
         else:
-            top = scored[:top_k]
+            top = page[:top_k]
 
         return {
             "query": query,
@@ -616,6 +624,23 @@ class LocalCatalogProvider(CatalogProvider):
         }
 
     def get(self, entity_type: str, entity_id: str) -> dict[str, Any]:
+        if self._documents is not None:
+            document=next((dict(row) for row in self._documents if row.get('entity_type')==entity_type and row.get('id')==entity_id),None)
+            if not document:raise KeyError(entity_id)
+            metadata=document.pop('full_metadata',{}) or {}
+            if entity_type=='blueprint':
+                return {**document,'display_source':'联网搜索参考素材','blueprint_id':entity_id,
+                        'slots':metadata.get('slots',[]),'retrieval':metadata.get('retrieval',{}),
+                        'min_intake_questions':metadata.get('min_intake_questions',[]),
+                        'presentation_policy':metadata.get('presentation_policy',{}),
+                        'base_visual_style':metadata.get('base_visual_style','')}
+            if entity_type=='character':
+                return {**document,'display_source':'联网搜索参考素材','pack_id':entity_id,
+                        'canonical_name':document.get('title',''),'retrieval':metadata.get('retrieval',{}),
+                        'appearance_features':metadata.get('appearance_features'),
+                        'absolute_proportions':metadata.get('absolute_proportions'),
+                        'verified_facts':metadata.get('verified_facts',{})}
+            return {**metadata,**document,'entity_type':entity_type,'display_source':'联网搜索参考素材'}
         if entity_type == "blueprint":
             bp = load_blueprint(entity_id)
             presets = self._shared["editing_presets"]
@@ -776,6 +801,14 @@ class LocalCatalogProvider(CatalogProvider):
         raise ValueError(f"Unsupported entity_type: {entity_type}")
 
     def list_editing_presets(self, category: str | None = None) -> list[dict[str, Any]]:
+        if self._documents is not None:
+            rows=[]
+            for document in self._documents:
+                if document.get('entity_type')!='editing_preset':continue
+                preset=document.get('full_metadata') or document
+                if category and not any(category in value or value in category for value in preset.get('recommended_for',document.get('tags',[]))):continue
+                rows.append(preset)
+            return rows
         out = []
         for pr in self._shared["editing_presets"].values():
             if category:

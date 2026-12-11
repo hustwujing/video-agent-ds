@@ -47,7 +47,7 @@ READ_BYTES = 16 * 1024
 TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict",
                         "material_runtime_dependencies_unavailable","sandbox_retry_requires_user"}
 CORRECTABLE_TOOL_ERRORS={"invalid_input"}
-TRANSIENT_TOOL_ERRORS={"catalog_busy","database_unavailable","state_service_unavailable","vision_busy","vision_failed","vision_timeout"}
+TRANSIENT_TOOL_ERRORS={"catalog_busy","catalog_unavailable","database_unavailable","state_service_unavailable","vision_busy","vision_failed","vision_timeout"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
@@ -325,6 +325,11 @@ class Tools:
             try:
                 with gate.acquire():return search(args['query'],args.get('types',['blueprint','character']),{},max(1,min(20,args.get('top_k',5))))
             except Busy as error:raise OperationError(Failure('catalog_busy',str(error),'admission','稍后重新检索素材',True)) from None
+            except OperationError:raise
+            except Exception as error:
+                obs.event('catalog.contract_failed',error_type=type(error).__name__)
+                raise OperationError(Failure('catalog_unavailable','素材检索暂时未完成','catalog',
+                    '系统会在本轮有限重试；仍未完成时保留排查编号并稍后继续',True)) from error
         if name=='catalog_get':
             from shared.catalog_service import get_located,get_version
             result,item_id,discovered_version=get_located(args['type'],checked_id(args['id']))

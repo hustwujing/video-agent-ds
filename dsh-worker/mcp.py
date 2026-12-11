@@ -91,6 +91,13 @@ def call_tool(tools, params):
         value = tools.call(name, params.get("arguments", {}))
     except Exception as error:
         failure = from_exception(error)
+        if failure.code=='execution_failed':
+            read_only={'catalog_search','catalog_get','editing_presets','asset_list','workspace_list','run_get','run_list','edit_context','job_status'}
+            failure=(Failure('tool_read_unavailable','本次信息暂未读取完成','tool_read',
+                             '系统会有限重试；仍未完成时保留排查编号并稍后继续',True)
+                     if name in read_only else
+                     Failure('tool_outcome_unknown','本次操作结果正在核对','reconciliation',
+                             '不要重复提交；保留排查编号查询原操作结果',False,'unknown'))
         obs.capture("mcp", "output", {"detail": str(error), "error": failure.public()})
         obs.event("mcp.end",operation=name,error_code=failure.code,error_phase=failure.phase,**selectors,
                   error_type=type(error).__name__, error_site=exception_site(error),
