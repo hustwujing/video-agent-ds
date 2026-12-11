@@ -156,6 +156,7 @@ def build():
         'selector':'ultimate_100k_arrival_turnover','suite_command':'tests/run_ultimate_100k.py',
         'requires_env':['XIAOBAI_RUN_ULTIMATE_100K'],
         'requires_env_values':{'XIAOBAI_RUN_ULTIMATE_100K':'1'},
+        'execution_class':'exclusive',
         'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible'],
         'load_users':100000,'completed_task_target':3,'next_waiting_user_minimum':1,
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry']})

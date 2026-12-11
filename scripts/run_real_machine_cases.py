@@ -77,13 +77,18 @@ def observed_parallel(results):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--manifest',type=Path,default=ROOT/'tests/real_machine_cases.json')
     parser.add_argument('--affected',action='append',default=[]);parser.add_argument('--origin',choices=['existing','new'])
+    parser.add_argument('--exclude-exclusive',action='store_true');parser.add_argument('--only-exclusive',action='store_true')
     parser.add_argument('--case-concurrency',type=int,default=1)
     parser.add_argument('--output',type=Path,required=True);args=parser.parse_args()
     if not 1<=args.case_concurrency<=32:raise ValueError('case concurrency must be between 1 and 32')
+    if args.exclude_exclusive and args.only_exclusive:raise ValueError('exclusive filters are mutually exclusive')
     manifest=json.loads(args.manifest.read_text());selected=[]
     for case in manifest['cases']:
         if args.origin and case['origin']!=args.origin:continue
         if args.affected and not set(args.affected)&set(case['impacts']):continue
+        exclusive=case.get('execution_class')=='exclusive'
+        if args.exclude_exclusive and exclusive:continue
+        if args.only_exclusive and not exclusive:continue
         selected.append(case)
     runnable=[case for case in selected if all(os.getenv(name) for name in case.get('requires_env',[]))
               and all(os.getenv(name)==value for name,value in case.get('requires_env_values',{}).items())]

@@ -19,7 +19,7 @@
 - Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
-- `RM-ULTIMATE-100K-001` 为「终极 10 万压力测试」，仅在 `XIAOBAI_RUN_ULTIMATE_100K=1` 时执行；十万真实 HTTP 身份与浏览器抽样分别计数，受控外部执行器与真实云调用分别报告。记录 DB、Redis、业务服务与压测客户端 CPU／内存的基线／峰值／收尾值，不能将跳过的重压 Case 记为通过。
+- `RM-ULTIMATE-100K-001` 为「终极 10 万压力测试」，仅在 `XIAOBAI_RUN_ULTIMATE_100K=1` 时执行，并必须标记 `execution_class=exclusive`；十万真实 HTTP 身份与浏览器抽样分别计数，受控外部执行器与真实云调用分别报告。记录 DB、Redis、业务服务与压测客户端 CPU／内存的基线／峰值／收尾值，不能将跳过的重压 Case 记为通过。runner 可用 `--exclude-exclusive` 先跑普通批次，确认无用户在途任务后再用 `--only-exclusive` 独占执行。
 - 正常复杂链路、分布式竞争、SSE、素材版本、BOSS、容量、依赖异常、浏览器 UX 与错误素材提示必须同时覆盖；故障/压力 Case 不能替代正常业务 Case。
 - Case 失败后先修复并回归原失败 selector，再按 `impacts` 判断已通过 Case。受影响的 suite 必须回归，无共享代码、schema、配置、协议或用户界面的 suite 可以不跑，但报告必须写明判断依据。
 - runner 默认 `--case-concurrency 1` 串行并遇错即停；独立账号／对话 Case 可提高并发执行，报告必须记录实际重叠和峰值。涉及全局配置、服务重启或共享故障的 Case 标记 `execution_class=exclusive`，普通并行批次结束且全部通过后再单独执行。并行失败不能取消或隐藏已经启动的 Case，必须检查它们的最终状态和资源清理。

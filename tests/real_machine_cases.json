@@ -3689,6 +3689,7 @@
       "requires_env_values": {
         "XIAOBAI_RUN_ULTIMATE_100K": "1"
       },
+      "execution_class": "exclusive",
       "impacts": [
         "ultimate_100k",
         "capacity",
