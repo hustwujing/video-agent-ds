@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from urllib.request import Request,ProxyHandler,build_opener
+from urllib.parse import urlsplit
 
 import pymysql
 
@@ -328,14 +329,15 @@ async def one_actor(index,nonce,base,deadline,start,local_ip):
     uid,cid,rid,cookie=identity(nonce,index)
     await asyncio.sleep(max(0,start+index%1000/1000*7-time.time()))
     body=json.dumps({'text':'终极压力任务 '+cid,'request_id':rid},ensure_ascii=False).encode()
-    host='127.0.0.1'
-    number=int(base.rsplit(':',1)[-1])
+    endpoint=urlsplit(base);host=endpoint.hostname or '127.0.0.1';number=endpoint.port
+    if number is None:raise ValueError('Ultimate ingress URL must include a port')
+    prefix=endpoint.path.rstrip('/')
     sent=time.time()
     writer=None
     try:
         async with asyncio.timeout(deadline):
             reader,writer=await asyncio.open_connection(host,number,local_addr=(local_ip,0))
-            writer.write((f'POST /api/conversations/{cid}/messages HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nCookie: xiaobai_session={cookie}\r\nContent-Length: {len(body)}\r\n\r\n').encode()+body)
+            writer.write((f'POST {prefix}/api/conversations/{cid}/messages HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nCookie: xiaobai_session={cookie}\r\nContent-Length: {len(body)}\r\n\r\n').encode()+body)
             await writer.drain()
             submitted=time.time()
             headers=await reader.readuntil(b'\r\n\r\n')

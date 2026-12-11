@@ -40,6 +40,8 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertNotIn("server.replace('/updream-video-agent-ds/','/')",ultimate)
         self.assertIn("127.0.0.1:{ingress}/updream-video-agent-ds'",ultimate)
         self.assertIn("request(base,'/healthz')",ultimate)
+        self.assertIn('endpoint=urlsplit(base)',ultimate)
+        self.assertIn("POST {prefix}/api/conversations/",ultimate)
 
 
 if __name__=='__main__':unittest.main()
