@@ -15,7 +15,7 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 149 条，区分原有 61 条和新增 88 条。每条必须有唯一 ID、suite、selector、影响标签和用户／权威／投影或外部状态／日志断言。真实付费调用必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 157 条，区分原有 61 条和新增 96 条。每条必须有唯一 ID、suite、selector、影响标签和用户／权威／投影或外部状态／日志断言。11 条真实付费／真实沙箱 Case 覆盖正常拍摄、批量、去重、取消、重启和中途改变想法；必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
 - `RM-ULTIMATE-100K-001` 为「终极 10 万压力测试」，仅在 `XIAOBAI_RUN_ULTIMATE_100K=1` 时执行；十万真实 HTTP 身份与浏览器抽样分别计数，受控外部执行器与真实云调用分别报告。记录 DB、Redis、业务服务与压测客户端 CPU／内存的基线／峰值／收尾值，不能将跳过的重压 Case 记为通过。

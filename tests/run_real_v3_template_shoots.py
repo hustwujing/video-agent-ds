@@ -49,13 +49,14 @@ def compile_plan(case,scenario):
             if '前景' not in shot.get('prompt','') or not any('手' in text or '前景' in text for text in shot['qc_rubric']['must_keep']):
                 raise RuntimeError('Gesture V3 foreground-overlay preservation was not compiled')
         else:
+            single=scenario.get('expected_cast')=='single'
             script={'items':[{'shot_id':scenario['shot_id'],'speaker':'豆包',
                     'new_dialogue':'这次不要兑换券，我们现在就启动海水过滤器！',
-                    'visual_action_note':'豆包指向蓝白色海水过滤器，大肥鱼在旁边确认启动。',
+                    'visual_action_note':'豆包独自指向蓝白色海水过滤器并确认启动。' if single else '豆包指向蓝白色海水过滤器，大肥鱼在旁边确认启动。',
                     'prop_refs':['PR_FILTER_BLUE_CLEAN_DESIGN']}]}
             plan=run_cli(['plan-patch','--run-id',plan['run_id'],'--stage','script','--payload-json',db.encode(script)],workspace)
             shot=next(item for item in plan['video_shots'] if item['shot_id']==scenario['shot_id'])
-            if plan.get('cast_mode')!='multi' or not any(ref.get('asset_code')=='PR_FILTER_BLUE_CLEAN_DESIGN' for ref in shot.get('ref_images',[])):
+            if plan.get('cast_mode')!=scenario.get('expected_cast','multi') or not any(ref.get('asset_code')=='PR_FILTER_BLUE_CLEAN_DESIGN' for ref in shot.get('ref_images',[])):
                 raise RuntimeError('Seawater V3 multi-cast/prop rewrite was not compiled')
         manifest=store.snapshot(workspace,portable=True)
     with db.tx() as cur:

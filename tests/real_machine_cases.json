@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 88,
-  "total_cases": 149,
+  "new_cases": 96,
+  "total_cases": 157,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -2572,6 +2572,189 @@
         "storage",
         "media_preview",
         "upload",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-SINGLE-001",
+      "title": "V3 seawater single-cast generation is playable",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_v3_seawater_single",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "materials",
+        "provider",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-BATCH-001",
+      "title": "V3 Trouble Maker three-shot batch is fully playable",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_v3_trouble_batch",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "materials",
+        "provider",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-DEDUPE-001",
+      "title": "duplicate confirmation creates one job and one provider task",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_duplicate_confirmation",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "provider",
+        "idempotency",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-CANCEL-001",
+      "title": "cancel after provider acceptance reconciles the original task",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_cancel_after_acceptance",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "provider",
+        "cancellation",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-RESTART-001",
+      "title": "generation workers restart after acceptance without resubmission",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_restart_after_acceptance",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "provider",
+        "lease",
+        "multiprocess",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-CHANGE-001",
+      "title": "generation change of mind stops old task then shoots replacement",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_generation_change_mind",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "provider",
+        "cancellation",
+        "normal_flow",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-EDIT-RESTART-001",
+      "title": "editing workers restart during a live sandbox execution",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_edit_restart_mid_execution",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "sandbox",
+        "lease",
+        "multiprocess",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PAID-EDIT-CHANGE-001",
+      "title": "mid-edit change appends one revision to the same sandbox job",
+      "origin": "new",
+      "source": "paid provider or real sandbox workflow",
+      "selector": "paid_edit_change_mind",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "impacts": [
+        "sandbox",
+        "normal_flow",
+        "retry_policy",
         "user_visible"
       ],
       "asserts": [

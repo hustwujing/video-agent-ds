@@ -1,6 +1,6 @@
-# 149 个真机 Case 集合
+# 157 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 88 条、总计 149 条，Case ID 不重复。旧华强买瓜专用付费 Case 已删除，由新增 V3 手势控舞竖屏前景遮挡 Case 和 V3 海水过滤器双角色／改道具 Case 替换；用户上传视频和角色图的换角重拍继续保留。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 96 条、总计 157 条，Case ID 不重复。11 条真实付费／真实沙箱 Case 覆盖新增 V3 模板、用户上传重拍、三镜批量、重复确认、受理后取消、生成／剪辑 Worker 中途重启，以及生成／剪辑中途改变想法。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |
@@ -23,7 +23,7 @@
 | 错误素材 | 16 | ZIP、manifest、模板、角色、路径、JSON、权限和检索冲突 |
 | 联网参考 | 3 | 候选确认、取消释放和 POST 精确审批 |
 | 优先级协议 | 21 | MySQL/Redis/HTTP/真实进程下的缓存、续租、竞争与恢复 |
-| V3 真实付费拍摄 | 2 | 手势控舞前景遮挡竖屏、海水过滤器双角色改道具横屏，均要求可解码视频 |
+| 真实付费／沙箱矩阵 | 10 | V3 单／双角色、三镜批量、去重、取消、重启、中途改变想法，均核对任务身份和产物 |
 | 用户素材真实付费重拍 | 1 | 用户视频和角色图绑定、上游回执和可解码结果 |
 | 终极十万到达 | 1 | 10 万真实 HTTP 身份、受控准入、Chromium、周转和清理 |
 

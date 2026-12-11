@@ -88,6 +88,20 @@ def build():
         'suite_command':'tests/run_real_upload_reshoot.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    paid_matrix=(
+      ('RM-PAID-SINGLE-001','V3 seawater single-cast generation is playable','paid_v3_seawater_single',['materials','provider','user_visible']),
+      ('RM-PAID-BATCH-001','V3 Trouble Maker three-shot batch is fully playable','paid_v3_trouble_batch',['materials','provider','media_preview','user_visible']),
+      ('RM-PAID-DEDUPE-001','duplicate confirmation creates one job and one provider task','paid_duplicate_confirmation',['provider','idempotency','mysql','user_visible']),
+      ('RM-PAID-CANCEL-001','cancel after provider acceptance reconciles the original task','paid_cancel_after_acceptance',['provider','cancellation','mysql','user_visible']),
+      ('RM-PAID-RESTART-001','generation workers restart after acceptance without resubmission','paid_restart_after_acceptance',['provider','lease','multiprocess','user_visible']),
+      ('RM-PAID-CHANGE-001','generation change of mind stops old task then shoots replacement','paid_generation_change_mind',['provider','cancellation','normal_flow','user_visible']),
+      ('RM-PAID-EDIT-RESTART-001','editing workers restart during a live sandbox execution','paid_edit_restart_mid_execution',['sandbox','lease','multiprocess','user_visible']),
+      ('RM-PAID-EDIT-CHANGE-001','mid-edit change appends one revision to the same sandbox job','paid_edit_change_mind',['sandbox','normal_flow','retry_policy','user_visible']),
+    )
+    for case_id,title,selector,impacts in paid_matrix:
+        cases.append({'id':case_id,'title':title,'origin':'new','source':'paid provider or real sandbox workflow',
+            'selector':selector,'suite_command':'tests/run_real_paid_matrix.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+            'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试',
         'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors',
         'selector':'ultimate_100k_arrival_turnover','suite_command':'tests/run_ultimate_100k.py',
@@ -100,7 +114,7 @@ def build():
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,88,149):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,96,157):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

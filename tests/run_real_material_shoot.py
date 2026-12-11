@@ -65,15 +65,21 @@ def compile_plan(case):
     return plan,manifest
 
 
-def submit(case,plan,manifest,shot_id='shot_03'):
-    approval=db.ident();scope={'workspace':db.fingerprint(manifest),'shot_ids':[shot_id]}
+def submit(case,plan,manifest,shot_id='shot_03',*,replay=False):
+    shot_ids=[shot_id] if isinstance(shot_id,str) else list(shot_id)
+    phase='smoke' if len(shot_ids)==1 else 'batch'
+    approval=db.ident();scope={'workspace':db.fingerprint(manifest),'shot_ids':sorted(set(shot_ids))}
     with db.tx() as cur:
         cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
-                    "VALUES(%s,%s,%s,'smoke',%s,'真机素材包单镜拍摄',%s,'approved')",
-                    (approval,case['cid'],plan['run_id'],db.fingerprint([plan['run_id'],'smoke',scope]),db.encode(scope)))
+                    "VALUES(%s,%s,%s,%s,%s,'真机素材包拍摄',%s,'approved')",
+                    (approval,case['cid'],plan['run_id'],phase,db.fingerprint([plan['run_id'],phase,scope]),db.encode(scope)))
         materials.inherit(cur,'turn',case['tid'],'approval',approval,case['cid'])
-    result=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],
-                        {'phase':'smoke','shot_ids':[shot_id],'approval_id':approval,'title':'真机素材包单镜拍摄'})
+    args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval,
+          'title':'真机素材包拍摄'}
+    result=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
+    if replay:
+        duplicate=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
+        if duplicate['job_id']!=result['job_id']:raise RuntimeError('Duplicate confirmation created another media job')
     with db.tx() as cur:
         cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND is_deleted=0",(case['tid'],))
         materials.release(cur,'turn',case['tid'])

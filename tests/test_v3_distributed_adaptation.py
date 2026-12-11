@@ -35,6 +35,10 @@ class V3DistributedAdaptation(unittest.TestCase):
         module=load('v3_paid_cases',Path('tests/run_real_v3_template_shoots.py'))
         self.assertEqual({case['blueprint'] for case in module.SCENARIOS},
                          {'bp_gesture_control_dance','bp_seawater_filter_rewrite'})
+        paid={case['selector'] for case in manifest['cases'] if case.get('suite_command')=='tests/run_real_paid_matrix.py'}
+        self.assertEqual(paid,{'paid_v3_seawater_single','paid_v3_trouble_batch','paid_duplicate_confirmation',
+            'paid_cancel_after_acceptance','paid_restart_after_acceptance','paid_generation_change_mind',
+            'paid_edit_restart_mid_execution','paid_edit_change_mind'})
 
     def test_v3_cutover_checks_ddl_before_external_candidate_uploads(self):
         source=(ROOT/'scripts/migrate_shooting_v3.py').read_text()
