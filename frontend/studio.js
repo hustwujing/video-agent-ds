@@ -1429,9 +1429,11 @@ function taskClock(data) {
 function recordJobProgress(job, phase, message, at) {
   if (!message) return;
   job.progress_log ||= [];
-  const previous = job.progress_log.at(-1);
-  if (previous?.phase === phase) {
-    previous.message = message;
+  const existing = job.progress_log.find((entry) => entry.phase === phase);
+  if (existing) {
+    existing.message = message;
+    job.progress_log = job.progress_log.filter((entry, index, entries) =>
+      entry.phase !== phase || index === entries.findIndex((candidate) => candidate.phase === phase));
     return;
   }
   job.progress_log.push({phase, message, at: at || Date.now()});

@@ -291,8 +291,15 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
                     summary=counts.setdefault(item['media_kind'],{'completed':0,'pending':0})
                     summary['completed']+=int(item['done'])
                     summary['pending']+=int(item['pending'] and not item['done'])
-            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,job['id']))
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
+                        "AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,job['id']))
             latest=cur.fetchone();previous=db.decode(latest['payload']) if latest else {}
+            comparable=previous
+            if item_id and previous.get('item_id')!=item_id:
+                cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
+                            "AND kind='job.progress' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id'))=%s "
+                            "ORDER BY seq DESC LIMIT 1",(cid,job['id'],item_id))
+                latest_item=cur.fetchone();comparable=db.decode(latest_item['payload']) if latest_item else {}
             metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.stored(cur,cid,row['turn_id'],row)
             display=workflow.media_phase(stage)
             if previous.get('display_phase') in {'generating','waiting_capacity'} and stage in {'workspace_preparing','processing_inputs'}:
@@ -303,7 +310,7 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
             payload={'job_id':job['id'],'stage':stage,'display_phase':display,'phase_started_at':since,
                      'phase_elapsed_ms':max(0,metadata['observed_at']-since),'item_id':item_id,
                      'percent':percent,'generation_counts':counts,'message':message,**metadata,**context}
-            if all(previous.get(key)==payload.get(key) for key in ('stage','display_phase','item_id','percent','generation_counts','message')):
+            if all(comparable.get(key)==payload.get(key) for key in ('stage','display_phase','item_id','percent','generation_counts','message')):
                 obs.event('job.progress.unchanged',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
                 return
             if previous.get('display_phase')!=display:

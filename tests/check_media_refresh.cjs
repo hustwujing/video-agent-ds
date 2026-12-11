@@ -40,8 +40,9 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
    new MutationObserver(records=>{for(const record of records)for(const node of record.removedNodes)if(savedImages.some(img=>node===img||node.contains?.(img)))window.mediaRemovals++}).observe(document.querySelector('#studio'),{childList:true,subtree:true});
   });
   await page.waitForTimeout(100);const initialRequests=imageRequests;assert(initialRequests>0);
-  for(let i=0;i<10;i++)await page.evaluate(n=>applyStudioEvent(activeTab(),{seq:9000+n,kind:'job.progress',payload:{job_id:'generation',stage:'provider_waiting',display_phase:'generating',phase_started_at:Date.now()-1000,at:Date.now(),item_id:'shot_01',percent:25,generation_counts:{video:{completed:0,pending:1}}}}),i);
+  for(let i=0;i<10;i++)await page.evaluate(n=>applyStudioEvent(activeTab(),{seq:9000+n,kind:'job.progress',payload:{job_id:'generation',stage:'provider_waiting',display_phase:'generating',phase_started_at:Date.now()-1000,at:Date.now(),item_id:n%2?'shot_02':'shot_01',percent:25,generation_counts:{video:{completed:0,pending:2}}}}),i);
   assert.equal(await page.evaluate(()=>document.querySelector('#chat').scrollTop),await page.evaluate(()=>savedProgressScroll),'progress refresh changed the reading position');
+  assert.equal(await page.evaluate(()=>activeTab().jobs.get('generation').progress_log.filter(row=>row.phase?.startsWith('generating:')).length),2,'alternating unchanged items appended duplicate progress rows');
   for(let i=0;i<20;i++)await page.evaluate(n=>{
    const tab=activeTab(),media=tab.history.find(item=>item.id==='completed-image');tab.jobs.get('generation').latest_message='正在生成第'+n+'镜';media.title='生成参考图 · '+n;tab.view.artifacts[0].label='封面 · '+n;
    tab.jobs.get('generation').progress_log.push({message:'日志'+n});
