@@ -29,12 +29,19 @@ def create(username, password, *, session_token=None):
             if error.args[0] == 1062:
                 raise UsernameTaken("这个账号已存在，可以直接登录") from None
             raise
+        from .priority_cache import stage_user
+        stage_user(cur, owner_id, 0, 0)
         if session_token is not None:
             create_session(cur, owner_id, session_token)
     return owner_id
 
 
 def create_session(cur, owner_id, token):
+    cur.execute('SELECT message_priority,priority_version FROM accounts WHERE id=%s AND is_deleted=0', (owner_id,))
+    row = cur.fetchone()
+    if row:
+        from .priority_cache import stage_user
+        stage_user(cur, owner_id, row['message_priority'], row['priority_version'])
     cur.execute("INSERT INTO login_sessions(token_hash,owner_id,expires) VALUES (%s,%s,NOW(6)+INTERVAL %s SECOND)",
                 (token_hash(token), owner_id, value("LOGIN_SESSION_SECONDS")))
 

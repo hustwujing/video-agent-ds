@@ -10,7 +10,7 @@
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
 
-真机验证使用 [123 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 62 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、15 条错误素材提示，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。另有 `RM-ULTIMATE-100K-001`「终极 10 万压力测试」，通过 `XIAOBAI_RUN_ULTIMATE_100K=1` 显式启用，观察三个任务完成清理及下一批进入，并输出 DB／Redis／CPU／内存报告。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
+真机验证使用 [144 Case manifest](tests/real_machine_cases.json)：原有 61 条、新增 83 条，覆盖正常复杂创作、多 Worker、多 API/SSE、素材 X/Y、双 Indexer、BOSS/预览、10 万压力、依赖故障、浏览器恢复、孤儿调度投影自愈、无副作用改参重试、15 条错误素材提示，新增 21 条优先消息 SQL／Redis／HTTP／真实进程异常契约 Case，以及 2 条需要显式授权的真实付费拍摄（多素材包拍摄、用户上传视频和角色图重拍）。`scripts/run_real_machine_cases.py` 可按影响标签选择回归并输出逐 Case JSON；付费 Case 未授权时明确记为 skipped，不能冒充 passed。另有 `RM-ULTIMATE-100K-001`「终极 10 万压力测试」，通过 `XIAOBAI_RUN_ULTIMATE_100K=1` 显式启用，观察三个任务完成清理及下一批进入，并输出 DB／Redis／CPU／内存报告。失败修复后必须先回归原 Case，再回归受影响的已通过 Case。详细规则见 [测试发布规范](docs/standards/12-testing-release.md)。
 
 各服务和组件另有目录内 `AGENTS.md`，集中列在[补充约束索引](docs/CODING_STANDARDS.md#服务与组件补充约束)：API、导演、生成／剪辑、Indexer、模型网关，以及 shared、沙箱运行时、前端、脚本和部署。先读公共规范，再读改动目录的领域约束；生成与剪辑共用 `edit-worker/AGENTS.md`。开发约束与 `director.md`、Harness 安全策略等运行提示词分别维护。
 
@@ -51,6 +51,14 @@ API 自带统一的速率／并发准入，在登录查库前用本地内存完�
 图片识别超时为 `XIAOBAI_VISION_TIMEOUT_SECONDS=600` 秒；外层导演工具／桥接使用 `XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS=720` 秒，须覆盖图片预处理与识别的总时间。
 
 首页、登录页、CSS 和 JavaScript 由 Nginx 直接读取不可变静态目录，不依赖 API 可用性，也不占 API 业务额度。前端修改后先用 `PYTHONPATH=. .venv/bin/python scripts/publish_frontend.py --output /绝对路径/新版本目录` 发布，再更新 `XIAOBAI_INGRESS_FRONTEND_ROOT`，重新生成并检查、重载 Nginx。发布步骤见 [服务配置](deploy/SERVICE_CONFIGURATION.md)，避免 API 部署期间页面只剩内嵌背景图。
+
+## 消息优先级与概率调度
+
+优先级判断只读 Redis，不查询数据库或触发回源：用户等级为高优 **OR** 当前会话任一任务／导演轮次标记仍有效即为高优，否则普通。用户等级与各任务标记分开保存，任务结束只清自身，其他任务不受影响；有效心跳／续办续期，异常由租约接管和 TTL 兜底。用户等级注册／更新提交后写缓存，后台定时按游标刷新；普通请求、缓存过期和 Redis 故障不会造成优先级 SQL 穿透。
+
+消息正文仍只有 `turns` 一份，缓存判定的类别随入队事务持久化，重复请求不重新升级。后来的优先 B 不越过先前普通 A，只使会话成为优先候选，仍按 A→B 串行。Worker 只有本地轮次／Harness 有名额时才按 `DSH_PRIORITY_PICK_PERCENT`（默认 75%）先尝试高／普通类别，空类别立即尝试另一类；保留原集群／账号运行计数与租约，不实施 9／3 硬分额，不保证固定等待时间。
+
+受控设置用户等级先预览：`PYTHONPATH=. .venv/bin/python scripts/set_user_priority.py --user-id <id> --priority 1`；明确应用时加 `--apply`。普通用户没有自助提级接口。该能力不改变鉴权、付费、沙箱及生图／生视频额度。实现与异常恢复细节见[消息优先级契约](deploy/PRIORITY_MESSAGE_DESIGN.md)。
 
 ## 导演 Worker、Harness 与对话并发
 

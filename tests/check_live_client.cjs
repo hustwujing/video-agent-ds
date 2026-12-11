@@ -206,6 +206,11 @@ const {chromium} = require('playwright');
     assert((await page.locator('[data-job-card="csv"] [role="alert"]').innerText()).includes('任务未完成'));
     await page.evaluate(()=>document.querySelector('#studio').close());
     assert(await page.evaluate(()=>!S.eventSource));
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:10001,kind:'turn.queued',turn_id:'priority-message',payload:{source:'user',text:'优先消息验证',request_id:'priority-ui',queue_class:1,queued_at:Date.now()}});
+    });
+    assert((await page.locator('#chat').innerText()).includes('已收到，优先排队'));
     assert.deepEqual(errors,[]);
     console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state and foreground refresh');
   } finally { await browser.close(); }

@@ -37,9 +37,10 @@ def audit():
         cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
         cur.execute('SELECT NOW(6) AS observed_at');now=cur.fetchone()['observed_at']
-        heads={};admission_counts=Counter()
-        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
+        heads={};high_conversations=set();admission_counts=Counter()
+        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at,queue_class',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
             heads.setdefault(turn['conversation_id'],turn)
+            if turn['queue_class']==1:high_conversations.add(turn['conversation_id'])
             if turn['source'] in {'user','studio','copy','approval'}:
                 admission_counts[('dialogue','')]+=1;admission_counts[('dialogue',turn['owner_id'])]+=1
         conversations={}
@@ -48,10 +49,13 @@ def audit():
             batch=ids[start:start+500];marks=','.join(['%s']*len(batch))
             cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE is_deleted=0 AND id IN ('+marks+')',batch)
             conversations.update({r['id']:r for r in cur.fetchall()})
-        queues={r['conversation_id']:r for r in pages(cur,'director_conversation_queue','id,conversation_id,owner_id,head_turn_id,state,lease_token,lease_until,deadline', 'is_deleted=0')}
-        ready=Counter();running=Counter()
+        queues={r['conversation_id']:r for r in pages(cur,'director_conversation_queue','id,conversation_id,owner_id,head_turn_id,state,lease_token,lease_until,deadline,is_priority', 'is_deleted=0')}
+        ready=Counter();running=Counter();priority_ready=Counter()
         for cid,queue in queues.items():
             (running if queue['state']=='running' else ready)[queue['owner_id']]+=1
+            high=cid in high_conversations
+            if bool(queue['is_priority'])!=high:issue('conversation_priority_mismatch',conversation_id=cid)
+            if queue['state']=='ready' and high:priority_ready[queue['owner_id']]+=1
             turn=heads.get(cid);conversation=conversations.get(cid)
             if not turn or not conversation:
                 issue('queue_without_active_head',conversation_id=cid);continue
@@ -69,12 +73,16 @@ def audit():
         for cid in heads:
             if cid not in queues:issue('active_turn_without_projection',conversation_id=cid)
         owners=set()
-        for owner in pages(cur,'director_owner_queue','id,owner_id,ready_count,running_count,eligible','is_deleted=0'):
+        for owner in pages(cur,'director_owner_queue','id,owner_id,ready_count,running_count,eligible,priority_ready_count,priority_eligible,normal_eligible','is_deleted=0'):
             uid=owner['owner_id'];owners.add(uid)
             if owner['ready_count']!=ready[uid] or owner['running_count']!=running[uid]:
                 issue('owner_queue_count_mismatch',owner_id=uid,ready=owner['ready_count'],expected_ready=ready[uid],running=owner['running_count'],expected_running=running[uid])
             eligible=ready[uid]>0 and running[uid]<value('DIRECTOR_OWNER_CONCURRENCY')
             if bool(owner['eligible'])!=eligible:issue('owner_eligibility_mismatch',owner_id=uid)
+            available=running[uid]<value('DIRECTOR_OWNER_CONCURRENCY')
+            if owner['priority_ready_count']!=priority_ready[uid]:issue('owner_priority_count_mismatch',owner_id=uid)
+            if bool(owner['priority_eligible'])!=(available and priority_ready[uid]>0):issue('owner_priority_eligibility_mismatch',owner_id=uid)
+            if bool(owner['normal_eligible'])!=(available and ready[uid]>priority_ready[uid]):issue('owner_normal_eligibility_mismatch',owner_id=uid)
         for uid in (set(ready)|set(running))-owners:issue('queue_without_owner',owner_id=uid)
         cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
         usage=cur.fetchone()

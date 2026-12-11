@@ -1,4 +1,4 @@
-"""Generate the versioned 123-case real-machine validation catalog."""
+"""Generate the versioned 142-case real-machine validation catalog."""
 
 import argparse
 import ast
@@ -90,8 +90,11 @@ def build():
         'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible'],
         'load_users':100000,'completed_task_target':3,'next_waiting_user_minimum':1,
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry']})
+    add(cases,'RM-PRIORITY',methods('tests/check_priority_dispatch.py','PriorityDispatch'),
+        'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
+        ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,62,123):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,83,144):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

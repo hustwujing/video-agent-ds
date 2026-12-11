@@ -59,6 +59,18 @@ def heartbeat(table, resource_id, lease):
                                 cur.execute("UPDATE media_job_queue SET lease_until=NOW(6),mtime=NOW(6) WHERE job_id=%s AND lease_token=%s "
                                             "AND state='leased' AND is_deleted=0",(resource_id,lease))
                                 if not cur.rowcount:raise LeaseLost()
+                    if renewed:
+                        from .priority_cache import stage_activity
+                        if table == 'conversations':
+                            cid = resource_id
+                        else:
+                            cur.execute('SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0', (resource_id,))
+                            cid = cur.fetchone()['conversation_id']
+                        cur.execute('SELECT owner_id,next_seq,director_turn_id FROM conversations WHERE id=%s AND is_deleted=0', (cid,))
+                        activity = cur.fetchone()
+                        if activity and (table != 'conversations' or activity['director_turn_id']):
+                            member = 'director:' + activity['director_turn_id'] if table == 'conversations' else 'media:' + resource_id
+                            stage_activity(cur, cid, activity['owner_id'], activity['next_seq']-1, True, member)
                 if not renewed:
                     break
             except LeaseLost:

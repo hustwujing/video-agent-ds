@@ -437,7 +437,7 @@ def cleanup_attempts():
 def cleanup():
     cleanup_attempts()
     with db.tx() as cur:
-        cur.execute("SELECT id,sandbox_id,allocation_deadline,sandbox_retries FROM media_jobs "
+        cur.execute("SELECT id,conversation_id,sandbox_id,allocation_deadline,sandbox_retries FROM media_jobs "
                     "WHERE phase='cleanup' AND is_deleted=0 AND next_at<=NOW(6) AND (lease_until IS NULL OR lease_until<=NOW(6)) "
                     "ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED")
         job = cur.fetchone()
@@ -446,6 +446,9 @@ def cleanup():
         job["lease"] = db.ident()
         cur.execute("UPDATE media_jobs SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND "
                     "WHERE id=%s AND is_deleted=0", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
+    # Every fenced cleanup continuation renews its own marker immediately,
+    # including attempts which fail before the first heartbeat interval.
+    media.started(job)
     with heartbeat("media_jobs", job["id"], job["lease"]) as check:
         try:
             retired = retire(job)
@@ -454,9 +457,12 @@ def cleanup():
             retired = False
         check()
         with db.tx() as cur:
+            cur.execute('SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['conversation_id'],))
             row = media.owned(cur, job, lock=True)
             if row["phase"] == "cleanup":
                 cur.execute("UPDATE media_jobs SET phase=%s,lease=NULL,lease_until=NULL,"
                             "next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
                             ("done" if retired else "cleanup", 0 if retired else configured("SANDBOX_CLEANUP_RETRY_SECONDS"), job["id"]))
-                if retired:media_queue.cleanup_done(cur,row)
+                if retired:
+                    media_queue.cleanup_done(cur,row)
+                    db.event(cur,row['conversation_id'],'job.cleanup.completed',{'job_id':row['id']},row['turn_id'])

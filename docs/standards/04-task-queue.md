@@ -44,6 +44,13 @@
 - finish 事务同时更新 checkpoint、turn 终态、素材引用、对话租约、调度投影、事件并唤醒下一条。
 - 已软删除或缺失权威会话的 ready 投影不得参与公平排序；领取路径按固定上限自愈孤儿投影，删除后台在终态再次收敛投影与账号计数。
 
+## 消息类别与活跃标记
+
+- 入队类别由 Redis 提示确定并持久化；重复请求不得升级原消息。同会话 A 普通、B 高优仍 A→B，候选会话可以提升，运行轮次不能被覆盖。
+- DSH 仅在本地轮次／Harness 有名额时随机选择优先类别，默认高优 75%，空类别回落另一类；不是硬份额或时限承诺。原全局／账号 running 和 fencing 保留。
+- 每个导演轮次和每个媒体 job 拥有独立活动成员；有效心跳、续办和清理接管续期。媒体仍执行时，另一条消息轮次结束不得清除该媒体标记。清理重试即使很快失败也要续期，完成仅清原成员。
+- `SKIP LOCKED` 返回空不能证明队列已空，不得清零 ready 或 priority_ready_count。详情及异常验收见[优先级契约](../../deploy/PRIORITY_MESSAGE_DESIGN.md)。
+
 ## 媒体状态机
 
 `media_jobs` 持久化 `status`（queued/running/终态）和更细 `phase`。当前重要阶段包括 queued、allocating、executing、await_provider/await_sandbox、recover_provider、cleanup、done。

@@ -79,7 +79,15 @@ async def request_capacity(request, call_next):
                             headers={"Retry-After": str(retry)})
     request.scope["xiaobai_admitted"] = True
     token = control_request.set(request_gate.control(request.method, path))
+    priority_token = None
     try:
+        if request.method == 'POST':
+            message_path = re.match(r'/api/conversations/([a-f0-9]{32})/(?:messages|approvals/|studio-actions)', path)
+            if message_path:
+                from shared.priority_cache import candidate, request_hint
+                request.scope['message_priority_hint'] = await asyncio.to_thread(
+                    candidate, request.cookies.get(COOKIE), message_path[1])
+                priority_token = request_hint.set((message_path[1],request.scope['message_priority_hint']))
         if request_gate.category(request.method,path)=='sse' and not sse_limiter.available():
             return JSONResponse({'detail':'当前服务实时连接较多，请稍后重试'},status_code=503,
                                 headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))})
@@ -106,6 +114,9 @@ async def request_capacity(request, call_next):
             request._body = bytes(body)
         return await call_next(request)
     finally:
+        if priority_token is not None:
+            from shared.priority_cache import request_hint
+            request_hint.reset(priority_token)
         control_request.reset(token)
         request_gate.release(request.method, path)
 
@@ -249,11 +260,15 @@ def register(body: Credentials, response: Response):
     username = body.username.strip()
     token = secrets.token_urlsafe(32)
     try:
-        accounts.create(username, body.password, session_token=token)
+        uid=accounts.create(username, body.password, session_token=token)
     except accounts.UsernameTaken as error:
         raise HTTPException(409, str(error)) from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    try:
+        live_state.cache_session(accounts.token_hash(token), uid, configured('LOGIN_SESSION_SECONDS'))
+    except RedisError:
+        pass
     set_session_cookie(response, token)
     return {"username": username}
 
@@ -266,6 +281,10 @@ def login(body: Credentials, response: Response):
     token = secrets.token_urlsafe(32)
     with db.tx() as cur:
         accounts.create_session(cur, uid, token)
+    try:
+        live_state.cache_session(accounts.token_hash(token), uid, configured('LOGIN_SESSION_SECONDS'))
+    except RedisError:
+        pass
     set_session_cookie(response, token)
     return {"username": body.username}
 
@@ -351,7 +370,9 @@ def create(body: Conversation, uid: str = Depends(owner)):
 
 
 @app.post("/api/conversations/{cid}/messages", status_code=202)
-def message(cid: str, body: Message, uid: str = Depends(owner)):
+def message(cid: str, body: Message, uid: str = Depends(owner), request: Request = None):
+    from shared.priority_cache import resolve
+    queue_class, priority_reason = resolve(request.scope.get("message_priority_hint") if request else None, uid)
     try:
         with db.tx() as cur:
             conversation(cur, cid, uid, lock=True)
@@ -367,7 +388,8 @@ def message(cid: str, body: Message, uid: str = Depends(owner)):
                 if len(found)!=len(asset_ids):raise HTTPException(404,"当前对话没有该附件")
                 attachments=[found[asset_id] for asset_id in asset_ids]
                 payload["attachments"] = attachments
-            turn = db.enqueue(cur, cid, "user:" + body.request_id, "user", payload)
+            turn = db.enqueue(cur, cid, "user:" + body.request_id, "user", payload,
+                              queue_class=queue_class, priority_reason=priority_reason)
     except ValueError:
         raise HTTPException(409, "消息请求号已使用") from None
     return {"turn_id": turn}
@@ -712,12 +734,17 @@ from shared.material_sync import Synchronizer
 
 @app.on_event('startup')
 def start_material_sync():
+    from shared.priority_schema import require_ready
+    require_ready()
     app.state.material_sync=Synchronizer().start()
+    from shared.priority_cache import Refresher
+    app.state.priority_refresher=Refresher().start()
 
 
 @app.on_event('shutdown')
 def stop_material_sync():
     app.state.material_sync.close()
+    app.state.priority_refresher.close()
 
 
 app.include_router(material_router)

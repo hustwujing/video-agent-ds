@@ -359,6 +359,8 @@ def reap(active):
 
 
 def main():
+    from shared.priority_schema import require_ready
+    require_ready()
     from shared.material_sync import Synchronizer
     from shared.media_ready import Waiter
     library_sync=Synchronizer().start()

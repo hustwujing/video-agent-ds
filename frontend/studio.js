@@ -1492,7 +1492,7 @@ function renderMessageStatus(item) {
   const text = {
     sending: "正在发送…",
     waiting: "等待空位中，内容已保存在此浏览器",
-    queued: "已收到，正在排队",
+    queued: item.queueClass===1 ? "已收到，优先排队" : "已收到，正在排队",
     running: item.stage || "导演已接手",
     finished: "处理完成",
     failed: item.sendError || "发送失败",
@@ -2568,10 +2568,10 @@ function applyStudioEvent(tab, event, batch = null) {
         const item = tab.history.find((entry) => entry.id === event.turn_id ||
           (row.request_id && entry.requestId === row.request_id));
         if (item) {
-          Object.assign(item, {id: event.turn_id, delivery: "queued", queued: true, acknowledged: true,queuedAt:row.queued_at});
+          Object.assign(item, {id: event.turn_id, delivery: "queued", queued: true, acknowledged: true,queuedAt:row.queued_at,queueClass:row.queue_class || 0});
         } else {
           tab.history.push({kind: "user", id: event.turn_id, text: row.text, queued: true,
-                            delivery: "queued",queuedAt:row.queued_at,sentAt:row.queued_at || Date.now(),
+                            delivery: "queued",queueClass:row.queue_class || 0,queuedAt:row.queued_at,sentAt:row.queued_at || Date.now(),
                             attachments: (row.attachments || []).map(asset => attachmentView(asset, tab.id))});
         }
         if(terminal){const user=tab.history.find(item=>item.id===event.turn_id);if(user)Object.assign(user,{delivery:'done',queued:false});}

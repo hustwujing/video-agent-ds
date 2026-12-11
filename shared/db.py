@@ -94,17 +94,24 @@ def tx():
     ready_turns = set()
     ready_media = set()
     changed_conversations = set()
+    priority_users = {}
+    priority_activity = {}
     with connect() as connection:
         try:
             with connection.cursor() as cursor:
                 cursor.ready_turns = ready_turns
                 cursor.ready_media = ready_media
                 cursor.changed_conversations = changed_conversations
+                cursor.priority_users = priority_users
+                cursor.priority_activity = priority_activity
+                cursor.priority_cleanup = set()
                 yield cursor
             connection.commit()
         except BaseException:
             connection.rollback()
             raise
+    from .priority_cache import publish as publish_priority
+    publish_priority(priority_users, priority_activity)
     turn_ready.publish(ready_turns)
     media_ready.publish(ready_media)
     event_wakeup.publish(changed_conversations)
@@ -128,7 +135,7 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
             origin=cur.fetchone();turn_source=origin['source'] if origin else None
         media_result = turn_source=='media'
     cur.changed_conversations.add(conversation)
-    cur.execute("SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (conversation,))
+    cur.execute("SELECT next_seq,owner_id,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (conversation,))
     row=cur.fetchone();seq=row['next_seq']
     payload={"at":int(row.get('event_at') or time.time()*1000),**{key:obs.context.get()[key] for key in ("root_turn_id","root_queued_at") if obs.context.get().get(key) is not None},**payload}
     if media_result:
@@ -142,10 +149,16 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
         "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) VALUES (%s,%s,%s,%s,%s,%s,%s)",
         (conversation, seq, turn_id, kind, ref_type, ref_id, encode(payload)),
     )
+    if kind in {'turn.started','turn.completed','turn.failed','turn.cancelled',
+                'job.started','job.completed','job.failed','job.cancelled','job.cleanup.completed'} and row.get('owner_id'):
+        from .priority_cache import stage_event
+        stage_event(cur, conversation, row['owner_id'], seq, kind, turn_id, payload)
     return seq
 
 
-def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
+def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *, queue_class=None, priority_reason="normal"):
+    if queue_class is not None and queue_class not in (0,1):
+        raise ValueError("Invalid server queue class")
     external = source in {"user", "studio", "copy", "approval"}
     if external:
         cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",
@@ -160,6 +173,9 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
     if not conversation:
         raise ValueError("对话不存在")
     owner_id = conversation["owner_id"]
+    if queue_class is None:
+        from .priority_cache import queued_class
+        queue_class, priority_reason = queued_class(conversation_id, owner_id)
     if external:
         admission.check(cur, "dialogue", owner_id)
     turn_id = ident()
@@ -167,11 +183,11 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
     parent=workflow.origin(cur,conversation_id,source,payload)
     context=workflow.link(cur,conversation_id,parent) if parent else {'root_turn_id':turn_id,'root_queued_at':None}
     changed = cur.execute(
-        "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id,origin_turn_id,root_turn_id,root_queued_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+        "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id,origin_turn_id,root_turn_id,root_queued_at,queue_class,priority_reason) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
         "ON DUPLICATE KEY UPDATE id=id",
-        (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident(),parent,context['root_turn_id'],context.get('root_queued_at')),
+        (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident(),parent,context['root_turn_id'],context.get('root_queued_at'),queue_class,priority_reason),
     )
-    cur.execute("SELECT id,source,payload,sequence_id,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",(conversation_id,dedupe_key))
+    cur.execute("SELECT id,source,payload,sequence_id,queue_class,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",(conversation_id,dedupe_key))
     turn=cur.fetchone()
     if (turn['source'],decode(turn['payload']))!=(source,payload):raise ValueError('Input idempotency key already used')
     if changed:
@@ -182,7 +198,7 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         if context.get('root_queued_at') is None:
             context['root_queued_at']=queued_at
             cur.execute('UPDATE turns SET root_queued_at=%s WHERE id=%s AND is_deleted=0',(queued_at,turn_id))
-        queued={'source':source,**payload,'queued_at':queued_at,**context}
+        queued={'source':source,**payload,'queued_at':queued_at,**context,'queue_class':queue_class}
         if parent:queued['origin_turn_id']=parent
         client_message_id=None
         if source in {'user','studio'} and dedupe_key.startswith(source+':'):
@@ -192,7 +208,7 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None):
         director_queue.enqueue(cur,conversation_id,owner_id,turn)
         wake_after_commit(cur,turn_id)
         obs.event('turn.enqueued',conversation_id=conversation_id,turn_id=turn_id,source=source,queued_at=queued_at,
-                  origin_turn_id=parent,client_message_id=client_message_id,**context)
+                  origin_turn_id=parent,client_message_id=client_message_id,queue_class=queue_class,priority_reason=priority_reason,**context)
     return turn['id']
 
 

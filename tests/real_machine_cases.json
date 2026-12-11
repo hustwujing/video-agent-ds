@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 62,
-  "total_cases": 123,
+  "new_cases": 83,
+  "total_cases": 144,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -2512,6 +2512,489 @@
         "projection_or_external_state",
         "diagnostic_trace",
         "cpu_memory_db_redis_telemetry"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-001",
+      "title": "active user grade survives all task flags removal",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_active_user_grade_survives_all_task_flags_removal",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-002",
+      "title": "additive migration preserves original rows and is idempotent",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_additive_migration_preserves_original_rows_and_is_idempotent",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-003",
+      "title": "cache miss and unavailable never read database",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_cache_miss_and_unavailable_never_read_database",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-004",
+      "title": "cache update failure does not rollback committed task or counts",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_cache_update_failure_does_not_rollback_committed_task_or_counts",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-005",
+      "title": "cancelling priority tail restores normal projection",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_cancelling_priority_tail_restores_normal_projection",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-006",
+      "title": "duplicate message does not upgrade or double count",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_duplicate_message_does_not_upgrade_or_double_count",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-007",
+      "title": "expired flag is normal without sql or cache repopulation",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_expired_flag_is_normal_without_sql_or_cache_repopulation",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-008",
+      "title": "fast cleanup retries renew only their own flag",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_fast_cleanup_retries_renew_only_their_own_flag",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-009",
+      "title": "fast failure matrix renews active jobs and clears terminal jobs",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-010",
+      "title": "fenced heartbeat renews its flag without message reads renewing",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_fenced_heartbeat_renews_its_flag_without_message_reads_renewing",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-011",
+      "title": "http only cached hints classify and client cannot elevate",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_http_only_cached_hints_classify_and_client_cannot_elevate",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-012",
+      "title": "independent processes respect one global slot",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_independent_processes_respect_one_global_slot",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-013",
+      "title": "missing worker flag expires but does not release sql quota",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_missing_worker_flag_expires_but_does_not_release_sql_quota",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-014",
+      "title": "preferred lane and empty lane fallback",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_preferred_lane_and_empty_lane_fallback",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-015",
+      "title": "priority behind normal promotes conversation without reordering",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_priority_behind_normal_promotes_conversation_without_reordering",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-016",
+      "title": "running video survives director round completion",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_running_video_survives_director_round_completion",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-017",
+      "title": "sigkill recovery preserves counts and old lease is fenced",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_sigkill_recovery_preserves_counts_and_old_lease_is_fenced",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-018",
+      "title": "skip locked does not reset ready counts",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_skip_locked_does_not_reset_ready_counts",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-019",
+      "title": "transaction rollback does not activate or publish priority",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_transaction_rollback_does_not_activate_or_publish_priority",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-020",
+      "title": "two flags end in reverse order and old updates cannot resurrect",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_two_flags_end_in_reverse_order_and_old_updates_cannot_resurrect",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PRIORITY-021",
+      "title": "user grade update refresh demotion and version guard",
+      "origin": "new",
+      "source": "owned MySQL/Redis/HTTP and real process priority contracts",
+      "selector": "test_user_grade_update_refresh_demotion_and_version_guard",
+      "suite_command": "tests/check_priority_dispatch.py",
+      "impacts": [
+        "priority",
+        "admission",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
       ]
     }
   ]

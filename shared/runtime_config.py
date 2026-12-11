@@ -127,6 +127,12 @@ GROUPS = {
         ("BROWSER_ACTIVITY_POLL_MS", 60000, 250, 120000, "Conversation list refresh interval"),
     ),
     "Scheduling": (
+        ("DSH_PRIORITY_PICK_PERCENT", 75, 0, 100, "Chance to try priority conversations first when a local Harness slot is available"),
+        ("PRIORITY_USER_CACHE_SECONDS", 120, 10, 86400, "User grade cache TTL; misses never query MySQL"),
+        ("PRIORITY_ACTIVE_CACHE_SECONDS", 120, 10, 3600, "Conversation activity cache TTL renewed by fenced task heartbeats"),
+        ("PRIORITY_REFRESH_SECONDS", 15, 1, 3600, "Background user grade refresh interval"),
+        ("PRIORITY_REFRESH_WALL_SECONDS", 5, 1, 60, "Maximum wall clock budget per user grade refresh pass"),
+        ("PRIORITY_REFRESH_BATCH_SIZE", 500, 1, 2000, "Indexed user grade rows per refresh batch"),
         ("DSH_TOOL_TIMEOUT_SECONDS", 720, 60, 7200, "Director tool bridge and native tool execution timeout"),
         ("DSH_TOOL_CORRECTION_RETRIES", 5, 0, 10, "Corrected retries per tool and director turn after side-effect-free input validation failures"),
         ("DSH_TOOL_TRANSIENT_RETRIES", 5, 0, 10, "Same-argument retries per tool and director turn after known side-effect-free transient failures"),
@@ -304,6 +310,13 @@ def api_capacity():
 
 
 def validate():
+    activity_interval = max(value(name) for name in ('LEASE_HEARTBEAT_SECONDS','GENERATION_POLL_SECONDS',
+        'SANDBOX_POLL_SECONDS','MEDIA_RETRY_SECONDS','MEDIA_COLLECTION_RETRY_SECONDS',
+        'QUEUE_RETRY_SECONDS','SANDBOX_CLEANUP_RETRY_SECONDS','SANDBOX_CLEANUP_POLL_SECONDS'))
+    if value('PRIORITY_ACTIVE_CACHE_SECONDS') <= 2 * activity_interval:
+        raise ValueError('Activity cache TTL must exceed two heartbeat/poll/cleanup intervals')
+    if value('PRIORITY_USER_CACHE_SECONDS') <= value('PRIORITY_REFRESH_SECONDS') + 2 * value('PRIORITY_REFRESH_WALL_SECONDS'):
+        raise ValueError('User priority cache TTL must cover refresh interval and bounded passes')
     for name in OPTIONS:
         value(name)
     lease_settings("media_jobs")

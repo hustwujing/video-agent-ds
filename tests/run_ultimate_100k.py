@@ -273,18 +273,21 @@ def execute_canary(conversation,turn,kind,directory):
             cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
             after=cur.fetchone()['active_count']
             assert after==before-1
+            db.event(cur,row['conversation_id'],'job.cleanup.completed',{'job_id':row['id']},row['turn_id'])
             cleanup={'before':before,'after':after,'finished_at':time.time()}
     return {'job_id':job['id'],'kind':kind,'ref':ref,'file':output.name,'cleanup':cleanup}
 
 
 def executor_child(path):
     from shared import db,turns,lease
+    from shared.runtime_config import value
+    import random
     work=Path(path)
     stop=work/'stop'
     initial=work/'initial.json'
     release=work/'release.json'
     while not stop.exists():
-        claimed=turns.claim()
+        claimed=turns.claim(priority_first=random.randrange(100)<value('DSH_PRIORITY_PICK_PERCENT'))
         if not claimed:
             time.sleep(.15)
             continue
@@ -528,7 +531,8 @@ def run(preflight=False):
         assert running==3,'Director pool was not saturated'
         report['saturated_directors']=running
         waiting=next(row for row in rows if row['status'] in (429,503) and row['index'] not in seeded)
-        atomic(work/'browser-input.json',{'base':base,'nonce':nonce,'waiting':waiting['index'],'completed':[]})
+        browser_waiting=next(row for row in rows if row['status'] in (429,503) and row['index'] not in seeded and row['index']!=waiting['index'])
+        atomic(work/'browser-input.json',{'base':base,'nonce':nonce,'waiting':browser_waiting['index'],'completed':[]})
         browser_env={**environment,'ULTIMATE_BROWSER_INPUT':str(work/'browser-input.json')}
         browser=server_process(['node',str(ROOT/'tests/check_ultimate_arrival_client.cjs'),'waiting'],browser_env,work/'browser-waiting.log')
         processes.append(browser)
@@ -541,8 +545,17 @@ def run(preflight=False):
         # using the original body and request ID, as the product client does.
         time.sleep(max(0,waiting['done']+waiting['retry_after']-time.time()))
         _,cid,rid,cookie=identity(nonce,waiting['index'])
+        from scripts.set_user_priority import set_priority
+        from shared import live_state,accounts
+        waiting_uid,_,_,_=identity(nonce,waiting['index'])
+        set_priority(waiting_uid,1)
+        live_state.cache_session(accounts.token_hash(cookie),waiting_uid,600)
         reply=json.loads(request(base,'/api/conversations/'+cid+'/messages',cookie=cookie,body={'text':'终极压力任务 '+cid,'request_id':rid}))
         report['replacement_accepted_turn']=reply['turn_id']
+        with db.tx() as cur:
+            cur.execute('SELECT queue_class,priority_reason FROM turns WHERE id=%s',(reply['turn_id'],))
+            report['replacement_class']=cur.fetchone()
+        assert report['replacement_class']=={'queue_class':1,'priority_reason':'user_priority'}
         replacements=until(lambda:list(work.glob('replacement-*.json')),20,'No waiting user entered released director slot')
         report['replacement']=[json.loads(path.read_text()) for path in replacements]
         assert all(row['conversation_id'] not in {entry['conversation_id'] for entry in initial_rows} for row in report['replacement'])
@@ -583,6 +596,10 @@ def run(preflight=False):
             cur.execute("SELECT COUNT(*) AS n FROM assets WHERE is_deleted=0")
             assert cur.fetchone()['n']==3
         assert all(process.poll() is None for process in processes[:4]),'Service crashed'
+        from shared import priority_cache
+        active_indexes=list(redis_client.scan_iter(match=environment['XIAOBAI_REDIS_PREFIX']+'priority:{conversation:*}'))
+        assert all(not redis_client.eval(priority_cache.READ_ACTIVITY,1,key) for key in active_indexes),'Active task flags leaked after cleanup'
+        report['active_task_flags_after_cleanup']=0
         report['cleanup']={'active_turns':0,'queue_and_resource_counters':0,'assets':3,'scope':'owned test resources only'}
         monitor.close()
         report['telemetry']=monitor.summary()

@@ -1,8 +1,8 @@
 CREATE TABLE IF NOT EXISTS accounts (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL COMMENT '账号业务标识', username VARCHAR(64) NOT NULL,
-  password_hash VARCHAR(200) NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+  password_hash VARCHAR(200) NOT NULL, message_priority TINYINT NOT NULL DEFAULT 0 COMMENT '消息优先等级0普通1高优', priority_version BIGINT NOT NULL DEFAULT 0 COMMENT '优先等级版本', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY(pk_id), UNIQUE KEY uk_account_id(id), UNIQUE KEY uk_account_username(username), KEY idx_account_active(is_deleted,id)
+  PRIMARY KEY(pk_id), UNIQUE KEY uk_account_id(id), UNIQUE KEY uk_account_username(username), KEY idx_account_active(is_deleted,id), KEY idx_account_priority_refresh(message_priority,is_deleted,pk_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS conversations (
@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE TABLE IF NOT EXISTS turns (
   id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL,
   dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,
+  queue_class TINYINT NOT NULL DEFAULT 0 COMMENT '缓存判级0普通1优先', priority_reason VARCHAR(32) NOT NULL DEFAULT 'normal' COMMENT '缓存判级原因',
   sequence_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键和全局入队顺序',
   status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),
   origin_turn_id CHAR(32) DEFAULT NULL COMMENT '直接父轮次', root_turn_id CHAR(32) DEFAULT NULL COMMENT '根用户轮次',
@@ -34,7 +35,8 @@ CREATE TABLE IF NOT EXISTS turns (
   UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
   KEY ix_turn_queue (status,source,is_deleted,created_at,owner_id,sequence_id),
   KEY ix_turn_conversation (conversation_id,is_deleted,sequence_id), KEY ix_turn_active (conversation_id,status,is_deleted,sequence_id),
-  KEY ix_turn_root_queue(conversation_id,root_turn_id,source,status,is_deleted,sequence_id)
+  KEY ix_turn_root_queue(conversation_id,root_turn_id,source,status,is_deleted,sequence_id),
+  KEY ix_turn_priority(conversation_id,is_deleted,queue_class,status,sequence_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS conversation_events (
@@ -180,21 +182,23 @@ CREATE TABLE IF NOT EXISTS owner_dispatch (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS director_owner_queue (
- id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',ready_count BIGINT NOT NULL DEFAULT 0 COMMENT '可领取对话数',
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',priority_ready_count BIGINT NOT NULL DEFAULT 0 COMMENT '优先ready会话数', priority_eligible TINYINT NOT NULL DEFAULT 0 COMMENT '优先可领取', normal_eligible TINYINT NOT NULL DEFAULT 0 COMMENT '普通可领取',
+ ready_count BIGINT NOT NULL DEFAULT 0 COMMENT '可领取对话数',
  running_count BIGINT NOT NULL DEFAULT 0 COMMENT '运行对话数',eligible TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否进入公平领取索引',last_started DATETIME(6) NOT NULL DEFAULT '1970-01-01' COMMENT '最近领取时间',
  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
  PRIMARY KEY(id),
- UNIQUE KEY uk_director_owner(owner_id),KEY idx_director_owner_ready(eligible,last_started,id),KEY idx_director_owner_mtime(mtime)
+ UNIQUE KEY uk_director_owner(owner_id),KEY idx_director_priority_owner(priority_eligible,is_deleted,last_started,id), KEY idx_director_normal_owner(normal_eligible,is_deleted,last_started,id), KEY idx_director_owner_ready(eligible,last_started,id),KEY idx_director_owner_mtime(mtime)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演调度账号公平投影';
 
 CREATE TABLE IF NOT EXISTS director_conversation_queue (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL COMMENT '对话业务标识',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',
+ is_priority TINYINT NOT NULL DEFAULT 0 COMMENT '会话有效类别',
  head_turn_id CHAR(32) NOT NULL COMMENT '当前队首 turn',head_sequence_id BIGINT NOT NULL COMMENT '队首全局顺序',state VARCHAR(16) NOT NULL DEFAULT 'ready' COMMENT 'ready/running',
  deadline DATETIME(6) NULL COMMENT '外部消息最大等待截止',lease_token CHAR(32) NULL COMMENT '运行租约 token',lease_until DATETIME(6) NULL COMMENT '运行租约截止',is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
  PRIMARY KEY(id),
  UNIQUE KEY uk_director_conversation(conversation_id),
- KEY idx_director_owner_head(owner_id,state,is_deleted,head_sequence_id,id),
+ KEY idx_director_owner_head(owner_id,state,is_deleted,head_sequence_id,id), KEY idx_director_priority_head(owner_id,state,is_deleted,is_priority,head_sequence_id,id),
  KEY idx_director_ready_deadline(state,is_deleted,deadline,id),KEY idx_director_running_lease(state,is_deleted,lease_until,id),KEY idx_director_queue_mtime(mtime)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演调度每对话队首投影';
 

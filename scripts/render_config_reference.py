@@ -2,6 +2,12 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+DSH_PRIORITY_PICK_PERCENT|本地轮次与 Harness 有名额后，先尝试优先对话的概率百分比，默认 75；选中类别无可领取任务则尝试另一类，不是运行名额比例，不增加高／普通两套运行计数。
+PRIORITY_USER_CACHE_SECONDS|Redis 用户优先等级缓存 TTL，默认 120 秒；独立于任务标记，注册／等级更新提交后写入，后台定时刷新高等级。未命中／过期／故障按普通消息，不由消息触发回源。
+PRIORITY_ACTIVE_CACHE_SECONDS|每个导演轮次／媒体任务独立活跃标记的 TTL，默认 120 秒；由有效续租和续办刷新，结束只移除自身。必须大于两倍心跳／媒体轮询／清理重试的最大间隔；消息读取不续期。
+PRIORITY_REFRESH_SECONDS|用户等级缓存后台刷新尝试间隔，默认 15 秒；API 副本通过 Redis 周期键与短协调租约合并刷新，不由消息未命中触发。
+PRIORITY_REFRESH_WALL_SECONDS|每次用户等级后台刷新最大墙钟秒数，默认 5；只按索引和游标分批读取，超时保留派生游标下轮继续，失去协调 token 不推进游标。
+PRIORITY_REFRESH_BATCH_SIZE|每批按主键游标读取的高优用户数量，默认 500；SQL 连接释放后批量更新 Redis，禁止事务内网络 I/O。
 CONVERSATION_COPY_MAX_ASSETS|复制对话时允许的附件总数上限，默认 10000；在同一事务内按 200 条分页读取、批量写入，超过上限保留原会话并拒绝本次复制。
 CONVERSATION_WORKSPACE_MAX_FILES|单个对话权威 workspace 允许的文件条目上限，默认 10000；每次变更同步更新分页投影，超过时拒绝整次写入，禁止静默截断。
 CONVERSATION_MATERIAL_REF_LIMIT|单个对话或任务可固定的精确素材版本上限，默认 2000；复制、继承和接力均先检查，防止异常引用把事务与内存放大。
@@ -275,7 +281,7 @@ def scope(name, group):
     if name in {'QUEUE_OWNER_LIMIT','MEDIA_OWNER_CONCURRENCY'}: return '跨实例账号额度'
     if name.startswith('CLUSTER_') or group=='Deployment': return '集群配置／按部署数计算'
     if name.startswith('BROWSER_'): return '浏览器页面'
-    if name.startswith('LIVE_'): return '共享 Redis 缓存'
+    if name.startswith('LIVE_') or name.startswith('PRIORITY_'): return '共享 Redis 缓存／后台刷新'
     if name.startswith('EVENT_'): return '每次事件查询／每条运行中 SSE'
     if name in {'MEDIA_ADMISSION_SLOTS','MEDIA_POLL_SLOTS'}: return '兼容解析，已不分配额度'
     if name.startswith('DSH_') and 'PROXY' not in name: return '导演 Worker／原生进程／轮次'

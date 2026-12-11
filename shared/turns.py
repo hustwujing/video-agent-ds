@@ -83,7 +83,7 @@ def control_state(cur,cid,tid):
     return cur.fetchone()
 
 
-def claim():
+def claim(*, priority_first=False):
     from .runtime_config import allocation
     if allocation("CLUSTER_DIRECTOR_CONCURRENCY", "DSH_WORKER_COUNT") == 0:
         return None
@@ -92,7 +92,7 @@ def claim():
         director_queue.recover_expired(cur)
         repairs=0
         while True:
-            account,projection=director_queue.select_ready(cur)
+            account,projection=director_queue.select_ready(cur, priority_first=priority_first)
             if not projection:return None
             cid=projection['conversation_id']
             cur.execute('SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()

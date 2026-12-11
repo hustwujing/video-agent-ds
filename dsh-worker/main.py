@@ -1,3 +1,4 @@
+import random
 import logging
 import os
 import tempfile
@@ -189,7 +190,15 @@ def scratch_root():
     return root
 
 
+def claim_available(runtime, active_count, capacity):
+    if active_count >= capacity or not runtime.available():
+        return None
+    return turns.claim(priority_first=random.randrange(100) < configured('DSH_PRIORITY_PICK_PERCENT'))
+
+
 def main():
+    from shared.priority_schema import require_ready
+    require_ready()
     validate()
     logging.basicConfig(level=logging.INFO)
     setting("DEEPSEEK_API_KEY")
@@ -215,11 +224,10 @@ def main():
                             if future.done():
                                 active.remove(future)
                                 future.result()
-                        if len(active) < capacity and runtime.available():
-                            claim = turns.claim()
-                            if claim:
-                                active.add(executor.submit(execute, runtime.turn(claim[0]), bridge, *claim))
-                                continue
+                        claim = claim_available(runtime, len(active), capacity)
+                        if claim:
+                            active.add(executor.submit(execute, runtime.turn(claim[0]), bridge, *claim))
+                            continue
                     except Exception as error:
                         log.warning("DSH queue unavailable: %s", type(error).__name__)
                     wakeups.wait()

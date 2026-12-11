@@ -55,15 +55,15 @@ try:
         for index in range(first,min(N,first+BATCH)):
             uid=f'{index//10+1:032x}';cid=f'{index+1000000:032x}';tid=f'{index+2000000:032x}';jid=f'{index+3000000:032x}'
             if index%10==0:accounts.append((uid,'bench-'+uid))
-            conversations.append((cid,uid,cid));messages.append((tid,cid,uid,tid,tid,1700000000000+index))
-            queues.append((cid,uid,tid,index+1));kind='run_generation' if index%2 else 'video_read';category='generation' if index%2 else 'editing'
+            conversations.append((cid,uid,cid));messages.append((tid,cid,uid,tid,tid,1700000000000+index,int(index%10==0)))
+            queues.append((cid,uid,tid,index+1,int(index%10==0)));kind='run_generation' if index%2 else 'video_read';category='generation' if index%2 else 'editing'
             jobs.append((jid,cid,uid,tid,kind,jid));job_queues.append((jid,category,uid))
         with db.tx() as cur:
             if accounts:cur.executemany("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",accounts)
             cur.executemany("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'bench',%s)",conversations)
-            cur.executemany("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'user','{}',%s,%s)",messages)
-            cur.executemany("INSERT INTO director_conversation_queue(conversation_id,owner_id,head_turn_id,head_sequence_id,deadline) VALUES(%s,%s,%s,%s,NOW(6)+INTERVAL 1 DAY)",queues)
-            if accounts:cur.executemany('INSERT INTO director_owner_queue(owner_id,ready_count,eligible) VALUES(%s,10,1)',[(row[0],) for row in accounts])
+            cur.executemany("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,root_turn_id,root_queued_at,queue_class) VALUES(%s,%s,%s,%s,'user','{}',%s,%s,%s)",messages)
+            cur.executemany("INSERT INTO director_conversation_queue(conversation_id,owner_id,head_turn_id,head_sequence_id,is_priority,deadline) VALUES(%s,%s,%s,%s,%s,NOW(6)+INTERVAL 1 DAY)",queues)
+            if accounts:cur.executemany('INSERT INTO director_owner_queue(owner_id,ready_count,eligible,normal_eligible,priority_ready_count,priority_eligible) VALUES(%s,10,1,1,1,1)',[(row[0],) for row in accounts])
             cur.executemany("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,created_at,queue_deadline) "
                             "VALUES(%s,%s,%s,%s,'',%s,%s,'{}','queued','queued',NOW(6),NOW(6)+INTERVAL 1 DAY)",jobs)
             cur.executemany("INSERT INTO media_job_queue(job_id,category,owner_id,state,phase_class,next_at,deadline) VALUES(%s,%s,%s,'ready','admission',NOW(6),NOW(6)+INTERVAL 1 DAY)",job_queues)
@@ -114,6 +114,8 @@ try:
     with db.tx() as cur:
         cur.execute('SELECT mtime FROM material_items WHERE id=99000');material_anchor=cur.fetchone()['mtime']
     queries={
+      'director_priority_owner':("SELECT * FROM director_owner_queue FORCE INDEX(idx_director_priority_owner) WHERE priority_eligible=1 AND is_deleted=0 AND running_count<2 ORDER BY last_started,id LIMIT 1",()),
+      'director_priority_head':("SELECT * FROM director_conversation_queue FORCE INDEX(idx_director_priority_head) WHERE owner_id=%s AND state='ready' AND is_deleted=0 AND is_priority=1 ORDER BY head_sequence_id,id LIMIT 1",(f'{1:032x}',)),
       'director_owner_ready':("SELECT * FROM director_owner_queue FORCE INDEX(idx_director_owner_ready) WHERE eligible=1 AND ready_count>0 AND running_count<2 AND is_deleted=0 ORDER BY last_started,id LIMIT 1",()),
       'director_owner_head':("SELECT * FROM director_conversation_queue FORCE INDEX(idx_director_owner_head) WHERE owner_id=%s AND state='ready' AND is_deleted=0 ORDER BY head_sequence_id,id LIMIT 1",(f'{1:032x}',)),
       'media_owner_head':("SELECT admission_head_job_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category='editing' AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 8",()),

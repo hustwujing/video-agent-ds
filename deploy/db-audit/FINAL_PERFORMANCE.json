@@ -1,91 +1,212 @@
 {
   "scale": 100000,
   "load_seconds": {
-    "tasks": 124.387,
-    "materials": 33.573,
-    "events": 7.852,
-    "sse": 9.72
+    "tasks": 127.589,
+    "materials": 34.375,
+    "events": 8.043,
+    "sse": 10.106
   },
   "timings": {
+    "director_priority_owner": {
+      "samples": 30,
+      "p50_ms": 0.297,
+      "p95_ms": 0.338,
+      "max_ms": 0.508
+    },
+    "director_priority_head": {
+      "samples": 30,
+      "p50_ms": 0.165,
+      "p95_ms": 0.192,
+      "max_ms": 0.257
+    },
     "director_owner_ready": {
       "samples": 30,
-      "p50_ms": 0.315,
-      "p95_ms": 0.369,
-      "max_ms": 0.502
+      "p50_ms": 0.295,
+      "p95_ms": 0.341,
+      "max_ms": 0.352
     },
     "director_owner_head": {
       "samples": 30,
-      "p50_ms": 0.164,
-      "p95_ms": 0.211,
-      "max_ms": 0.356
+      "p50_ms": 0.171,
+      "p95_ms": 0.189,
+      "max_ms": 0.236
     },
     "media_owner_head": {
       "samples": 30,
-      "p50_ms": 0.117,
-      "p95_ms": 0.145,
-      "max_ms": 0.207
+      "p50_ms": 0.123,
+      "p95_ms": 0.149,
+      "max_ms": 0.223
     },
     "media_owner_lock": {
       "samples": 30,
-      "p50_ms": 0.195,
-      "p95_ms": 0.256,
-      "max_ms": 0.258
+      "p50_ms": 0.201,
+      "p95_ms": 0.242,
+      "max_ms": 0.265
     },
     "media_job_point": {
       "samples": 30,
-      "p50_ms": 0.155,
-      "p95_ms": 0.164,
-      "max_ms": 0.176
+      "p50_ms": 0.157,
+      "p95_ms": 0.169,
+      "max_ms": 0.188
     },
     "event_deep_cursor": {
       "samples": 30,
-      "p50_ms": 0.915,
-      "p95_ms": 0.973,
-      "max_ms": 1.091
+      "p50_ms": 0.951,
+      "p95_ms": 1.225,
+      "max_ms": 1.317
     },
     "material_deep_cursor": {
       "samples": 30,
       "p50_ms": 0.233,
-      "p95_ms": 0.272,
-      "max_ms": 0.31
+      "p95_ms": 0.294,
+      "max_ms": 0.347
     },
     "material_search_projection": {
       "samples": 30,
-      "p50_ms": 0.212,
-      "p95_ms": 0.25,
-      "max_ms": 0.309
+      "p50_ms": 0.218,
+      "p95_ms": 0.36,
+      "max_ms": 0.369
     },
     "sse_shard_scope": {
       "samples": 30,
-      "p50_ms": 0.084,
-      "p95_ms": 0.114,
-      "max_ms": 0.146
+      "p50_ms": 0.083,
+      "p95_ms": 0.092,
+      "max_ms": 0.115
     },
     "director_claim": {
       "samples": 30,
-      "p50_ms": 5.397,
-      "p95_ms": 6.085,
-      "max_ms": 8.201
+      "p50_ms": 5.726,
+      "p95_ms": 9.385,
+      "max_ms": 10.212
     },
     "media_claim": {
       "samples": 30,
-      "p50_ms": 5.419,
-      "p95_ms": 6.453,
-      "max_ms": 6.616
+      "p50_ms": 5.392,
+      "p95_ms": 6.616,
+      "max_ms": 7.73
     },
     "sse_acquire": {
       "samples": 10,
-      "p50_ms": 6.32,
-      "p95_ms": 7.007,
-      "max_ms": 7.007
+      "p50_ms": 6.109,
+      "p95_ms": 6.717,
+      "max_ms": 6.717
     }
   },
   "plans": {
+    "director_priority_owner": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "518.09"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "director_owner_queue",
+            "access_type": "ref",
+            "possible_keys": [
+              "idx_director_priority_owner"
+            ],
+            "key": "idx_director_priority_owner",
+            "used_key_parts": [
+              "priority_eligible",
+              "is_deleted"
+            ],
+            "key_length": "2",
+            "ref": [
+              "const",
+              "const"
+            ],
+            "rows_examined_per_scan": 2300,
+            "rows_produced_per_join": 766,
+            "filtered": "33.33",
+            "cost_info": {
+              "read_cost": "288.09",
+              "eval_cost": "76.66",
+              "prefix_cost": "518.09",
+              "data_read_per_join": "143K"
+            },
+            "used_columns": [
+              "id",
+              "owner_id",
+              "priority_ready_count",
+              "priority_eligible",
+              "normal_eligible",
+              "ready_count",
+              "running_count",
+              "eligible",
+              "last_started",
+              "is_deleted",
+              "ctime",
+              "mtime"
+            ],
+            "attached_condition": "(`xiaobai_claim_check_100k_9f39903053`.`director_owner_queue`.`running_count` < 2)"
+          }
+        }
+      }
+    },
+    "director_priority_head": {
+      "query_block": {
+        "select_id": 1,
+        "cost_info": {
+          "query_cost": "5.50"
+        },
+        "ordering_operation": {
+          "using_filesort": false,
+          "table": {
+            "table_name": "director_conversation_queue",
+            "access_type": "ref",
+            "possible_keys": [
+              "idx_director_priority_head"
+            ],
+            "key": "idx_director_priority_head",
+            "used_key_parts": [
+              "owner_id",
+              "state",
+              "is_deleted",
+              "is_priority"
+            ],
+            "key_length": "196",
+            "ref": [
+              "const",
+              "const",
+              "const",
+              "const"
+            ],
+            "rows_examined_per_scan": 5,
+            "rows_produced_per_join": 5,
+            "filtered": "100.00",
+            "index_condition": "(`xiaobai_claim_check_100k_9f39903053`.`director_conversation_queue`.`owner_id` = '00000000000000000000000000000001')",
+            "cost_info": {
+              "read_cost": "5.00",
+              "eval_cost": "0.50",
+              "prefix_cost": "5.50",
+              "data_read_per_join": "3K"
+            },
+            "used_columns": [
+              "id",
+              "conversation_id",
+              "owner_id",
+              "is_priority",
+              "head_turn_id",
+              "head_sequence_id",
+              "state",
+              "deadline",
+              "lease_token",
+              "lease_until",
+              "is_deleted",
+              "ctime",
+              "mtime"
+            ]
+          }
+        }
+      }
+    },
     "director_owner_ready": {
       "query_block": {
         "select_id": 1,
         "cost_info": {
-          "query_cost": "607.79"
+          "query_cost": "509.36"
         },
         "ordering_operation": {
           "using_filesort": false,
@@ -103,18 +224,21 @@
             "ref": [
               "const"
             ],
-            "rows_examined_per_scan": 3200,
-            "rows_produced_per_join": 35,
+            "rows_examined_per_scan": 2300,
+            "rows_produced_per_join": 25,
             "filtered": "1.11",
             "cost_info": {
-              "read_cost": "287.79",
-              "eval_cost": "3.55",
-              "prefix_cost": "607.79",
-              "data_read_per_join": "6K"
+              "read_cost": "279.36",
+              "eval_cost": "2.56",
+              "prefix_cost": "509.36",
+              "data_read_per_join": "4K"
             },
             "used_columns": [
               "id",
               "owner_id",
+              "priority_ready_count",
+              "priority_eligible",
+              "normal_eligible",
               "ready_count",
               "running_count",
               "eligible",
@@ -123,7 +247,7 @@
               "ctime",
               "mtime"
             ],
-            "attached_condition": "((`xiaobai_claim_check_100k_0d0744ad21`.`director_owner_queue`.`is_deleted` = 0) and (`xiaobai_claim_check_100k_0d0744ad21`.`director_owner_queue`.`ready_count` > 0) and (`xiaobai_claim_check_100k_0d0744ad21`.`director_owner_queue`.`running_count` < 2))"
+            "attached_condition": "((`xiaobai_claim_check_100k_9f39903053`.`director_owner_queue`.`is_deleted` = 0) and (`xiaobai_claim_check_100k_9f39903053`.`director_owner_queue`.`ready_count` > 0) and (`xiaobai_claim_check_100k_9f39903053`.`director_owner_queue`.`running_count` < 2))"
           }
         }
       }
@@ -132,7 +256,7 @@
       "query_block": {
         "select_id": 1,
         "cost_info": {
-          "query_cost": "10.99"
+          "query_cost": "12.08"
         },
         "ordering_operation": {
           "using_filesort": false,
@@ -154,20 +278,21 @@
               "const",
               "const"
             ],
-            "rows_examined_per_scan": 10,
-            "rows_produced_per_join": 10,
+            "rows_examined_per_scan": 11,
+            "rows_produced_per_join": 11,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_100k_0d0744ad21`.`director_conversation_queue`.`owner_id` = '00000000000000000000000000000001')",
+            "index_condition": "(`xiaobai_claim_check_100k_9f39903053`.`director_conversation_queue`.`owner_id` = '00000000000000000000000000000001')",
             "cost_info": {
-              "read_cost": "9.99",
-              "eval_cost": "1.00",
-              "prefix_cost": "10.99",
+              "read_cost": "10.99",
+              "eval_cost": "1.10",
+              "prefix_cost": "12.09",
               "data_read_per_join": "6K"
             },
             "used_columns": [
               "id",
               "conversation_id",
               "owner_id",
+              "is_priority",
               "head_turn_id",
               "head_sequence_id",
               "state",
@@ -206,7 +331,7 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 0,
             "filtered": "10.00",
-            "index_condition": "((`xiaobai_claim_check_100k_0d0744ad21`.`media_owner_queue`.`eligible_admission` = 1) and (`xiaobai_claim_check_100k_0d0744ad21`.`media_owner_queue`.`category` = 'editing') and (`xiaobai_claim_check_100k_0d0744ad21`.`media_owner_queue`.`admission_head_next_at` <= <cache>(now(6))))",
+            "index_condition": "((`xiaobai_claim_check_100k_9f39903053`.`media_owner_queue`.`eligible_admission` = 1) and (`xiaobai_claim_check_100k_9f39903053`.`media_owner_queue`.`category` = 'editing') and (`xiaobai_claim_check_100k_9f39903053`.`media_owner_queue`.`admission_head_next_at` <= <cache>(now(6))))",
             "cost_info": {
               "read_cost": "2.19",
               "eval_cost": "0.01",
@@ -222,7 +347,7 @@
               "last_started",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_100k_0d0744ad21`.`media_owner_queue`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_100k_9f39903053`.`media_owner_queue`.`is_deleted` = 0)"
           }
         }
       }
@@ -254,7 +379,7 @@
             "rows_examined_per_scan": 2,
             "rows_produced_per_join": 2,
             "filtered": "100.00",
-            "index_condition": "(`xiaobai_claim_check_100k_0d0744ad21`.`media_owner_queue`.`owner_id` = '00000000000000000000000000000001')",
+            "index_condition": "(`xiaobai_claim_check_100k_9f39903053`.`media_owner_queue`.`owner_id` = '00000000000000000000000000000001')",
             "cost_info": {
               "read_cost": "1.99",
               "eval_cost": "0.20",
@@ -361,7 +486,7 @@
             "rows_examined_per_scan": 1000,
             "rows_produced_per_join": 100,
             "filtered": "10.00",
-            "index_condition": "((`xiaobai_claim_check_100k_0d0744ad21`.`conversation_events`.`conversation_id` = '000000000000000000000000000f4240') and (`xiaobai_claim_check_100k_0d0744ad21`.`conversation_events`.`seq` > 99000))",
+            "index_condition": "((`xiaobai_claim_check_100k_9f39903053`.`conversation_events`.`conversation_id` = '000000000000000000000000000f4240') and (`xiaobai_claim_check_100k_9f39903053`.`conversation_events`.`seq` > 99000))",
             "cost_info": {
               "read_cost": "440.26",
               "eval_cost": "10.00",
@@ -376,7 +501,7 @@
               "payload",
               "is_deleted"
             ],
-            "attached_condition": "(`xiaobai_claim_check_100k_0d0744ad21`.`conversation_events`.`is_deleted` = 0)"
+            "attached_condition": "(`xiaobai_claim_check_100k_9f39903053`.`conversation_events`.`is_deleted` = 0)"
           }
         }
       }
@@ -406,7 +531,7 @@
             "rows_examined_per_scan": 2,
             "rows_produced_per_join": 2,
             "filtered": "100.00",
-            "index_condition": "((`xiaobai_claim_check_100k_0d0744ad21`.`material_items`.`is_deleted` = 0) and (`xiaobai_claim_check_100k_0d0744ad21`.`material_items`.`kind` = 'character') and ((`xiaobai_claim_check_100k_0d0744ad21`.`material_items`.`mtime` < TIMESTAMP'2026-12-10 18:17:18.100555') or ((`xiaobai_claim_check_100k_0d0744ad21`.`material_items`.`mtime` = TIMESTAMP'2026-12-10 18:17:18.100555') and (`xiaobai_claim_check_100k_0d0744ad21`.`material_items`.`id` < 99000))))",
+            "index_condition": "((`xiaobai_claim_check_100k_9f39903053`.`material_items`.`is_deleted` = 0) and (`xiaobai_claim_check_100k_9f39903053`.`material_items`.`kind` = 'character') and ((`xiaobai_claim_check_100k_9f39903053`.`material_items`.`mtime` < TIMESTAMP'2026-12-11 06:45:35.532797') or ((`xiaobai_claim_check_100k_9f39903053`.`material_items`.`mtime` = TIMESTAMP'2026-12-11 06:45:35.532797') and (`xiaobai_claim_check_100k_9f39903053`.`material_items`.`id` < 99000))))",
             "backward_index_scan": true,
             "cost_info": {
               "read_cost": "4.21",
@@ -430,7 +555,7 @@
       "query_block": {
         "select_id": 1,
         "cost_info": {
-          "query_cost": "0.71"
+          "query_cost": "2.18"
         },
         "ordering_operation": {
           "using_filesort": false,
@@ -450,11 +575,11 @@
             "rows_examined_per_scan": 1,
             "rows_produced_per_join": 1,
             "filtered": "100.00",
-            "index_condition": "((`xiaobai_claim_check_100k_0d0744ad21`.`material_search_documents`.`is_deleted` = 0) and (`xiaobai_claim_check_100k_0d0744ad21`.`material_search_documents`.`entity_type` = 'character') and (`xiaobai_claim_check_100k_0d0744ad21`.`material_search_documents`.`id` > 99000))",
+            "index_condition": "((`xiaobai_claim_check_100k_9f39903053`.`material_search_documents`.`is_deleted` = 0) and (`xiaobai_claim_check_100k_9f39903053`.`material_search_documents`.`entity_type` = 'character') and (`xiaobai_claim_check_100k_9f39903053`.`material_search_documents`.`id` > 99000))",
             "cost_info": {
-              "read_cost": "0.61",
+              "read_cost": "2.08",
               "eval_cost": "0.10",
-              "prefix_cost": "0.71",
+              "prefix_cost": "2.18",
               "data_read_per_join": "1K"
             },
             "used_columns": [

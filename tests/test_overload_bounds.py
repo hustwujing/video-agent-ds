@@ -158,7 +158,23 @@ class Bounds(unittest.TestCase):
                  'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_CLUSTER_HTTP_CONNECTION_LIMIT':'4',
                  'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'1','XIAOBAI_CLUSTER_API_RESERVED_REQUESTS':'0',
                  'XIAOBAI_CLUSTER_API_CONTROL_RESERVED':'0','XIAOBAI_CLUSTER_SSE_CONNECTION_LIMIT':'1','XIAOBAI_SSE_QUOTA_SHARDS':'1'}
-            with (root/'server.log').open('w') as log:process=subprocess.Popen([sys.executable,'-m','api.server'],env=env,stdout=log,stderr=log)
+            # This test proves the transport rejects before ASGI. A tiny
+            # sentinel avoids making this transport-only test depend on DB
+            # schema startup; real API admission is tested separately above.
+            (root/'transport_sentinel.py').write_text("""async def app(scope, receive, send):
+    if scope['type']=='lifespan':
+        while True:
+            event=await receive()
+            if event['type']=='lifespan.startup':await send({'type':'lifespan.startup.complete'})
+            else:
+                await send({'type':'lifespan.shutdown.complete'});return
+    else:
+        await send({'type':'http.response.start','status':200,'headers':[(b'content-length',b'2')]})
+        await send({'type':'http.response.body','body':b'ok'})
+""")
+            env['PYTHONPATH']=str(root)+os.pathsep+str(Path(__file__).resolve().parents[1])
+            with (root/'server.log').open('w') as log:
+                process=subprocess.Popen([sys.executable,'-c',"from api.server import main;main('transport_sentinel:app')"],env=env,stdout=log,stderr=log)
             sockets=[]
             try:
                 for _ in range(100):

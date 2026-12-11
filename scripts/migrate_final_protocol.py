@@ -221,6 +221,8 @@ def apply():
     with db.connect(autocommit=True) as connection,connection.cursor() as cur:
         cur.execute('SET SESSION lock_wait_timeout=5');install_structure(cur);backfill_authority(cur)
     rebuild_projections()
+    from scripts.migrate_priority_dispatch import apply as migrate_priority
+    migrate_priority()
     with db.tx() as cur:verify(cur)
 
 

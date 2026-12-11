@@ -258,10 +258,13 @@ def claim(role=None, *, admission=None):
 
 
 def started(job):
-    if not (job.get('first_start') or job.get('recovering')):return
     with db.tx() as cur:
-        cur.execute('SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['conversation_id'],))
+        cur.execute('SELECT owner_id,next_seq FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['conversation_id'],))
+        conversation=cur.fetchone()
         owned(cur,job,lock=True)
+        from .priority_cache import stage_activity
+        stage_activity(cur,job['conversation_id'],conversation['owner_id'],conversation['next_seq']-1,True,'media:'+job['id'])
+        if not (job.get('first_start') or job.get('recovering')):return
         cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.started' AND is_deleted=0 LIMIT 1",(job['conversation_id'],job['id']))
         if cur.fetchone():return
         db.event(cur,job['conversation_id'],'job.started',{'job_id':job['id'],'kind':job['kind'],**{key:job.get(key) for key in ('root_turn_id','root_queued_at','queued_at','processing_started_at','queue_wait_ms')}},job['turn_id'])
@@ -415,6 +418,8 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         if current["kind"] in {"agent_edit", "edit_script"}:
             result = {**result, "execution": execution_summary(cur, job, outputs)}
         final_phase="done" if clean or not current["allocation_deadline"] else "cleanup"
+        if final_phase == 'cleanup':
+            cur.priority_cleanup.add(jid)
         if not cur.execute("UPDATE media_jobs SET status=%s,phase=%s,result=%s,lease=NULL,lease_until=NULL,finished_at=NOW(6), "
                            "next_at=NOW(6) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
                            (outcome, final_phase,
