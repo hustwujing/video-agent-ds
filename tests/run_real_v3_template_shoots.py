@@ -48,7 +48,7 @@ def compile_plan(case,scenario):
         if scenario['blueprint']=='bp_gesture_control_dance':
             if '前景' not in shot.get('prompt','') or not any('手' in text or '前景' in text for text in shot['qc_rubric']['must_keep']):
                 raise RuntimeError('Gesture V3 foreground-overlay preservation was not compiled')
-        else:
+        elif scenario['blueprint']=='bp_seawater_filter_rewrite':
             single=scenario.get('expected_cast')=='single'
             script={'items':[{'shot_id':scenario['shot_id'],'speaker':'豆包',
                     'new_dialogue':'这次不要兑换券，我们现在就启动海水过滤器！',

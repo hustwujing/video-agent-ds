@@ -179,7 +179,8 @@ def sandbox_case(selector,*,restart=False,update=False):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-paid-matrix.json');args=parser.parse_args();require_enabled()
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-paid-matrix.json')
+    parser.add_argument('--case',action='append',default=[]);args=parser.parse_args();require_enabled()
     cases=(
         ('paid_v3_seawater_single',lambda:normal('paid_v3_seawater_single',SINGLE)),
         ('paid_v3_trouble_batch',lambda:normal('paid_v3_trouble_batch',TROUBLE,['shot_01','shot_05','shot_10'])),
@@ -190,6 +191,10 @@ def main():
         ('paid_edit_restart_mid_execution',lambda:sandbox_case('paid_edit_restart_mid_execution',restart=True)),
         ('paid_edit_change_mind',lambda:sandbox_case('paid_edit_change_mind',update=True)),
     );results=[]
+    if args.case:
+        unknown=set(args.case)-{selector for selector,_ in cases}
+        if unknown:raise ValueError('Unknown paid case selector: '+repr(sorted(unknown)))
+        cases=tuple(item for item in cases if item[0] in set(args.case))
     try:
         for selector,run in cases:
             try:result=run();results.append(result);print(json.dumps(result,ensure_ascii=False),flush=True)
