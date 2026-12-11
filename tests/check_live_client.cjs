@@ -81,11 +81,20 @@ const {chromium} = require('playwright');
     const start=Date.now()-90000;
     await page.evaluate(at=>{
       const tab=activeTab();
-      applyStudioEvent(tab,{seq:5,kind:'turn.queued',turn_id:'review',payload:{source:'media',origin_turn_id:'task'}});
+      applyStudioEvent(tab,{seq:5,kind:'turn.queued',turn_id:'review',payload:{source:'media',origin_turn_id:'task',job_id:'generated',kind:'run_generation',status:'completed',queued_at:at}});
+    },start);
+    let status=page.locator('#chat-active-status');
+    assert((await status.innerText()).includes('画面已生成，等待导演验收'));
+    assert((await status.innerText()).includes('系统排队'));
+    await page.evaluate(at=>{
+      const tab=activeTab();
       applyStudioEvent(tab,{seq:6,kind:'turn.started',turn_id:'review',payload:{source:'media',at}});
+    },start);
+    assert((await status.innerText()).includes('导演已接手，正在验收生成结果'));
+    await page.evaluate(at=>{
+      const tab=activeTab();
       applyStudioEvent(tab,{seq:7,kind:'turn.progress',turn_id:'review',payload:{at,message:'正在检查第8镜画面中的角色和细节',stage_status:'running'}});
     },start);
-    const status=page.locator('#chat-active-status');
     assert((await status.innerText()).includes('正在检查第8镜画面中的角色和细节'));
     assert((await status.innerText()).includes('本步骤已用'));
     assert.equal(await page.evaluate(()=>activeTab().turnStageAt),start);

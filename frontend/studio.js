@@ -322,6 +322,7 @@ function createTab(init = {}) {
     approvalOrigins: new Map(),
     generationSubmissions: new Map(),
     generationReceipts: new Map(),
+    followupWaits: new Map(),
     completedReviews: new Map(),
     reviewFollowups: new Map(),
     runViews: new Map(),
@@ -1412,6 +1413,19 @@ function renderGenerationSubmission(submission) {
   </article></div>`;
 }
 
+function followupWaitText(item, running = false) {
+  if (item.status !== "completed") return running ? "导演已接手，正在查看任务结果" : "任务已结束，等待导演说明结果";
+  if (item.kind === "run_generation") return running ? "导演已接手，正在验收生成结果" : "画面已生成，等待导演验收";
+  if (item.kind === "video_read") return running ? "导演已接手，正在整理验收结论" : "画面检查已完成，等待导演整理结果";
+  return running ? "导演已接手，正在整理任务结果" : "任务已完成，等待导演整理结果";
+}
+
+function renderFollowupWait(item) {
+  return `<div class="message-status followup-wait" role="status"><i class="spin" aria-hidden="true"></i>
+    <span>${esc(followupWaitText(item))}</span><span class="message-status-clock">系统排队
+      <span data-progress-since="${esc(item.queuedAt)}">${fmtClock(Math.max(0,(Date.now()-item.queuedAt)/1000))}</span></span></div>`;
+}
+
 function startGenerationSubmission(tab, gate, message) {
   const names = gate?.quote?.items?.map(item => item.name) || [];
   const title = names.includes("参考图") && !names.includes("视频镜头") ? "生成参考图" : "提交生成任务";
@@ -1602,6 +1616,7 @@ function renderChatStream(preserveScroll = false) {
   for (const submission of tab.generationSubmissions.values()) {
     if (!submission.finished) liveStatuses.push(renderGenerationSubmission(submission));
   }
+  for (const item of tab.followupWaits.values()) liveStatuses.push(renderFollowupWait(item));
   const jobStatuses = renderProgressCardsHtml(tab, [...tab.jobs.values()]);
   if (jobStatuses) liveStatuses.push(jobStatuses);
   if (liveStatuses.length) parts.push(`<div id="chat-active-status">${liveStatuses.join("")}</div>`);
@@ -2280,7 +2295,7 @@ function releaseInactiveTabs() {
   for(const tab of loaded.slice(retain)) {
     if(tab.liveHistorySync || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))continue;
     const fresh=createTab({id:tab.id});
-    for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','completedReviews','reviewFollowups','runViews','runViewRequests'])tab[field]=fresh[field];
+    for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups','runViews','runViewRequests'])tab[field]=fresh[field];
     tab.view=null;tab.historyView=null;tab.historyInitialized=false;tab.historyPending=true;tab.cursor=0;tab.busy=false;tab.runningTurn=null;tab.recentEventSeqs=[];
   }
 }
@@ -2292,7 +2307,7 @@ function pruneConversationMemory(tab) {
     tab.recentEventSeqs=tab.recentEventSeqs.slice(-limit);
     tab.historyFirstSeq=Math.max(tab.historyFirstSeq || 1,tab.recentEventSeqs[0]);tab.historyHasEarlier=true;
   }
-  for(const name of ['turnOrigins','jobOrigins','approvalOrigins','generationReceipts','completedReviews','reviewFollowups','generationSubmissions','runViews','runViewRequests']) {
+  for(const name of ['turnOrigins','jobOrigins','approvalOrigins','generationReceipts','followupWaits','completedReviews','reviewFollowups','generationSubmissions','runViews','runViewRequests']) {
     const map=tab[name];if(!(map instanceof Map))continue;
     const budget=name.startsWith('runView') ? (S.browser.run_cache_limit || 4) : limit;
     for(const key of [...map.keys()]) {
@@ -2313,7 +2328,7 @@ async function recentHistoryPage(tab,batch) {
   const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?tail=1');
   const pending=tab.history.filter(item=>['sending','waiting','failed'].includes(item.delivery)&&!item.acknowledged);
   const fresh=createTab({id:tab.id});
-  for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','completedReviews','reviewFollowups'])tab[field]=fresh[field];
+  for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups'])tab[field]=fresh[field];
   tab.history=pending;tab.runningTurn=null;tab.recentEventSeqs=[];
   const events=reduceHistoryPage(tab,page,batch);
   tab.cursor=page.cursor ?? events.at(-1)?.seq ?? tab.cursor;
@@ -2554,6 +2569,10 @@ function applyStudioEvent(tab, event, batch = null) {
       } else {
         const parent = row.origin_turn_id || (row.source==='approval' ? tab.approvalOrigins.get(row.id) : tab.jobOrigins.get(row.job_id));
         if (parent) tab.turnOrigins.set(event.turn_id, originMessageId(tab, parent));
+        if (row.source === "media" && !terminal) {
+          tab.followupWaits.set(event.turn_id,{turnId:event.turn_id,jobId:row.job_id,kind:row.kind,status:row.status,
+            queuedAt:row.queued_at || row.at || Date.now()});
+        }
         if (row.source === "media" && row.kind === "video_read") {
           const review = tab.completedReviews.get(row.job_id);
           if (review) tab.reviewFollowups.set(event.turn_id, review);
@@ -2574,6 +2593,8 @@ function applyStudioEvent(tab, event, batch = null) {
       tab.runningTurn = event.turn_id;
       tab.turnStageAt=row.at;tab.turnStageKey=null;
       tab.turnStageDone=false;
+      const followup=tab.followupWaits.get(event.turn_id);
+      if(followup){tab.followupWaits.delete(event.turn_id);tab.turnStage=followupWaitText(followup,true);}
       const submission = tab.generationReceipts.get(event.turn_id);
       if (submission && tab.generationSubmissions.has(submission.id)) submission.message = "正在提交生成任务…";
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
@@ -2610,6 +2631,7 @@ function applyStudioEvent(tab, event, batch = null) {
     case "turn.cancelled":
     case "turn.failed": {
       tab.pendingTurns.delete(event.turn_id);
+      tab.followupWaits.delete(event.turn_id);
       const submission = tab.generationReceipts.get(event.turn_id);
       if (submission && tab.generationSubmissions.has(submission.id)) {
         submission.finished = true;

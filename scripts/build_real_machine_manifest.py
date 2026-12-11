@@ -1,4 +1,4 @@
-"""Generate the versioned 121-case real-machine validation catalog."""
+"""Generate the versioned 122-case real-machine validation catalog."""
 
 import argparse
 import ast
@@ -33,7 +33,8 @@ def build():
     for file,klass in (('tests/check_director_claim.py','DirectorClaim'),('tests/check_media_claim.py','MediaClaim'),('tests/check_turn_admission.py','TurnAdmission')):
         queue.extend((file,klass,name) for name in methods(file,klass))
     new_recovery='test_expired_first_lease_becomes_continuation_work'
-    original_queue=[name for _,_,name in queue if name!=new_recovery]
+    orphan_repair='test_deleted_orphan_projection_cannot_starve_live_turn'
+    original_queue=[name for _,_,name in queue if name not in {new_recovery,orphan_repair}]
     add(cases,'RM-QUEUE',original_queue,'tests/run_mysql_queue_checks.py','director/media/admission real MySQL',
         ['mysql','director_scheduler','media_scheduler','admission'],'existing')
     add(cases,'RM-FINAL',methods('tests/check_remaining_db_risks.py','FinalProtocol'),'tests/check_remaining_db_risks.py',
@@ -52,6 +53,8 @@ def build():
         ['mysql','capacity','director_scheduler','media_scheduler','sse','materials'],'existing')
     add(cases,'RM-MEDIA-RECOVERY',[new_recovery],'tests/run_mysql_queue_checks.py','first media lease continuation recovery',
         ['mysql','media_scheduler','lease','provider'],'new')
+    add(cases,'RM-DIRECTOR-REPAIR',[orphan_repair],'tests/run_mysql_queue_checks.py','deleted director projection self-healing',
+        ['mysql','director_scheduler','deletion','user_visible'],'new')
     classes={
       'NormalComplexCases':('RM-NORMAL',['normal_flow','mysql','user_visible']),
       'MultiInstanceCases':('RM-MULTI',['multiprocess','mysql','lease','media_scheduler']),
@@ -80,7 +83,7 @@ def build():
         'impacts':['materials','provider','storage','media_preview','upload','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,60,121):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,61,122):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -90,11 +90,21 @@ def claim():
     with tx() as cur:
         from . import director_queue
         director_queue.recover_expired(cur)
-        account,projection=director_queue.select_ready(cur)
-        if not projection:return None
-        cid=projection['conversation_id']
-        cur.execute('SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()
-        if not row:return None
+        repairs=0
+        while True:
+            account,projection=director_queue.select_ready(cur)
+            if not projection:return None
+            cid=projection['conversation_id']
+            cur.execute('SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED',(cid,));row=cur.fetchone()
+            if row:break
+            # A skipped live row is ordinary contention. A committed deletion or
+            # missing authority is an orphan projection and must not monopolize
+            # the owner-fair queue forever.
+            cur.execute('SELECT is_deleted FROM conversations WHERE id=%s',(cid,));authority=cur.fetchone()
+            if authority and not authority['is_deleted']:return None
+            director_queue.discard_ready(cur,account,projection)
+            repairs+=1
+            if repairs>=director_queue.MAX_ORPHAN_REPAIRS_PER_CLAIM:return None
         cur.execute("SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE", (row["owner_id"],))
         cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_owner_lease) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
                     (row["owner_id"], cid))

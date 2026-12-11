@@ -1,9 +1,9 @@
 {
-  "statements": 656,
+  "statements": 661,
   "files": 46,
-  "functions": 214,
+  "functions": 216,
   "ddl": 72,
   "pending": 0,
-  "re_reviewed": 0,
-  "unchanged": 656
+  "re_reviewed": 24,
+  "unchanged": 637
 }

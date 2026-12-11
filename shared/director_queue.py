@@ -4,6 +4,7 @@ from .runtime_config import value
 from datetime import datetime,timedelta,timezone
 
 EXTERNAL={'user','studio','copy','approval'}
+MAX_ORPHAN_REPAIRS_PER_CLAIM=8
 
 
 def deadline(cur,turn):
@@ -63,6 +64,33 @@ def select_ready(cur):
         cur.execute('UPDATE director_owner_queue SET ready_count=0,eligible=0,mtime=NOW() WHERE id=%s',(account['id'],))
         return None,None
     return account,queue
+
+
+def discard_ready(cur,account,queue):
+    """Retire one locked ready projection whose authority is gone."""
+    if queue['state']!='ready' or queue['owner_id']!=account['owner_id']:
+        raise RuntimeError('Invalid director orphan projection')
+    cur.execute("UPDATE director_conversation_queue SET is_deleted=1,lease_token=NULL,lease_until=NULL,mtime=NOW(6) "
+                "WHERE id=%s AND state='ready' AND is_deleted=0",(queue['id'],))
+    if not cur.rowcount:return False
+    if not cur.execute('UPDATE director_owner_queue SET ready_count=ready_count-1,'
+                       'eligible=(running_count<%s AND ready_count>0),mtime=NOW(6) '
+                       'WHERE id=%s AND ready_count>=1',
+                       (value('DIRECTOR_OWNER_CONCURRENCY'),account['id'])):
+        raise RuntimeError('Director orphan projection underflow')
+    return True
+
+
+def retire_deleted(cur,cid):
+    """Remove an idle scheduler projection while finalizing soft deletion."""
+    cur.execute('SELECT owner_id,is_deleted FROM conversations WHERE id=%s',(cid,));authority=cur.fetchone()
+    if not authority or not authority['is_deleted']:return False
+    account=owner(cur,authority['owner_id'],lock=True)
+    if not account:raise RuntimeError('Deleted conversation owner projection missing')
+    cur.execute('SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE',(cid,));queue=cur.fetchone()
+    if not queue:return False
+    if queue['state']!='ready':raise RuntimeError('Deleted conversation still has a running director projection')
+    return discard_ready(cur,account,queue)
 
 
 def recover_expired(cur):

@@ -56,6 +56,8 @@ def process_one():
             cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=0,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",
                         (TABLES[index+1][0],job['id']))
         else:
+            from . import director_queue
+            director_queue.retire_deleted(cur,job['conversation_id'])
             cur.execute("UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,mtime=NOW(6) WHERE id=%s",(job['id'],))
             cur.execute("UPDATE conversations SET deletion_state='deleted',mtime=NOW(6) WHERE id=%s AND is_deleted=1",(job['conversation_id'],))
         return True

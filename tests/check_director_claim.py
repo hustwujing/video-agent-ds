@@ -59,6 +59,21 @@ class DirectorClaim(unittest.TestCase):
         with db.tx() as cur:cur.execute('SELECT is_deleted FROM director_conversation_queue WHERE conversation_id=%s',(cid,));self.assertEqual(cur.fetchone()['is_deleted'],1)
         second=self.turn(cid);conversation,turn=turns.claim();self.assertEqual(turn['id'],second);turns.finish(conversation,turn)
 
+    def test_deleted_orphan_projection_cannot_starve_live_turn(self):
+        stale_owner=self.owner();stale=self.conversation(stale_owner);self.turn(stale)
+        live_owner=self.owner();live=self.conversation(live_owner);expected=self.turn(live)
+        with db.tx() as cur:
+            cur.execute("UPDATE director_owner_queue SET last_started='1970-01-01' WHERE owner_id=%s",(stale_owner,))
+            cur.execute("UPDATE director_owner_queue SET last_started='2026-01-01' WHERE owner_id=%s",(live_owner,))
+            cur.execute('UPDATE conversations SET is_deleted=1 WHERE id=%s',(stale,))
+            cur.execute('UPDATE turns SET is_deleted=1 WHERE conversation_id=%s',(stale,))
+        conversation,turn=turns.claim();self.assertEqual((conversation['id'],turn['id']),(live,expected))
+        with db.tx() as cur:
+            cur.execute('SELECT is_deleted FROM director_conversation_queue WHERE conversation_id=%s',(stale,));self.assertEqual(cur.fetchone()['is_deleted'],1)
+            cur.execute('SELECT ready_count,running_count,eligible FROM director_owner_queue WHERE owner_id=%s',(stale_owner,))
+            self.assertEqual(cur.fetchone(),{'ready_count':0,'running_count':0,'eligible':0})
+        turns.finish(conversation,turn)
+
     def test_same_owner_can_use_two_slots_and_release_preserves_eligibility(self):
         uid=self.owner();cids=[self.conversation(uid) for _ in range(3)]
         for cid in cids:self.turn(cid)

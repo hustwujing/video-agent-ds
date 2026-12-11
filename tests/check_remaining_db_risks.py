@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pymysql
 
-from shared import conversation_deletion,db,maintenance,material_indexer,sse_limit,workspace_projection
+from shared import conversation_deletion,db,director_queue,maintenance,material_indexer,sse_limit,workspace_projection
 from scripts import migrate_final_protocol
 
 
@@ -116,9 +116,11 @@ class FinalProtocol(unittest.TestCase):
             self.assertEqual(manifest['counts']['turns'],1)
 
     def test_conversation_deletion_is_bounded_and_resumable(self):
-        _,cid,_=self.fixture()
+        uid,cid,tid=self.fixture()
         with db.tx() as cur:
             cur.executemany("INSERT INTO conversation_events(conversation_id,seq,kind,payload) VALUES(%s,%s,'progress','{}')",[(cid,index) for index in range(1,251)])
+            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload) VALUES(%s,%s,%s,%s,'user','{}')",(tid,cid,uid,tid))
+            cur.execute('SELECT id,sequence_id,source,created_at FROM turns WHERE id=%s',(tid,));director_queue.enqueue(cur,cid,uid,cur.fetchone())
             cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting' WHERE id=%s",(cid,));conversation_deletion.enqueue(cur,cid)
         with patch.dict(os.environ,{'XIAOBAI_CONVERSATION_DELETE_BATCH_SIZE':'100'}):
             calls=0
@@ -127,6 +129,9 @@ class FinalProtocol(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT COUNT(*) AS n FROM conversation_events WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertEqual(cur.fetchone()['n'],0)
             cur.execute('SELECT deletion_state FROM conversations WHERE id=%s',(cid,));self.assertEqual(cur.fetchone()['deletion_state'],'deleted')
+            cur.execute('SELECT is_deleted FROM director_conversation_queue WHERE conversation_id=%s',(cid,));self.assertEqual(cur.fetchone()['is_deleted'],1)
+            cur.execute('SELECT ready_count,running_count,eligible FROM director_owner_queue WHERE owner_id=%s',(uid,))
+            self.assertEqual(cur.fetchone(),{'ready_count':0,'running_count':0,'eligible':0})
 
     def test_usage_reconciliation_keeps_a_persistent_bounded_cursor(self):
         with db.tx() as cur:

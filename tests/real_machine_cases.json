@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 60,
-  "total_cases": 121,
+  "new_cases": 61,
+  "total_cases": 122,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -1279,6 +1279,26 @@
         "media_scheduler",
         "lease",
         "provider"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-DIRECTOR-REPAIR-001",
+      "title": "deleted orphan projection cannot starve live turn",
+      "origin": "new",
+      "source": "deleted director projection self-healing",
+      "selector": "test_deleted_orphan_projection_cannot_starve_live_turn",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "deletion",
+        "user_visible"
       ],
       "asserts": [
         "user_visible",

@@ -96,7 +96,7 @@
 
 ## 10. 最终真机结果
 
-既有基线执行记录为 118 passed、0 failed、0 not_run，脱敏汇总见 `deploy/REAL_MACHINE_VALIDATION.json`。当前 manifest 已扩充为 121 个 Case：原有 61、新增 60；新增一项无副作用改参重试真机 Case，以及两项显式付费拍摄。未授权运行时付费项记录 skipped，不改写既有 118 条基线结果。
+既有基线执行记录为 118 passed、0 failed、0 not_run，脱敏汇总见 `deploy/REAL_MACHINE_VALIDATION.json`。当前 manifest 已扩充为 122 个 Case：原有 61、新增 61；增加孤儿调度投影自愈与无副作用改参重试真机 Case，以及两项显式付费拍摄。未授权运行时付费项记录 skipped，不改写既有 118 条基线结果。
 
 测试中发现的程序错误包括：首次媒体租约过期后仍留在 admission，导致 continuation Worker 无法接管；媒体跨类别账号锁缺少 owner-leading 索引，10 万任务下完整领取 P95 达 53.318 ms。修复后对应失败 Case先通过，再回归 27 个队列 Case、5 个接力 Case和受影响故障 Case；最终媒体领取 P95 为 6.479 ms。
 
