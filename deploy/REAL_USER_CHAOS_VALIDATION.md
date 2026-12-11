@@ -20,3 +20,5 @@
 首次并行执行发现注册集群速率为 2 RPS，4 个并行注册会收到受控 503。验收客户端随后按浏览器契约使用 `Retry-After` 有限重试，不会访问 DB/Redis 查放行状态。损坏视频和错误类型的首次测试误用了旧的原始上传接口，服务正确返回 BOSS 直传 409；Case 改为“申请签名→PUT BOSS→完成回调”后通过。
 
 收尾时测试账号 0、测试对话 0、queued/running turn 0、queued/running media job 0。详细逐 Case JSON 保留在部署机 `.data/real-user-chaos-manifest-final.json`，不提交用户正文、凭证和日志。
+
+另外执行 `live_browser_user_flow`：真实 Chromium 通过 Nginx 登录，同源 API 建立会话，在工作台 composer 发送普通消息，等待实际 DSH 回复，然后携带 `?conversation=` 重新打开页面，500 个可见字符和对话均正常恢复。该 Case 不使用 Playwright `route.fulfill`。

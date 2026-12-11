@@ -18,7 +18,7 @@ class RealMachineFidelity(unittest.TestCase):
     def test_end_to_end_release_gates_do_not_import_mocking(self):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
         cases=[case for case in manifest['cases'] if case['fidelity']=='end_to_end_no_mock']
-        self.assertEqual(len(cases),33)
+        self.assertEqual(len(cases),34)
         files={case['suite_command'] for case in cases}|{'tests/run_real_material_shoot.py'}
         forbidden=re.compile(r'from unittest\.mock|import unittest\.mock|\b(?:patch|Mock|MagicMock)\s*\(')
         for name in sorted(files):

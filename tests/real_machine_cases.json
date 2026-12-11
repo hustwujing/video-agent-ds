@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 118,
-  "total_cases": 179,
+  "new_cases": 119,
+  "total_cases": 180,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -773,7 +773,7 @@
       "origin": "existing",
       "source": "cross-worker handoff real MySQL",
       "selector": "test_same_slug_library_borrow_uses_type_and_exact_conversation_version",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_distributed_handoffs.py",
       "impacts": [
         "mysql",
@@ -1112,7 +1112,7 @@
       "id": "RM-BROWSER-001",
       "title": "check pagination client.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_pagination_client.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1128,13 +1128,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-002",
       "title": "check material ui info.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_material_ui_info.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1150,13 +1154,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-003",
       "title": "check media refresh.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_media_refresh.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1172,13 +1180,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-004",
       "title": "check waiting client.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_waiting_client.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1194,13 +1206,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-005",
       "title": "check live client.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_live_client.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1216,13 +1232,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-006",
       "title": "check bootstrap wait.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_bootstrap_wait.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1238,13 +1258,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-007",
       "title": "check overload client.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_overload_client.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1260,13 +1284,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-BROWSER-008",
       "title": "check frontend unavailable.cjs",
       "origin": "existing",
-      "source": "real Chromium product flows",
+      "source": "isolated Chromium frontend contracts with stubbed API",
       "selector": "check_frontend_unavailable.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",
@@ -1282,6 +1310,10 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
@@ -2040,7 +2072,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available"
     },
     {
       "id": "RM-DEPENDENCY-002",
@@ -2126,6 +2159,12 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available",
+      "replacement_case_ids": [
+        "RM-USER-CONFLICT-001",
+        "RM-USER-FLIP-001",
+        "RM-USER-CANCEL-RESUME-001"
       ]
     },
     {
@@ -2531,7 +2570,7 @@
       "id": "RM-UX-001",
       "title": "complex background return",
       "origin": "new",
-      "source": "real Chromium complex/error UX",
+      "source": "isolated Chromium complex/error contracts with stubbed API",
       "selector": "complex_background_return",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
@@ -2546,13 +2585,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-UX-002",
       "title": "invalid material guidance",
       "origin": "new",
-      "source": "real Chromium complex/error UX",
+      "source": "isolated Chromium complex/error contracts with stubbed API",
       "selector": "invalid_material_guidance",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
@@ -2567,13 +2610,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-UX-003",
       "title": "mixed media preview",
       "origin": "new",
-      "source": "real Chromium complex/error UX",
+      "source": "isolated Chromium complex/error contracts with stubbed API",
       "selector": "mixed_media_preview",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
@@ -2588,13 +2635,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-UX-004",
       "title": "combined cursor exhaustion",
       "origin": "new",
-      "source": "real Chromium complex/error UX",
+      "source": "isolated Chromium complex/error contracts with stubbed API",
       "selector": "combined_cursor_exhaustion",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
@@ -2609,13 +2660,17 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
       "id": "RM-UX-005",
       "title": "dependency recovery banner",
       "origin": "new",
-      "source": "real Chromium complex/error UX",
+      "source": "isolated Chromium complex/error contracts with stubbed API",
       "selector": "dependency_recovery_banner",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_expansion.sh",
@@ -2630,6 +2685,10 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
       ]
     },
     {
@@ -3587,6 +3646,36 @@
       ]
     },
     {
+      "id": "RM-USER-LIVE-BROWSER-001",
+      "title": "ordinary browser message survives reload through Nginx API and DSH",
+      "origin": "new",
+      "source": "no-mock deployed Chromium through Nginx, API, MySQL, Redis and DSH",
+      "selector": "live_browser_user_flow",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_live_browser.py",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "live_browser",
+        "user_chaos",
+        "browser",
+        "api",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
       "id": "RM-ULTIMATE-100K-001",
       "title": "终极 10 万压力测试",
       "origin": "new",
@@ -3694,7 +3783,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available"
     },
     {
       "id": "RM-PRIORITY-004",
@@ -3718,7 +3808,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available"
     },
     {
       "id": "RM-PRIORITY-005",
@@ -3790,7 +3881,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available"
     },
     {
       "id": "RM-PRIORITY-008",
@@ -3838,6 +3930,12 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available",
+      "replacement_case_ids": [
+        "RM-PAID-RESTART-001",
+        "RM-PAID-EDIT-RESTART-001",
+        "RM-USER-DSH-RESTART-001"
       ]
     },
     {
@@ -3934,7 +4032,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
+      ],
+      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available"
     },
     {
       "id": "RM-PRIORITY-014",

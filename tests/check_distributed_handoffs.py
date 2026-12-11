@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import pymysql
 from shared import db,library_paths,provider
@@ -81,20 +82,42 @@ class DistributedHandoffs(unittest.TestCase):
 
     def test_same_slug_library_borrow_uses_type_and_exact_conversation_version(self):
         cid='c'*32;ids=[]
-        with db.tx() as cur:
+        from shared.objects import ObjectStore
+        with tempfile.TemporaryDirectory(dir=Path(os.environ['XIAOBAI_DATA'])/'tmp') as folder:
+            root=Path(folder)
+            descriptors=[]
             for kind in ('blueprint','character'):
-                cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,revision) VALUES(%s,%s,'same',%s,'test','','[]','ready','{}','{}','[]',0,0,1)",(db.ident(),kind,db.ident()))
-                item=cur.lastrowid;ids.append(item)
-                cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor) VALUES(%s,1,1,%s)',(item,db.encode({'kind':kind,'slug':'same'})))
-                cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,1)',(cid,item))
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);source=root/'ref.txt';source.write_text('test')
+                package=root/kind;package.mkdir();(package/'ref.txt').write_text(kind)
+                if kind=='character':
+                    metadata={'schema_version':'template.character/v2','pack_id':'same','canonical_name':'same character',
+                              'entry_type':'单人角色','visual_domain':'3d_cartoon','files':{'reference':'ref.txt'}}
+                else:
+                    metadata={'schema_version':'template.blueprint/v3','blueprint_id':'same','title':'same blueprint',
+                              'template_category':'测试','source_video_mode':'none','sound_mode':'none','base_visual_style':'3d_cartoon',
+                              'default_aspect_ratio':'16:9','slots':[],'variants':{},'files':{'reference':'ref.txt'},'shots':[]}
+                manifest=json.dumps(metadata,ensure_ascii=False).encode();archive=root/(kind+'.zip')
+                with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as bundle:
+                    bundle.writestr('library.json',json.dumps({'kind':kind,'slug':'same'}))
+                    bundle.writestr('files/manifest.json',manifest);bundle.writestr('files/ref.txt',kind.encode())
+                descriptor={'kind':kind,'slug':'same','entity_id':'same','title':'same '+kind,'metadata':metadata,
+                            'file_index':[{'path':'manifest.json','size':len(manifest)},{'path':'ref.txt','size':len(kind)}],
+                            'file_count':2,'size_bytes':len(manifest)+len(kind)}
+                descriptor['package_ref']=ObjectStore().put(archive);descriptors.append(descriptor)
+            with db.tx() as cur:
+                for descriptor in descriptors:
+                    cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,revision,current_version) VALUES(%s,%s,'same',%s,%s,'','[]','ready',%s,%s,%s,%s,%s,1,1)",
+                                (db.ident(),descriptor['kind'],descriptor['entity_id'],descriptor['title'],db.encode(descriptor['metadata']),db.encode(descriptor['package_ref']),db.encode(descriptor['file_index']),descriptor['file_count'],descriptor['size_bytes']))
+                    item=cur.lastrowid;ids.append(item)
+                    cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256) VALUES(%s,1,1,%s,%s)',
+                                (item,db.encode(descriptor),descriptor['package_ref']['sha256']))
+                    cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,1)',(cid,item))
             for conversation in (cid,None):
-                fd=os.open(source,os.O_RDONLY)
-                with patch('shared.material_cache.lease_package',return_value=(root,fd)) as lease:
-                    handle,_=library_paths.borrow_library_path('characters/same/ref.txt',conversation)
-                    try:lease.assert_called_once_with(ids[1],1)
-                    finally:handle.close()
+                handle,relative=library_paths.borrow_library_path('characters/same/ref.txt',conversation)
+                try:
+                    self.assertEqual(relative.as_posix(),'ref.txt')
+                    self.assertEqual((handle.root/relative).read_text(),'character')
+                    self.assertIn('/'+str(ids[1])+'/1-',str(handle.root))
+                finally:handle.close()
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

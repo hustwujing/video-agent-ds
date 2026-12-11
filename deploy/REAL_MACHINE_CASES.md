@@ -1,6 +1,6 @@
-# 179 个真机 Case 集合
+# 180 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 118 条、总计 179 条，Case ID 不重复。每条显式声明 `fidelity`；33 条 `end_to_end_no_mock` 由 11 条真实付费／沙箱、10 条 V3 阶段和 12 条真实用户行为组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 119 条、总计 180 条，Case ID 不重复。每条显式声明 `fidelity`；34 条 `end_to_end_no_mock` 由 11 条真实付费／沙箱、10 条 V3 阶段、12 条真实 HTTP 用户行为和 1 条部署 Chromium 主路径组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |
@@ -8,7 +8,7 @@
 | 最终结构与有界维护 | 7 | schema、备份恢复、软删除、usage 游标、SSE 配额 |
 | 跨 Worker 接力 | 5 | 迟到回执、任务 ID 冲突、精确素材版本 |
 | 多进程/TCP/信号故障 | 13 | SIGKILL、断链、Redis 丢通知、HTTP 迟到、维护屏障、Landlock |
-| 原有 Chromium | 8 | 分页、等待、SSE、恢复、媒体节点稳定和服务不可用 |
+| 原有 Chromium 契约 | 8 | 使用 stubbed API 验证分页、等待、SSE、恢复、媒体节点稳定和服务不可用文案 |
 | 全游标真实 SQL | 1 | 所有可浏览列表无重复、无遗漏、无 OFFSET |
 | 五类 10 万容量 | 1 | turns、media、events、materials、SSE |
 | 新增媒体首次租约恢复 | 1 | admission 租约过期必须转换为 continuation |
@@ -19,7 +19,7 @@
 | BOSS/媒体 | 5 | 字节往返、内容寻址、缺失、摘要错误、namespace |
 | 压力边界 | 5 | 1 万 workspace、有界回收、分批删除、引用和确认卡上限 |
 | 依赖异常 | 4 | Redis、检索、准入漂移、磁盘空间及用户提示 |
-| 浏览器复杂 UX | 5 | 后台返回、错误指导、混合媒体、组合游标、依赖恢复提示 |
+| 浏览器复杂 UX 契约 | 5 | 使用 stubbed API 验证后台返回、错误指导、混合媒体、组合游标、依赖恢复提示 |
 | 错误素材 | 16 | ZIP、manifest、模板、角色、路径、JSON、权限和检索冲突 |
 | 联网参考 | 3 | 候选确认、取消释放和 POST 精确审批 |
 | 优先级协议 | 21 | MySQL/Redis/HTTP/真实进程下的缓存、续租、竞争与恢复 |
@@ -27,6 +27,7 @@
 | 用户素材真实付费重拍 | 1 | 用户视频和角色图绑定、上游回执和可解码结果 |
 | V3 无 Mock 阶段 | 10 | Milvus、精确素材 view、预处理、FFmpeg、run-view、VLM、联网参考和远程剪辑 |
 | 真实 HTTP 用户行为 | 12 | 普通／复杂正常请求、冲突／模糊／反悔、快速连发、附件错误、取消与重启恢复 |
+| 部署 Chromium 主路径 | 1 | 登录、同源建会话、工作台发消息、DSH 回复、带 conversation URL 刷新恢复 |
 | 终极十万到达 | 1 | 10 万真实 HTTP 身份、受控准入、Chromium、周转和清理 |
 
 Mock 不再作为统一的“真机通过”证据。纯逻辑与定向故障注入可保留 Mock，但必须分别标记为 `real_dependency_with_fault_injection` 或普通单测；跨服务可用性只由无 Mock 端到端和真实依赖 Case 支撑。

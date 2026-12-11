@@ -5,7 +5,7 @@
 本轮调整：
 
 - manifest 每条 Case 增加 `fidelity`：`end_to_end_no_mock`、`real_dependency`、`real_dependency_with_fault_injection`、`browser_contract`、`isolated_capacity`。
-- 33 条端到端发布门禁不得引入 `patch/Mock`，由 `tests/test_real_machine_fidelity.py` 静态阻断。
+- 34 条端到端发布门禁不得引入 `patch/Mock`，由 `tests/test_real_machine_fidelity.py` 静态阻断。新增的 `live_browser_user_flow` 真实贯穿 Chromium→Nginx→API→MySQL/Redis→DSH，不拦截 `/api/**`。
 - `tests/test_video_read_online.py` 和 `tests/test_cli_remote_environment.py` 保留为毫秒级回归；它们只证明命令构造／环境传递，对应可用性必须再由 `adapter_video_read_real`、`adapter_reference_discover_real`、`adapter_reference_analyze_real`、`user_corrupt_video` 证明。
 - 浏览器脚本如果只替换 fetch／SSE，标记为 `browser_contract`；它们验证 DOM 与文案，不证明 API／DB／Worker 可用。
 - 真实 DB 上的故障注入保留，因为稳定重现迟到回执、丢通知、磁盘满等稀有时序需要可控故障源；结论限于不变量，不写“线上依赖已验证”。
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `RM-BROWSER-001~008` | Chromium 真实，但 `/api/**` 由 Playwright `route.fulfill` 提供 | `browser_contract`；只证明 DOM、文案、分页和 SSE 消费逻辑 |
 | `RM-UX-001~005` | 同样以 `route.fulfill` 模拟会话、文件、上传错误和依赖恢复 | `browser_contract`；不证明 API、BOSS 或 Worker |
-| `RM-HANDOFF-004` | `material_cache.lease_package` 被 patch | `real_dependency_with_fault_injection`；只证明 type+slug+对话版本路由 |
+| `RM-HANDOFF-004`（已改造） | 原来 `material_cache.lease_package` 被 patch | 现在真实 PUT 两个同 slug 异类型包到 BOSS，经 SHA 校验、SQLite 缓存、下载解包和对话精确版本路由后读取角色包；恢复为 `real_dependency` |
 | `RM-DEPENDENCY-001` | `shutil.disk_usage` 被 patch 为磁盘满 | `real_dependency_with_fault_injection`；证明错误边界，不证明真实磁盘故障 |
 | `RM-RETRY-001` | `Tools._call=Mock(...)` | `real_dependency_with_fault_injection`；只证明无副作用改参包装器 |
 | `RM-PRIORITY-003/004/007/013` | patch DB 或 Redis 连接为失败哨兵 | `real_dependency_with_fault_injection`；证明不回源和提交后不回滚 |

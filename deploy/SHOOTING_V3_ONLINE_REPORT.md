@@ -73,10 +73,11 @@ ai-tool `experiment/video-agent-20261211@744439a9693f28f090b7d88bc9bbdfa88a6d4bc
 | 小白普通单测 | 153/153 |
 | SQL／DDL 逐语句审计 | 707/707，pending 0 |
 | V3 源素材校验 | 9 蓝图、133 角色／小队、19 干编译，0 错误 |
-| 真机 manifest | 179 条：61 原有 + 118 新增 |
-| 真机累计结果 | 179/179 通过；其中 33 条端到端无 Mock |
+| 真机 manifest | 180 条：61 原有 + 119 新增 |
+| 真机累计结果 | 180/180 通过；其中 34 条端到端无 Mock |
 | V3 适配阶段 | 10/10 无 Mock 通过 |
 | 真实 HTTP 用户行为 | 12/12 通过，峰值 4 并行 |
+| 部署 Chromium 普通主路径 | 1/1 通过，刷新后历史恢复 |
 | 终极十万到达 | 100000 响应，3 受理、99997 受控 503、传输错误 0、4 Chromium 页面、资源计数归零 |
 | 真实付费／真实沙箱 | 11/11 通过 |
 | 分布式交接 | 5/5 通过 |
@@ -100,5 +101,7 @@ ai-tool `experiment/video-agent-20261211@744439a9693f28f090b7d88bc9bbdfa88a6d4bc
 - 参考检索真实执行已成功，但结果解释的 `OPERATIONS` 漏了三个 V3 类型，导致成功结果被 `KeyError` 误判为失败：已补齐参考检索、参考分析和参考帧提取，并增加全集合契约。
 - run-view 旧调用传了源 V3 已删的第二个位置参数：适配回调契约后，真实 BOSS 恢复、Landlock CLI 和可读镜头通过。
 - 部署同步首次未排除 Git worktree 的 `.venv` 符号链接，rsync 中止并使 edit-worker 运行环境不完整：当场停止发布结论，从同版本本地 venv 恢复依赖并核对导入，后续同步固定排除 `.venv/.w/.data/.git`；用户数据与配置未受影响。
+- 旧 `RM-HANDOFF-004` Mock 了素材包租用，无法发现 BOSS／缓存边界问题：已改为真实上传两个同 slug 异类型包，经 BOSS、SHA、SQLite cache、下载解包和对话版本路由，完整 handoff suite 5/5 通过。
+- 旧 13 条 Chromium Case 实际以 `route.fulfill` 替换整个 API：现在标记为 `browser_contract`，另增 `live_browser_user_flow` 穿过真实 Nginx/API/DSH，普通消息和带 conversation URL 刷新恢复通过。
 
 所有测试账号、对话、任务、引用和对象输入均按 Case清理；运行中任务、活动素材引用和测试队列计数最终为零。历史审计 ID、不可变 BOSS 对象和数据库备份按恢复要求保留。

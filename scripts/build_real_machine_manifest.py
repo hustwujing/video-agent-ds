@@ -48,7 +48,7 @@ def build():
         'multiprocess TCP/signal/HTTP fault lab',['mysql','multiprocess','provider','redis','storage','maintenance'],'existing')
     browsers=['check_pagination_client.cjs','check_material_ui_info.cjs','check_media_refresh.cjs','check_waiting_client.cjs',
               'check_live_client.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
-    add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','real Chromium product flows',
+    add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','isolated Chromium frontend contracts with stubbed API',
         ['browser','api','pagination','sse','user_visible'],'existing')
     add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',
         ['mysql','api','pagination','browser'],'existing')
@@ -75,7 +75,7 @@ def build():
             klass,impacts,'new')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
-        'real Chromium complex/error UX',['browser','user_visible','pagination','media_preview'],'new')
+        'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')
     cases.append({'id':'RM-V3-GESTURE-001','title':'V3 gesture-control foreground overlay produces a playable portrait video',
         'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_gesture_control','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
@@ -145,6 +145,12 @@ def build():
             'requires_env':['XIAOBAI_RUN_REAL_USER_CHAOS'],'requires_env_values':{'XIAOBAI_RUN_REAL_USER_CHAOS':'1'},
             'execution_class':'exclusive' if selector=='restart_and_resume' else 'parallel','impacts':['user_chaos',*impacts],
             'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    cases.append({'id':'RM-USER-LIVE-BROWSER-001','title':'ordinary browser message survives reload through Nginx API and DSH',
+        'origin':'new','source':'no-mock deployed Chromium through Nginx, API, MySQL, Redis and DSH','selector':'live_browser_user_flow',
+        'fidelity':'end_to_end_no_mock','suite_command':'tests/run_real_live_browser.py','requires_env':['XIAOBAI_RUN_REAL_USER_CHAOS'],
+        'requires_env_values':{'XIAOBAI_RUN_REAL_USER_CHAOS':'1'},'execution_class':'parallel',
+        'impacts':['live_browser','user_chaos','browser','api','director_scheduler','user_visible'],
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试',
         'origin':'new','source':'100000 real HTTP identities, owned SQL/Redis/API processes, sampled Chromium and controlled external executors','fidelity':'isolated_capacity',
         'selector':'ultimate_100k_arrival_turnover','suite_command':'tests/run_ultimate_100k.py',
@@ -157,7 +163,6 @@ def build():
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
     injected={
-      'test_same_slug_library_borrow_uses_type_and_exact_conversation_version',
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
       'test_cache_miss_and_unavailable_never_read_database',
@@ -167,9 +172,19 @@ def build():
       'test_missing_worker_flag_expires_but_does_not_release_sql_quota',
     }
     for case in cases:
-        if case['selector'] in injected:case['fidelity']='real_dependency_with_fault_injection'
+        if case['selector'] in injected:
+            case['fidelity']='real_dependency_with_fault_injection'
+            case['evidence_scope']='controlled invariant/failure proof; does not prove the mocked downstream is available'
+    for case in cases:
+        if case['fidelity']=='browser_contract':
+            case['evidence_scope']='real Chromium DOM contract with stubbed API; backend availability is out of scope'
+            case['replacement_case_ids']=['RM-USER-LIVE-BROWSER-001']
+        elif case['selector']=='test_side_effect_free_parameter_error_corrects_in_same_turn':
+            case['replacement_case_ids']=['RM-USER-CONFLICT-001','RM-USER-FLIP-001','RM-USER-CANCEL-RESUME-001']
+        elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
+            case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,118,179):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,119,180):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 
