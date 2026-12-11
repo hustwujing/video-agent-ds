@@ -49,6 +49,20 @@ Harness 数和对话并发是独立预算。例如总 Harness 数 6、对话并�
 
 验证：`tests/check_shared_runtime.py` 覆盖四路工具隔离、单会话后台交接与取消、释放后恢复、旧检查点、进程故障后自动拉起；`tests/check_shared_director.py` 验证真实导演执行函数、进度事件和 SQL 检查点，并使用本地模型桩避免付费调用。
 
+## 当前测试环境容量（2026-12-11）
+
+测试环境部署 3 个配置完全相同的 DSH Worker，使用以下统一配置：
+
+| 配置 | 集群值 | 每 Worker 分配 | 含义 |
+| --- | ---: | ---: | --- |
+| `DSH_WORKER_COUNT` | 3 | 1 个服务进程 | DSH Worker 总部署数 |
+| `CLUSTER_DSH_HARNESS_COUNT` | 12 | 4 个原生 Harness | 常驻原生进程总预算 |
+| `CLUSTER_DIRECTOR_CONCURRENCY` | 12 | 4 个导演槽 | 同时运行的导演 turn 总预算 |
+| `DIRECTOR_OWNER_CONCURRENCY` | 2 | 集群统一判断 | 单账号同时运行的导演 turn 上限 |
+| `QUEUE_OWNER_LIMIT` | 2 | 集群统一判断 | 单账号同类已受理排队／运行任务上限 |
+
+Harness 数与导演槽数相等，因此每个 Harness 同时最多承载 1 个对话；不同 Worker 不使用实例编号或专属配置。若以后只增加导演槽而不增加 Harness，同一个 Harness 才会按前述公式并发多个不同会话。
+
 官方参考（master 文档可能先于当前安装版本）：
 
 - https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk/README.md
