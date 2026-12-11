@@ -117,9 +117,17 @@ def commit_events(job, events):
                 db.event(cur, job["conversation_id"], "job.text", {**body, "text": text}, job["turn_id"])
                 text = ""
             if kind == "issue" and isinstance(event.get("issue"), dict):
+                diagnostic=sandbox_issues.diagnostic(obs.scrub(event["issue"]))
+                if diagnostic:
+                    cur.execute("UPDATE sandbox_agent_jobs SET last_issue=%s WHERE job_id=%s AND is_deleted=0",
+                                (db.encode(diagnostic),job["id"]))
                 issue = sandbox_issues.public(event["issue"])
                 if issue:
                     db.event(cur, job["conversation_id"], "job.issue", {**body, **issue}, job["turn_id"])
+            if kind == "retry" and type(event.get("attempt")) is int and type(event.get("max_attempts")) is int:
+                db.event(cur,job["conversation_id"],"job.progress",{**body,"stage":"agent_retrying",
+                    "attempt":event["attempt"],"max_attempts":event["max_attempts"],
+                    "message":f"执行方式需要调整，正在自动重试（{event['attempt']}/{event['max_attempts']}）"},job["turn_id"])
             if kind == "stage" and event.get("stage") in STAGES:
                 db.event(cur, job["conversation_id"], "job.progress", {**body, "stage": event["stage"]}, job["turn_id"])
         flush_activity()

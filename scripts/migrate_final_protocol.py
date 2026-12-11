@@ -25,6 +25,7 @@ ALTERATIONS={
  ),
  'approvals':("ADD COLUMN dedupe_key CHAR(64) DEFAULT NULL AFTER phase",),
  'media_jobs':("ADD COLUMN queue_deadline DATETIME(6) DEFAULT NULL AFTER next_at",),
+ 'sandbox_agent_jobs':("ADD COLUMN last_issue JSON DEFAULT NULL COMMENT '最近一次沙箱命令失败的有界内部诊断，不向用户接口返回' AFTER event_cursor",),
  'sse_connections':("ADD COLUMN quota_shard INT DEFAULT NULL AFTER conversation_id",),
  'material_search_index_state':("ADD COLUMN usage_reconcile_cursor BIGINT NOT NULL DEFAULT 0 COMMENT '引用计数有界核对游标' AFTER last_usage_reconcile_at",),
 }

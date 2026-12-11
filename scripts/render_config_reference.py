@@ -187,6 +187,7 @@ SANDBOX_TASK_SECONDS|单个沙箱任务允许执行的最长秒数。
 SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒数，为核对和回收留余量。
 SANDBOX_PREPARATION_SECONDS|沙箱从开始分配到完成依赖检查和运行文件写入的墙钟上限；到期后停止续租并回收旧沙箱。
 SANDBOX_PREPARATION_RETRIES|确认模型尚未启动且没有副作用时，准备超时或可重试的分配、连接、依赖检查、输入传输失败后，回收原环境并在同一任务内创建新沙箱的最大次数。用尽后终态失败，导演不能自行另建任务，须等待用户明确要求重试。
+SANDBOX_AGENT_RETRIES|沙箱模型已经启动后，明确没有任务结果、没有交付文件且错误属于脚本或无副作用临时模型错误时，在同一 execution、同一沙箱内自动调整的最大次数，默认 5；共享任务总时限与模型预算，产生交付或终态回执后立即禁止重试。
 SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS|宿主 Worker 调用沙箱平台单个 SDK 请求的超时秒数；准备阶段仍受独立墙钟上限保护。
 SANDBOX_MAX_INPUT_FILES|一个沙箱任务显式选择的去重素材文件数量上限，独立于每条消息的附件数量限制。
 SANDBOX_MAX_UPDATES|单个沙箱任务允许追加的用户修改轮次数，默认 1000；达到上限后明确要求结束当前任务并新建任务，防止恢复时无界读取历史更新。
@@ -255,6 +256,7 @@ def scope(name, group):
         'DSH_TOOL_TIMEOUT_SECONDS':'每次导演工具执行／桥接',
         'DSH_TOOL_CORRECTION_RETRIES':'每个导演轮次／每个工具',
         'DSH_TOOL_TRANSIENT_RETRIES':'每个导演轮次／每个工具',
+        'SANDBOX_AGENT_RETRIES':'单个沙箱 execution',
         'VISION_TIMEOUT_SECONDS':'每次宿主机图片识别',
         'VISION_CONNECT_RETRIES':'每次宿主机图片／视频识别',
         'DSH_CANCEL_POLL_SECONDS':'每轮运行中导演对话',

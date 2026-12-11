@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 import httpx
-from shared import db,media,turns,sandbox_authority
+from shared import db,media,turns,sandbox_agents,sandbox_authority
 from shared.settings import ROOT
 from api.studio import delete_conversation
 
@@ -84,6 +84,23 @@ class BatchQueryState(unittest.TestCase):
             cur.execute('SELECT requests_left FROM sandbox_agent_jobs WHERE job_id=%s',(job['id'],));self.assertEqual(cur.fetchone()['requests_left'],69)
         self.assertEqual(media.finish(job,result={'ok':True,'text':'fixture'},clean=True),'completed')
         with self.assertRaises(HTTPException):gateway.grant(newtoken,'deepseek')
+
+    def test_sandbox_failure_diagnostic_is_private_and_retry_progress_is_public(self):
+        job,_,_=self.sandbox()
+        events=[
+            {'sequence':1,'revision':0,'kind':'issue','issue':{'code':'script_command_failed','exit_code':1,
+                'stderr_tail':'ffmpeg: bad option','stderr_tail_sha256':'a'*64}},
+            {'sequence':2,'revision':0,'kind':'retry','attempt':1,'max_attempts':5,'code':'script_command_failed'},
+        ]
+        sandbox_agents.commit_events(job,events)
+        with db.tx() as cur:
+            cur.execute('SELECT last_issue,event_cursor FROM sandbox_agent_jobs WHERE job_id=%s',(job['id'],));state=cur.fetchone()
+            cur.execute("SELECT kind,payload FROM conversation_events WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 ORDER BY seq",(job['conversation_id'],job['id']));public=cur.fetchall()
+        diagnostic=db.decode(state['last_issue']);self.assertEqual(state['event_cursor'],2)
+        self.assertEqual(diagnostic['stderr_tail'],'ffmpeg: bad option')
+        self.assertEqual([row['kind'] for row in public],['job.issue','job.progress'])
+        self.assertNotIn('stderr',db.encode(db.decode(public[0]['payload'])))
+        self.assertIn('正在自动重试',db.decode(public[1]['payload'])['message'])
 
     def test_deadline_change_and_sandbox_loss_revoke_visibility(self):
         import aliyun

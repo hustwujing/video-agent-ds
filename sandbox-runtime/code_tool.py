@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from sandbox_issues import classify
+from sandbox_issues import classify, diagnostic
 from activity import begin,finish
 
 TOOL = {
@@ -60,6 +60,13 @@ def _execute(args):
                 "stderr": err.read(8192).decode("utf-8", "replace")}
 
 
+def failure_issue(value):
+    stderr,stdout=str(value.get("stderr", "")),str(value.get("stdout", ""))
+    output=stderr or stdout
+    return diagnostic({**classify(stderr + "\n" + stdout, value["exit_code"]),
+                       "stderr_tail":output})
+
+
 def main():
     resource.setrlimit(resource.RLIMIT_FSIZE, (512 * 1024**2, 512 * 1024**2))
     for line in sys.stdin:
@@ -78,7 +85,7 @@ def main():
             except (OSError, ValueError, KeyError) as error:
                 value = {"exit_code": 1, "stderr": type(error).__name__}
             if value["exit_code"] and os.environ.get("XIAOBAI_SCRIPT_ISSUES"):
-                issue = classify(str(value.get("stderr", "")) + "\n" + str(value.get("stdout", "")), value["exit_code"])
+                issue = failure_issue(value)
                 if value.get("syntax_line"):
                     issue["line"] = value["syntax_line"]
                 path = Path(os.environ["XIAOBAI_SCRIPT_ISSUES"])

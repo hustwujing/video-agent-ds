@@ -78,6 +78,45 @@ class TaskActivity(unittest.TestCase):
             with patch.dict(os.environ,{'XIAOBAI_TASK_ACTIVITY':str(Path(folder)/'missing/events')}):
                 self.assertEqual(code_tool.execute({'language':'python','code':'bad )'})['exit_code'],1)
 
+    def test_failed_script_keeps_only_bounded_internal_diagnostic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);activity=root/'activity.ndjson';popen=subprocess.Popen
+            def local_process(*args,**kwargs):kwargs['cwd']=root;return popen(*args,**kwargs)
+            code="import sys;sys.stderr.write('x'*3000+'ffmpeg bad option');raise SystemExit(1)"
+            with patch.dict(os.environ,{'XIAOBAI_TASK_ACTIVITY':str(activity)}),patch.object(code_tool.subprocess,'Popen',local_process):
+                result=code_tool.execute({'language':'python','code':code})
+            self.assertEqual(result['exit_code'],1)
+            saved=code_tool.failure_issue(result)
+            self.assertEqual(saved['code'],'script_command_failed');self.assertEqual(saved['exit_code'],1)
+            self.assertLessEqual(len(saved['stderr_tail'].encode()),2048)
+            self.assertTrue(saved['stderr_tail'].endswith('ffmpeg bad option'))
+            self.assertRegex(saved['stderr_tail_sha256'],r'^[0-9a-f]{64}$')
+
+    def test_side_effect_free_agent_failure_retries_in_same_execution(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);delivery=root/'deliverables';delivery.mkdir();status=root/'result.json';journal=self.journal(root)
+            journal.last_issue={'code':'script_command_failed','exit_code':1,'stderr_tail':'ffmpeg bad option'}
+            spec={'harness':'deepseek','runtime_options':{'agent_retries':5,'task_seconds':60,'dsh_timeout':30}}
+            with patch.object(runner,'run_harness',side_effect=[False,False,True]) as run:
+                ok,retries=runner.run_with_retries(spec,'extract frames','http://gateway',journal,delivery,status)
+            self.assertTrue(ok);self.assertEqual(retries,2);self.assertEqual(run.call_count,3)
+            self.assertEqual([call.args[-1] for call in run.call_args_list],[0,1,2])
+            retry=[row for row in self.records(root) if row['kind']=='retry']
+            self.assertEqual([(row['attempt'],row['max_attempts']) for row in retry],[(1,5),(2,5)])
+            self.assertIn('ffmpeg bad option',run.call_args_list[1].args[1])
+
+    def test_agent_failure_with_delivery_or_result_is_never_replayed(self):
+        for terminal in ('delivery','result'):
+            with self.subTest(terminal=terminal),tempfile.TemporaryDirectory() as folder:
+                root=Path(folder);delivery=root/'deliverables';delivery.mkdir();status=root/'result.json';journal=self.journal(root)
+                journal.last_issue={'code':'script_command_failed','exit_code':1}
+                if terminal=='delivery':(delivery/'partial.png').write_bytes(b'partial')
+                else:status.write_text('{}')
+                spec={'harness':'deepseek','runtime_options':{'agent_retries':5,'task_seconds':60,'dsh_timeout':30}}
+                with patch.object(runner,'run_harness',return_value=False) as run:
+                    ok,retries=runner.run_with_retries(spec,'task','http://gateway',journal,delivery,status)
+                self.assertFalse(ok);self.assertEqual(retries,0);run.assert_called_once()
+
     def test_recent_history_and_active_state_are_bounded(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);journal=self.journal(root)

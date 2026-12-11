@@ -238,6 +238,8 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
                    "capability": token, "gateway": gateway, "expected_artifacts": expected,
                    **{k: contract[k] for k in ("protocol_version", "input_mode", "result_mode") if k in contract},
                    "runtime_options": {
+                       "agent_retries": configured("SANDBOX_AGENT_RETRIES"),
+                       "task_seconds": configured("SANDBOX_TASK_SECONDS"),
                        "code_timeout": configured("SANDBOX_CODE_TIMEOUT_SECONDS"),
                        "dsh_timeout": configured("SANDBOX_DSH_TIMEOUT_SECONDS"),
                        "event_bytes": configured("SANDBOX_EVENT_BYTES"),
@@ -305,7 +307,9 @@ def run(job, workspace, store, manifest):
                         "WHERE job_id=%s AND execution_revision=%s AND is_deleted=0", (jid, revision))
         raise media.AwaitRemote("await_sandbox", 0, event_stage="agent_applying_update")
     if receipt.get("exit_code") != 0:
-        obs.event("sandbox.agent_failed", error_type=receipt.get("error_type"))
+        diagnostic=sandbox_issues.diagnostic(obs.scrub(receipt.get("last_issue") or {}))
+        obs.event("sandbox.agent_failed",error_type=receipt.get("error_type"),error_code=diagnostic.get("code"),
+                  diagnostic_sha256=diagnostic.get("stderr_tail_sha256"),agent_retries=receipt.get("agent_retries",0))
         issue = sandbox_issues.public(receipt.get("last_issue") or {})
         return {"ok": False, "status": "failed", "revision": revision, "title": spec["title"],
                 "failure_reason": issue or {"code": "sandbox_agent_failed", "message": "沙箱执行助手未能完成任务",

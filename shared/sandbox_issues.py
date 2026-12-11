@@ -1,6 +1,9 @@
 """Bounded script diagnostics shared by the sandbox adapters and job projection."""
 
+import hashlib
 import re
+
+DIAGNOSTIC_TEXT_BYTES = 2048
 
 MESSAGES = {
     "script_dependency_missing": "脚本缺少 Python 依赖",
@@ -33,6 +36,22 @@ def classify(output, exit_code):
     if re.search(r"FileNotFoundError|No such file or directory", output, re.I):
         return {"code": "script_input_missing"}
     return {"code": "script_command_failed", "exit_code": exit_code}
+
+
+def diagnostic(value):
+    """Keep a bounded technical tail; callers scrub secrets before persistence."""
+    if not isinstance(value, dict):
+        return {}
+    result = {key: value[key] for key in ("code", "exit_code", "module", "line") if key in value}
+    for key in ("stderr_tail", "stdout_tail"):
+        text = value.get(key)
+        if not isinstance(text, str) or not text:
+            continue
+        text = "".join(char if char in "\n\t" or ord(char) >= 32 else "�" for char in text)
+        raw = text.encode("utf-8", "replace")
+        result[key + "_sha256"] = hashlib.sha256(raw).hexdigest()
+        result[key] = raw[-DIAGNOSTIC_TEXT_BYTES:].decode("utf-8", "replace")
+    return result
 
 
 def public(value):

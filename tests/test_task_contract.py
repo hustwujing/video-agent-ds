@@ -168,7 +168,7 @@ class HostTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.TestCase):
-    def run_task(self, callback, *, text=False, broken_input=False):
+    def run_task(self, callback, *, text=False, broken_input=False, runtime_options=None):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); work=root/'work'; control=root/'control';work.mkdir();control.mkdir()
             source=root/'input.txt'; source.write_bytes(b'real input')
@@ -176,6 +176,7 @@ class RuntimeTests(unittest.TestCase):
                              result_mode='text' if text else 'files', expected_artifacts=[] if text else ['结果.json']),
                     'revision':0,'cursor':0,'execution_id':'identity','instruction':'process selected input',
                     'harness':'codex','model':'fixture','gateway':'http://unused','capability':'fixture-token',
+                    'runtime_options':runtime_options or {},
                     'inputs':[{'name':'input.txt','local_path':str(source),'input_ref':'workspace:input.txt',
                                'roles':['record'],'size':10,'sha256':hashlib.sha256(b'real input').hexdigest()}]}
             if broken_input: source.unlink()
@@ -197,6 +198,22 @@ class RuntimeTests(unittest.TestCase):
             return True
         spec,receipt=self.run_task(execute)
         self.assertEqual(receipt['exit_code'],0)
+        self.assertIsNone(contract.delivery_error(spec,receipt['task_result'],receipt['artifacts']))
+
+    def test_side_effect_free_failure_retries_and_delivers_in_same_execution(self):
+        calls=[]
+        def execute(spec,prompt,gateway,journal):
+            calls.append(prompt)
+            if len(calls)==1:
+                journal.emit('issue',issue={'code':'script_command_failed','exit_code':1,
+                    'stderr_tail':'ffmpeg bad option','stderr_tail_sha256':'a'*64})
+                return False
+            edit_kit.artifact_path('结果.json').write_text('{"verified":true}')
+            edit_kit.finish_task('completed','调整后完成')
+            return True
+        spec,receipt=self.run_task(execute,runtime_options={'agent_retries':5,'task_seconds':60,'dsh_timeout':30})
+        self.assertEqual(receipt['exit_code'],0);self.assertEqual(receipt['agent_retries'],1)
+        self.assertEqual(len(calls),2);self.assertIn('ffmpeg bad option',calls[1])
         self.assertIsNone(contract.delivery_error(spec,receipt['task_result'],receipt['artifacts']))
 
     def test_no_file_no_receipt_does_not_complete(self):

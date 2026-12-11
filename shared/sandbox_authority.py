@@ -19,7 +19,7 @@ def bind(cur,row,request,revision):
     token=request['capability']
     if not re.fullmatch(r'[0-9a-f]{32}\.[0-9a-f]{32}\.[0-9a-f]{64}',token) or token.split('.')[:2]!=[row['id'],request['execution_id']]:
         raise ValueError('Sandbox capability does not match its execution')
-    cur.execute('UPDATE sandbox_agent_jobs SET execution_id=%s,capability_hash=%s,auth_harness=%s,auth_model=%s,auth_expires_at=%s,conversation_id=COALESCE(conversation_id,%s) '
+    cur.execute('UPDATE sandbox_agent_jobs SET execution_id=%s,capability_hash=%s,auth_harness=%s,auth_model=%s,auth_expires_at=%s,conversation_id=COALESCE(conversation_id,%s),last_issue=NULL '
                 'WHERE job_id=%s AND execution_revision=%s AND execution_id IS NULL AND is_deleted=0',
                 (request['execution_id'],sha256(request['capability'].encode()).hexdigest(),spec['harness'],spec['model'],row['execution_deadline'],row['conversation_id'],row['id'],revision))
     if not cur.rowcount:raise db.LeaseLost()

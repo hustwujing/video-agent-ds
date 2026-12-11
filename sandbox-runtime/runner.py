@@ -11,7 +11,7 @@ import time
 from threading import Event, Lock, Thread
 
 from model_transport import atomic, server
-from sandbox_issues import classify
+from sandbox_issues import classify, diagnostic
 from task_contract import validate_status
 from task_activity import IDENTITY,KINDS,MAX_MS
 from remote_worker import capabilities, collect_artifacts, MAX_OUTPUT_BYTES
@@ -113,7 +113,7 @@ class Journal:
                     'responses':self.responses,'recent':list(self.recent)}})
 
 
-def deepseek(spec, prompt, gateway, journal):
+def deepseek(spec, prompt, gateway, journal, attempt=0):
     from deepseek_harness import DeepSeekHarness
     state = ROOT / "state" / "deepseek"
     state.mkdir(parents=True, exist_ok=True)
@@ -162,7 +162,7 @@ def deepseek(spec, prompt, gateway, journal):
 
     try:
         runtime.start()
-        session = runtime.start_session("session-" + str(spec["revision"]))
+        session = runtime.start_session("session-" + str(spec["revision"]) + "-attempt-" + str(attempt))
         # The SDK has no native system/developer field. Repeat the policy for
         # every execution revision instead of relying on DSH_SYSTEM_PROMPT.
         result = session.run(POLICY + "\n当前用户任务：\n" + prompt, on_notification=notice)
@@ -251,7 +251,8 @@ stream_max_retries = 0
                     if item.get("type") == "agent_message":
                         journal.text(item.get("text"))
                     if item.get("type") == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"]:
-                        journal.emit("issue", issue=classify(str(item.get("aggregated_output", ""))[-8192:], item["exit_code"]))
+                        output=str(item.get("aggregated_output", ""))[-8192:]
+                        journal.emit("issue", issue=diagnostic({**classify(output,item["exit_code"]),"stderr_tail":output}))
                     if item.get('type') in {'command_execution','file_change','mcp_tool_call'}:operation(str(item.get('id','')),item['type'],'finished')
                 elif kind == "item.started" and value.get("item", {}).get("type") in {'command_execution','file_change','mcp_tool_call'}:
                     journal.stage("agent_running")
@@ -260,16 +261,45 @@ stream_max_retries = 0
                     for block in value.get("message", {}).get("content", []):
                         if isinstance(block,dict) and block.get('type')=='tool_result':operation(str(block.get('tool_use_id','')),'','finished')
                         if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
-                            journal.emit("issue", issue=classify(str(block.get("content", ""))[-8192:], 1))
+                            output=str(block.get("content", ""))[-8192:]
+                            journal.emit("issue", issue=diagnostic({**classify(output,1),"stderr_tail":output}))
                 elif kind in {"turn.failed", "error"} or (kind == "result" and value.get("is_error")):
                     failed = True
             return proc.wait() == 0 and not failed
 
 
-def run_harness(spec, prompt, gateway, journal):
+def run_harness(spec, prompt, gateway, journal, attempt=0):
     """Expose the guaranteed user-visible transition before model/tool work."""
     journal.stage("agent_running")
-    return deepseek(spec, prompt, gateway, journal) if spec["harness"] == "deepseek" else native(spec, prompt, gateway, journal)
+    return deepseek(spec,prompt,gateway,journal,attempt) if spec["harness"] == "deepseek" else native(spec,prompt,gateway,journal)
+
+
+RETRYABLE_AGENT_ISSUES = {
+    "script_dependency_missing", "script_input_missing", "script_permission_denied",
+    "script_syntax_error", "script_timeout", "script_command_missing", "script_command_failed",
+    "model_throttled", "model_request_unavailable",
+}
+
+
+def run_with_retries(spec,prompt,gateway,journal,delivery,status_file):
+    options=spec.get("runtime_options",{})
+    retries=max(0,min(10,int(options.get("agent_retries",0))))
+    deadline=time.monotonic()+max(1,int(options.get("task_seconds",420)))
+    base_prompt=prompt
+    for attempt in range(retries+1):
+        remaining=max(1,int(deadline-time.monotonic()))
+        current={**spec,"runtime_options":{**options,"dsh_timeout":min(int(options.get("dsh_timeout",130)),remaining)}}
+        if run_harness(current,prompt,gateway,journal,attempt):return True,attempt
+        issue=diagnostic(journal.last_issue or {"code":"model_request_unavailable"})
+        safe=(issue.get("code") in RETRYABLE_AGENT_ISSUES and not status_file.exists()
+              and not any(delivery.iterdir()) and attempt<retries and time.monotonic()<deadline)
+        if not safe:return False,attempt
+        journal.emit("retry",attempt=attempt+1,max_attempts=retries,code=issue.get("code"))
+        prompt=(base_prompt+"\n上一次执行没有产生交付文件，平台允许在同一任务内自动调整。"
+                "请根据以下有界诊断修正做法，不要原样重复失败命令；仍须完成原交付：\n"+
+                json.dumps(issue,ensure_ascii=False))
+        journal.last_issue=None
+    return False,retries
 
 
 def task_prompt(spec, evidence):
@@ -366,7 +396,8 @@ def main(revision):
         atomic(ROOT / "context.json", json.dumps(evidence, ensure_ascii=False).encode())
         prompt = task_prompt(spec, evidence)
         journal.stage("agent_applying_update" if revision else "agent_writing")
-        ok = run_harness(spec, prompt, gateway, journal)
+        ok,agent_retries = run_with_retries(spec,prompt,gateway,journal,delivery,status_file)
+        receipt["agent_retries"] = agent_retries
         journal.stage("agent_checking")
         if status_file.exists():
             from remote_worker import read_report

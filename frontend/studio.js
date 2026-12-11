@@ -2905,6 +2905,7 @@ function progressText(stage) {
     agent_writing: "正在准备执行方案",
     agent_running: "正在执行任务",
     agent_activity: "正在执行任务",
+    agent_retrying: "执行方式需要调整，正在自动重试",
     agent_checking: "正在检查交付结果",
     agent_applying_update: "正在应用修改",
     initialization: "正在准备处理你的要求",

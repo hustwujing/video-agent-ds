@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS sandbox_agent_jobs (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', job_id CHAR(32) NOT NULL,
   conversation_id CHAR(32), auth_harness VARCHAR(32), auth_model TEXT, auth_expires_at BIGINT,
   revision INT NOT NULL DEFAULT 0, event_cursor BIGINT NOT NULL DEFAULT 0,
+  last_issue JSON DEFAULT NULL COMMENT '最近一次沙箱命令失败的有界内部诊断，不向用户接口返回',
   execution_id CHAR(32), execution_revision INT NOT NULL DEFAULT 0,
   capability_hash CHAR(64), requests_left INT NOT NULL DEFAULT 70,
   tokens_left INT NOT NULL DEFAULT 450000, is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
