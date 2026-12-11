@@ -70,20 +70,20 @@ ai-tool `experiment/video-agent-20261211@744439a9693f28f090b7d88bc9bbdfa88a6d4bc
 | 验证 | 结果 |
 | --- | ---: |
 | ai-tool 源适配完整回归 | 183/183 |
-| 小白普通单测 | 153/153 |
+| 小白普通单测 | 154/154 |
 | SQL／DDL 逐语句审计 | 707/707，pending 0 |
 | V3 源素材校验 | 9 蓝图、133 角色／小队、19 干编译，0 错误 |
 | 真机 manifest | 181 条：61 原有 + 120 新增 |
-| 真机累计结果 | 180/181 通过；新增的 Trouble Maker 三镜逐镜付费 Case待执行 |
+| 真机累计结果 | 181/181 通过；其中 35 条端到端无 Mock |
 | V3 适配阶段 | 10/10 无 Mock 通过 |
 | 真实 HTTP 用户行为 | 12/12 通过，峰值 4 并行 |
 | 部署 Chromium 普通主路径 | 1/1 通过，刷新后历史恢复 |
 | 终极十万到达 | 100000 响应，3 受理、99997 受控 503、传输错误 0、4 Chromium 页面、资源计数归零 |
-| 真实付费／真实沙箱 | 11/11 通过 |
+| 真实付费／真实沙箱 | 12/12 通过 |
 | 分布式交接 | 5/5 通过 |
 | 真实进程／TCP 故障 | 13/13 通过 |
 
-11 条付费／真实沙箱覆盖：V3 手势控舞、海水过滤器双角色、用户视频+角色图重拍、海水过滤器单角色、Trouble Maker 三镜批量、重复确认去重、受理后取消、generation Worker 中途重启、生成中改变想法、edit Worker 中途重启、剪辑中追加 revision。具体产物与任务身份见 `REAL_MATERIAL_SHOOT_VALIDATION.json`。
+12 条付费／真实沙箱覆盖：V3 手势控舞、海水过滤器双角色、用户视频+角色图重拍、海水过滤器单角色、Trouble Maker 三镜批量额度边界、Trouble Maker 三镜逐镜成功、重复确认去重、受理后取消、generation Worker 中途重启、生成中改变想法、edit Worker 中途重启、剪辑中追加 revision。具体产物与任务身份见 `REAL_MATERIAL_SHOOT_VALIDATION.json` 和 `FULL_REAL_MACHINE_REPORT_20261212.md`。
 
 并行 runner 默认串行遇错即停，也支持有界并发。独立 Case 实测峰值 4 并行；服务重启和全局故障 Case标记 exclusive，在普通并行组完成后单独执行。并行失败不会取消已启动 Case，报告保留时间重叠、最终状态和清理结果。
 
