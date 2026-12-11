@@ -37,6 +37,8 @@ class RealMachineFidelity(unittest.TestCase):
         ultimate=(ROOT/'tests/run_ultimate_100k.py').read_text()
         self.assertIn("'XIAOBAI_S3_'",ultimate)
         self.assertIn("'AWS_'",ultimate)
+        self.assertNotIn("server.replace('/updream-video-agent-ds/','/')",ultimate)
+        self.assertIn("127.0.0.1:{ingress}/updream-video-agent-ds'",ultimate)
 
 
 if __name__=='__main__':unittest.main()

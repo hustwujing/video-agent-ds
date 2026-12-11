@@ -463,7 +463,6 @@ def run(preflight=False):
         # bind the two owned API endpoints and the isolated public URL prefix.
         http=re.sub(r'server 127\.0\.0\.1:3458 max_conns=(\d+);',
             lambda match:' '.join(f'server 127.0.0.1:{number} max_conns={int(match[1])//2};' for number in api_ports),http)
-        server=server.replace('/updream-video-agent-ds/','/')
         server=server.replace('access_log off;',f'access_log {nginx}/access.log ultimate;')
         config=(f'user root;\nworker_processes 4;\npid {nginx}/nginx.pid;\nerror_log {nginx}/error.log warn;\n'
                 'events { worker_connections 65536; }\nhttp { include /etc/nginx/mime.types;\n'
@@ -471,7 +470,7 @@ def run(preflight=False):
                 +http+f'\nserver {{ listen 127.0.0.1:{ingress} backlog=8192;\n'+server+'\n} }\n')
         (nginx/'nginx.conf').write_text(config)
         processes.append(server_process(['nginx','-p',str(nginx),'-c',str(nginx/'nginx.conf'),'-g','daemon off;'],environment,work/'nginx.log'))
-        base=f'http://127.0.0.1:{ingress}'
+        base=f'http://127.0.0.1:{ingress}/updream-video-agent-ds'
         until(lambda:api_ready(ingress),10,'Ingress startup')
         executors=[]
         for index in range(3):
