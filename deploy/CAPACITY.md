@@ -68,7 +68,7 @@ API 另用 `API_DEPLOYMENT_COUNT` 表示监听服务部署单元数；每个单�
 
 ## SSE 独立限额
 
-`CLUSTER_SSE_CONNECTION_LIMIT` 默认 32，是所有 API 实例共用的 Redis 原子连接预算；每个 API 进程还按 API_INSTANCE_COUNT 均分本地额度。Nginx 连接限制已回退。这组名额独立于短 API 请求的自动或手工并发额度，普通查询、取消和下载不占 SSE 名额。
+`CLUSTER_SSE_CONNECTION_LIMIT` 默认 32，是所有 API 实例共用、由 MySQL 固定期限预留保证的集群连接预算；Redis 只负责唤醒与可重建缓存，不保存连接额度权威。每个 API 进程还按 API_INSTANCE_COUNT 均分本地额度。Nginx 连接限制已回退。这组名额独立于短 API 请求的自动或手工并发额度，普通查询、取消和下载不占 SSE 名额。
 
 `SSE_OWNER_CONNECTION_LIMIT=2`、`SSE_CONVERSATION_CONNECTION_LIMIT=1` 分别限制账号和对话的跨实例连接数。先验证身份及对话归属，再领取名额。个人／对话满返回 429，集群／本地满或状态服务不可用返回 503，均带 SSE_RETRY_SECONDS（默认 30 秒）控制的 Retry-After。
 

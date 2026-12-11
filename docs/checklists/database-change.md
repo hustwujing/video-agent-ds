@@ -18,6 +18,7 @@
 - [ ] 无跨业务 JOIN、N+1、无界 COUNT/列表和深 offset。
 - [ ] `LIMIT size+1`/keyset cursor 和稳定排序正确。
 - [ ] INSERT 显式列名；UPDATE 有业务 fence/CAS。
+- [ ] 每条 SQL 连同附近逻辑的并发、租约、流程推进、性能、业务语义和数据保留均复核；改索引／字段／触发器也检查全部生产者与消费者。
 
 ## 事务和协议
 
@@ -27,6 +28,7 @@
 - [ ] Redis/Worker 唤醒只在 commit 后。
 - [ ] 触发器覆盖 insert/update/delete/owner-category 变化和 rollback。
 - [ ] 投影有只读审计、离线重建和漂移 fail-closed 策略。
+- [ ] Redis 键／值／TTL／Lua／失效／回源／连接池变更遵守既有权威和 Cluster 规范；冷启动、丢通知与 Redis 故障不会触发无界 SQL 回源或放行。
 
 ## 迁移
 
@@ -46,6 +48,7 @@
 - [ ] 多连接竞争、死锁/锁等待、租约过期、rollback 测试通过。
 - [ ] 迁移前后业务 API、Worker、Indexer 和对账脚本通过。
 - [ ] 记录是否需要 DBA/owner 参与及原因。
+- [ ] 在声明的 10 万用户目标负载模型下评估连接、热点锁、查询／命令放大与恢复成本；数据规模基准与真实并发用户证据分别记录，不以迁移成功代替协作／容量验证。
 
 ## 报告模板
 

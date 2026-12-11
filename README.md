@@ -4,6 +4,8 @@
 
 本项目的工程契约入口是 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md)。规范不是通用模板，而是从当前 API、导演 Worker、媒体 Worker、MySQL/Redis/Milvus/BOSS、素材缓存、SSE、前端和部署脚本反向整理而成，并明确区分“当前已实现”“新代码必须遵守”和“现存技术债”。
 
+所有升级、维护和修改以 **10 万用户同时使用并产生真实交互** 为容量目标：跨服务契约必须完整，消息、沙箱、生图、生视频等入口的准入与并发限制必须在实际执行路径生效，数据库和 Redis 必须遵守既有权威、租约、事务、缓存和资源边界。目标负载内程序性异常、任务丢失、重复生成／扣费、跨用户串数据和无故停滞属于发布阻断；超出明确容量边界时受控排队或拒绝。目标、当前配置与已验证承载量分别记录，不能将十万条数据基准写成十万并发用户已验证。详见[全局维护原则](docs/CODING_STANDARDS.md#全局维护原则与十万用户容量目标)及[容量与资源规范](docs/standards/06-configuration-capacity.md)。
+
 提交前至少执行与改动相关的 [Code Review 清单](docs/checklists/code-review.md)；数据库结构、索引、事务、投影或迁移改动还要执行 [数据库变更清单](docs/checklists/database-change.md)；发布按 [部署清单](docs/checklists/deployment.md) 完成任务检查、配置备份、迁移、服务和线上验收。
 
 本轮 10 万级最终结构、每项修改、配置含义、分布式不变量和实测结果汇总见 [最终改造报告](deploy/FINAL_100K_REMEDIATION.md)。
