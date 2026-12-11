@@ -36,6 +36,7 @@ class Cancelled(RuntimeError):
 OPERATIONS = {
     "agent_edit": "沙箱处理", "run_generation": "素材生成", "edit_script": "剪辑脚本", "post_assemble": "成片合成",
     "extract_qc": "验收截图", "media_preprocess": "素材预处理", "video_read": "视频验收",
+    "reference_discover": "参考检索", "reference_analyze": "参考分析", "extract_style_frame": "参考帧提取",
 }
 
 PROVIDER = {

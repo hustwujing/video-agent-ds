@@ -8,9 +8,14 @@ import unittest
 from unittest.mock import patch
 
 from shared.business import _run_cli
+from shared.business import MEDIA
+from shared.errors import OPERATIONS
 
 
 class RemoteCliEnvironment(unittest.TestCase):
+    def test_every_queued_media_operation_has_a_result_contract(self):
+        self.assertEqual(MEDIA-set(OPERATIONS),set())
+
     def test_reference_jobs_receive_real_gateway_and_database_environment(self):
         for kind,command in (
             ('reference_discover',['reference-discover','--query','test']),
