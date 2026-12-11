@@ -54,14 +54,29 @@ def owned(cur, job, *, lock=False):
     return row
 
 
+def _event_progress(cur, row, stage):
+    cur.execute(
+        "SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
+        "AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",
+        (row["conversation_id"], row["id"]),
+    )
+    latest = cur.fetchone()
+    previous = db.decode(latest["payload"]) if latest else {}
+    if previous.get("stage") == stage:
+        obs.event("job.progress.unchanged", conversation_id=row["conversation_id"], job_id=row["id"],
+                  turn_id=row["turn_id"], stage=stage)
+        return False
+    db.event(cur, row["conversation_id"], "job.progress", {"job_id": row["id"], "stage": stage}, row["turn_id"])
+    return True
+
+
 def pause(job, delay, phase=None, workspace=None, *, collection_retry=False, event_stage=None):
     with db.tx() as cur:
         if event_stage:
             cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (job["conversation_id"],))
         row = owned(cur, job, lock=True)
         if event_stage and not row["cancel_requested"]:
-            db.event(cur, row["conversation_id"], "job.progress",
-                     {"job_id": row["id"], "stage": event_stage}, row["turn_id"])
+            _event_progress(cur, row, event_stage)
         cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND,"
                     "phase=%s,draft_workspace=COALESCE(%s,draft_workspace),collection_retries=collection_retries+%s "
                     "WHERE id=%s AND is_deleted=0", (delay, phase or row["phase"], db.encode(workspace) if workspace is not None else None,
@@ -288,6 +303,9 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
             payload={'job_id':job['id'],'stage':stage,'display_phase':display,'phase_started_at':since,
                      'phase_elapsed_ms':max(0,metadata['observed_at']-since),'item_id':item_id,
                      'percent':percent,'generation_counts':counts,'message':message,**metadata,**context}
+            if all(previous.get(key)==payload.get(key) for key in ('stage','display_phase','item_id','percent','generation_counts','message')):
+                obs.event('job.progress.unchanged',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
+                return
             if previous.get('display_phase')!=display:
                 obs.event('job.phase',conversation_id=cid,turn_id=row['turn_id'],kind=row['kind'],previous_phase=previous.get('display_phase'),
                           previous_phase_ms=max(0,metadata['observed_at']-(previous.get('phase_started_at') or previous.get('at') or metadata['observed_at'])),**payload)
@@ -424,7 +442,7 @@ def retry_remote(job, stage=None):
         if not deadline or deadline <= time.time():
             return False
         if stage and not row["cancel_requested"]:
-            db.event(cur, job["conversation_id"], "job.progress", {"job_id":job["id"],"stage":stage}, row["turn_id"])
+            _event_progress(cur, row, stage)
         cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND "
                     "WHERE id=%s AND is_deleted=0", (configured("MEDIA_RETRY_SECONDS"), job["id"]))
         cur.execute('SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0',(job['id'],));media_queue.pause(cur,row,cur.fetchone()['next_at'],row['phase'])

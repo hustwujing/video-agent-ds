@@ -34,6 +34,23 @@
 
 prepared 日志表示正在准备结果，不代替事务成功。最终以 Worker 的完成状态及持久化完成事件为准。response_complete 仅表示服务器发完响应，不能声称用户已保存到本地；响应头 200 而正文中断时该标志为 false，错误另行记录。
 
+## 有限阶段与前后关系
+
+阶段由实际执行该工作的 Worker 上报，前端只把稳定阶段码翻译成用户文案，不根据时间、日志文本或文件名猜测进度。各类任务的正常主路径如下；恢复和明确重试可以进入旁路阶段，但不能把尚未完成的工作显示成保存或交付。
+
+| 工作流 | 正常主路径 | 允许的恢复／等待旁路 |
+| --- | --- | --- |
+| 导演轮次 | initialization → session_restore（恢复时）→ working／实际工具步骤 → checkpoint | recovering；图片／文档读取使用独立的 preparing → inference → reviewing → completed 阶段 |
+| 外部图片／视频生成 | workspace_preparing → processing_inputs → provider_capacity_wait（本系统名额不足时）→ provider_accepted → provider_waiting → artifact_downloading → publishing | provider_status_unavailable 可回到 provider_waiting；accepted、unknown、submitting 任一仍存在或本轮已失败时，禁止进入 publishing |
+| 通用执行沙箱 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → agent_reading／agent_writing／agent_running／agent_activity → agent_checking → sandbox_collecting → publishing | sandbox_allocation_checking、sandbox_observation_retry、sandbox_retrying、agent_applying_update、recovering |
+| 剪辑脚本 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → sandbox_running → edit_analyzing／edit_transforming／edit_rendering／edit_checking → sandbox_collecting → publishing | 沙箱分配和观察旁路同上 |
+| 视频检查 | workspace_preparing → processing_inputs → video_preparing → video_analyzing → video_inference → video_reviewing → publishing | 每个视频阶段携带明确的业务文案，不暴露模型、进程或脚本细节 |
+| 结果保存 | publishing → job.completed | archive_retry 可回到 publishing；只有最终失败事件向用户展示失败原因 |
+
+相同的 job 阶段、展示阶段、目标项、百分比、生成计数和用户文案完全相同时，Worker 不再写一条新的 `job.progress`，只记录 `job.progress.unchanged` 诊断日志。重试辅助路径也比较最后阶段后再落事件。阶段真的变化、目标项变化、百分比变化或完成／待处理数量变化时仍会立即发出进度。
+
+浏览器收到纯 `job.progress`／`turn.progress` 更新时保留当前阅读位置；新增导演回复、结果卡、确认门或终态等结构变化仍按原交互决定是否跟随到底部。相同媒体地址继续复用原 DOM 节点，因此进度刷新不会重载封面或重置视频播放。
+
 ## 串联一轮请求
 
 每个新用户消息是新的 root_turn_id；确认卡操作、后台任务、媒体回执接续均保留该根编号。原始 turn_id、origin_turn_id、job_id、provider_job_id、vision_request_id 和 asset_id 分别标识各层，不互相替代。业务幂等字段不变，关联信息保存在队列事件中，不参与授权或扣费判断。
@@ -54,4 +71,4 @@ CLI 关键结构化日志边运行边输出，保留 emitted_at 原始时间；�
 
 日志仍写数据盘并轮转；进度事件沿用 Redis 唤醒与 MySQL 游标恢复。所有同类型服务使用相同配置，不分配实例专属阈值。
 
-验证：test_vision_stream.py、test_image_review_progress.py、test_process_stream.py 验证真实 HTTP 分片、超时、截断、计数、保密、实时日志与取消；test_sandbox_security.py 验证 Harness 执行前必定进入用户可见的处理阶段；check_live_client.cjs 验证步骤时间线使用业务文案且不泄露内部阶段名，同时保持中间脚本错误隐藏；check_workflow_timing.py 在未提交的真实 SQL 事务中验证用户消息→确认→媒体入队／开始→暂停观察→换 Worker→完成→接续，全部根编号一致、排队／高层阶段时钟不重置；check_vision_progress_client.cjs 验证用户可见的队列、处理、图序号、生成名额和完成耗时。
+验证：test_vision_stream.py、test_image_review_progress.py、test_process_stream.py 验证真实 HTTP 分片、超时、截断、计数、保密、实时日志与取消；test_sandbox_security.py 验证 Harness 执行前必定进入用户可见的处理阶段；check_live_client.cjs 验证步骤时间线使用业务文案且不泄露内部阶段名，同时保持中间脚本错误隐藏；check_workflow_timing.py 在未提交的真实 SQL 事务中验证用户消息→确认→媒体入队／开始→暂停观察→换 Worker→完成→接续，全部根编号一致、排队／高层阶段时钟不重置；check_vision_progress_client.cjs 验证用户可见的队列、处理、图序号、生成名额和完成耗时；check_media_refresh.cjs 验证完整有限阶段均有非技术文案，连续进度更新不移动阅读位置、重载图片或重置视频；NormalComplexCases.test_terminal_job_event_carries_structured_reference 用真实 MySQL 验证相同进度及重试阶段只落一次，并验证生成任务的 publishing 终态门。

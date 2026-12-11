@@ -146,11 +146,19 @@ class NormalComplexCases(RealMySQL):
             cur.execute('SELECT COUNT(*) n FROM conversation_workspace_files WHERE conversation_id=%s AND is_deleted=0',(cid,));self.assertEqual(cur.fetchone()['n'],0)
 
     def test_terminal_job_event_carries_structured_reference(self):
-        _,cid,tid,_=self.conversation()
+        from shared.workflow import generation_publish_ready
+        self.assertFalse(generation_publish_ready({'accepted':1}));self.assertFalse(generation_publish_ready({},'provider_capacity'));self.assertTrue(generation_publish_ready({}))
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid,kind='run_generation');job=media.claim('generation',admission=True)
         with db.tx() as cur:
-            jid=db.ident();db.event(cur,cid,'job.completed',{'job_id':jid,'status':'completed'},tid)
-            cur.execute("SELECT ref_type,ref_id FROM conversation_events WHERE conversation_id=%s AND kind='job.completed'",(cid,));row=cur.fetchone()
-        self.assertEqual(row,{'ref_type':'job','ref_id':jid})
+            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state,conversation_id) VALUES(%s,%s,'video','shot_01','accepted',%s)",(jid,db.ident(),cid))
+            db.event(cur,cid,'job.completed',{'job_id':jid,'status':'completed'},tid)
+            cur.execute("SELECT ref_type,ref_id FROM conversation_events WHERE conversation_id=%s AND kind='job.completed'",(cid,));structured=cur.fetchone()
+        media.progress(job,'provider_waiting',item_id='shot_01',percent=25);media.progress(job,'provider_waiting',item_id='shot_01',percent=25)
+        with db.tx() as cur:
+            cur.execute("SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress'",(cid,jid));progress_count=cur.fetchone()['n']
+            cur.execute('SELECT * FROM media_jobs WHERE id=%s',(jid,));row=cur.fetchone();media._event_progress(cur,row,'archive_retry');media._event_progress(cur,row,'archive_retry')
+            cur.execute("SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stage'))='archive_retry'",(cid,jid));retry_count=cur.fetchone()['n']
+        self.assertEqual(structured,{'ref_type':'job','ref_id':jid});self.assertEqual(progress_count,1);self.assertEqual(retry_count,1)
 
 
 class MultiInstanceCases(RealMySQL):

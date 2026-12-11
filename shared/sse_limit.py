@@ -37,10 +37,12 @@ class Limiter:
     def scopes(self,owner,conversation,shard):
         return sorted((('conversation',conversation,self.conversation),('owner',owner,self.owner),('shard',str(shard),self.cluster//self.shards)))
 
-    def lock_scopes(self,cur,owner,conversation,shard):
+    def lock_scopes(self,cur,owner,conversation,shard,*,create=False):
         rows=[]
         for scope_type,scope_key,limit in self.scopes(owner,conversation,shard):
-            cur.execute('INSERT IGNORE INTO sse_quota_usage(namespace,scope_type,scope_key) VALUES(%s,%s,%s)',(self.namespace,scope_type,scope_key))
+            if create:
+                cur.execute('INSERT IGNORE INTO sse_quota_usage(namespace,scope_type,scope_key) VALUES(%s,%s,%s)',
+                            (self.namespace,scope_type,scope_key))
             cur.execute('SELECT id,active_count FROM sse_quota_usage WHERE namespace=%s AND scope_type=%s AND scope_key=%s AND is_deleted=0 FOR UPDATE',
                         (self.namespace,scope_type,scope_key));row=cur.fetchone()
             if not row:raise RuntimeError('Missing SSE quota scope')
@@ -71,7 +73,7 @@ class Limiter:
             self.reap()
             shard=int(token[:8],16)%self.shards
             with db.tx() as cur:
-                scopes=self.lock_scopes(cur,owner,conversation,shard)
+                scopes=self.lock_scopes(cur,owner,conversation,shard,create=True)
                 for scope_type,limit,row in scopes:
                     if row['active_count']>=limit:raise Rejected('cluster' if scope_type=='shard' else scope_type)
                 cur.execute('INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,quota_shard,expires_at) VALUES(%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s MICROSECOND)',

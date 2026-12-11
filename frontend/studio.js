@@ -1510,7 +1510,7 @@ function originMessageId(tab, turnId) {
   return tab.turnOrigins.get(turnId) || turnId;
 }
 
-function renderChatStream() {
+function renderChatStream(preserveScroll = false) {
   const chat = $("#chat");
   const tab = activeTab();
   if (!chat || !tab) return;
@@ -1611,9 +1611,13 @@ function renderChatStream() {
     S.liveAssistantEl = $(`[data-ast-idx="${lastIdx}"]`, chat);
   }
 
-  if (S.pendingScrollBottom || nearBottom) {
+  if (S.pendingScrollBottom) {
     chat.scrollTop = chat.scrollHeight;
     S.pendingScrollBottom = false;
+  } else if (preserveScroll) {
+    chat.scrollTop = prevScroll;
+  } else if (nearBottom) {
+    chat.scrollTop = chat.scrollHeight;
   } else {
     chat.scrollTop = prevScroll;
   }
@@ -2344,7 +2348,7 @@ async function syncLiveHistory(tab) {
     const latest=[...batch.runs].pop();
     if(latest)loadRunView(latest,tab);
     else if(tab.runId&&!tab.view)loadRunView(tab.runId,tab);
-    pruneConversationMemory(tab);tab.lastSyncedAt=Date.now();renderStudioEvents(tab,batch.followSubmission);
+    pruneConversationMemory(tab);tab.lastSyncedAt=Date.now();renderStudioEvents(tab,batch.followSubmission,batch.preserveScroll===true);
   })();
   try{await tab.liveHistorySync;}finally{tab.liveHistorySync=null;releaseInactiveTabs();}
 }
@@ -2441,9 +2445,10 @@ function openLiveSse() {
       for (const runId of batch.runs) loadRunView(runId, tab, {activate: runId === latestRun});
     }
     batch.runs.clear();
-    if (batch.changed) renderStudioEvents(tab, batch.followSubmission);
+    if (batch.changed) renderStudioEvents(tab, batch.followSubmission,batch.preserveScroll===true);
     batch.changed = false;
     batch.followSubmission = null;
+    batch.preserveScroll = undefined;
   }
   function scheduleFlush() {
     if (frame === null) frame = requestAnimationFrame(flush);
@@ -2820,19 +2825,20 @@ function applyStudioEvent(tab, event, batch = null) {
   tab.busy = tab.pendingTurns.size > 0;
   if (batch) {
     batch.changed = true;
+    batch.preserveScroll = batch.preserveScroll!==false && (event.kind==='job.progress' || event.kind==='turn.progress');
     if (followSubmission) batch.followSubmission = followSubmission;
     return;
   }
-  renderStudioEvents(tab, followSubmission);
+  renderStudioEvents(tab, followSubmission, event.kind==='job.progress' || event.kind==='turn.progress');
 }
 
-function renderStudioEvents(tab, followSubmission) {
+function renderStudioEvents(tab, followSubmission, preserveScroll=false) {
   pruneConversationMemory(tab);
   if (activeTab() === tab) {
     S.activeJobs = [...tab.jobs.values()];
     renderHeaderBar();
     renderTopTabs();
-    renderChatStream();
+    renderChatStream(preserveScroll);
     renderComposer();
     if (followSubmission) {
       $(`[data-generation-submission="${CSS.escape(followSubmission)}"]`, $("#chat"))?.scrollIntoView({block: "nearest"});

@@ -55,3 +55,10 @@ def media_phase(stage):
     return {'workspace_preparing':'preparing','processing_inputs':'preparing','artifact_downloading':'collecting',
             'publishing':'publishing','sandbox_output_transfer':'collecting','sandbox_collecting':'collecting',
             'agent_running':'executing','sandbox_running':'executing'}.get(stage,stage)
+
+
+def generation_publish_ready(pending, failure_code=None):
+    """Publishing is user-visible only after every provider attempt is terminal."""
+    return not failure_code and not any(
+        pending.get(state) for state in ("accepted", "unknown", "submitting")
+    )

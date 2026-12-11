@@ -44,7 +44,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  });
  assert.match(await card.innerText(),/第2镜/);assert.match(await card.innerText(),/已生成 1 个镜头/);
  await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:11,kind:'job.progress',turn_id:'review',payload:{job_id:'generation',at:Date.now(),stage:'publishing',display_phase:'publishing'}}));
- assert.doesNotMatch(await card.innerText(),/正在生成画面/);
+ const currentStep=card.locator(':scope > p').first();assert.match(await currentStep.innerText(),/正在保存并准备交付/);assert.doesNotMatch(await currentStep.innerText(),/正在生成画面/);
  await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:12,kind:'job.completed',turn_id:'review',payload:{job_id:'generation',kind:'run_generation',queue_wait_ms:4000,processing_elapsed_ms:90000,result:{ok:true,title:'结果已保存'},assets:[]}}));
  const completed=page.locator('[data-job-card="generation"]');assert.match(await completed.innerText(),/处理用时 01:30/);
  console.log('PASS: visible ordinal and verified total, system queue versus processing, generation/slot wait/result phases, replay uses original phase time, repeated events keep clock, new images reset clock, completed task retains its queue and processing times');

@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from shared import db, media, provider, telemetry as obs
+from shared import db, media, provider, workflow, telemetry as obs
 from shared.business import checked_id, options, run_cli
 from shared.lease import heartbeat
 from shared.runtime_config import validate, value as configured
@@ -235,11 +235,16 @@ def execute_pinned_job(job):
                         raise OperationError(failure)
                     for item in value.get("artifacts", []):
                         Path(item["path"]).unlink(missing_ok=True)
-            media.progress(job, "publishing")
-            progress=file_progress(job,'publishing','正在整理保存结果文件') if job['kind']!='run_generation' or job['phase']=='queued' else None
+            generation_pending = provider.pending_attempts(job) if job["kind"] == "run_generation" else {}
+            if job["kind"] != "run_generation" or workflow.generation_publish_ready(
+                    generation_pending, failure.code if failure else None):
+                media.progress(job, "publishing")
+                progress = file_progress(job, "publishing", "正在整理保存结果文件")
+            else:
+                progress = None
             manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress)
             if job["kind"] == "run_generation":
-                pending = provider.pending_attempts(job)
+                pending = generation_pending
                 if failure and failure.code == "provider_capacity" and not job.get("cancel_requested"):
                     raise media.AwaitRemote("await_provider", configured("QUEUE_RETRY_SECONDS"), workspace=manifest)
                 collect_retry = bool(failure and failure.code == "artifact_collection_failed")
