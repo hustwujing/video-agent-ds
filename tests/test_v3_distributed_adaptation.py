@@ -42,6 +42,14 @@ class V3DistributedAdaptation(unittest.TestCase):
         self.assertLess(source.index('manifest = maintenance.snapshot'),source.index('install_distributed_schema()\n        identity'))
         self.assertLess(source.index('install_distributed_schema()\n        identity'),source.index('prepared = prepare'))
 
+    def test_recurring_demo_migration_requires_material_gallery_review(self):
+        standard=(ROOT/'docs/standards/01-architecture.md').read_text()
+        gallery=(ROOT/'frontend/library.js').read_text()
+        for contract in ('小白独有承载面','入库校验','示例包','检索字段与筛选','逐服务同步状态','旧数据直迁'):
+            self.assertIn(contract,standard)
+        for capability in ('V3 正交分层','场景重构','角色模式','对白方式','声音素材','各服务同步状态'):
+            self.assertIn(capability,gallery)
+
     def test_demo_tools_are_carried_by_xiaobai_control_plane(self):
         tools=(ROOT/'dsh-worker/tools.py').read_text()
         media=(ROOT/'shared/media.py').read_text()
