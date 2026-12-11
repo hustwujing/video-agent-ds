@@ -183,5 +183,15 @@ class MaterialPathPortability(unittest.TestCase):
             with self.assertRaises(OperationError):tools.call('request_approval',{})
             tools._call.assert_called_once()
 
+    def test_missing_runtime_packages_are_not_reported_as_user_media(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments'/'video-agent'))
+        from core import loader
+        empty=self.root/'exact-view';empty.mkdir()
+        with patch.object(loader,'TEMPLATES_ROOT',empty),patch.object(loader,'EXACT_MATERIAL_VIEW',True):
+            with self.assertRaises(OperationError) as caught:loader.load_adapter_policy()
+            self.assertEqual(caught.exception.failure.code,'material_runtime_dependencies_unavailable')
+            self.assertEqual(loader._character_roots(),[empty/'characters'])
+            self.assertEqual(loader._blueprint_roots(),[empty/'blueprints'])
+
 
 if __name__=='__main__':unittest.main()

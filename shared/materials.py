@@ -15,6 +15,7 @@ from .runtime_config import value
 from .settings import DATA
 
 KINDS={'blueprint':'视频模板','character':'角色','squad':'角色小队','shared':'共享资源'}
+RUNTIME_SHARED_SLUGS=('platform','shared_assets')
 WRITE_FIELDS='item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision'
 FIELDS='item_key AS id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision'
 JSON_FIELDS={'tags','metadata','package_ref','preview_ref','file_index'}
@@ -507,7 +508,9 @@ def _pin_item(cur,cid,ref_type,task_id,item):
         cur.execute('SELECT id FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(cid,limit))
         if len(cur.fetchall())>=limit:raise MaterialError('对话引用素材数量达到上限')
         cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',(cid,item['id'],version));retained=[(item['id'],version)]
-    inserted=_insert_task_refs(cur,cid,ref_type,task_id,[(item['id'],version)]);_increment_usage(cur,retained,retained=1)
+    inserted=(_insert_task_refs(cur,cid,ref_type,task_id,[(item['id'],version)])
+              if ref_type is not None and task_id is not None else [])
+    _increment_usage(cur,retained,retained=1)
     return version,bool(retained or inserted)
 
 
@@ -519,7 +522,62 @@ def pin_current(cur,cid,ref_type,task_id,item_reference):
     item=cur.fetchone()
     if not item:raise MaterialError('素材已经删除或不存在：'+str(item_reference))
     version,_=_pin_item(cur,cid,ref_type,task_id,item)
+    _pin_dependencies(cur,cid,ref_type,task_id,item['id'],version)
     return {**item,'bound_version':version}
+
+
+def _pin_dependencies(cur,cid,ref_type,task_id,item_id,item_version):
+    """Pin the bounded transitive character/squad closure of an exact item version."""
+    pending=[(int(item_id),int(item_version))];seen=set();total=0;limit=value('LIBRARY_REFERENCE_LIMIT')
+    while pending:
+        parent_id,parent_version=pending.pop(0)
+        if (parent_id,parent_version) in seen:continue
+        seen.add((parent_id,parent_version))
+        cur.execute('SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',
+                    (parent_id,parent_version));row=cur.fetchone()
+        if not row:raise MaterialError('素材依赖的精确版本不存在')
+        metadata=(db.decode(row['descriptor']) or {}).get('metadata') or {}
+        references=list(dict.fromkeys([*(metadata.get('referenced_character_ids') or []),*(metadata.get('member_pack_ids') or [])]))
+        if not references:continue
+        total+=len(references)
+        if total>limit:raise MaterialError('素材依赖数量超过上限')
+        marks=','.join(['%s']*len(references))
+        cur.execute("SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items "
+                    "WHERE is_deleted=0 AND kind IN ('character','squad') AND entity_id IN ("+marks+") FOR UPDATE",references)
+        items=cur.fetchall();found={item['entity_id'] for item in items}
+        missing=[reference for reference in references if reference not in found]
+        if missing:raise MaterialError('素材依赖已经删除或不存在：'+missing[0])
+        for item in sorted(items,key=lambda value:value['id']):
+            version,_=_pin_item(cur,cid,ref_type,task_id,item)
+            pending.append((item['id'],version))
+
+
+def pin_runtime_dependencies(cur,cid,ref_type=None,task_id=None):
+    """Bind required platform packages once per conversation and exact task."""
+    if not value('LIBRARY_SYNC_ENABLED'):return []
+    cur.execute("SELECT id,current_version,item_key,kind,slug FROM material_items "
+                "WHERE kind='shared' AND slug IN ('platform','shared_assets') AND is_deleted=0 ORDER BY slug")
+    items=cur.fetchall()
+    if {item['slug'] for item in items}!=set(RUNTIME_SHARED_SLUGS) or len(items)!=len(RUNTIME_SHARED_SLUGS):
+        from .errors import Failure,OperationError
+        raise OperationError(Failure('material_runtime_dependencies_unavailable','系统创作基础素材暂不可用',
+            'material_access','使用排查编号检查 platform 与 shared_assets 的已发布版本'))
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s '
+                'AND item_id IN (%s,%s) AND is_deleted=0 ORDER BY item_id',(cid,items[0]['id'],items[1]['id']))
+    bound=cur.fetchall()
+    if len(bound)==len(items):
+        if ref_type is not None and task_id is not None:
+            _insert_task_refs(cur,cid,ref_type,task_id,[(row['item_id'],row['item_version']) for row in bound])
+        versions={row['item_id']:row['item_version'] for row in bound}
+        return [versions[item['id']] for item in items]
+    cur.execute("SELECT id,current_version,item_key,kind,slug FROM material_items "
+                "WHERE id IN (%s,%s) AND is_deleted=0 ORDER BY slug FOR UPDATE",(items[0]['id'],items[1]['id']))
+    items=cur.fetchall()
+    if {item['slug'] for item in items}!=set(RUNTIME_SHARED_SLUGS):
+        from .errors import Failure,OperationError
+        raise OperationError(Failure('material_runtime_dependencies_unavailable','系统创作基础素材暂不可用',
+            'material_access','使用排查编号检查 platform 与 shared_assets 的已发布版本'))
+    return [_pin_item(cur,cid,ref_type,task_id,item)[0] for item in items]
 
 
 def copy_conversation_refs(cur,source_cid,target_cid):

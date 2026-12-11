@@ -20,7 +20,8 @@ class Views(unittest.TestCase):
         @contextmanager
         def tx():yield Cursor()
         with tempfile.TemporaryDirectory() as folder,patch.object(library_paths,'cache_root',return_value=Path(folder)), \
-             patch.object(library_paths,'_view_marker'),patch('shared.db.tx',tx):
+             patch.object(library_paths,'_view_marker'),patch('shared.db.tx',tx), \
+             patch('shared.materials.pin_runtime_dependencies'):
             with library_paths.pinned_conversation('same') as a:
                 with library_paths.pinned_conversation('same') as b:
                     self.assertNotEqual(a,b)

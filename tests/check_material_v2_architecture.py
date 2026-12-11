@@ -29,6 +29,11 @@ def main():
     assert 'XIAOBAI_SERVICE_UNIT' not in service and 'RUNTIME_DIRECTORY' not in service
     materials=(ROOT/'shared/materials.py').read_text();studio=(ROOT/'api/studio.py').read_text()
     assert not re.search(r'JOIN\s+material_',materials,re.I)
+    assert 'pin_runtime_dependencies' in materials and '_pin_dependencies' in materials
+    loader=(ROOT/'experiments/video-agent/core/loader.py').read_text()
+    assert 'EXACT_MATERIAL_VIEW' in loader and 'material_runtime_dependencies_unavailable' in loader
+    owner=(ROOT/'experiments/video-agent/core/owner_exec.py').read_text()
+    assert "else:\n            shared_paths.append(EXPERIMENT.parents[1] / \"templates\")" in owner
     assert 'task_id IN (SELECT id FROM' not in studio
     schema=(ROOT/'shared/material_schema.sql').read_text()
     tables=re.findall(r'CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\) ENGINE=',schema,re.S)

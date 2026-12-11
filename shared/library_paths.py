@@ -129,7 +129,13 @@ def attach_item(root,item_id,item_version):
     with db.tx() as cur:
         cur.execute('SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',(item_id,item_version));row=cur.fetchone()
     if not row:raise RuntimeError('素材版本元信息不存在')
-    descriptor=db.decode(row['descriptor']);package,fd=lease_package(item_id,item_version)
+    descriptor=db.decode(row['descriptor'])
+    try:package,fd=lease_package(item_id,item_version)
+    except Exception as error:
+        if descriptor.get('kind')=='shared':
+            raise OperationError(Failure('material_runtime_dependencies_unavailable','系统创作基础素材暂不可用',
+                'material_access','使用排查编号检查 platform 与 shared_assets 的精确版本缓存')) from error
+        raise
     try:
         group='blueprints' if descriptor['kind']=='blueprint' else 'characters' if descriptor['kind'] in {'character','squad'} else ''
         relative=Path(group)/descriptor['slug'];target=Path(root)/relative;target.parent.mkdir(parents=True,exist_ok=True)
@@ -211,6 +217,8 @@ def pinned_conversation(cid):
     from . import db
     root=cache_root()/'conversation-views'/(cid+'-'+uuid.uuid4().hex);candidate=root.parent/('.view-'+uuid.uuid4().hex);candidate.mkdir(parents=True);_view_marker(candidate)
     with db.tx() as cur:
+        from .materials import pin_runtime_dependencies
+        pin_runtime_dependencies(cur,cid)
         limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
         cur.execute('SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s',(cid,limit+1));refs=cur.fetchall()
     if len(refs)>limit:raise RuntimeError('Conversation material reference projection exceeds configured bound')
@@ -238,7 +246,8 @@ def pinned_task(ref_type,task_id,cid):
         return
     from . import db
     with db.tx() as cur:
-        from .materials import inherit_conversation
+        from .materials import inherit_conversation,pin_runtime_dependencies
+        if ref_type!='turn':pin_runtime_dependencies(cur,cid,ref_type,task_id)
         inherit_conversation(cur,cid,ref_type,task_id)
     root,handles=task_view(ref_type,task_id);token=_pinned.set(root);handle_token=_package_handles.set(handles)
     try:yield root

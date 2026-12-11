@@ -13,6 +13,8 @@
 - `material_items` 是当前投影，`material_item_versions` 是不可变版本，`material_release_changes` 是增量水位。
 - 对话首次选中 X 后持久化 `(item_id, X)`；发布 Y 后旧对话继续 X，新检索发现 Y。
 - 任务引用必须保存精确 item/version，不能只保存“当前 revision”再临时解析。
+- 每个运行视图必须自动固定 `platform`、`shared_assets`，并从不可变 descriptor 有界固定蓝图角色与小队成员的传递依赖；详情可见但执行视图缺包属于协议错误。
+- 集中素材模式只允许当前 conversation/task exact view。Loader、Landlock、脚本输入和远程编辑不得回退仓库旧 `templates/` 或实验 `library/`；同步关闭的本地开发模式除外。
 - workspace／方案／工具结果中的素材地址必须是稳定逻辑地址，禁止持久化 PID、临时 view 或物理 package-cache 路径。restore 按当前绑定的 item/version/SHA 解析，不借用旧进程缓存、不自动换版本。
 - 合法素材链接 resolve 后可位于 view 外；只允许该视图明确绑定的包内文件，不能靠放开整个缓存根解决。预览／下载同时匹配目录类型与 slug，同逻辑路径的不同素材必须报冲突。
 - 媒体任务交接给 turn 时，事务内先建立新 active 引用，再释放父引用。
@@ -45,6 +47,7 @@
 - 下载失败不能覆盖已可用版本，临时目录不能成为 current。
 - 跨进程磁盘预算使用文件锁预留在途字节；检查型“当前大小 + 新包”不足以防并发超额。
 - SQLite 记录 downloading/ready/error、last access 和字节；启动把中断下载标错并 quick_check。
+- `lease_package` 自身必须幂等初始化本进程缓存，不能依赖同步线程先运行；初始化仍受本进程锁保护。
 
 ## 引用和 GC
 
@@ -65,4 +68,4 @@
 - 同步节点总数和当前页节点分开，不能用分页条数冒充部署数。
 - 状态离线判断使用 heartbeat/stale 配置，不因旧进程记录永久显示在线。
 
-实现和容量证据见 [素材 V2](../../deploy/MATERIAL_LIBRARY_V2.md) 与 [搜索基准](../../deploy/MATERIAL_SEARCH_BENCHMARK.md)。
+实现和容量证据见 [素材 V2](../../deploy/MATERIAL_LIBRARY_V2.md)、[运行链路审计](../../deploy/MATERIAL_LIBRARY_RUNTIME_AUDIT.md) 与 [搜索基准](../../deploy/MATERIAL_SEARCH_BENCHMARK.md)。

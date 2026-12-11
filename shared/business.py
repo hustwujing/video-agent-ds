@@ -161,15 +161,16 @@ def checked_id(value):
 
 def allowed_source(root, source):
     from .objects import WORKSPACE, REPOSITORY
-    from .settings import ROOT
+    from .library_paths import current
     from pathlib import Path
 
     if source.startswith(WORKSPACE + "/"):
         source = source.replace(WORKSPACE, str(root), 1)
+    library=Path(current()).resolve()
     if source.startswith(REPOSITORY + "/templates/"):
-        source = source.replace(REPOSITORY, str(ROOT), 1)
+        source = str(library/source[len(REPOSITORY + "/templates/"):])
     candidate = Path(source).resolve()
-    if not candidate.is_relative_to(root.resolve()) and not candidate.is_relative_to(ROOT / "templates"):
+    if not candidate.is_relative_to(root.resolve()) and not candidate.is_relative_to(library):
         raise ValueError("素材必须属于当前对话或模板库")
     if not candidate.is_file():
         raise ValueError("素材不存在")

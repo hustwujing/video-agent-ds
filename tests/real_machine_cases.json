@@ -1637,7 +1637,7 @@
     },
     {
       "id": "RM-MATERIAL-003",
-      "title": "old conversation keeps x after y publish",
+      "title": "old conversation keeps X while runtime packages and blueprint dependencies pin exactly",
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_old_conversation_keeps_x_after_y_publish",

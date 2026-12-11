@@ -19,6 +19,7 @@ EXPERIMENT_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = EXPERIMENT_ROOT.parents[1]
 TEMPLATES_ROOT = Path(os.environ.get('VIDEO_AGENT_TEMPLATES_ROOT',str(REPO_ROOT/'templates'))).resolve()
 LIBRARY_ROOT = EXPERIMENT_ROOT / "library"
+EXACT_MATERIAL_VIEW = bool(os.environ.get('VIDEO_AGENT_TEMPLATES_ROOT'))
 OVERLAYS_ROOT = EXPERIMENT_ROOT / "overlays"
 OWNER_ID = os.environ.get("VIDEO_AGENT_OWNER_ID", "")
 if OWNER_ID and not re.fullmatch(r"[a-f0-9]{32}", OWNER_ID):
@@ -136,13 +137,23 @@ def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _load_runtime_json(path: Path) -> dict[str, Any]:
+    try:
+        return load_json(path)
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        raise OperationError(Failure(
+            "material_runtime_dependencies_unavailable", "系统创作基础素材暂不可用", "material_access",
+            "使用排查编号检查 platform 与 shared_assets 的精确版本视图",
+        )) from error
+
+
 def _load_catalog_overrides() -> dict[str, Any]:
     p = OVERLAYS_ROOT / "catalog_overrides.json"
     return load_json(p) if p.exists() else {}
 
 
 def load_adapter_policy() -> dict[str, Any]:
-    base = load_json(TEMPLATES_ROOT / "platform" / "model_adapter_policy.json")
+    base = _load_runtime_json(TEMPLATES_ROOT / "platform" / "model_adapter_policy.json")
     ov_path = OVERLAYS_ROOT / "adapter_overrides.json"
     ov = load_json(ov_path) if ov_path.exists() else {}
     merged = dict(base)
@@ -167,15 +178,15 @@ def load_catalog_index() -> dict[str, Any] | None:
 
 def load_shared_assets() -> dict[str, dict[str, Any]]:
     shared_dir = TEMPLATES_ROOT / "shared_assets"
-    styles = {s["style_id"]: s for s in load_json(shared_dir / "styles.json")["styles"]}
-    subtitles = {s["style_id"]: s for s in load_json(shared_dir / "subtitles.json")["styles"]}
-    audio_sfx = {s["asset_id"]: s for s in load_json(shared_dir / "audio_sfx.json")["items"]}
+    styles = {s["style_id"]: s for s in _load_runtime_json(shared_dir / "styles.json")["styles"]}
+    subtitles = {s["style_id"]: s for s in _load_runtime_json(shared_dir / "subtitles.json")["styles"]}
+    audio_sfx = {s["asset_id"]: s for s in _load_runtime_json(shared_dir / "audio_sfx.json")["items"]}
 
     formal_presets = shared_dir / "editing_presets.json"
     overlay_presets = OVERLAYS_ROOT / "editing_presets.json"
     presets_src = formal_presets if formal_presets.exists() else overlay_presets
     editing_presets: dict[str, Any] = {}
-    for raw_p in load_json(presets_src)["presets"]:
+    for raw_p in _load_runtime_json(presets_src)["presets"]:
         pid = raw_p["preset_id"]
         tp = raw_p.get("transition_policy", {})
         norm_tp = {
@@ -227,14 +238,14 @@ def _resolve_local_file(base_dir: Path, rel_or_abs: str | None) -> str | None:
 
 def _character_roots() -> list[Path]:
     roots = [TEMPLATES_ROOT / "characters"]
-    if (LIBRARY_ROOT / "characters").exists():
+    if not EXACT_MATERIAL_VIEW and (LIBRARY_ROOT / "characters").exists():
         roots.append(LIBRARY_ROOT / "characters")
     return roots
 
 
 def _blueprint_roots() -> list[Path]:
     roots = [TEMPLATES_ROOT / "blueprints"]
-    if (LIBRARY_ROOT / "blueprints").exists():
+    if not EXACT_MATERIAL_VIEW and (LIBRARY_ROOT / "blueprints").exists():
         roots.append(LIBRARY_ROOT / "blueprints")
     return roots
 

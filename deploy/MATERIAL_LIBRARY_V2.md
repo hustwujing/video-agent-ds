@@ -9,6 +9,8 @@
 
 项目不再生成整库目录、`catalog_index.json`、SQLite/FTS 搜索库或 Typesense 索引。Fit Check 只重排 Milvus 已召回的有限候选，负责模板负边界和意图冲突，不执行本地全文召回。
 
+每个 Plan／媒体任务的精确视图自动包含 `platform`、`shared_assets`、用户选择素材及其蓝图角色／小队成员依赖闭包。集中素材模式禁止回退旧 `templates/` 或实验 `library/`；完整入口审查见[素材库运行链路审计](MATERIAL_LIBRARY_RUNTIME_AUDIT.md)。
+
 ## 数据模型
 
 所有新业务表统一使用无业务意义的 `BIGINT AUTO_INCREMENT` 聚簇主键，业务标识单独唯一索引，并包含 `is_deleted/ctime/mtime`。在线删除均为逻辑删除。

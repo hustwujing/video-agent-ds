@@ -9,12 +9,14 @@ import time
 import fcntl
 import uuid
 from contextlib import contextmanager, ExitStack
+from threading import Lock
 
 from .library_paths import cache_root
 from .runtime_config import value
 
 SCHEMA_VERSION=1
 _node=None;_service=None;_pid=None
+_initialization_lock=Lock()
 
 
 def configure_node(node,service,pid):
@@ -59,6 +61,12 @@ def initialize():
             source=Path(str(path())+suffix)
             if source.exists():os.replace(source,cache_root()/('cache-state.corrupt-'+stamp+suffix))
         return _initialize()
+
+
+def ensure_initialized():
+    if path().is_file():return path()
+    with _initialization_lock:
+        return path() if path().is_file() else initialize()
 
 
 def connect():
@@ -173,6 +181,7 @@ def ensure(item_id,item_version):
 def lease_package(item_id,item_version):
     """Close the ensure->open gap against per-entry GC; caller owns the FD."""
     from .library_paths import same_lease_file
+    ensure_initialized()
     for _ in range(3):
         package=ensure(item_id,item_version)
         locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)

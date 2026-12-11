@@ -84,11 +84,12 @@ def restrict(workspace: Path) -> None:
         shared_paths.extend(EXPERIMENT / name for name in (
             "core", "pi-extension", "prompts", "node_modules", "overlays", "library", "package.json",
         ))
-        shared_paths.append(EXPERIMENT.parents[1] / "templates")
         if os.environ.get('VIDEO_AGENT_TEMPLATES_ROOT'):
             view = Path(os.environ['VIDEO_AGENT_TEMPLATES_ROOT']).resolve(strict=True)
             shared_paths.append(view)
             shared_paths.extend(material_targets(view))
+        else:
+            shared_paths.append(EXPERIMENT.parents[1] / "templates")
         root = EXPERIMENT.parents[1]
         shared_paths.extend((root / ".venv", root / "shared", root / "edit-worker",
                              Path(os.environ["XIAOBAI_DATA"]) / "bin"))

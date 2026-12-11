@@ -263,6 +263,28 @@ class MaterialVersionCases(RealMySQL):
         materials.publish_item({**descriptor,'title':'Y','metadata':{**descriptor['metadata'],'canonical_name':'Y'}},uid)
         with db.tx() as cur:cur.execute('SELECT item_version FROM conversation_material_refs WHERE conversation_id=%s',(cid,));version=cur.fetchone()['item_version']
         self.assertEqual(bound['bound_version'],1);self.assertEqual(version,1)
+        shared_ids=[]
+        for slug in materials.RUNTIME_SHARED_SLUGS:
+            shared={'kind':'shared','slug':slug,'entity_id':slug,'title':slug,'description':'','tags':[],'readiness':'ready',
+                    'metadata':{},'package_ref':{'sha256':slug[0]*64,'size':1},'preview_ref':None,'file_index':[],'file_count':0,'size_bytes':0}
+            shared_ids.append(self.item_id(materials.publish_item(shared,None,bootstrap=True)))
+        with db.tx() as cur:
+            self.assertEqual(materials.pin_runtime_dependencies(cur,cid,'turn',tid),[1,1])
+            self.assertEqual(materials.pin_runtime_dependencies(cur,cid,'turn',tid),[1,1])
+            cur.execute("SELECT i.slug,r.item_version FROM conversation_material_refs r JOIN material_items i ON i.id=r.item_id WHERE r.conversation_id=%s AND i.kind='shared' AND r.is_deleted=0 ORDER BY i.slug",(cid,));runtime_refs=cur.fetchall()
+            cur.execute("SELECT item_id,active_count,retained_count FROM material_version_usage WHERE item_id IN (%s,%s) ORDER BY item_id",tuple(shared_ids));usage=cur.fetchall()
+        self.assertEqual(runtime_refs,[{'slug':'platform','item_version':1},{'slug':'shared_assets','item_version':1}])
+        self.assertTrue(all(row['active_count']==1 and row['retained_count']==1 for row in usage))
+        blueprint={'kind':'blueprint','slug':'bp-'+db.ident()[:8],'entity_id':'bp-'+db.ident()[:8],'title':'依赖蓝图','description':'','tags':[],
+                   'readiness':'ready','metadata':{'blueprint_id':'bp','template_category':'测试','source_video_mode':'无原片','sound_mode':'纯音乐',
+                   'base_visual_style':'测试','default_aspect_ratio':'16:9','slots':[],'variants':{},'referenced_character_ids':[descriptor['entity_id']],
+                   'retrieval':{}},'package_ref':{'sha256':'b'*64,'size':1},'preview_ref':None,'file_index':[],'file_count':0,'size_bytes':0}
+        blueprint_id=self.item_id(materials.publish_item(blueprint,uid))
+        dependency_turn=db.ident();self.raw_turn(uid,cid,dependency_turn)
+        with db.tx() as cur:
+            materials.pin_current(cur,cid,'turn',dependency_turn,blueprint_id)
+            cur.execute("SELECT i.kind,i.entity_id FROM material_task_refs r JOIN material_items i ON i.id=r.item_id WHERE r.task_id=%s AND r.active=1 AND r.is_deleted=0 ORDER BY i.kind,i.entity_id",(dependency_turn,));closure=cur.fetchall()
+        self.assertIn({'kind':'blueprint','entity_id':blueprint['entity_id']},closure);self.assertIn({'kind':'character','entity_id':descriptor['entity_id']},closure)
 
     def test_soft_delete_keeps_immutable_bound_version(self):
         uid,cid,tid,_=self.conversation();descriptor=self.descriptor();result=materials.publish_item(descriptor,uid);item_id=self.item_id(result)

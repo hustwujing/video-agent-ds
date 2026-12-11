@@ -14,7 +14,7 @@
 
 队列过期项优先退队，不受账号运行额度／沙箱容量阻挡；工具准入拒绝明确标为 queue_busy／queue_owner_full。DIRECTOR_OWNER_CONCURRENCY 默认 2，允许同账号不同对话并行，同一对话仍串行且受集群总并发限制。生成回执按上游 task_id 去重，同一媒体任务恢复时复用已完成结果，不再制造重复版本或重复累计本地估算；credits_spent 是估算，不是账单。历史重复项可用 scripts/reconcile_generation_receipts.py 先预览，再带备份及 --apply 校正，文件不删除。
 
-集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件；Indexer 全量基准另使用一次性临时 SQLite 作为有界构建缓冲，发布或失败后立即删除，它不参与在线检索。点开具体素材后才按游标查看各服务 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)和[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)。
+集中素材馆入口为 `library.html`：版本化元信息和精确引用存 MySQL，不可变素材包与预览存 BOSS，中文关键词由独立 Milvus 服务检索。测试和生产都部署两个配置完全相同的 `material-indexer`，通过 MySQL 租约选出一个 leader，另一个热备；每次变更构建随机唯一的候选 collection，通过校验后提交 SQL 发布指针，已发布 collection 不再修改。30 分钟一致性核对与周期重建均不依赖实例编号；alias 仅为辅助入口。API、导演、生成和剪辑进程各自只有按需包缓存与 `cache-state.sqlite`，不会复制 10 万素材原文件；Indexer 全量基准另使用一次性临时 SQLite 作为有界构建缓冲，发布或失败后立即删除，它不参与在线检索。每个任务视图自动固定 platform、shared_assets 和蓝图／小队依赖闭包，正式模式不回退旧模板目录。点开具体素材后才按游标查看各服务 revision 及精确包缓存状态。详见 [素材馆](deploy/MATERIAL_LIBRARY.md)、[10 万级方案](deploy/MATERIAL_LIBRARY_V2.md)和[运行链路审计](deploy/MATERIAL_LIBRARY_RUNTIME_AUDIT.md)。
 
 登录用户可浏览、下载和上传新素材；修改／替换和软删除只能由原上传者执行，管理员也不能越权。系统迁入素材为只读；越权明确返回 403 和原上传者／只读原因，并保存在上传记录中。LIBRARY_DEFAULT_ADMIN 仅控制全部上传记录的查询能力，不绕过归属校验。删除保留记录、BOSS 文件和历史版本。
 

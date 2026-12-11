@@ -856,6 +856,12 @@ def _resolve_slot_character_flexible(
     if best_cid:
         return _attach_locked_views(expand_character_pack(best_cid), **kw_args)
 
+    if lookup.startswith(("char_","squad_")):
+        raise OperationError(Failure(
+            "material_reference_unbound", "选中的角色素材没有绑定到当前任务", "material_access",
+            "重新读取角色详情并核对精确素材版本",
+        ))
+
     # Synthesize a clean ad-hoc text character pack so arbitrary user requests never crash!
     adhoc_id = f"adhoc_{uuid.uuid4().hex[:8]}"
     return [

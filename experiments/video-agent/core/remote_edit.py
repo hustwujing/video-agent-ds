@@ -41,7 +41,9 @@ def remote_context(
         Path(item["local_path"]).resolve()
         for item in context["uploads"] if item["upload_id"] in upload_ids
     }
-    allowed_roots = [TEMPLATES_ROOT.resolve(), LIBRARY_ROOT.resolve()]
+    allowed_roots = [TEMPLATES_ROOT.resolve()]
+    if not os.getenv("VIDEO_AGENT_TEMPLATES_ROOT") and LIBRARY_ROOT.exists():
+        allowed_roots.append(LIBRARY_ROOT.resolve())
     if run_dir is not None:
         allowed_roots.append(run_dir.resolve())
     upload_root = (RUNS_ROOT / "uploads").resolve()

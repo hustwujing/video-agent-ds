@@ -44,7 +44,7 @@ TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl"
                    ".srt", ".vtt", ".ass", ".log", ".xml"}
 READ_BYTES = 16 * 1024
 TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict",
-                        "sandbox_retry_requires_user"}
+                        "material_runtime_dependencies_unavailable","sandbox_retry_requires_user"}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS}
@@ -188,6 +188,7 @@ class Tools:
                 "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
                 "向用户说明最终失败原因；只有用户明确要求重试后才能新建任务",
             ))
+        runtime_materials=name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation"}
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             if name == "report_progress":
@@ -212,6 +213,9 @@ class Tools:
                                              args.get("expected_artifacts"),
                                              extra={k: args[k] for k in ("workspace_paths", "input_refs", "result_mode") if k in args})
             current = db.fence(cur, self.cid, self.lease)
+            if runtime_materials:
+                from shared.materials import pin_runtime_dependencies
+                pin_runtime_dependencies(cur,self.cid,'turn',self.turn)
             if name == "read_file":
                 source = self.resolve_text_file(cur, current, args)
                 if 'image_batch' in args:
@@ -231,6 +235,9 @@ class Tools:
             if name in TOOL_STAGES:
                 db.event(cur, self.cid, "turn.progress", {"status": "working", "message": TOOL_STAGES[name]}, self.turn)
                 self.progress_stage = None
+        if runtime_materials and configured('LIBRARY_SYNC_ENABLED'):
+            from shared.library_paths import attach_task_refs,current
+            attach_task_refs(self.library_root or current(),'turn',self.turn)
         if name == "workspace_list":
             return self.workspace_list(db.decode(current["workspace"]) or {}, args)
         if name == "read_file":
