@@ -15,6 +15,7 @@ from .library_paths import pinned,current
 IDENTIFIER = r"^[\w.-]{1,100}$"
 MEDIA = {"run_generation", "edit_script", "post_assemble", "extract_qc", "media_preprocess", "video_read",
          "reference_discover","reference_analyze","extract_style_frame"}
+REMOTE_MEDIA = {"edit_script","run_generation","video_read","reference_discover","reference_analyze"}
 
 
 def run_cli(arguments, root, **options):
@@ -71,7 +72,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         "XIAOBAI_DATA": str(DATA),
         "VIDEO_AGENT_TEMPLATES_ROOT": str(current()),
     })
-    if job and job["kind"] in {"edit_script","run_generation","video_read"}:
+    if job and job["kind"] in REMOTE_MEDIA:
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
