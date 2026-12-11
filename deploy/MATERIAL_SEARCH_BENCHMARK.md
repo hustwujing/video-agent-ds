@@ -16,4 +16,12 @@
 
 真实迁移数据另做协议验证：277 个当前素材生成 291 条搜索文档，从 MySQL 一致性快照到 collection、alias、checksum 和 usage 核对共 4.409 秒；新增、X→Y 更新和软删除三个连续 revision 均在 Indexer 周期后精确可见，删除后文档数恢复 291。
 
-应用默认 `CLUSTER_LIBRARY_SEARCH_RPS=20`、`CLUSTER_LIBRARY_SEARCH_CONCURRENCY=8`，远低于这次单机结果。生产部署必须在公司 Milvus 集群上复测中文相关性、P95、错误率和资源配额；客户端限额只用于保护系统，不代表集群容量。
+2026-12-11 V3 上线后又对实际 revision 166（292 文档）执行应用路径压测。原实现每次检索前读取两次 MySQL，32 并发时先撞数据库连接门；改成每进程缓存 SQL-fenced、不可变 collection 指针 2 秒后结果如下：
+
+| 实际应用路径 | 结果 |
+| --- | ---: |
+| 单账号连续 30 次 HTTP 素材搜索 | 30/30 HTTP 200 |
+| 32 并发、1000 次 | 1141.3 QPS，错误 0，P95 40.70 ms |
+| 64 并发、2000 次 | 1595.7 QPS，错误 0，P95 75.61 ms，P99 108.33 ms |
+
+线上配置据此调整为 `CLUSTER_LIBRARY_SEARCH_RPS=1000`、`CLUSTER_LIBRARY_SEARCH_BURST=250`、`CLUSTER_LIBRARY_SEARCH_CONCURRENCY=64`、`LIBRARY_SEARCH_STATE_CACHE_SECONDS=2`。集群额度按 2 API + 3 DSH 向下均分；短缓存不改变 MySQL 权威，最终素材绑定仍读取精确 item/version。生产公司 Milvus 集群扩大到 10 万素材后仍需按相同查询分布复测中文相关性、P95、错误率和资源配额。

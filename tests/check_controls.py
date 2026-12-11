@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api.main import app
-from shared import db, media, provider, telemetry as obs, turns
+from shared import db, media, media_queue, provider, telemetry as obs, turns
 from shared.accounts import create
 from shared.errors import media_failure
 
@@ -38,6 +38,8 @@ def main():
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,"
                         "status,phase,lease,lease_until) VALUES (%s,%s,%s,%s,'run','run_generation',%s,'{}',"
                         "'running','executing',%s,NOW(6)+INTERVAL 1 MINUTE)", (jid,cid,uid,tid,db.fingerprint(jid),lease))
+            cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+            media_queue.enqueue(cur,cur.fetchone())
         assert client.post("/api/login",json=account).status_code == 200
         stop = client.post(f"/api/conversations/{cid}/turns/{tid}/cancel")
         assert stop.json()["status"] == "cancelling" and stop.headers["x-trace-id"]
