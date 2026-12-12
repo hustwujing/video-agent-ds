@@ -201,13 +201,13 @@ def build():
         if case['id'].startswith('RM-UPLOAD-INPUT-'):
             case['fidelity']='real_dependency_with_fault_injection'
             case['evidence_scope']='real SQL and conditional HTTP reads; local sandbox file fixture does not prove cloud availability'
-    cases.append({'id':'RM-UPLOAD-EDIT-001','title':'direct uploads of arbitrary file types survive real sandbox editing and download',
+    cases.append({'id':'RM-UPLOAD-EDIT-001','title':'arbitrary upload bytes plus speck removal and exact transparent crop survive real sandbox delivery',
         'origin':'new','source':'owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads',
         'selector':'real_upload_edit_delivery','fidelity':'end_to_end_no_mock',
         'suite_command':'tests/run_real_upload_edit.py','suite_args':['--output','.data/real-machine-results/upload-edit.json'],
         'requires_env':['XIAOBAI_RUN_REAL_UPLOAD_EDIT'],'requires_env_values':{'XIAOBAI_RUN_REAL_UPLOAD_EDIT':'1'},
         'execution_class':'exclusive','impacts':['upload','storage','sandbox','input_contract','director_scheduler','user_visible'],
-        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','exact_downloaded_bytes','sandbox_cleanup']})
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','exact_downloaded_bytes','all_output_pixels','zero_residual_alpha','exact_content_margins','sandbox_cleanup']})
     observer_methods=methods('tests/check_observer_terminals.py','ObserverTerminals')
     archive_case='test_archived_unfinished_rows_leave_pending_without_fake_completion'
     observer_methods.remove(archive_case);observer_methods.append(archive_case)

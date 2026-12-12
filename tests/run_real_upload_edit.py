@@ -21,7 +21,9 @@ from run_real_user_chaos_matrix import BASE, Client
 
 def samples():
     pixels = bytes(channel for y in range(96) for x in range(160)
-                   for channel in ((16, 80, 192) if 40 <= x <= 119 and 24 <= y <= 71 else (255, 255, 255)))
+                   for channel in ((16, 80, 192) if 40 <= x <= 119 and 24 <= y <= 71
+                                   or (x, y) == (7, 5) else
+                                   (245, 245, 245) if (x, y) == (145, 13) else (255, 255, 255)))
     png = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                           '-s', '160x96', '-i', 'pipe:0', '-frames:v', '1', '-threads', '1',
                           '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'],
@@ -86,14 +88,19 @@ def verify(client, expected):
                             '-show_entries', 'stream=width,height,pix_fmt', '-of', 'json', 'pipe:0'],
                            input=cutout, capture_output=True, check=True, timeout=15)
     streams = json.loads(probe.stdout)['streams']
-    if streams != [{'width':160, 'height':96, 'pix_fmt':'rgba'}]:
-        raise RuntimeError('Cutout dimensions/alpha missing')
+    if streams != [{'width':92, 'height':60, 'pix_fmt':'rgba'}]:
+        raise RuntimeError('Cutout must crop actual content with exactly six pixels on every side')
     pixels = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-frames:v', '1',
                              '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
                             input=cutout, capture_output=True, check=True, timeout=15).stdout
-    center = (48 * 160 + 80) * 4
-    if len(pixels) != 160 * 96 * 4 or pixels[3] != 0 or pixels[center:center+4] != bytes((16, 80, 192, 255)):
-        raise RuntimeError('Cutout did not preserve foreground and remove background')
+    if len(pixels) != 92 * 60 * 4:
+        raise RuntimeError('Unexpected decoded image length')
+    for y in range(60):
+        for x in range(92):
+            pixel = pixels[(y * 92 + x) * 4:(y * 92 + x + 1) * 4]
+            foreground = 6 <= x < 86 and 6 <= y < 54
+            if (foreground and pixel != bytes((16, 80, 192, 255))) or (not foreground and pixel[3] != 0):
+                raise RuntimeError('Cutout has changed foreground, residual specks, or incorrect transparent margins')
     if not allocations or any(row['state'] != 'retired' for row in allocations):
         raise RuntimeError('Acceptance sandbox cleanup remains pending')
     if events.count('job.completed') != 1 or 'job.failed' in events:
@@ -102,6 +109,8 @@ def verify(client, expected):
             'outputs':{name:row['id'] for name,row in outputs.items()},
             'input_hashes':{name:hashlib.sha256(raw).hexdigest() for name,raw in expected.items()},
             'sandbox_allocations':len(allocations), 'sandbox_retired':True, 'provider_submissions':0,
+            'image_checks':{'size':[92,60],'margins':[6,6,6,6],'foreground_pixels':3840,
+                            'all_output_pixels_verified':True,'residual_nonzero_alpha_pixels':0},
             'completed_events':events.count('job.completed')}
 
 
@@ -132,7 +141,10 @@ def main():
                   '交付两个文件：checked-inputs.zip 和 cutout.png。'
                   'ZIP 内原样保存全部六个附件，文件名依次保留形状.png、说明.txt、测量.bin、资料.zip、无扩展名、空文件.dat，'
                   '去掉上传系统加的编号前缀，不解压资料.zip，不修改任何输入字节。'
-                  '对形状.png 用 Python/Pillow 把纯白背景变透明，蓝色矩形及画布尺寸保持原样，输出 RGBA 的 cutout.png。'
+                  '对形状.png 用 Python/Pillow 把白色背景变透明，删除全部孤立小杂点（包括近白色低对比杂点），'
+                  '只保留蓝色矩形，矩形颜色、像素尺寸与不透明度保持原样。按清理后的真实内容边界裁切，'
+                  '上下左右精确各留6像素全透明边距，输出 RGBA 的 cutout.png。'
+                  '保存后重新打开所有交付文件，逐项验证上述要求，不能仅检查四角透明就认为去杂点和裁切也通过。'
                   '文件处理不需要外部生成模型；用现有沙箱 Python 完成，全部完成后给出两个可下载文件。')
         client.call('POST', f'/api/conversations/{client.cid}/messages',
                     {'text':prompt, 'request_id':'upload-edit-'+db.ident(), 'asset_ids':asset_ids,

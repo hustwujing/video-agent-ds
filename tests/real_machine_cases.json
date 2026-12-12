@@ -4714,7 +4714,7 @@
     },
     {
       "id": "RM-UPLOAD-EDIT-001",
-      "title": "direct uploads of arbitrary file types survive real sandbox editing and download",
+      "title": "arbitrary upload bytes plus speck removal and exact transparent crop survive real sandbox delivery",
       "origin": "new",
       "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
       "selector": "real_upload_edit_delivery",
@@ -4745,6 +4745,9 @@
         "projection_or_external_state",
         "diagnostic_trace",
         "exact_downloaded_bytes",
+        "all_output_pixels",
+        "zero_residual_alpha",
+        "exact_content_margins",
         "sandbox_cleanup"
       ]
     },
