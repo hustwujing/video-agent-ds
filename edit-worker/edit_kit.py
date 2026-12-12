@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
+import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from threading import Thread
 from pathlib import Path
@@ -314,7 +317,7 @@ def caption_image(source: str | Path, text: str, name: str, *, position: str = "
 
 
 def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
-    """Render one or more transparent CJK PNG text overlay cards via cached CoreGraphics renderer.
+    """Render bounded transparent CJK cards with the sandbox's FFmpeg and fonts.
 
     Each spec dict accepts:
       - output: str (target .png path)
@@ -326,42 +329,101 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
       - strokeWidth: float (default 4.0)
       - align: "left" | "center" | "right" (default "center")
       - yPosition: "top" | "below_top_badge" | "top_banner" | "upper_mid" | "bottom_banner" | "bottom"
-      - boxBgHex: str | None (optional pill background hex)
+      - boxBgHex: str | None (optional translucent background hex)
     """
-    renderer = os.environ.get("RENDER_TEXT_BIN", "").strip()
-    if not renderer or not Path(renderer).exists():
-        raise RuntimeError("RENDER_TEXT_BIN is not available in this environment")
-    normalized: list[dict[str, Any]] = []
-    out_paths: list[Path] = []
+    if not isinstance(specs, list) or not 1 <= len(specs) <= 32:
+        raise ValueError("Text card batch must contain 1 to 32 specifications")
+    scratch = work_dir().resolve()
+    roots = [scratch]
+    if os.environ.get("EDIT_ARTIFACT_DIR"):
+        roots.append(Path(os.environ["EDIT_ARTIFACT_DIR"]).resolve())
+    primary = Path(os.environ["OUTPUT_PATH"]).resolve() if os.environ.get("OUTPUT_PATH") else None
+    normalized, outputs = [], set()
+    pixels = characters = 0
+    positions = {"top": "h*0.04", "below_top_badge": "h*0.14", "top_banner": "h*0.07",
+                 "upper_mid": "h/3-th/2", "bottom_banner": "h-th-h*0.10", "bottom": "h-th-h*0.05"}
     for sp in specs:
-        out_p = Path(str(sp["output"]))
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_paths.append(out_p)
-        normalized.append(
-            {
-                "output": str(out_p),
-                "width": int(sp["width"]),
-                "height": int(sp["height"]),
-                "text": str(sp["text"]),
-                "fontSize": float(sp.get("fontSize", 42)),
-                "primaryHex": str(sp.get("primaryHex", "#FFFFFF")),
-                "strokeHex": str(sp.get("strokeHex", "#000000")),
-                "strokeWidth": float(sp.get("strokeWidth", 4.0)),
-                "align": str(sp.get("align", "center")),
-                "yPosition": str(sp.get("yPosition", "bottom")),
-                "boxBgHex": sp.get("boxBgHex"),
-            }
-        )
-    with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
-        json.dump(normalized, tf, ensure_ascii=False)
-        spec_file = Path(tf.name)
-    try:
-        r = subprocess.run([renderer, str(spec_file)], capture_output=True, text=True, timeout=30.0)
-        if r.returncode != 0:
-            raise RuntimeError(f"render_text failed ({r.returncode}): {r.stderr[-400:]}")
-    finally:
-        spec_file.unlink(missing_ok=True)
-    return out_paths
+        out = Path(sp["output"]).resolve()
+        if out != primary and not any(out.is_relative_to(root) for root in roots):
+            raise PermissionError("Text card output escapes the work or delivery directory")
+        width, height, text = sp["width"], sp["height"], sp["text"]
+        if (type(width) is not int or type(height) is not int or not 16 <= width <= 4096
+                or not 16 <= height <= 4096 or width * height > 8_388_608):
+            raise ValueError("Text card dimensions exceed the supported pixel budget")
+        if (not isinstance(text, str) or not text.strip() or len(text) > 4096
+                or any(ord(c) < 32 and c not in "\n\t" for c in text)):
+            raise ValueError("Text card requires 1 to 4096 characters without control codes")
+        pixels += width * height
+        characters += len(text)
+        if pixels > 67_108_864 or characters > 16384:
+            raise ValueError("Text card batch exceeds its pixel or text budget")
+        if out.suffix.lower() != ".png" or out in outputs:
+            raise ValueError("Each text card must have a distinct PNG output")
+        outputs.add(out)
+        size, stroke = float(sp.get("fontSize", 42)), float(sp.get("strokeWidth", 4))
+        if not math.isfinite(size) or not 8 <= size <= 1024 or not math.isfinite(stroke) or not 0 <= stroke <= 32:
+            raise ValueError("Text font size or stroke width is outside the supported range")
+        colors = [sp.get("primaryHex", "#FFFFFF"), sp.get("strokeHex", "#000000"), sp.get("boxBgHex")]
+        if any(not isinstance(c, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colors if c is not None):
+            raise ValueError("Text card colors must use #RRGGBB")
+        if colors[0] is None or colors[1] is None:
+            raise ValueError("Text and stroke colors are required")
+        align, position = sp.get("align", "center"), sp.get("yPosition", "bottom")
+        if align not in {"left", "center", "right"} or position not in positions:
+            raise ValueError("Unsupported text card alignment or vertical position")
+        margin = max(round(width * .06), math.ceil(stroke) + 4)
+        columns = int((width - 2 * margin - 2 * stroke) / (size * 1.2))
+        if columns < 1:
+            raise ValueError("Font is too large for the text card width")
+        # Conservative character wrapping also works without Pillow or a host GUI.
+        lines = [part for line in text.expandtabs(4).split("\n")
+                 for part in (textwrap.wrap(line, columns, replace_whitespace=False, drop_whitespace=False) or [""])]
+        if len(lines) > 64 or len(lines) * size * 1.5 + 2 * stroke > height * .8:
+            raise ValueError("Text does not fit the card; reduce font size or split the text")
+        normalized.append((out, width, height, lines, size, stroke, colors, align, position, margin))
+    deadline = time.monotonic() + 30
+    font = subprocess.run(["fc-match", "-f", "%{file}\n%{lang}", ":lang=zh-cn:style=Bold"],
+                          capture_output=True, text=True, check=True, timeout=5).stdout.splitlines()
+    if len(font) < 2 or not Path(font[0]).is_file() or not any(x.startswith("zh") for x in font[1].split("|")):
+        raise RuntimeError("No CJK font is available for text cards")
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:
+        temp = Path(directory)
+        (temp / "font").symlink_to(Path(font[0]).resolve())
+        for out, width, height, lines, size, stroke, colors, align, position, margin in normalized:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Text card batch exceeded its 30 second deadline")
+            horizontal = {"left": str(margin), "center": "(w-tw)/2", "right": f"w-tw-{margin}"}[align]
+            block_height = (len(lines) - 1) * size * 1.5 + size
+            anchor = positions[position].replace("th", str(block_height))
+            vertical = f"max(h*0.04,min(h-{block_height}-h*0.04,{anchor}))"
+            filters = []
+            for index, line in enumerate(lines):
+                if not line.strip():
+                    continue
+                filename = f"text-{index}.txt"
+                (temp / filename).write_text(line, encoding="utf-8")
+                overlay = (f"drawtext=fontfile=font:textfile={filename}:expansion=none:fontsize={size}:"
+                           f"fontcolor={colors[0]}:bordercolor={colors[1]}:borderw={stroke}:"
+                           f"x='{horizontal}':y='{vertical}+{index * size * 1.5}'")
+                if colors[2]:
+                    overlay += f":box=1:boxcolor={colors[2]}@0.56:boxborderw=4"
+                filters.append(overlay)
+            result = subprocess.run(["ffmpeg", "-y", "-v", "error", "-filter_threads", "1", "-f", "lavfi",
+                "-i", f"color=c=black@0:s={width}x{height}:r=1:d=1,format=rgba", "-vf", ",".join(filters),
+                "-frames:v", "1", "-threads", "1", "-pix_fmt", "rgba", "card.png"], cwd=temp,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=remaining)
+            if result.returncode:
+                raise RuntimeError(f"Text card rendering failed ({result.returncode}): {result.stderr[-400:]}")
+            staged = temp / "card.png"
+            with staged.open("rb") as stream:
+                header = stream.read(26)
+            if (header[:8] != b"\x89PNG\r\n\x1a\n" or len(header) != 26
+                    or struct.unpack(">II", header[16:24]) != (width, height) or header[25] != 6):
+                raise RuntimeError("Text renderer did not produce the requested RGBA PNG")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            staged.replace(out)
+    return [item[0] for item in normalized]
 
 
 def render_text_png(
@@ -378,7 +440,7 @@ def render_text_png(
     y_position: str = "bottom",
     box_bg_hex: str | None = None,
 ) -> Path:
-    """Render a single transparent PNG text overlay card (works without FFmpeg drawtext/libass)."""
+    """Render a single transparent PNG text overlay using FFmpeg drawtext and a CJK font."""
     paths = render_text_batch(
         [
             {

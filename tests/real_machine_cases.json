@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 184,
-  "total_cases": 245,
+  "new_cases": 188,
+  "total_cases": 249,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -4923,6 +4923,86 @@
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
       "selector": "test_shipped_runner_executes_original_report_contract",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-004",
+      "title": "card batch rejects invalid bounds before writing",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_card_batch_rejects_invalid_bounds_before_writing",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-005",
+      "title": "linux cards are transparent and keep literal multilingual text",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_linux_cards_are_transparent_and_keep_literal_multilingual_text",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-006",
+      "title": "missing cjk font is reported without delivering a blank card",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_missing_cjk_font_is_reported_without_delivering_a_blank_card",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-007",
+      "title": "shipped runner overlays five cards and preserves audio and canvas",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_shipped_runner_overlays_five_cards_and_preserves_audio_and_canvas",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_kit_bundle.py",
       "impacts": [

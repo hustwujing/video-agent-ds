@@ -80,5 +80,125 @@ class EditKitBundle(unittest.TestCase):
         self.assertEqual(receipt['report'], {'input_bytes': source.stat().st_size, 'width': 64})
         self.assertEqual(receipt['artifacts'], [])
 
+    def test_linux_cards_are_transparent_and_keep_literal_multilingual_text(self):
+        examples = [('山海与城市 100%: [春]', 'upper_mid'),
+                    ('Winter café\n第二行', 'bottom_banner'), ("Literal %{x} ' \\", 'top'),
+                    ('口口口\n口', 'upper_mid')]
+        code = f"examples={examples!r}\n" + """import edit_kit,json,os
+from pathlib import Path
+os.environ['WORK_DIR']=str(Path.cwd())
+os.environ.pop('RENDER_TEXT_BIN',None)
+specs=[{'output':str(Path.cwd()/('card'+str(i)+'.png')),'width':320,'height':240,
+        'text':text,'fontSize':24,'strokeWidth':2,'yPosition':position,
+        'boxBgHex':'#902020' if i in (1,2) else None}
+       for i,(text,position) in enumerate(examples)]
+print(json.dumps([str(p) for p in edit_kit.render_text_batch(specs)]))
+"""
+        paths = self.execute(code, {})
+        pixels = []
+        for path in paths:
+            raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-threads', '1',
+                '-pix_fmt', 'rgba', '-f', 'rawvideo', '-'], capture_output=True, timeout=10, check=True).stdout
+            self.assertEqual(len(raw), 320 * 240 * 4)
+            alpha = raw[3::4]
+            self.assertEqual(alpha[0], 0)
+            self.assertGreater(max(alpha), 200)
+            self.assertLess(sum(value > 0 for value in alpha), len(alpha) // 2)
+            pixels.append(raw)
+        self.assertEqual(len(set(pixels)), 4)
+        alpha = pixels[-1][3::4]
+        bands = []
+        for y in range(240):
+            xs = [x for x in range(320) if alpha[y * 320 + x]]
+            if xs:
+                if not bands or y > bands[-1][0] + 1: bands.append([y, min(xs), max(xs)])
+                else: bands[-1] = [y, min(bands[-1][1], min(xs)), max(bands[-1][2], max(xs))]
+        self.assertEqual(len(bands), 2)
+        self.assertLessEqual(abs(sum(bands[0][1:]) - sum(bands[1][1:])), 2)
+
+    def test_card_batch_rejects_invalid_bounds_before_writing(self):
+        code = """import edit_kit,json,os
+from pathlib import Path
+os.environ['WORK_DIR']=str(Path.cwd())
+base={'output':str(Path.cwd()/'valid.png'),'width':160,'height':120,'text':'边界','fontSize':16}
+bad=[{**base,'output':str(Path.cwd().parent/'escape.png')},
+     {**base,'width':100000},{**base,'fontSize':float('nan')},
+     {**base,'text':'a'*10000},{**base,'primaryHex':'red:evil=1'}]
+results=[]
+for spec in bad:
+ try: edit_kit.render_text_batch([base,spec])
+ except (ValueError,PermissionError): results.append('rejected')
+assert not (Path.cwd()/'valid.png').exists()
+print(json.dumps(results))
+"""
+        self.assertEqual(self.execute(code, {}), ['rejected'] * 5)
+
+    def test_shipped_runner_overlays_five_cards_and_preserves_audio_and_canvas(self):
+        source = self.root / 'source.mkv'
+        subprocess.run(['ffmpeg', '-v', 'error', '-filter_threads', '1', '-f', 'lavfi',
+            '-i', 'color=c=green:s=180x320:r=10:d=1,format=bgra', '-f', 'lavfi',
+            '-i', 'sine=frequency=440:duration=1', '-c:v', 'ffv1', '-pix_fmt', 'bgra',
+            '-c:a', 'pcm_s16le', '-threads', '1', str(source)], capture_output=True, timeout=10, check=True)
+        (self.root / 'context.json').write_text(json.dumps({'inputs': [{'local_path': str(source)}]}))
+        (self.root / 'job.json').write_text(json.dumps({'language': 'python', 'timeout': 15,
+                                                      'output_name': 'result.mkv', 'has_run': False}))
+        (self.root / 'script').write_text('''import edit_kit,os
+cards=edit_kit.render_text_batch([{'output':str(edit_kit.work_dir()/f'card{i}.png'),
+    'width':180,'height':320,'fontSize':14,'strokeWidth':1,'text':f'独立字幕 {i}',
+    'yPosition':'upper_mid'} for i in range(5)])
+args=['-v','error','-filter_complex_threads','1','-i',edit_kit.require_input()]
+for card in cards: args.extend(['-i',card])
+graph=[]
+for i in range(5):
+    src='0:v' if i == 0 else f'v{i-1}'
+    graph.append(f"[{src}][{i+1}:v]overlay=format=rgb:enable='gte(t,{i/5})*lt(t,{(i+1)/5})'[v{i}]")
+edit_kit.run_ffmpeg(args+['-filter_complex',';'.join(graph),'-map','[v4]','-map','0:a',
+    '-c:v','ffv1','-pix_fmt','bgra','-c:a','copy','-threads','1',os.environ['OUTPUT_PATH']],timeout=10)
+''')
+        run = subprocess.run([sys.executable, '-c',
+            'from pathlib import Path; import remote_worker; remote_worker.WORK_DIR=Path.cwd(); remote_worker.main()'],
+            cwd=self.root, env={**os.environ, 'PYTHONPATH': str(self.kit)},
+            capture_output=True, text=True, timeout=20, check=True)
+        receipt = json.loads(run.stdout)
+        self.assertEqual(receipt['exit_code'], 0, receipt['stderr'])
+        output = self.root / 'result.mkv'
+        self.assertEqual(receipt['output']['size'], output.stat().st_size)
+        audio, frames = [], []
+        for path in (source, output):
+            audio.append(subprocess.run(['ffmpeg','-v','error','-i',str(path),'-map','0:a',
+                '-f','s16le','-'], capture_output=True, timeout=10, check=True).stdout)
+            frames.append(subprocess.run(['ffmpeg','-v','error','-i',str(path),'-map','0:v',
+                '-threads','1','-pix_fmt','bgra','-f','rawvideo','-'],
+                capture_output=True, timeout=10, check=True).stdout)
+        self.assertEqual(audio[0], audio[1])
+        self.assertEqual(len(frames[0]), 180 * 320 * 4 * 10)
+        self.assertEqual(len(frames[0]), len(frames[1]))
+        for index in range(10):
+            start = index * 180 * 320 * 4
+            self.assertEqual(frames[0][start:start+180*4*40], frames[1][start:start+180*4*40])
+            self.assertNotEqual(frames[0][start:start+180*320*4], frames[1][start:start+180*320*4])
+        profile = self.execute('import json,remote_worker; print(json.dumps(remote_worker.capabilities()))', {})
+        self.assertEqual(profile['text_renderer'], 'ffmpeg_drawtext')
+        self.assertTrue(profile['cjk_font'])
+
+    def test_missing_cjk_font_is_reported_without_delivering_a_blank_card(self):
+        (self.root / 'no-fonts.conf').write_text('<fontconfig><dir>/nonexistent-fonts</dir></fontconfig>')
+        code = '''import edit_kit,remote_worker,os,json
+from pathlib import Path
+os.environ['WORK_DIR']=str(Path.cwd())
+os.environ['FONTCONFIG_FILE']=str(Path.cwd()/'no-fonts.conf')
+profile=remote_worker.capabilities()
+assert profile['text_renderer'] is None and profile['cjk_font'] is None
+try:
+ edit_kit.render_text_png(Path.cwd()/'missing.png',320,240,'中文字体',font_size=24)
+except RuntimeError as error:
+ assert 'CJK font' in str(error)
+else:
+ raise AssertionError('Missing CJK font was not rejected')
+assert not (Path.cwd()/'missing.png').exists()
+print(json.dumps({'missing_font_reported':True}))
+'''
+        self.assertEqual(self.execute(code, {}), {'missing_font_reported': True})
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)

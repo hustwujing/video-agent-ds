@@ -214,7 +214,11 @@ def build():
     add(cases,'RM-OBSERVER',observer_methods,
         'tests/check_observer_terminals.py','owned MySQL and restarted observation subprocesses',
         ['observability','mysql','director_scheduler','media_scheduler'],'new')
-    add(cases,'RM-EDIT-KIT',methods('tests/check_edit_kit_bundle.py','EditKitBundle'),
+    kit_methods=methods('tests/check_edit_kit_bundle.py','EditKitBundle')
+    original_kit_methods=['test_both_kits_select_arbitrary_authorized_bytes',
+                          'test_missing_ambiguous_and_unlisted_inputs_fail_closed',
+                          'test_shipped_runner_executes_original_report_contract']
+    add(cases,'RM-EDIT-KIT',original_kit_methods+[name for name in kit_methods if name not in original_kit_methods],
         'tests/check_edit_kit_bundle.py','actual deployment bundle in real child processes',
         ['sandbox','input_contract','storage'],'new')
     add(cases,'RM-FIXTURE-CLEANUP',methods('tests/check_fixture_cleanup.py','FixtureCleanup'),
@@ -278,7 +282,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,184,245):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,188,249):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -31,13 +31,16 @@ def capabilities():
     version = probe(["ffmpeg", "-version"]).splitlines()
     filters = probe(["ffmpeg", "-hide_banner", "-filters"])
     encoders = probe(["ffmpeg", "-hide_banner", "-encoders"])
-    font = probe(["fc-list", ":lang=zh", "family"]).splitlines()
+    font = probe(["fc-match", "-f", "%{file}\n%{family}\n%{lang}", ":lang=zh-cn:style=Bold"]).splitlines()
+    cjk_font = (font[1] if len(font) == 3 and Path(font[0]).is_file()
+                and any(lang.startswith("zh") for lang in font[2].split("|")) else None)
     return {"ffmpeg": version[0].split()[2] if version else None,
             "filters": [name for name in ("drawtext", "subtitles", "amix", "overlay", "loudnorm", "sidechaincompress")
                         if f" {name} " in filters],
             "encoders": [name for name in ("libx264", "libx265", "libvpx-vp9", "aac", "png", "mjpeg")
                          if f" {name} " in encoders],
-            "cjk_font": next((name for name in font if "Noto Sans CJK" in name), font[0] if font else None),
+            "cjk_font": cjk_font,
+            "text_renderer": "ffmpeg_drawtext" if cjk_font and " drawtext " in filters else None,
             "python": sys.version.split()[0],
             "python_packages": [name for name in ("PIL", "numpy", "cv2", "moviepy")
                                 if importlib.util.find_spec(name) is not None]}

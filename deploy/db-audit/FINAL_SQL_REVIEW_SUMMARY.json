@@ -5,6 +5,6 @@
   "ddl": 73,
   "pending": 0,
   "re_reviewed": 4,
-  "unchanged": 734,
+  "unchanged": 485,
   "review_scope": "consistent activity snapshot, optional cache reporting, and required logout revocation"
 }

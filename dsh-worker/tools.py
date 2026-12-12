@@ -240,7 +240,7 @@ class Tools:
                 and self.request.get("status") == "failed"):
             raise OperationError(Failure(
                 "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
-                "向用户说明最终失败原因；只有用户明确要求重试后才能新建任务",
+                "当前任务已失败，须用户明确要求重试才能新建任务。说明原失败原因；此限制不代表连续失败或重试次数耗尽，不得据此猜测历史失败次数",
             ))
         runtime_materials=name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation","edit_script"}
         with db.tx() as cur:
