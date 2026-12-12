@@ -29,6 +29,8 @@ def model_for(choice):
 
 
 def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, extra=None):
+    cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",(cid,))
+    if not cur.fetchone():return {"status":"closed","job_id":job_id}
     cur.execute("SELECT m.status,m.cancel_requested,m.payload,m.draft_workspace FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s AND m.is_deleted=0 "
                 "AND m.kind='agent_edit' FOR UPDATE", (job_id, cid))
     job = cur.fetchone()

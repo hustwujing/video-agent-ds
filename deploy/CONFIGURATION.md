@@ -110,7 +110,7 @@
 | `SSE_OWNER_CONNECTION_LIMIT` | 2 | 1～100 | 跨实例账号额度 | 同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。 |
 | `SSE_CONVERSATION_CONNECTION_LIMIT` | 1 | 1～100 | 跨实例对话额度 | 同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。 |
 | `SSE_RESERVATION_GRACE_SECONDS` | 5 | 1～60 | 每条 SSE 固定 SQL 预留 | SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。 |
-| `SSE_QUOTA_SHARDS` | 8 | 1～1024 | 单任务／单进程调度 | SSE 集群总额投影的固定分片数，默认 8；按随机连接 token 哈希选择，仅降低全局计数锁竞争，不是服务实例编号，也不按分片分配业务余数。 |
+| `SSE_QUOTA_SHARDS` | 8 | 1～1024 | 单任务／单进程调度 | SSE 集群总额投影的固定分片数，默认 8；从随机起点依次选择仍有额度的固定分片，仅降低全局计数锁竞争，不是服务实例编号；每片额度仍为集群总量向下均分，余数不分配。 |
 | `SSE_REAP_BATCH_SIZE` | 200 | 1～5000 | 单任务／单进程调度 | 每次建连或维护事务最多回收的过期 SSE 预留数，默认 200；未处理的过期记录留待后续有界回收，正常断开仍立即释放。 |
 | `SSE_RETRY_SECONDS` | 30 | 5～300 | SSE 拒绝响应 | SSE 配额不足或不可用时的 Retry-After 秒数；与普通提交的 QUEUE_RETRY_SECONDS 分开。 |
 | `CLUSTER_SSE_CONNECT_RPS` | 10 | 1～10000 | 集群配置／按部署数计算 | 集群 SSE 新建连接的每秒速率预算；API 按 API_INSTANCE_COUNT 向下均分，在登录查库前检查。 |

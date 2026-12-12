@@ -285,7 +285,7 @@ CREATE TABLE IF NOT EXISTS conversation_workspace_files (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='对话workspace文件浏览投影';
 
 CREATE TABLE IF NOT EXISTS conversation_deletion_jobs (
- id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL,state VARCHAR(16) NOT NULL DEFAULT 'queued',
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL,state VARCHAR(16) NOT NULL DEFAULT 'queued' COMMENT 'queued/running/finalizing/done',
  table_name VARCHAR(64) DEFAULT NULL,last_pk BIGINT NOT NULL DEFAULT 0,error VARCHAR(1000) DEFAULT NULL,next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  lease_token CHAR(32) DEFAULT NULL,lease_until DATETIME(6) DEFAULT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,
  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -295,7 +295,7 @@ CREATE TABLE IF NOT EXISTS conversation_deletion_jobs (
 CREATE TABLE IF NOT EXISTS sse_connections (
  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',token CHAR(32) NOT NULL, namespace VARCHAR(160) NOT NULL,
  owner_id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL,
- quota_shard INT NOT NULL COMMENT '由reservation token哈希得到，不是实例编号',expires_at DATETIME(6) NOT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ quota_shard INT NOT NULL COMMENT '固定配额分片，不是实例编号',expires_at DATETIME(6) NOT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
  PRIMARY KEY(pk_id),UNIQUE KEY uk_sse_token(token),
  KEY ix_sse_expiry(expires_at), KEY ix_sse_scope(namespace,quota_shard,expires_at),
  KEY ix_sse_owner(namespace,owner_id,expires_at), KEY ix_sse_conversation(namespace,conversation_id,expires_at)

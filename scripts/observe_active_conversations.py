@@ -39,7 +39,7 @@ def main():
                         (args.recent_seconds,));first=cur.fetchone()['first_pk']
             if first:cursor=first-1
             else:
-                cur.execute('SELECT COALESCE(MAX(pk_id),0) last_pk FROM media_jobs');cursor=cur.fetchone()['last_pk']
+                cur.execute('SELECT COALESCE(MAX(pk_id),0) last_pk FROM media_jobs WHERE is_deleted=0');cursor=cur.fetchone()['last_pk']
         cur.execute("SELECT pk_id,id,conversation_id,kind,status,phase,finished_at,mtime FROM media_jobs FORCE INDEX(PRIMARY) "
                     "WHERE pk_id>%s AND status IN ('completed','failed','cancelled') AND is_deleted=0 ORDER BY pk_id LIMIT %s",
                     (cursor,recent_limit+1));recent=cur.fetchall()

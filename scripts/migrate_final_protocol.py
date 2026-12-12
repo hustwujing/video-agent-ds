@@ -86,7 +86,9 @@ def install_structure(cur):
     if columns(cur,'approvals')['dedupe_key']['Null']=='YES':cur.execute('ALTER TABLE approvals MODIFY COLUMN dedupe_key CHAR(64) NOT NULL')
     shards=value('SSE_QUOTA_SHARDS')
     cur.execute('UPDATE sse_connections SET quota_shard=MOD(CRC32(token),%s),mtime=mtime WHERE quota_shard IS NULL',(shards,))
-    if columns(cur,'sse_connections')['quota_shard']['Null']=='YES':cur.execute('ALTER TABLE sse_connections MODIFY COLUMN quota_shard INT NOT NULL')
+    quota=columns(cur,'sse_connections')['quota_shard']
+    if quota['Null']=='YES' or quota.get('Comment')!='固定配额分片，不是实例编号':
+        cur.execute("ALTER TABLE sse_connections MODIFY COLUMN quota_shard INT NOT NULL COMMENT '固定配额分片，不是实例编号'")
     # Trigger bodies are the committed source of truth.
     cur.execute('SHOW TRIGGERS');names=[row['Trigger'] for row in cur.fetchall() if row['Trigger'].startswith(('queue_usage_','conversation_activity_'))]
     for name in names:cur.execute('DROP TRIGGER `'+name+'`')

@@ -9,6 +9,8 @@ def stopped():
 
 
 def cancel(cur, cid, tid):
+    cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",(cid,))
+    if not cur.fetchone():return None
     cur.execute("SELECT status,cancel_requested FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
                 (tid, cid))
     row = cur.fetchone()

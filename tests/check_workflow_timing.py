@@ -4,7 +4,7 @@ No external calls, no committed fixture tasks, no live task can be claimed.
 from contextlib import contextmanager
 import json
 from unittest.mock import patch
-from shared import db,turns,media,workflow
+from shared import db,turns,media,media_queue,workflow
 
 
 class Rollback(Exception):pass
@@ -42,6 +42,8 @@ def main():
                 conversation,turn=turns.claim();assert turn['id']==approved and turn['root_turn_id']==root
                 jid=db.ident()
                 cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at) VALUES(%s,%s,%s,%s,'run','run_generation',%s,'{}',NOW(6))",(jid,cid,uid,approved,db.fingerprint(jid)))
+                cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+                media_queue.enqueue(cur,cur.fetchone())
                 db.event(cur,cid,'job.queued',{'job_id':jid,'kind':'run_generation'},approved)
                 turns.finish(conversation,turn)
                 cur.execute('SELECT SLEEP(.025)');cur.fetchone()

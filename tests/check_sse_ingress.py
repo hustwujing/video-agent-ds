@@ -43,7 +43,7 @@ def main():
                                         'XIAOBAI_SSE_RETRY_SECONDS':'45','XIAOBAI_BROWSER_SSE_RETRY_MS':'45000',
                                         'XIAOBAI_INGRESS_CACHE_ROOT':str(root/'cache')}):
                 http,server=render()
-            server=server.replace('http://127.0.0.1:3458',f'http://127.0.0.1:{upstream.server_port}')
+            http=http.replace('127.0.0.1:3458',f'127.0.0.1:{upstream.server_port}')
             config=root/'nginx.conf'
             config.write_text(f'user root;\npid {root}/nginx.pid;\nerror_log {root}/error.log;\nevents {{worker_connections 128;}}\n'
                               f'http {{access_log off; {http}\n server {{listen 127.0.0.1:{port}; {server}\n}}}}')
@@ -58,7 +58,8 @@ def main():
                     time.sleep(.05)
                 else: raise AssertionError('Test Nginx failed to start')
                 one=client.stream('GET',base+'api/conversations/one/events')
-                assert streams.enter_context(one).status_code==200
+                first=streams.enter_context(one)
+                assert first.status_code==200,('first SSE rejected',first.status_code,dict(first.headers))
                 assert streams.enter_context(client.stream('GET',base+'api/conversations/two/events')).status_code==200
                 assert streams.enter_context(client.stream('GET',base+'api/conversations/three/events')).status_code==200
                 assert client.get(base+'healthz').status_code==200

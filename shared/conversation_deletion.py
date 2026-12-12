@@ -20,7 +20,10 @@ def _release_material_batch(cur,table,ids):
     from .materials import _increment_usage
     marks=','.join(['%s']*len(ids))
     fields='item_id,item_version,active' if table=='material_task_refs' else 'item_id,item_version'
-    cur.execute(f'SELECT {fields} FROM {table} WHERE id IN ({marks}) AND is_deleted=0',ids)
+    # Normal pin/release locks the reference row before its usage counter.
+    # Deletion must use the same order; otherwise a drifted active reference
+    # can deadlock with a late terminal callback (usage -> ref vs ref -> usage).
+    cur.execute(f'SELECT {fields} FROM {table} WHERE id IN ({marks}) AND is_deleted=0 ORDER BY id FOR UPDATE',ids)
     rows=cur.fetchall()
     if table=='material_task_refs':
         active=[(row['item_id'],row['item_version']) for row in rows if row['active']]
@@ -32,7 +35,27 @@ def _release_material_batch(cur,table,ids):
         cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE id IN ({marks}) AND is_deleted=0',ids)
 
 
+def _finalize_one():
+    # Do not hold the deletion-job row while updating the conversation. The
+    # API delete path intentionally locks them in the opposite business order
+    # (conversation, then job). A durable finalizing state makes this split
+    # crash-safe and lets multiple cleaners repeat both idempotent writes.
+    with db.tx() as cur:
+        cur.execute("SELECT id,conversation_id FROM conversation_deletion_jobs WHERE state='finalizing' AND is_deleted=0 "
+                    "AND next_at<=NOW(6) ORDER BY id LIMIT 1")
+        job=cur.fetchone()
+    if not job:return False
+    with db.tx() as cur:
+        cur.execute("UPDATE conversations SET deletion_state='deleted',mtime=NOW(6) WHERE id=%s AND is_deleted=1",
+                    (job['conversation_id'],))
+    with db.tx() as cur:
+        cur.execute("UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,mtime=NOW(6) "
+                    "WHERE id=%s AND state='finalizing' AND is_deleted=0",(job['id'],))
+    return True
+
+
 def process_one():
+    if _finalize_one():return True
     batch=value('CONVERSATION_DELETE_BATCH_SIZE')
     with db.tx() as cur:
         cur.execute("SELECT id,conversation_id,table_name,last_pk FROM conversation_deletion_jobs WHERE state IN ('queued','running') AND is_deleted=0 "
@@ -58,6 +81,5 @@ def process_one():
         else:
             from . import director_queue
             director_queue.retire_deleted(cur,job['conversation_id'])
-            cur.execute("UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,mtime=NOW(6) WHERE id=%s",(job['id'],))
-            cur.execute("UPDATE conversations SET deletion_state='deleted',mtime=NOW(6) WHERE id=%s AND is_deleted=1",(job['conversation_id'],))
+            cur.execute("UPDATE conversation_deletion_jobs SET state='finalizing',table_name=NULL,last_pk=0,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",(job['id'],))
         return True

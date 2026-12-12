@@ -16,7 +16,12 @@ def main():
     runtime='\n'.join(path.read_text() for path in [ROOT/'shared/material_sync.py',ROOT/'shared/material_search.py',ROOT/'shared/catalog_service.py',ROOT/'experiments/video-agent/core/catalog.py'])
     for legacy in ('Typesense','typesense','FTS5','fts5','materialize(','ensure_revision(','build_catalog'):
         assert legacy not in runtime,legacy
-    assert 'Local catalog retrieval was removed' in runtime
+    # The source demo keeps LocalCatalogProvider's deterministic Fit Check
+    # ranking, but online recall must be Milvus and must pass only its bounded
+    # candidate set into that ranker. It may never scan the local library.
+    catalog=(ROOT/'shared/catalog_service.py').read_text()
+    assert 'material_search.candidates(' in catalog
+    assert 'LocalCatalogProvider(documents=docs)' in catalog
     assert 'pymilvus' in (ROOT/'requirements.txt').read_text()
     assert not (ROOT/'scripts/backfill_conversation_material_refs.py').exists()
     references=(ROOT/'shared/materials.py').read_text()

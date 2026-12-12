@@ -35,7 +35,7 @@ BROWSER_RUN_CACHE_LIMIT|单会话浏览器方案详情缓存数，默认 4；旧
 BROWSER_TAB_CACHE_LIMIT|浏览器同时保留完整消息及方案数据的会话数，默认 3（含当前会话）；其他会话仍保留元信息，重新打开后按最近窗口恢复。正在提交／等待提交的草稿暂不回收，另受等待消息上限约束。
 BROWSER_WAITING_MESSAGE_LIMIT|当前浏览器页面同时自动提交或等待空位的消息数，默认 3；超过保留草稿并提示稍后手动重试，不再创建新的自动重试循环。不同浏览器窗口分别计算，服务器账号额度仍跨实例统一。
 SSE_RESERVATION_GRACE_SECONDS|SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。
-SSE_QUOTA_SHARDS|SSE 集群总额投影的固定分片数，默认 8；按随机连接 token 哈希选择，仅降低全局计数锁竞争，不是服务实例编号，也不按分片分配业务余数。
+SSE_QUOTA_SHARDS|SSE 集群总额投影的固定分片数，默认 8；从随机起点依次选择仍有额度的固定分片，仅降低全局计数锁竞争，不是服务实例编号；每片额度仍为集群总量向下均分，余数不分配。
 SSE_REAP_BATCH_SIZE|每次建连或维护事务最多回收的过期 SSE 预留数，默认 200；未处理的过期记录留待后续有界回收，正常断开仍立即释放。
 REDIS_CLUSTER_MODE|Redis 客户端路由方式：0（默认）连接独立 Redis 或提供单入口的托管代理；1 使用 RedisCluster 处理原生集群 MOVED 路由，需 TCP／TLS 地址和可达的节点地址，不能使用 Unix socket。应用脚本相关键使用同一 hash slot，不做跨 slot MULTI；Pub/Sub 仍为普通全局通知。修改后重启服务，不修改托管 Redis 的部署、内存或淘汰策略。
 LIBRARY_ITEM_JSON_BYTES|每个素材包中所有 JSON 文件的合计字节上限，默认 8 MiB；在批量解析前检查，防止很多小 JSON 累加。共享系统资源会作为一份元信息加载，其合计另受 LIBRARY_METADATA_BYTES 限制。

@@ -222,4 +222,6 @@ SQL 测试需要测试服务器的 `MYSQL_ROOT_PASSWORD`，只创建并删除自
 
 跨服务接力、Worker 重启、持久素材地址、沙箱输入、迟到供应商回执及 Redis/Harness 恢复的本轮审查见 [分布式交接审查](deploy/DISTRIBUTED_HANDOFF_REVIEW.md)。素材状态使用逻辑地址与精确版本，禁止保存进程缓存路径；迟到受理回执登记原请求账本，任务推进仍受当前租约约束。
 
+2026-12-12 对 20 类服务交接、显式/触发器隐式锁序、错误回传和分布式契约的逐项复审见 [全链路交接与锁序报告](deploy/HANDOFF_CONTRACT_REVIEW_20261212.md)。SSE、媒体超时/取消、沙箱准备回排、对话删除和素材引用均有针对反向等待的真实 MySQL 并发回归；不使用死锁重试掩盖锁序问题。
+
 实际 TCP 断链、进程强杀／暂停、旧节点目录删除、迟到 HTTP 回执和维护丢权验证见 [分布式故障实测](deploy/DISTRIBUTED_FAULT_VALIDATION.md)。`tests/check_distributed_faults.py` 使用独立进程与数据目录、真实 MySQL 和 loopback 测试服务，不调用付费云服务或修改业务任务。

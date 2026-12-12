@@ -212,6 +212,26 @@ class MultiInstanceCases(RealMySQL):
         with db.tx() as cur:cur.execute('SELECT status,cancel_requested FROM media_jobs WHERE id=%s',(jid,));row=cur.fetchone()
         self.assertTrue(row['status']=='cancelled' or row['cancel_requested'] is not None or outcomes[1] is not None)
 
+    def test_expired_queue_never_waits_job_to_conversation_against_cancel(self):
+        uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid)
+        with db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET queue_deadline=NOW(6)-INTERVAL 1 SECOND WHERE id=%s',(jid,))
+            cur.execute('UPDATE media_job_queue SET deadline=NOW(6)-INTERVAL 1 SECOND WHERE job_id=%s',(jid,))
+        conversation_locked=threading.Event();claim_started=threading.Event()
+        def cancel():
+            with db.tx() as cur:
+                cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,));cur.fetchone()
+                conversation_locked.set();self.assertTrue(claim_started.wait(3));time.sleep(.05)
+                return media.cancel(cur,cid,jid)
+        def claim():
+            self.assertTrue(conversation_locked.wait(3));claim_started.set()
+            return media.claim('editing',admission=True)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cancelling=pool.submit(cancel);claiming=pool.submit(claim)
+            self.assertIsNone(claiming.result(timeout=3));self.assertEqual(cancelling.result(timeout=3),'cancelled')
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM media_jobs WHERE id=%s',(jid,));self.assertEqual(cur.fetchone()['status'],'cancelled')
+
     def test_projection_missing_fails_closed_instead_of_recreating_online(self):
         uid,cid,tid,_=self.conversation();self.raw_turn(uid,cid,tid);jid=self.raw_job(uid,cid,tid)
         with db.tx() as cur:cur.execute('UPDATE media_owner_usage SET is_deleted=1 WHERE owner_id=%s',(uid,))
@@ -235,7 +255,7 @@ class SSEExpansionCases(RealMySQL):
 
     def test_close_and_reap_race_never_underflows_quota(self):
         limiter=sse_limit.Limiter(cluster=4,owner=4,conversation=4,local=4,ttl=.01);reservation=limiter.acquire('5'*32,'6'*32);time.sleep(.02)
-        with ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(lambda fn:fn(),(reservation.close,limiter.reap)))
+        with ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(lambda fn:fn(),(reservation.close,lambda:limiter.reap('5'*32,'6'*32,0))))
         with db.tx() as cur:cur.execute('SELECT MIN(active_count) n FROM sse_quota_usage');self.assertGreaterEqual(cur.fetchone()['n'],0)
 
     def test_conversation_quota_applies_across_limiter_objects(self):
@@ -303,6 +323,37 @@ class MaterialVersionCases(RealMySQL):
             materials.pin_current(cur,cid,'media','m'*32,item_id);materials.inherit(cur,'media','m'*32,'turn',tid,cid);materials.release(cur,'media','m'*32)
             cur.execute('SELECT active_count FROM material_version_usage WHERE item_id=%s AND item_version=1',(item_id,));count=cur.fetchone()['active_count']
         self.assertEqual(count,1)
+
+    def test_reference_cleanup_and_terminal_release_use_ref_then_usage_order(self):
+        uid,cid,tid,_=self.conversation();result=materials.publish_item(self.descriptor(),uid);item_id=self.item_id(result)
+        with db.tx() as cur:
+            materials.pin_current(cur,cid,'turn',tid,item_id)
+            cur.execute("SELECT id FROM material_task_refs WHERE ref_type='turn' AND task_id=%s AND active=1",(tid,));ref_id=cur.fetchone()['id']
+        reference_locked=threading.Event();usage_locked=threading.Event()
+        def terminal_release():
+            with db.tx() as cur:
+                execute=cur.execute
+                def ordered(sql,args=None):
+                    result=execute(sql,args)
+                    if sql.startswith('SELECT item_id,item_version FROM material_task_refs') and 'FOR UPDATE' in sql:
+                        reference_locked.set();usage_locked.wait(.15)
+                    return result
+                with patch.object(cur,'execute',side_effect=ordered):materials.release(cur,'turn',tid)
+        def deletion_release():
+            self.assertTrue(reference_locked.wait(3))
+            with db.tx() as cur:
+                execute=cur.execute
+                def observed(sql,args=None):
+                    result=execute(sql,args)
+                    if sql.startswith('UPDATE material_version_usage'):usage_locked.set()
+                    return result
+                with patch.object(cur,'execute',side_effect=observed):conversation_deletion._release_material_batch(cur,'material_task_refs',[ref_id])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            terminal=pool.submit(terminal_release);deletion=pool.submit(deletion_release)
+            terminal.result(timeout=3);deletion.result(timeout=3)
+        with db.tx() as cur:
+            cur.execute('SELECT active_count FROM material_version_usage WHERE item_id=%s AND item_version=1',(item_id,));self.assertEqual(cur.fetchone()['active_count'],0)
+            cur.execute('SELECT active,is_deleted FROM material_task_refs WHERE id=%s',(ref_id,));self.assertEqual(cur.fetchone(),{'active':0,'is_deleted':1})
 
     def test_two_indexers_and_real_milvus_candidate_publish(self):
         first=material_indexer.Indexer();second=material_indexer.Indexer()
@@ -414,7 +465,7 @@ class PressureExpansionCases(RealMySQL):
                 owner=f'{index+1:032x}';conversation=f'{index+101:032x}';token=f'{index+201:032x}'
                 cur.execute('INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,quota_shard,expires_at) VALUES(%s,%s,%s,%s,0,NOW(6)-INTERVAL 1 SECOND)',(token,limiter.namespace,owner,conversation))
                 for scope,key in (('shard','0'),('owner',owner),('conversation',conversation)):cur.execute('INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count) VALUES(%s,%s,%s,1) ON DUPLICATE KEY UPDATE active_count=active_count+1',(limiter.namespace,scope,key))
-        with patch.dict(os.environ,{'XIAOBAI_SSE_REAP_BATCH_SIZE':'10'}):limiter.reap()
+        with patch.dict(os.environ,{'XIAOBAI_SSE_REAP_BATCH_SIZE':'10'}):limiter.reap('f'*32,'e'*32,0)
         with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM sse_connections WHERE expires_at<=NOW(6)');self.assertEqual(cur.fetchone()['n'],15)
 
     def test_conversation_deletion_advances_exact_batch_cursor(self):

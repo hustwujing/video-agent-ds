@@ -462,6 +462,10 @@ def snapshot(revision=None):
 
 def _increment_usage(cur,refs,*,active=0,retained=0):
     if refs:
+        # Every multi-version transaction updates counters in the same order.
+        # Task-ref ids are not a safe order because two tasks can reference the
+        # same material versions in different insertion orders.
+        refs=sorted(refs)
         changed=cur.executemany('UPDATE material_version_usage SET active_count=active_count+%s,retained_count=retained_count+%s,mtime=NOW(6) '
                                 'WHERE item_id=%s AND item_version=%s AND active_count+%s>=0 AND retained_count+%s>=0',
                                 [(active,retained,item_id,item_version,active,retained) for item_id,item_version in refs])
@@ -469,7 +473,7 @@ def _increment_usage(cur,refs,*,active=0,retained=0):
 
 
 def _insert_task_refs(cur,cid,ref_type,task_id,refs):
-    refs=list(dict.fromkeys((int(item_id),int(version)) for item_id,version in refs))
+    refs=sorted(set((int(item_id),int(version)) for item_id,version in refs))
     if not refs:return []
     if len(refs)>value('CONVERSATION_MATERIAL_REF_LIMIT'):raise MaterialError('单个任务引用素材数量超过上限')
     limit=value('CONVERSATION_MATERIAL_REF_LIMIT')

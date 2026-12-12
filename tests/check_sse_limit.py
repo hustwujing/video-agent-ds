@@ -6,6 +6,7 @@ import time
 import uuid
 from unittest.mock import patch
 
+from pymysql.err import OperationalError
 from redis.exceptions import RedisError
 from shared import sse_limit,db
 from shared.live_state import client
@@ -90,7 +91,8 @@ async def check_response_cleanup(limiter):
 def main():
     namespace='sse-test-'+uuid.uuid4().hex+':'
     # This suite isolates lease/cleanup behavior; rate smoothing has its own suite.
-    with patch.dict(os.environ,{'XIAOBAI_REDIS_PREFIX':namespace,'XIAOBAI_CLUSTER_API_RATE_BURST':'32'}):
+    with patch.dict(os.environ,{'XIAOBAI_REDIS_PREFIX':namespace,'XIAOBAI_CLUSTER_API_RATE_BURST':'32',
+                                'XIAOBAI_SSE_QUOTA_SHARDS':'4'}):
         try:
             first=sse_limit.Limiter(cluster=4,owner=10,conversation=10,local=4)
             second=sse_limit.Limiter(cluster=4,owner=10,conversation=10,local=4)
@@ -100,7 +102,8 @@ def main():
             with ThreadPoolExecutor(max_workers=12) as pool:
                 results=list(pool.map(acquire,range(12)))
             leases=[result for result in results if isinstance(result,sse_limit.Reservation)]
-            assert len(leases)==4,len(leases)
+            rejected=[(result.reason,getattr(result.__cause__,'args',None)) for result in results if isinstance(result,sse_limit.Rejected)]
+            assert len(leases)==4,(len(leases),rejected)
             for lease in leases: lease.close(); lease.close()
             assert not first.active and not second.active
             owner1=sse_limit.Limiter(cluster=4,owner=1,conversation=4,local=4)
@@ -122,11 +125,16 @@ def main():
             replacement.close()
             with patch('shared.sse_limit.db.tx',side_effect=RuntimeError('offline')):
                 expect_rejected(first,'offline-owner','offline-conversation','database')
+            with patch('shared.sse_limit.db.tx',side_effect=OperationalError(1213,'deadlock')) as transaction:
+                expect_rejected(first,'deadlock-owner','deadlock-conversation','database')
+                transaction.assert_called_once()
             assert not first.active,'SQL failure leaked local quota'
             asyncio.run(check_response_cleanup(first))
             print('PASS: cross-instance cluster/account/conversation/local caps, expiry, no resurrection, idempotent release, SQL fail-closed without Redis, disconnect cleanup and renewal loss')
         finally:
-            with db.tx() as cur:cur.execute('DELETE FROM sse_connections WHERE namespace=%s',(namespace,))
+            with db.tx() as cur:
+                cur.execute('DELETE FROM sse_connections WHERE namespace=%s',(namespace,))
+                cur.execute('DELETE FROM sse_quota_usage WHERE namespace=%s',(namespace,))
 
 
 if __name__=='__main__': main()

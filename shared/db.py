@@ -168,7 +168,10 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *,
             if (existing["source"], decode(existing["payload"])) != (source, payload):
                 raise ValueError("Input idempotency key already used")
             return existing["id"]
-    cur.execute("SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0", (conversation_id,))
+    # All turn creation eventually appends an event. Lock the conversation at
+    # the boundary so no caller can accidentally establish child ->
+    # conversation order against cancellation/result paths.
+    cur.execute("SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (conversation_id,))
     conversation = cur.fetchone()
     if not conversation:
         raise ValueError("对话不存在")

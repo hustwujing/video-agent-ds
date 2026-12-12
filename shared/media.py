@@ -22,6 +22,8 @@ class AwaitRemote(Exception):
 
 
 def cancel(cur, cid, jid):
+    cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",(cid,))
+    if not cur.fetchone():return None
     cur.execute("SELECT * FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE", (jid, cid))
     job = cur.fetchone()
     if not job or job["status"] not in {"queued", "running"}:
@@ -262,6 +264,13 @@ def claim(role=None, *, admission=None):
             if not job:continue
             cur.changed_conversations.add(job['conversation_id'])
             if job["status"] == "queued" and job['id'] in expired_ids:
+                # Cancel/status endpoints lock conversation -> media job. This
+                # path discovered the job through the scheduler first, so it
+                # must never wait in the reverse order. Skip and retry the
+                # expiry on the next claim cycle if the conversation is busy.
+                cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE SKIP LOCKED",
+                            (job['conversation_id'],))
+                if not cur.fetchone():return None
                 failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
                 result = {"message": failure.message,"error":failure.public(job['id'])}
                 cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",

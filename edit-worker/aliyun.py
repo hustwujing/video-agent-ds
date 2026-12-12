@@ -122,6 +122,9 @@ def _recover_preparation(job, failure=None):
         return False
     try:
         with db.tx() as cur:
+            cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+                        (job['conversation_id'],))
+            if not cur.fetchone():return False
             row = media.owned(cur, job, lock=True)
             if not _preparation_retry_allowed(cur, row, failure):
                 return False
@@ -136,6 +139,9 @@ def _recover_preparation(job, failure=None):
         return False
     try:
         with db.tx() as cur:
+            cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+                        (job['conversation_id'],))
+            if not cur.fetchone():return False
             row = media.owned(cur, job, lock=True)
             if (row["sandbox_id"] != sandbox_id or row["sandbox_retries"] != retry_number
                     or not _preparation_retry_allowed(cur, row, failure)):
