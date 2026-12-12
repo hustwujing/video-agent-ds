@@ -263,7 +263,7 @@ def _build_local_edit_context(run_id: str | None = None, workspace_index: list[s
     ]
 
     tips = [
-        "Python 脚本可直接 `import edit_kit`：使用 `ctx = edit_kit.load_context()`、`out = edit_kit.output_path()`、`work = edit_kit.work_dir()`、`edit_kit.run_ffmpeg([...])`、`edit_kit.probe(path)`、`edit_kit.progress('...')`。",
+        "Python 脚本可直接 `import edit_kit`：使用 `ctx = edit_kit.load_context()`、`src = edit_kit.require_input(role='...')`（或 suffix='文件名后缀'）取得授权输入的实际沙箱路径、`out = edit_kit.output_path()`、`work = edit_kit.work_dir()`、`edit_kit.run_ffmpeg([...])`、`edit_kit.probe(path)`、`edit_kit.progress('说明', phase='rendering', percent=20)`；禁止猜测 cwd、glob 全盘或硬编码原 workspace 路径。",
         "所有输入素材路径均只读；中间文件请写入 `work`，最终成片必须写到 `out`（`os.environ['OUTPUT_PATH']`），并建议输出 `-c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart`。",
         "对视频做动态推拉（zoom/pan）时：使用 `zoompan=z='min(1.18,1+0.15*on/TOTAL_FRAMES)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=WxH:fps=24`（必须配 `d=1` 防定格）；不要在 `crop` 的 `w/h` 中使用时间变量 `t`（`crop` 仅 `x/y` 支持 `t`，如需动态推拉请用 `zoompan` 或 `scale=eval=frame`+定尺寸 `crop`）。",
     ]

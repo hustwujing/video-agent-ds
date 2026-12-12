@@ -92,12 +92,18 @@ def run_dir() -> Path | None:
     return Path(raw) if raw else None
 
 
-def progress(message: str = "", *, phase: str | None = None, percent: int | None = None) -> None:
+def progress(message: str | float = "", *args, phase: str | None = None, percent: int | float | None = None) -> None:
     """Publish an editing phase and optional measured percentage."""
+    if args:
+        if len(args)!=1 or not isinstance(message,(int,float)) or not isinstance(args[0],str):
+            raise TypeError('progress accepts progress(message, *, phase, percent) or progress(fraction, message)')
+        if percent is not None:raise TypeError('percent must not be supplied twice')
+        percent=float(message)*100 if 0<=float(message)<=1 else float(message);message=args[0]
+    if percent is not None:
+        if not isinstance(percent,(int,float)) or not 0<=float(percent)<=100:raise ValueError("Editing progress percentage is out of range")
+        percent=int(round(float(percent)))
     target = os.environ.get("EDIT_PROGRESS_JSON")
     if target and phase in {"analyzing", "transforming", "rendering", "checking"}:
-        if percent is not None and (type(percent) is not int or not 0 <= percent <= 100):
-            raise ValueError("Editing progress percentage is out of range")
         _write_json(Path(target), {"phase": phase, "percent": percent}, 1024)
     if not message:
         return

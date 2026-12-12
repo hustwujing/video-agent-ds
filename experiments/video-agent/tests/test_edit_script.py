@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import base64
+from contextlib import redirect_stderr
+import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,6 +24,24 @@ import core.edit_script as edit_script_mod
 from core.edit_script import SCRATCH_EDITS_ROOT, build_edit_context, run_edit_script
 from core.orchestrator import build_ui_view, init_run_plan, load_run_state, patch_run_stage, run_dir_of, save_run_state
 from core.video_read import read_video
+
+
+class TestStandaloneEditKitContract(unittest.TestCase):
+    def test_progress_signatures_and_authorized_input_resolution(self) -> None:
+        spec=importlib.util.spec_from_file_location('sandbox_edit_kit_contract',EXP_ROOT/'core/sandbox_kit/edit_kit.py')
+        kit=importlib.util.module_from_spec(spec);spec.loader.exec_module(kit)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);source=root/'unrelated-source.mp4';source.write_bytes(b'fixture')
+            context=root/'context.json';context.write_text(json.dumps({'inputs':[{'local_path':str(source),'roles':['primary'],'path':'media/unrelated-source.mp4'}]}))
+            output=io.StringIO()
+            with mock.patch.dict(os.environ,{'EDIT_CONTEXT_JSON':str(context)}),redirect_stderr(output):
+                kit.progress(0.2,'fraction form')
+                kit.progress('keyword form',phase='rendering',percent=55)
+                self.assertEqual(kit.require_input(role='primary'),source)
+                self.assertEqual(kit.require_input(suffix='unrelated-source.mp4'),source)
+            lines=[json.loads(line.removeprefix('[PROGRESS] ')) for line in output.getvalue().splitlines()]
+            self.assertEqual(lines[0]['percent'],20);self.assertEqual(lines[0]['message'],'fraction form')
+            self.assertEqual(lines[1]['percent'],55);self.assertEqual(lines[1]['phase'],'rendering')
 
 
 class TestEditScriptSandbox(unittest.TestCase):

@@ -111,9 +111,14 @@ def main():
         results.append(emit('adapter_reference_analyze_real',job_id=analyze_jid,result_keys=sorted(analysis)[:12]))
 
         new_turn(case,'执行一份只返回报告的剪辑脚本')
-        code="import edit_kit\nedit_kit.progress('正在验证真实报告链路',phase='report',percent=50)\nedit_kit.report({'summary':'真实报告链路完成'})\n"
+        selected_output='runs/'+run_id+'/outputs/'+output.name
+        code=("import edit_kit\n"
+              f"source=edit_kit.require_input(suffix={output.name!r})\n"
+              "info=edit_kit.probe(source)\n"
+              "edit_kit.progress(0.5,'正在验证授权输入与报告链路')\n"
+              "edit_kit.report({'summary':'真实报告链路完成','input_bytes':info['size_bytes']})\n")
         edit_jid,edit_result=submit_and_wait(case,'edit_script',run_id,{'language':'python','code':code,'title':'真实报告脚本',
-            'output_target':'report','timeout_sec':90,'upload_ids':[],'workspace_paths':[],'expected_artifacts':[]})
+            'output_target':'report','timeout_sec':90,'upload_ids':[],'workspace_paths':[selected_output],'expected_artifacts':[]})
         wait_cleanup(edit_jid);results.append(emit('adapter_edit_script_report_real',job_id=edit_jid,execution=bool(edit_result.get('execution'))))
     except Exception as error:
         print(json.dumps({'case':'adapter_stage_failure','passed':False,'error_type':type(error).__name__,'error':str(error)[:2000]},ensure_ascii=False),flush=True)

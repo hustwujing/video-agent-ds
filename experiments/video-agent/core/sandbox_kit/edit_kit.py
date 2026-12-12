@@ -46,10 +46,46 @@ def run_dir() -> Path | None:
     return Path(raw) if raw else None
 
 
-def progress(message: str) -> None:
-    """Emit a live progress line forwarded to the GUI and Pi tool status pill."""
-    payload = json.dumps({"stage": "edit_script", "message": str(message)}, ensure_ascii=False)
+def progress(message: str | float = "", *args, phase: str | None = None, percent: int | float | None = None) -> None:
+    """Emit progress; accepts message-first and common fraction-first forms."""
+    if args:
+        if len(args)!=1 or not isinstance(message,(int,float)) or not isinstance(args[0],str):
+            raise TypeError('progress accepts progress(message, *, phase, percent) or progress(fraction, message)')
+        if percent is not None:raise TypeError('percent must not be supplied twice')
+        percent=float(message)*100 if 0<=float(message)<=1 else float(message);message=args[0]
+    if percent is not None:
+        if not isinstance(percent,(int,float)) or not 0<=float(percent)<=100:raise ValueError('progress percent must be 0..100')
+        percent=int(round(float(percent)))
+    payload = {"stage": "edit_script", "message": str(message)}
+    if phase:payload['phase']=str(phase)
+    if percent is not None:payload['percent']=percent
+    payload = json.dumps(payload, ensure_ascii=False)
     print(f"[PROGRESS] {payload}", file=sys.stderr, flush=True)
+
+
+def input_files() -> list[dict[str, Any]]:
+    """Return authorized staged inputs with real sandbox-local paths."""
+    context=load_context();result=[];seen=set()
+    for group in ('inputs','workspace_inputs','uploads'):
+        for item in context.get(group) or []:
+            if not isinstance(item,dict):continue
+            path=str(item.get('local_path') or '').strip()
+            if path and path not in seen and Path(path).is_file():result.append(item);seen.add(path)
+    return result
+
+
+def require_input(*, role: str | None = None, suffix: str | None = None) -> Path:
+    """Resolve one authorized input by semantic role and/or filename suffix."""
+    matches=[]
+    for item in input_files():
+        path=Path(str(item['local_path']))
+        roles=item.get('roles') or ([item.get('role')] if item.get('role') else [])
+        name=str(item.get('path') or item.get('filename') or path.name)
+        if role and role not in roles:continue
+        if suffix and not (name.endswith(suffix) or path.name.endswith(suffix)):continue
+        matches.append(path)
+    if len(matches)!=1:raise FileNotFoundError(f'Expected one authorized input, found {len(matches)}')
+    return matches[0]
 
 
 def run_ffmpeg(
