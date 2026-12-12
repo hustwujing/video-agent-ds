@@ -13,6 +13,7 @@
 5. 沙箱准备重试在回排进度事件时原来也是 `media_job → conversation`。两段恢复事务现都统一为 `conversation → media_job → sandbox_agent_job/allocation`，取消、完成和恢复使用同一父到子锁序。
 6. 对话删除终结原来可能在持有 deletion job 时更新 conversation；现改为持久 `finalizing` 两阶段，先提交 deletion job 进度，再在不持 job 锁时幂等更新 conversation，最后幂等标记 done。任一步崩溃都可继续。
 7. 素材清理原来可能先改 usage 再更新 ref，而正常释放是 ref→usage；现统一先锁引用行，再按 `(item_id,item_version)` 排序更新 usage，避免多素材任务之间交叉等待。
+8. 线上重复执行最终迁移时，迁移后指纹校验把会按设计重建且 mtime 会变化的派生投影也当成业务权威逐字节比较，导致结构与投影已经验证通过后仍拒绝发布。现明确分成两层：业务权威表保留原列逐行摘要且必须完全不变；派生投影由 `verify` 对照权威计数、队首、workspace、SSE 和引用不变量验证。
 
 除上述问题外，没有发现会把下游失败误提交为成功、允许失租约 Worker 覆盖终态、重复扣费提交、把新素材版本替换旧任务引用，或依赖同机共享文件的缺口。
 
@@ -61,6 +62,7 @@
 | material publish/index | `material_release_state → item/version/search projection`；indexer 只持 SQL leader lease，不跨远端 Milvus RPC 持事务 | 两个相同配置 indexer 的 leader/standby 协议不变；旧 collection 和旧 task ref 不被覆盖。 |
 | SSE | 先独立确保单个 quota key，再 `所有 shard（排序）→ owner（排序）→ conversation（排序）→ reservation` | 额度仍是集群/账号/对话三级 SQL 权威；Redis 不参与；没有实例 ID，也没有死锁重试。 |
 | conversation deletion | child ref→usage；删除任务到 `finalizing` 后释放 job 锁，再更新 conversation | 新状态是内部可恢复协议；对外仍为软删除，conversation 在 API 提交删除事务后立即不可见。 |
+| offline migration | 维护屏障和迁移命名锁排除所有写者；权威表摘要与可重建投影校验分离 | 重复迁移允许投影 mtime/派生行重建，但任何业务权威原列或行变化仍立即失败并保留快照。 |
 
 数据库触发器也纳入审查：`queue_admission_usage` 始终按 category、空 owner（全局）、具体 owner 的稳定顺序更新；`conversation_activity_state` 只锁当前 conversation 的单行投影。queued→running 的 admission 活动数净变化为 0，不会在 scheduler 已持锁后反向获取 admission 计数行。
 

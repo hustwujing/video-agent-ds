@@ -10,6 +10,24 @@ from shared.runtime_config import value
 from shared.settings import DATA,ROOT
 
 
+# These tables are rebuildable projections or operational leases. Their row
+# values/mtime are expected to change during an idempotent rebuild and are
+# verified against authority by ``verify`` instead of compared byte-for-byte.
+DERIVED_TABLES={
+ 'queue_admission_usage','database_maintenance','owner_dispatch',
+ 'director_owner_queue','director_conversation_queue','director_queue_usage','conversation_activity_state',
+ 'media_owner_queue','media_owner_usage','media_job_queue','media_queue_usage','media_resource_usage','media_admission',
+ 'conversation_workspace_files','sse_quota_usage','material_search_documents','material_version_usage',
+ 'material_sync_status','material_indexer_process_status','material_process_cache_status',
+ 'material_search_index_state','material_search_index_builds',
+}
+
+
+def authority_fingerprints(*,columns=None,order_by=None):
+    rows=maintenance.data_fingerprints(columns=columns,order_by=order_by)
+    return {table:value for table,value in rows.items() if table not in DERIVED_TABLES}
+
+
 ALTERATIONS={
  'conversations':(
   "ADD COLUMN deletion_state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted' AFTER library_revision",
@@ -231,8 +249,8 @@ def apply():
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--backup-dir',type=Path,required=True);args=parser.parse_args()
     with maintenance.offline():
-        manifest=maintenance.snapshot(args.backup_dir);before=maintenance.data_fingerprints();apply()
-        after=maintenance.data_fingerprints(columns={t:r['columns'] for t,r in before.items()},order_by={t:r['order'] for t,r in before.items()})
+        manifest=maintenance.snapshot(args.backup_dir);before=authority_fingerprints();apply()
+        after=authority_fingerprints(columns={t:r['columns'] for t,r in before.items()},order_by={t:r['order'] for t,r in before.items()})
         for table,result in before.items():
             if after.get(table)!=result:raise RuntimeError('Original business data digest changed: '+table)
         (args.backup_dir/'final-protocol-verified.json').write_text(json.dumps({'row_counts':manifest['counts'],'business_fingerprints_preserved':True,'backup_sha256':manifest['file_sha256']},indent=2))

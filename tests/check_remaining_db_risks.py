@@ -104,9 +104,9 @@ class FinalProtocol(unittest.TestCase):
                         "VALUES(%s,%s,%s,%s,'r','video_read',%s,'{}','queued','queued',NOW(6))",(job,cid,uid,tid,job))
             cur.execute("INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,expires_at) VALUES(%s,'test:',%s,%s,NOW(6)+INTERVAL 1 HOUR)",(token,uid,cid))
         with maintenance.offline(test_database=True):
-            before=maintenance.data_fingerprints();migrate_final_protocol.apply();migrate_final_protocol.apply()
-            after=maintenance.data_fingerprints(columns={table:row['columns'] for table,row in before.items()},
-                                                order_by={table:row['order'] for table,row in before.items()})
+            before=migrate_final_protocol.authority_fingerprints();migrate_final_protocol.apply();migrate_final_protocol.apply()
+            after=migrate_final_protocol.authority_fingerprints(columns={table:row['columns'] for table,row in before.items()},
+                                                               order_by={table:row['order'] for table,row in before.items()})
         changed={table:{'before':before[table],'after':after.get(table)} for table in before if after.get(table)!=before[table]}
         self.assertEqual(list(changed),[],changed)
         with db.tx() as cur:
