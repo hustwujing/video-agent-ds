@@ -90,8 +90,10 @@ def commit_events(job, events):
         if row["cancel_requested"]:
             return
         publish_text=(db.decode(row["payload"]) or {}).get("result_mode")=="text"
-        cur.execute("SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
-        cursor = cur.fetchone()["event_cursor"]
+        cur.execute("SELECT event_cursor,last_issue FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
+        state = cur.fetchone(); cursor = state["event_cursor"]
+        issue_state = db.decode(state['last_issue'])
+        issue_changed = False
         text = ""
         pending_activity=None;pending_revision=None
         def flush_activity():
@@ -122,8 +124,8 @@ def commit_events(job, events):
             if kind == "issue" and isinstance(event.get("issue"), dict):
                 diagnostic=sandbox_issues.diagnostic(obs.scrub(event["issue"]))
                 if diagnostic:
-                    cur.execute("UPDATE sandbox_agent_jobs SET last_issue=%s WHERE job_id=%s AND is_deleted=0",
-                                (db.encode(diagnostic),job["id"]))
+                    issue_state = sandbox_issues.retain(issue_state, diagnostic, cursor, event['revision'])
+                    issue_changed = True
                 issue = sandbox_issues.public(event["issue"])
                 if issue:
                     db.event(cur, job["conversation_id"], "job.issue", {**body, **issue}, job["turn_id"])
@@ -137,4 +139,7 @@ def commit_events(job, events):
         if text:
             if publish_text:db.event(cur, job["conversation_id"], "job.text",
                 {"job_id": job["id"], "revision": events[-1]["revision"], "text": text}, job["turn_id"])
+        if issue_changed:
+            cur.execute("UPDATE sandbox_agent_jobs SET last_issue=%s WHERE job_id=%s AND is_deleted=0",
+                        (db.encode(issue_state),job["id"]))
         cur.execute("UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s AND is_deleted=0", (cursor, job["id"]))

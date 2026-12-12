@@ -4,6 +4,7 @@ import hashlib
 import re
 
 DIAGNOSTIC_TEXT_BYTES = 2048
+RECENT_ISSUES = 8
 
 MESSAGES = {
     "script_dependency_missing": "脚本缺少 Python 依赖",
@@ -42,7 +43,15 @@ def diagnostic(value):
     """Keep a bounded technical tail; callers scrub secrets before persistence."""
     if not isinstance(value, dict):
         return {}
-    result = {key: value[key] for key in ("code", "exit_code", "module", "line") if key in value}
+    result = {}
+    for key in ('code', 'module'):
+        text = value.get(key)
+        if isinstance(text, str) and re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9.]{0,79}', text):
+            result[key] = text
+    for key, lower, upper in (('exit_code', -255, 255), ('line', 1, 100000)):
+        number = value.get(key)
+        if type(number) is int and lower <= number <= upper:
+            result[key] = number
     for key in ("stderr_tail", "stdout_tail"):
         text = value.get(key)
         if not isinstance(text, str) or not text:
@@ -50,7 +59,15 @@ def diagnostic(value):
         text = "".join(char if char in "\n\t" or ord(char) >= 32 else "�" for char in text)
         raw = text.encode("utf-8", "replace")
         result[key + "_sha256"] = hashlib.sha256(raw).hexdigest()
-        result[key] = raw[-DIAGNOSTIC_TEXT_BYTES:].decode("utf-8", "replace")
+        # Bound the serialized content too: quotes, backslashes and newlines
+        # consume two bytes in the database's ensure_ascii=False JSON encoding.
+        tail, used = [], 0
+        for char in reversed(raw[-DIAGNOSTIC_TEXT_BYTES:].decode("utf-8", "ignore")):
+            size = len(char.encode('utf-8')) + int(char in '\\"\n\t')
+            if used + size > DIAGNOSTIC_TEXT_BYTES:
+                break
+            tail.append(char); used += size
+        result[key] = ''.join(reversed(tail))
     return result
 
 
@@ -69,3 +86,23 @@ def public(value):
     if code == "script_command_failed" and type(exit_code) is int and -127 <= exit_code <= 255:
         message += f"（退出码 {exit_code}）"
     return {"code": code, "message": message, "phase": "model" if code.startswith("model_") else "sandbox_execution"}
+
+
+def retain(previous, current, sequence, revision):
+    """Keep the first and eight latest scrubbed failures in the existing row."""
+    previous = previous if isinstance(previous, dict) else {}
+    def record(value):
+        if not isinstance(value, dict):
+            return None
+        if any(type(value.get(key)) is not int or value[key] < 0 for key in ('sequence', 'revision')):
+            return None
+        return {'sequence': value['sequence'], 'revision': value['revision'], **diagnostic(value)}
+    recent = previous.get('recent_issues')
+    recent = recent[-(RECENT_ISSUES - 1):] if isinstance(recent, list) else []
+    recent = [cleaned for item in recent if (cleaned := record(item))]
+    entry = {'sequence': sequence, 'revision': revision, **current}
+    count = previous.get('issue_count', 0)
+    count = count if type(count) is int and 0 <= count < sequence else 0
+    return {**current, 'issue_count': count + 1,
+            'first_issue': record(previous.get('first_issue')) or entry,
+            'recent_issues': [*recent, entry]}

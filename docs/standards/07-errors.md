@@ -53,7 +53,8 @@
 
 - 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
-- 沙箱命令 stderr/stdout 仅在内部任务状态中保留脱敏后的末尾 2 KiB 与完整内容哈希；conversation event 和用户终态不得携带原始诊断。
+- 沙箱命令 stderr/stdout 分别在内部任务状态保留脱敏后的末尾至多 2 KiB 与哈希，文本预算包括 JSON 转义开销；保留首条及最近 8 条错误、各自 sequence/revision 和累计条数，总 JSON 小于 48 KiB。诊断与事件游标同事务提交，重复／回滚／取消／丢租约不能污染记录；旧任务只能延续已有证据，不能还原已经覆盖的错误。conversation event 和用户终态不得携带原始诊断。
+- 代码工具在启动脚本前校验工具名、arguments 对象、language、code 类型与长度；无效参数返回明确缺失字段及 invalid_input/input_validation/side_effect_state=none，不仅返回异常类名。进程启动／输出收集异常保留 errno、异常类型和有界文件名／行号／函数位置，不能回显代码、敏感值或绝对路径。超时必须停止原进程组并回收子进程，保留超时前 stdout/stderr，不能只返回超时标签。
 - `prepared`、`submitted`、`accepted` 日志不能冒充 `completed`。
 - 可恢复基础设施异常不应破坏已持久化任务；用户提示“稍后刷新原任务”。
 - 错误 reference 必须能关联 trace、conversation、turn/job 和外部 task/execution，但前端无需展示所有内部 ID。

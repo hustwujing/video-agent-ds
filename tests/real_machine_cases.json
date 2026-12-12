@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 153,
-  "total_cases": 214,
+  "new_cases": 160,
+  "total_cases": 221,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5050,6 +5050,153 @@
         "single_completion",
         "sandbox_cleanup",
         "fixture_terminal_events"
+      ]
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-001",
+      "title": "launch failure identifies operation and errno",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_launch_failure_identifies_operation_and_errno",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-002",
+      "title": "malformed calls do not kill the protocol or echo values",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_malformed_calls_do_not_kill_the_protocol_or_echo_values",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-003",
+      "title": "missing fields are actionable without running the script",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_missing_fields_are_actionable_without_running_the_script",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-004",
+      "title": "timeout preserves output and next call executes once",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_timeout_preserves_output_and_next_call_executes_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-DIAGNOSTICS-001",
+      "title": "concurrent replay is atomic and diagnostic size is bounded",
+      "origin": "new",
+      "source": "owned MySQL and independent concurrent event replay",
+      "selector": "test_concurrent_replay_is_atomic_and_diagnostic_size_is_bounded",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_sandbox_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-SANDBOX-DIAGNOSTICS-002",
+      "title": "first and recent errors survive replay without public diagnostics",
+      "origin": "new",
+      "source": "owned MySQL and independent concurrent event replay",
+      "selector": "test_first_and_recent_errors_survive_replay_without_public_diagnostics",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_sandbox_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-SANDBOX-DIAGNOSTICS-003",
+      "title": "rollback cancel and lost lease preserve evidence",
+      "origin": "new",
+      "source": "owned MySQL and independent concurrent event replay",
+      "selector": "test_rollback_cancel_and_lost_lease_preserve_evidence",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_sandbox_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
       ]
     }
   ]

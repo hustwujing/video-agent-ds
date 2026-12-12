@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 
 from sandbox_issues import classify, diagnostic
 from activity import begin,finish
@@ -16,20 +17,35 @@ TOOL = {
     "name": "execute_code",
     "description": "Run a complete Python or Bash script in the sandbox. Send Python directly with language=python. Read context.json input paths and write final files to /workspace/edit/deliverables.",
     "inputSchema": {"type": "object", "properties": {"language": {"enum": ["python", "bash"]},
-                    "code": {"type": "string"}}, "required": ["language", "code"], "additionalProperties": False}
+                    "code": {"type": "string", "minLength": 1, "maxLength": 100000}}, "required": ["language", "code"], "additionalProperties": False}
 }
 
 
+class InvalidCodeArguments(ValueError):
+    pass
+
+
+def script_arguments(args):
+    if not isinstance(args, dict):
+        raise InvalidCodeArguments('arguments must be an object with language and code fields')
+    language, code = args.get('language'), args.get('code')
+    if not isinstance(language, str) or language not in {'python', 'bash'}:
+        raise InvalidCodeArguments('language is required and must be python or bash')
+    if not isinstance(code, str) or not code.strip() or len(code) > 100_000:
+        raise InvalidCodeArguments('code is required and must be a non-empty string of at most 100000 characters')
+    if set(args) - {'language', 'code'}:
+        raise InvalidCodeArguments('only language and code fields are accepted')
+    return language, code
+
+
 def execute(args):
+    language, code = script_arguments(args)
     identity=begin()
-    try:return _execute(args)
+    try:return _execute(language, code)
     finally:finish(identity)
 
 
-def _execute(args):
-    language, code = args["language"], args["code"]
-    if language not in {"python", "bash"} or not isinstance(code, str) or len(code) > 100_000:
-        raise ValueError("Invalid script")
+def _execute(language, code):
     if language == "python":
         try:
             compile(code, "<sandbox-script>", "exec")
@@ -44,10 +60,11 @@ def _execute(args):
         source.seek(0)
         with subprocess.Popen(executable, cwd="/workspace/edit/work", env=env, start_new_session=True,
                               stdin=source, stdout=out, stderr=err) as child:
+            timed_out = False
             try:
                 child.wait(int(os.environ.get("XIAOBAI_SANDBOX_CODE_TIMEOUT_SECONDS", "90")))
             except subprocess.TimeoutExpired:
-                return {"exit_code": 124, "stderr": "Script timed out"}
+                timed_out = True
             finally:
                 try:
                     os.killpg(child.pid, signal.SIGKILL)
@@ -56,15 +73,36 @@ def _execute(args):
                 child.wait()
         for file in (out, err):
             file.seek(max(0, file.tell() - 8192))
-        return {"exit_code": child.returncode, "stdout": out.read(8192).decode("utf-8", "replace"),
-                "stderr": err.read(8192).decode("utf-8", "replace")}
+        stdout, stderr = out.read(8192).decode("utf-8", "replace"), err.read(8192).decode("utf-8", "replace")
+        if timed_out:
+            stderr += '\nScript timed out; the script process group was stopped.'
+        return {"exit_code": 124 if timed_out else child.returncode, "stdout": stdout, "stderr": stderr}
+
+
+def call(params):
+    try:
+        if not isinstance(params, dict) or params.get('name') != TOOL['name']:
+            raise InvalidCodeArguments('tools/call requires name=execute_code and an arguments object')
+        return execute(params.get('arguments'))
+    except InvalidCodeArguments as error:
+        message = 'Invalid execute_code arguments: ' + str(error) + '. No script was started.'
+        return {'exit_code': 1, 'stdout': '', 'stderr': message,
+                'error': {'code': 'invalid_input', 'phase': 'input_validation',
+                          'retryable': True, 'side_effect_state': 'none'}}
+    except (OSError, ValueError, KeyError) as error:
+        # Do not echo submitted code, arbitrary values, paths or credentials.
+        frames = traceback.extract_tb(error.__traceback__, limit=4)
+        location = ' -> '.join(f'{Path(frame.filename).name}:{frame.lineno}:{frame.name}' for frame in frames)
+        reason = (f'errno={error.errno} ({os.strerror(error.errno)})' if isinstance(error, OSError)
+                  and isinstance(error.errno, int) else 'invalid execution environment or internal tool state')
+        return {'exit_code': 1, 'stdout': '', 'stderr':
+                f'Could not start script or collect its output: {type(error).__name__}: {reason}. Location: {location}'}
 
 
 def failure_issue(value):
     stderr,stdout=str(value.get("stderr", "")),str(value.get("stdout", ""))
-    output=stderr or stdout
     return diagnostic({**classify(stderr + "\n" + stdout, value["exit_code"]),
-                       "stderr_tail":output})
+                       "stderr_tail":stderr, "stdout_tail":stdout})
 
 
 def main():
@@ -80,10 +118,7 @@ def main():
         elif method == "tools/list":
             result = {"tools": [TOOL]}
         elif method == "tools/call":
-            try:
-                value = execute(params["arguments"])
-            except (OSError, ValueError, KeyError) as error:
-                value = {"exit_code": 1, "stderr": type(error).__name__}
+            value = call(params)
             if value["exit_code"] and os.environ.get("XIAOBAI_SCRIPT_ISSUES"):
                 issue = failure_issue(value)
                 if value.get("syntax_line"):
