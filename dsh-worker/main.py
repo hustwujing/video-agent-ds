@@ -1,6 +1,7 @@
 import random
 import logging
 import os
+import re
 import tempfile
 import time
 import signal
@@ -25,13 +26,27 @@ from shared.material_sync import Synchronizer
 
 log = logging.getLogger("xiaobai.dsh")
 
+_INTERNAL_PUBLIC_TOKEN=re.compile(
+    r'\b(?:pack_id|blueprint_id|run_id|upload_id|asset_id|item_id|task_id)\b'
+    r'|(?<![A-Za-z0-9_])(?:char|bp|run|squad)_[A-Za-z0-9][A-Za-z0-9_-]*'
+    r'|(?<![A-Za-z0-9_])shot_\d+[A-Za-z0-9_-]*'
+    r'|`[a-z][a-z0-9]*(?:_[a-z0-9]+)+`'
+    r'|(?:pending_upload|local_asset)://|\{(?:template-repository|conversation-workspace)\}'
+    r'|/(?:data\d*|workspace|home)/'
+)
+
 
 def public_assistant_text(text,tools=None):
     """Publish by tool lifecycle state, never by matching one case's wording."""
     value=str(text or '').strip()
     if not value:return None
     if tools is not None and (getattr(tools,'suppress_assistant',False) or getattr(tools,'background_job',None) is not None):return None
-    return value
+    # Product replies never expose repository IDs, portable-path tokens or
+    # sandbox/host paths. Drop only affected sentences/lines so an otherwise
+    # useful reply remains readable; raw model output stays in private traces.
+    parts=re.split(r'(?<=[。！？!?\n])',value)
+    public=''.join(part for part in parts if not _INTERNAL_PUBLIC_TOKEN.search(part)).strip()
+    return public or None
 
 
 def report_progress(conversation, turn, stage):
@@ -59,7 +74,8 @@ def adapt_events(conversation, turn, check, tools=None):
             message = data.get("message", data)
             text = "".join(block.get("text", "") for block in message.get("content", [])
                            if block.get("type") == "text")
-            text=public_assistant_text(text,tools)
+            original=text;text=public_assistant_text(text,tools)
+            if text and text!=original.strip():obs.event('assistant.message.redacted',reason='internal_metadata')
             if not text:
                 obs.event('assistant.message.suppressed',reason='redundant_or_transient')
                 return

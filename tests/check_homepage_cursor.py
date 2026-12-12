@@ -91,6 +91,10 @@ class HomepageCursor(unittest.TestCase):
         self.assertIsNone(public_text('任意语言和业务里的暂态纠错正文',correction))
         self.assertIsNone(public_text('任意异步任务受理后的重复正文',submitted))
         self.assertEqual(public_text('最终失败或正常回复必须保留',final),'最终失败或正常回复必须保留')
+        self.assertIsNone(public_text('内部字段 pack_id 对应 `char_unseen_actor`。',final))
+        self.assertEqual(public_text('内部运行号 run_unseen_01 已建立。现在给你讲拍摄思路。',final),'现在给你讲拍摄思路。')
+        self.assertEqual(public_text('内部快照 `some_unseen_state` 尚未刷新。接下来按方案继续。',final),'接下来按方案继续。')
+        self.assertEqual(public_text('第一句正常。/workspace/private/output.mp4 只供内部使用。最后一句也正常。',final),'第一句正常。最后一句也正常。')
         self.assertEqual(public_text('首镜已经生成，我正在检查画面。'),'首镜已经生成，我正在检查画面。')
         for source in ('user','media'):
             cid,lease=self.conversation();tid=self.turn(cid,source)
