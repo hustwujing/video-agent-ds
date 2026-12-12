@@ -226,16 +226,25 @@ class Indexer:
         count,checksum=material_search.collection_checksum(state['active_collection'])
         valid=count==state['document_count'] and checksum==state['checksum']
         with db.tx() as cur:
-            cur.execute("UPDATE material_search_index_state SET last_reconcile_at=NOW(6),rebuild_requested=%s,error=%s,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
-                        (0 if valid else 1,None if valid else 'Milvus count/checksum differs from MySQL projection',self.token))
+            cur.execute("UPDATE material_search_index_state SET state=%s,last_reconcile_at=NOW(6),rebuild_requested=%s,error=%s,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+                        ('ready' if valid else state['state'],0 if valid else 1,None if valid else 'Milvus count/checksum differs from MySQL projection',self.token))
         obs.event('material.index.reconciled',collection=state['active_collection'],documents=count,valid=valid)
         return valid
+
+    @staticmethod
+    def housekeeping(name,operation):
+        """Keep unrelated bounded cleanup failures from poisoning a valid index."""
+        try:return operation()
+        except Exception as error:
+            log.warning('Material housekeeping failed: %s',name,exc_info=True)
+            obs.event('material.housekeeping.failed',level=logging.WARNING,operation=name,error_type=type(error).__name__)
+            return None
 
     def cleanup(self):
         from .accounts import cleanup_sessions
         from .conversation_deletion import process_one as process_conversation_deletion
-        cleanup_sessions()
-        process_conversation_deletion()
+        self.housekeeping('session_cleanup',cleanup_sessions)
+        self.housekeeping('conversation_deletion',process_conversation_deletion)
         with db.tx() as cur:
             cur.execute("UPDATE material_indexer_process_status SET is_deleted=1,mtime=NOW(6) WHERE is_deleted=0 AND heartbeat_at<NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at,id LIMIT %s",
                         (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS')*10,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))
@@ -283,7 +292,7 @@ class Indexer:
         state=self.renew()
         if self.should_rebuild(state):self.full_rebuild();state=self.renew()
         else:self.apply_active();state=self.renew()
-        due=self.due('last_reconcile_at',value('LIBRARY_INDEX_RECONCILE_SECONDS'))
+        due=state.get('state')=='error' or self.due('last_reconcile_at',value('LIBRARY_INDEX_RECONCILE_SECONDS'))
         if due and not self.reconcile(state):self.full_rebuild()
         state=self.renew();usage_due=self.due('last_usage_reconcile_at',value('LIBRARY_USAGE_RECONCILE_SECONDS'))
         if usage_due:self.reconcile_usage()
