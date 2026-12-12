@@ -117,6 +117,9 @@ class TestOrchestratorV2(unittest.TestCase):
         self.assertNotIn("pending_upload://", beat_01["prompt"])
         self.assertNotIn("beat_10", st_2c["script_stage"]["prompt"])
 
+        with self.assertRaisesRegex(ValueError,"至少一个"):
+            patch_run_stage(st_2c["run_id"], "script", {"items": []})
+
         st_2c = patch_run_stage(
             st_2c["run_id"],
             "script",
@@ -131,7 +134,7 @@ class TestOrchestratorV2(unittest.TestCase):
                 ]
             },
         )
-        self.assertTrue(st_2c["summary"]["script_filled"])
+        self.assertFalse(st_2c["summary"]["script_filled"],"one populated shot must not complete a multi-shot script")
         self.assertTrue(st_2c["subtitles"])
         self.assertEqual(st_2c["design_image_stage"], [])
         self.assertIn("细雨中的法式石板街边", st_2c["video_shots"][0]["prompt"])

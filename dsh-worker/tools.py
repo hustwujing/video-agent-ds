@@ -827,7 +827,7 @@ class Tools:
     def require_filled_script(state,args):
         if args.get('phase') not in {'smoke','batch'}:return
         summary=state.get('summary') or {}
-        needs=bool(summary.get('has_script_stage') or state.get('script_stage')) and not bool(summary.get('script_filled') or state.get('script_output'))
+        needs=bool(summary.get('has_script_stage') or state.get('script_stage'))
         # A stage label is not proof that structured dialogue reached the
         # executable shots. Only compiled shot fields can authorize paid work.
         if not needs:return

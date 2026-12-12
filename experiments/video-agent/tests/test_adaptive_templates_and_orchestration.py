@@ -342,6 +342,16 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         spoken,_=_build_decision_questions(context,{'has_audio':True},None)
         self.assertIn('dialogue_spoken_matches',spoken);self.assertIn('lipsync_natural',spoken)
 
+    def test_script_summary_requires_every_generated_audible_shot(self) -> None:
+        from core.orchestrator import _recompute_summary
+        state={'script_stage':{'status':'completed'},'script_output':[{'shot_id':'s1'}],'design_image_stage':[],
+               'video_shots':[{'shot_id':'s1','shot_state':'generate','status':'pending','duration_sec':3,'dialogue_text':'说好了'},
+                              {'shot_id':'s2','shot_state':'generate','status':'pending','duration_sec':3,'dialogue_text':''},
+                              {'shot_id':'s3','shot_state':'generate','status':'pending','duration_sec':3,'dialogue_mode':'none'}]}
+        self.assertFalse(_recompute_summary(state)['summary']['script_filled'])
+        state['video_shots'][1]['dialogue_lines']=[{'speaker':'角色乙','text':'也说好了'}]
+        self.assertTrue(_recompute_summary(state)['summary']['script_filled'])
+
     def test_video_read_shared_decision_rubric_compilation_and_verdict_synthesis(self) -> None:
         """Xiaobai's shared VLM compiles qc_rubric questions and maps calibrated scores cleanly."""
         import json

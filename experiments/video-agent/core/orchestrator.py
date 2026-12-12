@@ -1733,6 +1733,15 @@ def estimate_plan_credits(state: dict[str, Any], policy: dict[str, Any] | None =
     }
 
 
+def _shot_has_compiled_script(shot: dict[str, Any]) -> bool:
+    spec=shot.get('shot_spec') if isinstance(shot.get('shot_spec'),dict) else {}
+    mode=str(shot.get('dialogue_mode') or spec.get('dialogue_mode') or '').strip().lower()
+    if spec.get('audio_enabled') is False or mode=='none':return True
+    if str(shot.get('dialogue_text') or '').strip():return True
+    lines=shot.get('dialogue_lines') or spec.get('dialogue_lines') or []
+    return any(isinstance(line,dict) and str(line.get('text') or line.get('dialogue') or '').strip() for line in lines)
+
+
 def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
     shots = state.get("video_shots", [])
     gen_cnt = sum(1 for s in shots if s["shot_state"] == "generate")
@@ -1751,7 +1760,8 @@ def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
         "skip_shots": skip_cnt,
         "design_image_tasks": len(state.get("design_image_stage", [])),
         "has_script_stage": state.get("script_stage") is not None,
-        "script_filled": bool(state.get("script_output")),
+        "script_filled": bool(state.get("script_stage")) and all(
+            _shot_has_compiled_script(shot) for shot in shots if shot.get('shot_state')=='generate'),
         "hero_smoke_shot_id": smoke_id,
         "active_duration_ms": active_ms,
     }
@@ -5675,9 +5685,16 @@ def _apply_patch_stage_in_memory(
         # Backfill LLM-generated script lines/timecodes into video_shots, design_image_stage & subtitles
         policy = load_adapter_policy()
         items = payload.get("items") or payload.get("scenes") or payload.get("shots") or []
-        state["script_output"] = items
-        if state.get("script_stage"):
-            state["script_stage"]["status"] = "completed"
+        if not isinstance(items,list) or not items:
+            raise ValueError('剧本提交必须包含至少一个带 shot_id 的镜头明细，不能只修改阶段状态')
+        previous={str(item.get('shot_id') or item.get('beat_id') or item.get('scene_id')):item
+                  for item in (state.get('script_output') or []) if isinstance(item,dict)}
+        for item in items:
+            if not isinstance(item,dict):raise ValueError('剧本镜头明细必须是结构化对象')
+            key=str(item.get('shot_id') or item.get('beat_id') or item.get('scene_id') or '')
+            if not key:raise ValueError('每个剧本镜头明细都必须包含 shot_id')
+            previous[key]=item
+        state["script_output"] = list(previous.values())
 
         shot_map = {s["shot_id"]: s for s in state["video_shots"]}
         design_map = {d.get("shot_id"): d for d in state.get("design_image_stage", []) if d.get("shot_id")}
@@ -6118,6 +6135,9 @@ def _apply_patch_stage_in_memory(
             state["dialogue_timing_warnings"] = timing_warnings
         else:
             state.pop("dialogue_timing_warnings", None)
+        if state.get("script_stage"):
+            required=[shot for shot in state.get('video_shots',[]) if shot.get('shot_state')=='generate']
+            state["script_stage"]["status"] = "completed" if all(_shot_has_compiled_script(shot) for shot in required) else "in_progress"
 
     elif stage == "design_outputs":
         # Bind generated design/ref image URLs/local_paths into video_shots[].ref_images matching stage_ref
