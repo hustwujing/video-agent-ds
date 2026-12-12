@@ -1,0 +1,204 @@
+"""Disposable MySQL deletion/receipt races; controlled executor, no external calls."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+from threading import Barrier, Lock
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+import pymysql
+
+from api.studio import delete_conversation
+from scripts import migrate_provider_deletion_guard
+from shared import conversation_deletion, db, maintenance, provider
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+class ProviderDeletion(unittest.TestCase):
+    def setUp(self):
+        self.name='xiaobai_claim_check_provider_delete_'+db.ident()[:10]
+        env=patch.dict(os.environ,{'XIAOBAI_DB_NAME':self.name,'XIAOBAI_DB_USER':'root',
+            'XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD'],'XIAOBAI_REDIS_URL':'',
+            'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'8',
+            'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'20'})
+        env.start();self.addCleanup(env.stop)
+        self.admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),
+            port=int(os.getenv('XIAOBAI_DB_PORT','13307')),user='root',
+            password=os.environ['MYSQL_ROOT_PASSWORD'],autocommit=True)
+        self.created=False;self.addCleanup(self.close_database)
+        with self.admin.cursor() as cur:cur.execute('CREATE DATABASE `'+self.name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+        self.created=True
+        with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+            for file in ('shared/schema.sql','shared/material_schema.sql'):
+                for sql in (ROOT/file).read_text().split(';'):
+                    if sql.strip():cur.execute(sql)
+
+    def close_database(self):
+        if self.created:
+            with self.admin.cursor() as cur:cur.execute('DROP DATABASE `'+self.name+'`')
+        self.admin.close()
+
+    def fixture(self,*,state='unknown',archived=False,running=False):
+        uid,cid,tid,jid,lease,key=[db.ident() for _ in range(6)]
+        with db.tx() as cur:
+            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'deletion-'+uid))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace) VALUES(%s,%s,'receipt lifecycle',%s,'{}')",(cid,uid,cid))
+            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(tid,cid,uid,tid))
+            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease,lease_until,created_at) "
+                        "VALUES(%s,%s,%s,%s,'','run_generation',%s,'{}',%s,%s,%s,NOW(6)+INTERVAL 1 HOUR,NOW(6))",
+                        (jid,cid,uid,tid,jid,'running' if running else 'failed','await_provider' if running else 'done',lease if running else None))
+            if state is not None:
+                cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,is_deleted) VALUES(%s,%s,'video','historical-shot',%s,%s,%s)",
+                            (jid,key,cid,state,int(archived)))
+        return {'id':jid,'conversation_id':cid,'owner_id':uid,'turn_id':tid,'lease':lease},key
+
+    def drain(self):
+        for _ in range(80):
+            if not conversation_deletion.process_one():return
+        self.fail('Deletion did not converge within bounded batches')
+
+    def submit(self,item,runner):
+        return provider.submit_and_wait(['updream','generate','video','--idempotency-key','placeholder','--wait'],item,'standard',runner)
+
+    def test_api_preserves_pending_requests_and_authorization(self):
+        for state in ('submitting','unknown','accepted'):
+            for archived in (False,True):
+                with self.subTest(state=state,archived=archived):
+                    job,_=self.fixture(state=state,archived=archived)
+                    with self.assertRaises(HTTPException) as unauthorized:delete_conversation(job['conversation_id'],db.ident())
+                    self.assertEqual(unauthorized.exception.status_code,404)
+                    with self.assertRaises(HTTPException) as blocked:delete_conversation(job['conversation_id'],job['owner_id'])
+                    self.assertEqual(blocked.exception.status_code,409);self.assertIn('核对',blocked.exception.detail)
+                    with db.tx() as cur:
+                        cur.execute('SELECT is_deleted,deletion_state FROM conversations WHERE id=%s',(job['conversation_id'],))
+                        self.assertEqual(cur.fetchone(),{'is_deleted':0,'deletion_state':'active'})
+                        cur.execute('SELECT id FROM conversation_deletion_jobs WHERE conversation_id=%s',(job['conversation_id'],))
+                        self.assertIsNone(cur.fetchone())
+
+    def test_queued_and_finalizing_cleanup_preserve_unresolved_context(self):
+        for deletion_state in ('queued','running','finalizing'):
+            job,key=self.fixture();cid=job['conversation_id']
+            with db.tx() as cur:
+                cur.execute('INSERT INTO material_version_usage(item_id,item_version,active_count,retained_count) VALUES(%s,1,1,1)',(int(key[:8],16),))
+                item=int(key[:8],16)
+                cur.execute("INSERT INTO material_task_refs(conversation_id,ref_type,task_id,item_id,item_version,active) VALUES(%s,'media',%s,%s,1,1)",(cid,job['id'],item))
+                cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,1)',(cid,item))
+                cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting' WHERE id=%s",(cid,))
+                conversation_deletion.enqueue(cur,cid)
+                cur.execute('UPDATE conversation_deletion_jobs SET state=%s WHERE conversation_id=%s',(deletion_state,cid))
+            barrier=Barrier(2)
+            def clean():barrier.wait(timeout=10);return conversation_deletion.process_one()
+            def accept():
+                barrier.wait(timeout=10)
+                provider.remember(job,key,state='accepted',task_id='original-'+deletion_state)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                cleaner,receipt=pool.submit(clean),pool.submit(accept)
+                self.assertTrue(cleaner.result(timeout=20));receipt.result(timeout=20)
+            with db.tx() as cur:
+                cur.execute('SELECT state,last_pk,error,next_at>NOW(6) AS deferred FROM conversation_deletion_jobs WHERE conversation_id=%s',(cid,))
+                self.assertEqual(cur.fetchone(),{'state':deletion_state,'last_pk':0,'error':'provider_reconciliation_pending','deferred':1})
+                cur.execute('SELECT active_count,retained_count FROM material_version_usage WHERE item_id=%s',(item,))
+                self.assertEqual(cur.fetchone(),{'active_count':1,'retained_count':1})
+                cur.execute('SELECT is_deleted FROM media_jobs WHERE id=%s',(job['id'],));self.assertEqual(cur.fetchone()['is_deleted'],0)
+                # Simulate an authorized reconciliation of the original request,
+                # then resume from the same durable cursor. No resubmission.
+                cur.execute("UPDATE provider_attempts SET state='failed' WHERE job_id=%s",(job['id'],))
+                cur.execute('UPDATE conversation_deletion_jobs SET next_at=NOW(6) WHERE conversation_id=%s',(cid,))
+            self.drain()
+            with db.tx() as cur:
+                cur.execute('SELECT state,error FROM conversation_deletion_jobs WHERE conversation_id=%s',(cid,))
+                self.assertEqual(cur.fetchone(),{'state':'done','error':None})
+                if deletion_state!='finalizing':
+                    cur.execute('SELECT active_count,retained_count FROM material_version_usage WHERE item_id=%s',(item,))
+                    self.assertEqual(cur.fetchone(),{'active_count':0,'retained_count':0})
+
+    def test_late_terminal_receipt_races_cleanup_without_reopening(self):
+        for item in ('scene-of-rain','scene-of-desert'):
+            job,key=self.fixture(state='completed');cid=job['conversation_id'];barrier=Barrier(2)
+            with db.tx() as cur:
+                cur.execute('UPDATE provider_attempts SET task_id=%s,receipt=%s WHERE job_id=%s',(item,db.encode({'credits_charged':9}),job['id']))
+            delete_conversation(cid,job['owner_id'])
+            def clean():barrier.wait(timeout=10);self.drain()
+            def receipt():
+                barrier.wait(timeout=10)
+                provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':1,'node_id':'late-node'})
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures=[pool.submit(clean),pool.submit(receipt)]
+                for future in futures:future.result(timeout=20)
+            provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':2})
+            with db.tx() as cur:
+                cur.execute('SELECT state,is_deleted,task_id,receipt FROM provider_attempts WHERE job_id=%s',(job['id'],));row=cur.fetchone()
+                self.assertEqual((row['state'],row['is_deleted'],row['task_id']),('completed',1,item))
+                self.assertEqual(db.decode(row['receipt']),{'credits_charged':9,'node_id':'late-node'})
+                cur.execute('SELECT is_deleted FROM media_jobs WHERE id=%s',(job['id'],));self.assertEqual(cur.fetchone()['is_deleted'],1)
+            with self.assertRaises(db.LeaseLost):provider.remember(job,key,state='completed')
+
+    def test_archived_terminal_submission_consumes_rate_until_window_expires(self):
+        history,_=self.fixture(state='rejected');delete_conversation(history['conversation_id'],history['owner_id']);self.drain()
+        job,_=self.fixture(state=None,running=True);calls=[]
+        def reject(cmd):calls.append(cmd);return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'1'}):
+            reply=self.submit('mountain-take',reject)
+            self.assertEqual(reply['error']['code'],'PROVIDER_CAPACITY');self.assertEqual(calls,[])
+            with db.tx() as cur:cur.execute('UPDATE provider_attempts SET created_at=NOW(6)-INTERVAL 2 MINUTE WHERE job_id=%s',(history['id'],))
+            reply=self.submit('harbor-take',reject)
+            self.assertEqual(reply['error']['code'],'INVALID_ARGUMENT');self.assertEqual(len(calls),1)
+
+    def test_legacy_archived_unknown_retains_inflight_and_late_acceptance(self):
+        original,key=self.fixture(state='unknown',archived=True);job,_=self.fixture(state=None,running=True)
+        def forbidden(_):self.fail('Unresolved archived request must still consume capacity')
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1'}):
+            self.assertEqual(self.submit('new-take',forbidden)['error']['code'],'PROVIDER_CAPACITY')
+        provider.remember(original,key,state='accepted',task_id='original-task')
+        with db.tx() as cur:
+            self.assertTrue(provider.unresolved_for_conversation(cur,original['conversation_id']))
+            cur.execute('SELECT state,task_id,is_deleted FROM provider_attempts WHERE job_id=%s',(original['id'],))
+            self.assertEqual(cur.fetchone(),{'state':'accepted','task_id':'original-task','is_deleted':1})
+
+    def test_independent_connections_cannot_exceed_submission_rate(self):
+        job,_=self.fixture(state=None,running=True);barrier=Barrier(2);lock=Lock();calls=[]
+        def reject(cmd):
+            with lock:calls.append(cmd)
+            return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
+        def submit(item):barrier.wait(timeout=10);return self.submit(item,reject)['error']['code']
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'1'}):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures=[pool.submit(submit,item) for item in ('forest-shot','city-shot')]
+                results=[future.result(timeout=20) for future in futures]
+        self.assertCountEqual(results,['INVALID_ARGUMENT','PROVIDER_CAPACITY']);self.assertEqual(len(calls),1)
+        with db.tx() as cur:
+            cur.execute('SELECT COUNT(*) AS n FROM provider_attempts WHERE job_id=%s',(job['id'],));self.assertEqual(cur.fetchone()['n'],1)
+
+    def test_index_migration_is_lossless_repeatable_and_rejects_drift(self):
+        job,key=self.fixture(state='unknown')
+        with db.tx() as cur:
+            cur.executemany("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state) VALUES(%s,%s,'video','old',%s,'completed')",
+                            [(job['id'],str(i),job['conversation_id']) for i in range(2000)])
+            cur.execute('SELECT COUNT(*) AS n,SUM(is_deleted) AS archived FROM provider_attempts');before=cur.fetchone()
+        with maintenance.offline(test_database=True):
+            with db.connect(autocommit=True) as connection,connection.cursor() as cur:cur.execute('ALTER TABLE provider_attempts DROP INDEX ix_provider_conversation_state')
+            migrate_provider_deletion_guard.apply();migrate_provider_deletion_guard.apply()
+            with db.tx() as cur:
+                cur.execute('SELECT COUNT(*) AS n,SUM(is_deleted) AS archived FROM provider_attempts');self.assertEqual(cur.fetchone(),before)
+                cur.execute("EXPLAIN SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) WHERE conversation_id=%s AND state IN ('submitting','accepted','unknown') LIMIT 1",(job['conversation_id'],))
+                plan=cur.fetchone();self.assertEqual(plan['key'],'ix_provider_conversation_state');self.assertIn('Using index',plan['Extra'])
+                self.assertTrue(provider.unresolved_for_conversation(cur,job['conversation_id']))
+            with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+                cur.execute('ALTER TABLE provider_attempts DROP INDEX ix_provider_conversation_state, ADD KEY ix_provider_conversation_state (state,conversation_id)')
+            with self.assertRaisesRegex(RuntimeError,'index drift'):migrate_provider_deletion_guard.apply()
+
+    def test_delete_enqueue_rolls_back_with_parent(self):
+        job,_=self.fixture(state='failed')
+        with self.assertRaisesRegex(RuntimeError,'abort'):
+            with db.tx() as cur:
+                cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting' WHERE id=%s",(job['conversation_id'],))
+                conversation_deletion.enqueue(cur,job['conversation_id'])
+                raise RuntimeError('abort')
+        with db.tx() as cur:
+            cur.execute('SELECT is_deleted FROM conversations WHERE id=%s',(job['conversation_id'],));self.assertEqual(cur.fetchone()['is_deleted'],0)
+            cur.execute('SELECT id FROM conversation_deletion_jobs WHERE conversation_id=%s',(job['conversation_id'],));self.assertIsNone(cur.fetchone())
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

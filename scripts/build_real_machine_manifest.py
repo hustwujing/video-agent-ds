@@ -71,9 +71,22 @@ def build():
       'InvalidMaterialCases':('RM-INVALID',['materials','upload','user_visible','permissions']),
       'ReferenceWorkflowCases':('RM-REFERENCE',['reference_research','mysql','media_scheduler','user_visible']),
     }
+    # Append the two previously omitted regressions so existing report IDs do
+    # not change when the catalog catches up with these source selectors.
+    uncataloged={
+      'MultiInstanceCases':['test_expired_queue_never_waits_job_to_conversation_against_cancel'],
+      'MaterialVersionCases':['test_reference_cleanup_and_terminal_release_use_ref_then_usage_order'],
+    }
     for klass,(prefix,impacts) in classes.items():
-        add(cases,prefix,methods('tests/check_real_machine_expansion.py',klass),'tests/run_real_machine_expansion.py',
+        names=methods('tests/check_real_machine_expansion.py',klass)
+        appended=uncataloged.get(klass,[])
+        assert set(appended)<=set(names),klass
+        names=[name for name in names if name not in appended]+appended
+        add(cases,prefix,names,'tests/run_real_machine_expansion.py',
             klass,impacts,'new')
+    add(cases,'RM-PROVIDER-DELETION',methods('tests/check_provider_deletion.py','ProviderDeletion'),
+        'tests/check_provider_deletion.py','isolated MySQL external receipt and deletion lifecycle',
+        ['mysql','provider','deletion','admission','schema','materials'],'new')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')
@@ -203,7 +216,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,124,185):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,134,195):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -32,7 +32,7 @@ class RealMachineFidelity(unittest.TestCase):
             self.assertEqual(next(case for case in manifest['cases'] if case['id']==case_id).get('execution_class'),'exclusive')
         cleanup=(ROOT/'tests/run_real_material_shoot.py').read_text()
         self.assertIn("status IN ('queued','running')",cleanup)
-        self.assertIn("state IN ('submitting','accepted','collecting')",cleanup)
+        self.assertIn("state IN ('submitting','accepted','unknown','collecting')",cleanup)
         self.assertIn('real_case.cleanup_deferred',cleanup)
         ultimate=(ROOT/'tests/run_ultimate_100k.py').read_text()
         self.assertIn("'XIAOBAI_S3_'",ultimate)

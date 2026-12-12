@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 124,
-  "total_cases": 185,
+  "new_cases": 134,
+  "total_cases": 195,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -1648,6 +1648,27 @@
       ]
     },
     {
+      "id": "RM-MULTI-005",
+      "title": "expired queue never waits job to conversation against cancel",
+      "origin": "new",
+      "source": "MultiInstanceCases",
+      "selector": "test_expired_queue_never_waits_job_to_conversation_against_cancel",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "multiprocess",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
       "id": "RM-SSE-001",
       "title": "close and reap race never underflows quota",
       "origin": "new",
@@ -1838,6 +1859,27 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_two_indexers_and_real_milvus_candidate_publish",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/run_real_machine_expansion.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "milvus",
+        "cache"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-MATERIAL-007",
+      "title": "reference cleanup and terminal release use ref then usage order",
+      "origin": "new",
+      "source": "MaterialVersionCases",
+      "selector": "test_reference_cleanup_and_terminal_release_use_ref_then_usage_order",
       "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
@@ -2559,6 +2601,190 @@
         "mysql",
         "media_scheduler",
         "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-001",
+      "title": "api preserves pending requests and authorization",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_api_preserves_pending_requests_and_authorization",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-002",
+      "title": "archived terminal submission consumes rate until window expires",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_archived_terminal_submission_consumes_rate_until_window_expires",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-003",
+      "title": "delete enqueue rolls back with parent",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_delete_enqueue_rolls_back_with_parent",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-004",
+      "title": "independent connections cannot exceed submission rate",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_independent_connections_cannot_exceed_submission_rate",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-005",
+      "title": "index migration is lossless repeatable and rejects drift",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_index_migration_is_lossless_repeatable_and_rejects_drift",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-006",
+      "title": "late terminal receipt races cleanup without reopening",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_late_terminal_receipt_races_cleanup_without_reopening",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-007",
+      "title": "legacy archived unknown retains inflight and late acceptance",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-DELETION-008",
+      "title": "queued and finalizing cleanup preserve unresolved context",
+      "origin": "new",
+      "source": "isolated MySQL external receipt and deletion lifecycle",
+      "selector": "test_queued_and_finalizing_cleanup_preserve_unresolved_context",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_deletion.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "deletion",
+        "admission",
+        "schema",
+        "materials"
       ],
       "asserts": [
         "user_visible",

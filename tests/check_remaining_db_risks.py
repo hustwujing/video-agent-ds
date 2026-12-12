@@ -1,9 +1,11 @@
 """Final-schema, migration and bounded-maintenance regressions on disposable MySQL databases."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -174,12 +176,58 @@ class FinalProtocol(unittest.TestCase):
         second=sse_limit.Limiter(cluster=2,owner=1,conversation=1,local=2,ttl=30)
         uid,cid,_=self.fixture();reservation=first.acquire(uid,cid)
         try:
+            # Initializing an already live key must preserve its reservation.
+            first.ensure_scope('owner',uid)
             with self.assertRaises(sse_limit.Rejected) as caught:second.acquire(uid,db.ident())
             self.assertEqual(caught.exception.reason,'owner')
             with db.tx() as cur:
                 cur.execute('SELECT quota_shard FROM sse_connections WHERE token=%s',(reservation.token,));shard=cur.fetchone()['quota_shard']
             self.assertEqual(shard,0)
         finally:reservation.close()
+
+        # Reproduce a real offline rebuild after the connection has closed.
+        # All three retained business keys are tombstoned and must be usable
+        # again without changing the existing owner's global limit.
+        with maintenance.offline(test_database=True):migrate_final_protocol.rebuild_projections()
+        with db.tx() as cur:
+            cur.execute('SELECT is_deleted,active_count FROM sse_quota_usage WHERE namespace=%s '
+                        "AND ((scope_type='shard' AND scope_key='0') OR (scope_type='owner' AND scope_key=%s) "
+                        "OR (scope_type='conversation' AND scope_key=%s))",(first.namespace,uid,cid))
+            rows=cur.fetchall();self.assertEqual(len(rows),3)
+            self.assertTrue(all(row['is_deleted']==1 for row in rows))
+
+        # Old archived counts are not authority. Include both a clean zero and
+        # a retained pre-rebuild value, and race two independent SQL callers.
+        for archived_count in (0,7):
+            with self.subTest(archived_count=archived_count):
+                with db.tx() as cur:
+                    cur.execute('UPDATE sse_quota_usage SET is_deleted=1,active_count=%s WHERE namespace=%s',
+                                (archived_count,first.namespace))
+                barrier=Barrier(2)
+                def acquire(limiter):
+                    barrier.wait(timeout=10)
+                    try:return limiter.acquire(uid,cid)
+                    except sse_limit.Rejected as error:return error
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results=list(pool.map(acquire,(first,second),timeout=30))
+                leases=[r for r in results if isinstance(r,sse_limit.Reservation)]
+                rejected=[r for r in results if isinstance(r,sse_limit.Rejected)]
+                try:
+                    self.assertEqual(len(leases),1)
+                    self.assertEqual([r.reason for r in rejected],['owner'])
+                    with db.tx() as cur:
+                        cur.execute('SELECT is_deleted,active_count FROM sse_quota_usage WHERE namespace=%s '
+                                    "AND ((scope_type='shard' AND scope_key='0') OR (scope_type='owner' AND scope_key=%s) "
+                                    "OR (scope_type='conversation' AND scope_key=%s))",(first.namespace,uid,cid))
+                        self.assertEqual(cur.fetchall(),[{'is_deleted':0,'active_count':1}]*3)
+                finally:
+                    for lease in leases:lease.close();lease.close()
+                with db.tx() as cur:
+                    cur.execute('SELECT COUNT(*) n FROM sse_connections WHERE namespace=%s AND is_deleted=0',
+                                (first.namespace,));self.assertEqual(cur.fetchone()['n'],0)
+                    cur.execute('SELECT SUM(active_count) n FROM sse_quota_usage WHERE namespace=%s AND is_deleted=0',
+                                (first.namespace,));self.assertEqual(cur.fetchone()['n'],0)
+                self.assertFalse(first.active);self.assertFalse(second.active)
 
     def test_workspace_projection_replacement_is_atomic_and_bounded(self):
         _,cid,_=self.fixture()

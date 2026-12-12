@@ -44,13 +44,26 @@ def _finalize_one():
         cur.execute("SELECT id,conversation_id FROM conversation_deletion_jobs WHERE state='finalizing' AND is_deleted=0 "
                     "AND next_at<=NOW(6) ORDER BY id LIMIT 1")
         job=cur.fetchone()
-    if not job:return False
+        if not job:return False
+        if _defer_unresolved(cur,job):return True
     with db.tx() as cur:
         cur.execute("UPDATE conversations SET deletion_state='deleted',mtime=NOW(6) WHERE id=%s AND is_deleted=1",
                     (job['conversation_id'],))
     with db.tx() as cur:
-        cur.execute("UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,mtime=NOW(6) "
+        cur.execute("UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,error=NULL,mtime=NOW(6) "
                     "WHERE id=%s AND state='finalizing' AND is_deleted=0",(job['id'],))
+    return True
+
+
+def _defer_unresolved(cur, job):
+    from .provider import unresolved_for_conversation
+    if not unresolved_for_conversation(cur,job['conversation_id']):return False
+    # A deleted parent admits no new work. Late acceptance keeps an unresolved
+    # attempt unresolved; terminal receipts cannot reopen it. A nonlocking
+    # check therefore avoids job -> provider -> conversation lock inversions.
+    cur.execute("UPDATE conversation_deletion_jobs SET next_at=NOW(6)+INTERVAL %s SECOND,"
+                "error='provider_reconciliation_pending',mtime=NOW(6) WHERE id=%s AND is_deleted=0",
+                (value('QUEUE_RETRY_SECONDS'),job['id']))
     return True
 
 
@@ -62,6 +75,7 @@ def process_one():
                     "AND next_at<=NOW(6) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
         job=cur.fetchone()
         if not job:return False
+        if _defer_unresolved(cur,job):return True
         table_name=job['table_name'] or TABLES[0][0]
         index=next((i for i,(name,_) in enumerate(TABLES) if name==table_name),None)
         if index is None:raise RuntimeError('Unknown conversation deletion table')
@@ -72,14 +86,14 @@ def process_one():
             if table in {'material_task_refs','conversation_material_refs'}:_release_material_batch(cur,table,ids)
             else:
                 marks=','.join(['%s']*len(ids));cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE {key} IN ({marks}) AND is_deleted=0',ids)
-            cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=%s,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",
+            cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=%s,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",
                         (table,ids[-1],job['id']))
             return True
         if index+1<len(TABLES):
-            cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=0,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",
+            cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=0,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",
                         (TABLES[index+1][0],job['id']))
         else:
             from . import director_queue
             director_queue.retire_deleted(cur,job['conversation_id'])
-            cur.execute("UPDATE conversation_deletion_jobs SET state='finalizing',table_name=NULL,last_pk=0,next_at=NOW(6),mtime=NOW(6) WHERE id=%s",(job['id'],))
+            cur.execute("UPDATE conversation_deletion_jobs SET state='finalizing',table_name=NULL,last_pk=0,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",(job['id'],))
         return True

@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
         created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
         ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
         PRIMARY KEY(pk_id), UNIQUE KEY uk_provider_request(job_id,request_key), KEY ix_provider_state (state), KEY ix_provider_created (created_at),
-        KEY ix_provider_conversation (conversation_id)
+        KEY ix_provider_conversation (conversation_id), KEY ix_provider_conversation_state (conversation_id,state,pk_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS reference_candidates (

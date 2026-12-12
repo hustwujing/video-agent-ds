@@ -10,7 +10,8 @@ from threading import Barrier
 import unittest
 from unittest.mock import patch
 
-from shared import admission,db,media,media_queue,lease as lease_module
+from shared import admission,db,maintenance,media,media_queue,lease as lease_module
+from scripts import migrate_final_protocol
 
 
 def candidate(role=None,admit=None):
@@ -85,15 +86,56 @@ class MediaClaim(unittest.TestCase):
             media_queue.finish(cur,job,cleanup=False)
             cur.execute("UPDATE media_jobs SET status='completed',phase='done',lease=NULL,lease_until=NULL WHERE id=%s",(jid,))
 
-    def test_submit_derives_owner_and_deduplicates(self):
-        owner=self.owner();foreign=self.owner();cid,tid,lease=self.conversation(owner)
-        args={'asset_id':db.ident(),'owner_id':foreign}
-        first=media.submit(cid,lease,tid,'video_read','',args)
-        second=media.submit(cid,lease,tid,'video_read','',args)
-        self.assertEqual(first['job_id'],second['job_id'])
+    def archive_empty_owner(self,owner,stale_count):
+        # Exercise the real maintenance transition before reusing the owner.
         with db.tx() as cur:
-            cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(first['job_id'],))
-            self.assertEqual(cur.fetchone()['owner_id'],owner)
+            cur.execute('INSERT INTO media_owner_usage(owner_id) VALUES(%s)',(owner,))
+            cur.execute("INSERT INTO media_owner_queue(category,owner_id) VALUES('editing',%s)",(owner,))
+        with maintenance.offline(test_database=True):
+            migrate_final_protocol.rebuild_projections()
+        with db.tx() as cur:
+            cur.execute('UPDATE media_owner_usage SET running_count=%s WHERE owner_id=%s AND is_deleted=1',(stale_count,owner))
+            cur.execute('SELECT is_deleted,running_count FROM media_owner_usage WHERE owner_id=%s',(owner,))
+            self.assertEqual(cur.fetchone(),{'is_deleted':1,'running_count':stale_count})
+            self.assertEqual(cur.execute("UPDATE media_owner_queue SET ready_count=%s,admission_ready_count=%s,"
+                                         "continuation_ready_count=%s,running_count=%s,eligible_admission=1,eligible_continuation=1,"
+                                         "admission_head_job_id=%s,admission_head_next_at=NOW(6),"
+                                         "continuation_head_job_id=%s,continuation_head_next_at=NOW(6) "
+                                         "WHERE owner_id=%s AND category='editing' AND is_deleted=1",
+                                         (stale_count,stale_count,stale_count,stale_count,db.ident(),db.ident(),owner)),1)
+
+    def test_submit_derives_owner_and_deduplicates(self):
+        for stale_count in (None,0,7):
+            with self.subTest(archived_count=stale_count):
+                owner=self.owner();foreign=self.owner();cid,tid,lease=self.conversation(owner)
+                if stale_count is not None:
+                    self.archive_empty_owner(owner,stale_count)
+                    # A failed transaction must leave both archived records intact.
+                    class Rollback(Exception):pass
+                    with self.assertRaises(Rollback):
+                        with db.tx() as cur:
+                            media_queue._lock_owner(cur,'editing',owner,ensure=True)
+                            raise Rollback()
+                    with db.tx() as cur:
+                        for table in ('media_owner_usage','media_owner_queue'):
+                            cur.execute('SELECT is_deleted,running_count FROM '+table+' WHERE owner_id=%s',(owner,))
+                            self.assertEqual(cur.fetchone(),{'is_deleted':1,'running_count':stale_count})
+                args={'asset_id':db.ident(),'owner_id':foreign}
+                first=media.submit(cid,lease,tid,'video_read','',args)
+                second=media.submit(cid,lease,tid,'video_read','',args)
+                self.assertEqual(first['job_id'],second['job_id'])
+                with db.tx() as cur:
+                    cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(first['job_id'],))
+                    self.assertEqual(cur.fetchone()['owner_id'],owner)
+                    cur.execute('SELECT is_deleted,running_count FROM media_owner_usage WHERE owner_id=%s',(owner,))
+                    self.assertEqual(cur.fetchone(),{'is_deleted':0,'running_count':0})
+                    cur.execute("SELECT * FROM media_owner_queue WHERE owner_id=%s AND category='editing'",(owner,))
+                    row=cur.fetchone()
+                    for field,expected in {'is_deleted':0,'ready_count':1,'admission_ready_count':1,
+                                           'continuation_ready_count':0,'running_count':0,'eligible_admission':1,
+                                           'eligible_continuation':0,'admission_head_job_id':first['job_id'],
+                                           'continuation_head_job_id':None,'continuation_head_next_at':None}.items():
+                        self.assertEqual(row[field],expected,field)
 
     def test_generation_submit_uses_conversation_owner(self):
         owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
@@ -111,8 +153,15 @@ class MediaClaim(unittest.TestCase):
             plan=cur.fetchone();self.assertEqual(plan['key'],'idx_media_job_owner');self.assertNotIn('filesort',(plan['Extra'] or '').lower())
 
     def test_remote_running_without_worker_lease_still_uses_owner_slot(self):
-        owner=self.owner();running=self.job(owner,kind='run_generation',status='running',phase='await_provider',future=True)
+        owner=self.owner();self.archive_empty_owner(owner,7)
+        running=self.job(owner,kind='run_generation',status='running',phase='await_provider',future=True)
         queued=self.job(owner,kind='video_read')
+        with db.tx() as cur:
+            cur.execute('SELECT running_count,is_deleted FROM media_owner_usage WHERE owner_id=%s',(owner,))
+            self.assertEqual(cur.fetchone(),{'running_count':1,'is_deleted':0})
+            cur.execute("SELECT admission_ready_count,eligible_admission,continuation_ready_count FROM media_owner_queue "
+                        "WHERE owner_id=%s AND category='editing' AND is_deleted=0",(owner,))
+            self.assertEqual(cur.fetchone(),{'admission_ready_count':1,'eligible_admission':0,'continuation_ready_count':0})
         self.assertIsNone(media.claim('editing',admission=True))
         self.complete(running)
         self.assertEqual(media.claim('editing',admission=True)['id'],queued)
@@ -190,8 +239,19 @@ class MediaClaim(unittest.TestCase):
             self.assertEqual(len(queries),2);self.assertTrue(all('JOIN' not in sql and 'queue_admission_usage' in sql for sql in queries))
 
     def test_independent_connections_preserve_owner_and_sandbox_limits(self):
-        for _ in range(5):
-            owner=self.owner();self.job(owner,kind='edit_script');self.job(owner,kind='edit_script')
+        owners=[self.owner() for _ in range(5)]
+        for owner in owners:self.archive_empty_owner(owner,7)
+        submit_barrier=Barrier(10)
+        def enqueue(owner):
+            submit_barrier.wait(timeout=10);return self.job(owner,kind='edit_script')
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            submitted=list(pool.map(enqueue,owners*2))
+        self.assertEqual(len(set(submitted)),10)
+        with db.tx() as cur:
+            for owner in owners:
+                cur.execute("SELECT ready_count,admission_ready_count,continuation_ready_count,running_count FROM media_owner_queue "
+                            "WHERE owner_id=%s AND category='editing' AND is_deleted=0",(owner,))
+                self.assertEqual(cur.fetchone(),{'ready_count':2,'admission_ready_count':2,'continuation_ready_count':0,'running_count':0})
         barrier=Barrier(8)
         def compete(_):
             barrier.wait(timeout=10);return media.claim('editing',admission=True)

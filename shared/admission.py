@@ -41,7 +41,7 @@ def check(cur, category, owner):
         obs.event("admission.rejected",category=category,reason="queue_count_or_age",total=int(counts["total"]),oldest_wait_seconds=counts["oldest"],limit=value("QUEUE_"+category.upper()+"_LIMIT"))
         raise Overloaded()
     if category == "generation":
-        cur.execute("SELECT state FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') AND is_deleted=0 LIMIT %s",(value('PROVIDER_INFLIGHT_LIMIT'),))
+        cur.execute("SELECT state FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s",(value('PROVIDER_INFLIGHT_LIMIT'),))
         pending=len(cur.fetchall())
         if pending>=value("PROVIDER_INFLIGHT_LIMIT"):
             obs.event("admission.rejected",category=category,reason="generation_inflight",current=int(pending),limit=value("PROVIDER_INFLIGHT_LIMIT"))

@@ -49,6 +49,7 @@ ALTERATIONS={
 }
 
 INDEXES={
+ 'provider_attempts':{'ix_provider_conversation_state':'(conversation_id,state,pk_id)'},
  'turns':{'ix_turn_root_queue':'(conversation_id,root_turn_id,source,status,is_deleted,sequence_id)'},
  'conversation_events':{
   'ix_event_turn_kind':'(conversation_id,turn_id,is_deleted,kind,seq)',

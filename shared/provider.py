@@ -53,13 +53,25 @@ def recorded_project(job):
     return row["project_id"] if row else None
 
 
+def unresolved_for_conversation(cur, conversation_id):
+    # UI deletion does not settle an external request. Include legacy archived
+    # attempts, and use a covering conversation/state index rather than scan
+    # the conversation's terminal history. Terminal states never reopen here.
+    cur.execute("SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) "
+                "WHERE conversation_id=%s AND state IN ('submitting','accepted','unknown') LIMIT 1",
+                (conversation_id,))
+    return cur.fetchone() is not None
+
+
 def remember(job, key, *, task_id=None, state, error=None, receipt=None):
     with db.tx() as cur:
         if state=='accepted' and task_id:
             # Acceptance is a receipt for the original durable request, not
             # authorization for the expired worker to advance the current job.
             # Keep it even after takeover, so recovery can query the same task.
-            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0 FOR UPDATE',(job['id'],key))
+            # Archiving a settled conversation must not discard a late receipt
+            # for its immutable request identity or reopen its business rows.
+            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE',(job['id'],key))
             attempt=cur.fetchone()
             if not attempt:raise db.LeaseLost()
             if ((attempt['task_id'] is not None and str(attempt['task_id'])!=str(task_id)) or attempt['state']=='rejected'):
@@ -70,7 +82,7 @@ def remember(job, key, *, task_id=None, state, error=None, receipt=None):
             patch={k:v for k,v in (receipt or {}).items() if not terminal or k not in previous}
             next_state='accepted' if attempt['state'] in {'submitting','unknown'} else attempt['state']
             cur.execute('UPDATE provider_attempts SET task_id=COALESCE(task_id,%s),state=%s,'
-                        'receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s AND is_deleted=0',
+                        'receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s',
                         (str(task_id),next_state,db.encode(patch),job['id'],key))
             return
         media.owned(cur, job, lock=True)
@@ -113,12 +125,14 @@ def submit_and_wait(cmd, item_id, tier, runner):
                     return response("GENERATION_NOT_SUBMITTED")
                 cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
                 cur.execute("SELECT resource FROM media_admission WHERE resource='provider' AND is_deleted=0 FOR UPDATE")
-                cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') AND is_deleted=0")
-                capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_INFLIGHT_LIMIT')
+                capacity_limit=value('PROVIDER_INFLIGHT_LIMIT')
+                cur.execute("SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s",(capacity_limit,))
+                capacity_count=len(cur.fetchall())
                 if capacity_count>=capacity_limit:capacity_reason='inflight'
                 else:
-                    cur.execute("SELECT COUNT(*) AS n FROM provider_attempts WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE AND is_deleted=0")
-                    capacity_count=cur.fetchone()['n'];capacity_limit=value('PROVIDER_REQUESTS_PER_MINUTE')
+                    capacity_limit=value('PROVIDER_REQUESTS_PER_MINUTE')
+                    cur.execute("SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_created) WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s",(capacity_limit,))
+                    capacity_count=len(cur.fetchall())
                     if capacity_count>=capacity_limit:capacity_reason='submission_rate'
                 if not capacity_reason:
                     cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id) VALUES (%s,%s,%s,%s,%s,%s)",(job['id'],key,kind,item_id,project,row['conversation_id']))

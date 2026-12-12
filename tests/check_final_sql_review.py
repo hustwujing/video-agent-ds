@@ -13,6 +13,10 @@ SOFT_DELETE_TABLES=(
     'sandbox_agent_updates','media_admission','owner_dispatch','sse_connections',
 )
 SOFT_DELETE_EXCEPTIONS={
+    ('shared/provider.py','unresolved_for_conversation'): 'external requests remain unresolved after UI archival',
+    ('shared/provider.py','remember'): 'late acceptance enriches the original request, including archived receipts; never restores business rows',
+    ('shared/provider.py','submit_and_wait'): 'external inflight and request-rate budgets include archived durable requests',
+    ('shared/admission.py','check'): 'external inflight admission includes archived durable requests',
     ('api/main.py','logout'): 'bounded login-session hard delete',
     ('api/main.py','conversations'): 'dynamic condition contains c.is_deleted=0',
     ('api/main.py','complete_asset_upload'): 'consumed upload-ticket hard delete',

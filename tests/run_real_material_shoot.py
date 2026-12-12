@@ -135,7 +135,8 @@ def cleanup(case):
     with db.tx() as cur:
         cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1",(case['cid'],))
         active=cur.fetchone()
-        cur.execute("SELECT p.task_id FROM provider_attempts p WHERE p.conversation_id=%s AND p.state IN ('submitting','accepted','collecting') AND p.is_deleted=0 LIMIT 1",(case['cid'],))
+        cur.execute("SELECT p.task_id FROM provider_attempts p FORCE INDEX (ix_provider_conversation_state) "
+                    "WHERE p.conversation_id=%s AND p.state IN ('submitting','accepted','unknown','collecting') LIMIT 1",(case['cid'],))
         external=cur.fetchone()
     if active or external:
         print(json.dumps({'event':'real_case.cleanup_deferred','conversation_id':case['cid'],

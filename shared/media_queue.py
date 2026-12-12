@@ -13,8 +13,24 @@ def resource(kind):
 
 def _lock_owner(cur, category_, owner_id, *, ensure=False):
     if ensure:
-        cur.execute('INSERT IGNORE INTO media_owner_usage(owner_id) VALUES(%s)',(owner_id,))
-        cur.execute('INSERT IGNORE INTO media_owner_queue(category,owner_id) VALUES(%s,%s)',(category_,owner_id))
+        # Offline rebuilds archive only keys without queued/running authority.
+        # Restore those empty keys before enqueueing, retaining live counts and
+        # the owner-usage -> category lock order. Evaluate is_deleted last.
+        cur.execute('INSERT INTO media_owner_usage(owner_id) VALUES(%s) '
+                    'ON DUPLICATE KEY UPDATE running_count=IF(is_deleted=1,0,running_count),is_deleted=0',
+                    (owner_id,))
+        cur.execute('INSERT INTO media_owner_queue(category,owner_id) VALUES(%s,%s) '
+                    'ON DUPLICATE KEY UPDATE ready_count=IF(is_deleted=1,0,ready_count),'
+                    'admission_ready_count=IF(is_deleted=1,0,admission_ready_count),'
+                    'continuation_ready_count=IF(is_deleted=1,0,continuation_ready_count),'
+                    'running_count=IF(is_deleted=1,0,running_count),'
+                    'eligible_admission=IF(is_deleted=1,0,eligible_admission),'
+                    'eligible_continuation=IF(is_deleted=1,0,eligible_continuation),'
+                    'admission_head_job_id=IF(is_deleted=1,NULL,admission_head_job_id),'
+                    'admission_head_next_at=IF(is_deleted=1,NULL,admission_head_next_at),'
+                    'continuation_head_job_id=IF(is_deleted=1,NULL,continuation_head_job_id),'
+                    'continuation_head_next_at=IF(is_deleted=1,NULL,continuation_head_next_at),is_deleted=0',
+                    (category_,owner_id))
     cur.execute('SELECT * FROM media_owner_usage WHERE owner_id=%s AND is_deleted=0 FOR UPDATE',(owner_id,));usage=cur.fetchone()
     if usage is None:raise RuntimeError('Missing media owner usage projection')
     cur.execute('SELECT * FROM media_owner_queue FORCE INDEX(idx_media_owner_lock) WHERE owner_id=%s AND is_deleted=0 ORDER BY id FOR UPDATE',(owner_id,))

@@ -15,7 +15,7 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 185 条，区分原有 61 条和新增 124 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 39 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径。后三组覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和专用剪辑工具接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 195 条，区分原有 61 条和新增 134 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 39 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径。后三组覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和专用剪辑工具接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
@@ -23,7 +23,7 @@
 - 正常复杂链路、分布式竞争、SSE、素材版本、BOSS、容量、依赖异常、浏览器 UX 与错误素材提示必须同时覆盖；故障/压力 Case 不能替代正常业务 Case。
 - Case 失败后先修复并回归原失败 selector，再按 `impacts` 判断已通过 Case。受影响的 suite 必须回归，无共享代码、schema、配置、协议或用户界面的 suite 可以不跑，但报告必须写明判断依据。
 - runner 默认 `--case-concurrency 1` 串行并遇错即停；独立账号／对话 Case 可提高并发执行，报告必须记录实际重叠和峰值。涉及全局配置、服务重启或共享故障的 Case 标记 `execution_class=exclusive`，普通并行批次结束且全部通过后再单独执行。并行失败不能取消或隐藏已经启动的 Case，必须检查它们的最终状态和资源清理。
-- 真实付费生成 Case 统一标记 `exclusive`，避免多个 Case 并发耗尽共享上游额度；单个多镜 Case 内部仍验证并发。上游等待上限用 `XIAOBAI_REAL_PROVIDER_TIMEOUT` 配置，默认 2400 秒。Case 超时时，只要本地 job 仍运行或 provider attempt 仍为 submitting/accepted/collecting，清理器必须跳过删除并保留权威状态继续对账。
+- 真实付费生成 Case 统一标记 `exclusive`，避免多个 Case 并发耗尽共享上游额度；单个多镜 Case 内部仍验证并发。上游等待上限用 `XIAOBAI_REAL_PROVIDER_TIMEOUT` 配置，默认 2400 秒。Case 超时时，只要本地 job 仍运行或 provider attempt 仍为 submitting/accepted/unknown/collecting，清理器必须跳过删除并保留权威状态继续对账。
 - 程序性错误必须清零。非程序性错误若表现为用户不知道哪里错、怎么改、是否已受理、是否可重试，视为发布阻断；错误提示至少包含发生了什么、定位和可执行指导。
 - 真机并不等于访问生产：隔离 MySQL、真实 Chromium、本机进程/TCP/信号、loopback HTTP/S3 和测试 Milvus 均属于真机；不得调用付费模型、生产 BOSS 或破坏托管集群。
 

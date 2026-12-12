@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 import httpx
-from shared import db,media,turns,sandbox_agents,sandbox_authority
+from shared import conversation_deletion,db,media,turns,sandbox_agents,sandbox_authority
 from shared.settings import ROOT
 from api.studio import delete_conversation
 
@@ -201,7 +201,14 @@ class BatchQueryState(unittest.TestCase):
         with db.tx() as cur:cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result) VALUES(%s,'orphan','{}')",(orphan,))
         with self.assertRaises(HTTPException) as denied:delete_conversation(jobs[0]['conversation_id'],db.ident())
         self.assertEqual(denied.exception.status_code,404)
+        with self.assertRaises(HTTPException) as pending:delete_conversation(jobs[0]['conversation_id'],self.uid)
+        self.assertEqual(pending.exception.status_code,409)
+        with db.tx() as cur:
+            cur.execute("UPDATE provider_attempts SET state='rejected' WHERE conversation_id=%s",(jobs[0]['conversation_id'],))
         delete_conversation(jobs[0]['conversation_id'],self.uid)
+        for _ in range(50):
+            if not conversation_deletion.process_one():break
+        else:self.fail('Bounded conversation deletion did not finish')
         with db.tx() as cur:
             for table in ('tool_receipts','provider_attempts','sandbox_agent_jobs','sandbox_agent_updates'):
                 cur.execute('SELECT COUNT(*) AS total,SUM(is_deleted=0) AS live FROM '+table+' WHERE conversation_id=%s',(jobs[0]['conversation_id'],));self.assertEqual(cur.fetchone(),{'total':1,'live':0})

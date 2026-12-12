@@ -322,6 +322,9 @@ def delete_conversation(cid: str, uid: str = Depends(owner)):
         cleaning = cur.fetchone()
         if row["lease"] or pending or cleaning or media.active_media(cur, cid):
             raise HTTPException(409, "请等当前任务结束后再移除对话")
+        from shared.provider import unresolved_for_conversation
+        if unresolved_for_conversation(cur, cid):
+            raise HTTPException(409, "仍有生成请求的受理或结果待核对，暂时不能移除对话。请保留对话，通过任务排查编号联系管理员核对原请求，确认结束后再删除；不要重复提交。")
         cur.execute("UPDATE conversations SET deletion_state='deleting',is_deleted=1,mtime=NOW(6) WHERE id=%s AND owner_id=%s AND is_deleted=0", (cid, uid))
         from shared.conversation_deletion import enqueue
         enqueue(cur,cid)

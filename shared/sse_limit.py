@@ -52,10 +52,14 @@ class Limiter:
     def ensure_scope(self,scope_type,scope_key):
         # Create exactly one quota key in a standalone transaction. No quota
         # mutex or second dynamic key is held, so concurrent first use cannot
-        # form a wait cycle. Admission/release transactions only lock existing
-        # rows and therefore have one fixed lock order.
+        # form a wait cycle. Offline projection rebuilds tombstone keys with
+        # no authoritative reservations; those archived counters are no longer
+        # current. Revive them at zero, preserving every live row's count.
+        # Admission/release transactions only lock existing rows and therefore
+        # have one fixed lock order.
         with db.tx() as cur:
-            cur.execute('INSERT IGNORE INTO sse_quota_usage(namespace,scope_type,scope_key) VALUES(%s,%s,%s)',
+            cur.execute('INSERT INTO sse_quota_usage(namespace,scope_type,scope_key) VALUES(%s,%s,%s) '
+                        'ON DUPLICATE KEY UPDATE active_count=IF(is_deleted=1,0,active_count),is_deleted=0',
                         (self.namespace,scope_type,str(scope_key)))
 
     def lock_scopes(self,cur,owner,conversation,shard):
