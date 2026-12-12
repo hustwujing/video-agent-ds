@@ -37,9 +37,9 @@ def rows(cid):
     with db.connect() as connection, connection.cursor() as cur:
         cur.execute('START TRANSACTION READ ONLY')
         cur.execute('SELECT id,status,source FROM turns WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id LIMIT 17', (cid,))
-        turns = cur.fetchall()
+        turns = list(cur.fetchall())
         cur.execute('SELECT id,kind,status,phase,sandbox_id FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 9', (cid,))
-        jobs = cur.fetchall()
+        jobs = list(cur.fetchall())
         cur.execute('SELECT pk_id,state FROM provider_attempts WHERE conversation_id=%s LIMIT 1', (cid,))
         provider = cur.fetchall()
         connection.rollback()
