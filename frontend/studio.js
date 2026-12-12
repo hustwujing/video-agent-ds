@@ -1438,9 +1438,10 @@ function followupWaitText(item, running = false) {
   return running ? "导演已接手，正在继续处理" : "任务已进入系统队列，等待导演接手";
 }
 
-function renderFollowupWait(item) {
+function renderFollowupWait(item, runningTurn = null) {
+  const waitingOnTurn = runningTurn && runningTurn !== item.turnId;
   return `<div class="message-status followup-wait" role="status"><i class="spin" aria-hidden="true"></i>
-    <span>${esc(followupWaitText(item))}</span><span class="message-status-clock">系统排队
+    <span>${esc(followupWaitText(item))}${waitingOnTurn ? '（等待本对话当前处理完成）' : ''}</span><span class="message-status-clock">${waitingOnTurn ? '等待前序处理' : '系统排队'}
       <span data-progress-since="${esc(item.queuedAt)}">${fmtClock(Math.max(0,(Date.now()-item.queuedAt)/1000))}</span></span></div>`;
 }
 
@@ -1452,11 +1453,11 @@ function startGenerationSubmission(tab, gate, message) {
   return submission;
 }
 
-function taskClock(data) {
+function taskClock(data, queueLabel = '系统排队') {
   const started=data.processing_started_at;
   if(started) return `${data.queue_wait_ms!=null ? '系统排队 '+(data.queue_wait_ms<1000?'不到1秒':fmtClock(data.queue_wait_ms/1000))+' · ' : ''}已处理 <span data-progress-since="${esc(started)}">${fmtClock(Math.max(0,(Date.now()-started)/1000))}</span>`;
   const queued=data.queued_at;
-  return queued ? `系统排队 <span data-progress-since="${esc(queued)}">${fmtClock(Math.max(0,(Date.now()-queued)/1000))}</span>` : '';
+  return queued ? `${esc(queueLabel)} <span data-progress-since="${esc(queued)}">${fmtClock(Math.max(0,(Date.now()-queued)/1000))}</span>` : '';
 }
 
 function recordJobProgress(job, phase, message, at) {
@@ -1492,23 +1493,24 @@ function renderTaskActivity(job) {
   </div>`;
 }
 
-function renderMessageStatus(item, progressUnavailable = false) {
+function renderMessageStatus(item, progressUnavailable = false, runningTurn = null) {
   const delivery = item.delivery;
   if (!delivery || delivery === "done") return "";
   const failed = delivery === "failed";
   const settled = failed || delivery === "finished";
   const unsynced = progressUnavailable && ["queued", "running"].includes(delivery);
+  const waitingOnTurn = delivery === 'queued' && runningTurn && runningTurn !== item.id;
   const text = unsynced ? "已收到，进度暂未同步，正在自动重试" : {
     sending: "正在发送…",
     waiting: "等待空位中，内容已保存在此浏览器",
-    queued: item.queueClass===1 ? "已收到，优先排队" : "已收到，正在排队",
+    queued: waitingOnTurn ? "已收到，等待本对话当前处理完成" : item.queueClass===1 ? "已收到，优先排队" : "已收到，正在排队",
     running: item.stage || "导演已接手",
     finished: "处理完成",
     failed: item.sendError || "发送失败",
   }[delivery];
   const elapsed = Math.max(0, Math.floor((Date.now() - item.sentAt) / 1000));
   const timeData={queued_at:item.queuedAt || item.sentAt,processing_started_at:item.processingStartedAt,queue_wait_ms:item.queueWaitMs};
-  const timing=delivery==='running'||delivery==='queued' ? taskClock(timeData) : `${delivery==='waiting'?'等待提交':'发送中'} <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>`;
+  const timing=delivery==='running'||delivery==='queued' ? taskClock(timeData, waitingOnTurn ? '等待前序处理' : '系统排队') : `${delivery==='waiting'?'等待提交':'发送中'} <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>`;
   const clock = !settled && !unsynced && item.sentAt ? `<span class="message-status-clock">${timing}
        ${delivery === "running" && item.stageAt && !item.stageDone ? `<span> · 本步骤已用 <span data-progress-since="${esc(item.stageAt)}">${fmtClock((Date.now() - item.stageAt) / 1000)}</span></span>` : ""}</span>` : "";
   const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) :
@@ -1581,7 +1583,7 @@ function renderChatStream(preserveScroll = false) {
       const atts = (it.attachments || []).map(renderChatAttachment).join("");
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}"><div class="user-bubble"><div class="chat-markdown">${renderMd(it.text)}</div>${atts}</div></div>`);
       if (it.queued && !it.delivery) liveStatuses.push('<div class="message-status" role="status">正在排队</div>');
-      const status = renderMessageStatus(it, tab.liveSyncError);
+      const status = renderMessageStatus(it, tab.liveSyncError, tab.runningTurn);
       if (it.delivery === "running" && it.activeTurnId === tab.runningTurn) hasRunningMessage = true;
       if (status) (["sending", "queued", "running"].includes(it.delivery) ? liveStatuses : parts).push(status);
     } else if (it.kind === "approval_gate") {
@@ -1635,7 +1637,7 @@ function renderChatStream(preserveScroll = false) {
   for (const submission of tab.generationSubmissions.values()) {
     if (!submission.finished) liveStatuses.push(renderGenerationSubmission(submission));
   }
-  for (const item of tab.followupWaits.values()) liveStatuses.push(renderFollowupWait(item));
+  for (const item of tab.followupWaits.values()) liveStatuses.push(renderFollowupWait(item, tab.liveSyncError ? null : tab.runningTurn));
   const jobStatuses = renderProgressCardsHtml(tab, [...tab.jobs.values()]);
   if (jobStatuses) liveStatuses.push(jobStatuses);
   if (liveStatuses.length) parts.push(`<div id="chat-active-status">${liveStatuses.join("")}</div>`);

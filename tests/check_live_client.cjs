@@ -5,7 +5,7 @@ const {chromium} = require('playwright');
   const browser = await chromium.launch({executablePath: process.env.CHROME_PATH, args:['--no-sandbox']});
   try {
     const page = await browser.newPage();
-    let phase = 'idle', streams = 0, listReads=0, historyReads=0, foregroundEvents=[], activityFails=false, activityReads=0, submissions=0;
+    let phase = 'idle', streams = 0, listReads=0, historyReads=0, foregroundEvents=[], historyState=null, activityFails=false, activityReads=0, submissions=0;
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     const queued = {seq:1,kind:'turn.queued',turn_id:'task',payload:{source:'user',text:'draft',request_id:'request-test'}};
@@ -24,6 +24,7 @@ const {chromium} = require('playwright');
         historyReads++;
         const events = phase==='idle'?[]:phase==='queued'?[queued]:phase==='running'?[queued,started]:[queued,started,answer,finished];
         json={events:[...events,...foregroundEvents].filter(e=>e.seq>Number(url.searchParams.get('after'))),more:false};
+        if (historyState && url.searchParams.has('tail')) json.state=historyState;
       } else if (url.pathname.endsWith('/activity')) {
         activityReads++;
         if (activityFails) return route.fulfill({status:503,headers:{'Retry-After':'30'},json:{detail:'状态服务暂不可用，请稍后重试'}});
@@ -226,6 +227,50 @@ const {chromium} = require('playwright');
       applyStudioEvent(tab,{seq:10001,kind:'turn.queued',turn_id:'priority-message',payload:{source:'user',text:'优先消息验证',request_id:'priority-ui',queue_class:1,queued_at:Date.now()}});
     });
     assert((await page.locator('#chat').innerText()).includes('已收到，优先排队'));
+    const queueReads={history:historyReads,activity:activityReads,submissions};
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:10002,kind:'turn.started',turn_id:'earlier-work',payload:{source:'media',at:Date.now()}});
+      applyStudioEvent(tab,{seq:10003,kind:'turn.queued',turn_id:'followup-work',payload:{source:'studio',action:'video_read',queued_at:Date.now()}});
+    });
+    assert((await status.innerText()).includes('已收到，等待本对话当前处理完成'));
+    assert((await status.locator('.followup-wait').innerText()).includes('等待本对话当前处理完成'));
+    assert(!(await status.innerText()).includes('优先排队'));
+    assert(!(await status.innerText()).includes('系统排队'));
+    await page.evaluate(()=>{
+      const tab=activeTab();tab.liveSyncError=true;renderChatStream();
+    });
+    const unsynced=status.locator('.message-status').filter({hasText:'已收到，进度暂未同步'});
+    assert.equal(await unsynced.count(),1);
+    assert.equal(await unsynced.locator('[data-progress-since]').count(),0);
+    assert(!(await status.innerText()).includes('等待本对话当前处理完成'));
+    await page.evaluate(()=>{
+      const tab=activeTab();tab.liveSyncError=false;
+      applyStudioEvent(tab,{seq:10004,kind:'turn.completed',turn_id:'earlier-work',payload:{}});
+    });
+    assert((await status.innerText()).includes('已收到，优先排队'));
+    assert(!(await status.innerText()).includes('等待本对话当前处理完成'));
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:10005,kind:'turn.started',turn_id:'followup-work',payload:{source:'studio',at:Date.now()}});
+    });
+    assert((await status.innerText()).includes('等待本对话当前处理完成'));
+    await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:10006,kind:'turn.cancelled',turn_id:'followup-work',payload:{text:'已取消'}}));
+    assert(!(await status.innerText()).includes('等待本对话当前处理完成'));
+    assert.deepEqual({history:historyReads,activity:activityReads,submissions},queueReads,'queue display introduced remote reads or submissions');
+    // Tail state can identify the preceding running turn even when its start is outside the event window.
+    foregroundEvents=[{seq:10007,kind:'turn.queued',turn_id:'priority-message',payload:{source:'user',text:'整理表格',queue_class:1,queued_at:Date.now()}}];
+    historyState={turns:[{id:'preceding-tail',status:'running'},{id:'priority-message',status:'queued'}],jobs:[],approvals:[]};
+    await page.evaluate(async()=>{await recentHistoryPage(activeTab(),{runs:new Set(),changed:false,followSubmission:null});renderChatStream();});
+    assert((await status.innerText()).includes('已收到，等待本对话当前处理完成'));
+    await page.evaluate(()=>{
+      const tab=activeTab();
+      applyStudioEvent(tab,{seq:10008,kind:'turn.completed',turn_id:'preceding-tail',payload:{}});
+      applyStudioEvent(tab,{seq:10009,kind:'turn.started',turn_id:'priority-message',payload:{source:'user',at:Date.now(),queue_wait_ms:12000}});
+    });
+    assert((await status.innerText()).includes('导演已接手'));
+    assert(!(await status.innerText()).includes('等待本对话当前处理完成'));
+    historyState=null;
     assert.deepEqual(errors,[]);
     const accepted=await page.evaluate(async()=>{
       const tab=activeTab(),key='xiaobai:pending:'+tab.id;
@@ -239,6 +284,6 @@ const {chromium} = require('playwright');
     assert.deepEqual(accepted,{delivery:'queued',acknowledged:true,id:'storage-accepted'},'local cleanup changed an accepted message into failure');
     assert.equal(submissions,1,'cache failure resubmitted a user message');
     assert.deepEqual(errors,[]);
-    console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state, foreground refresh and accepted-message cache failure');
+    console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state, foreground refresh, same-conversation queue explanation and accepted-message cache failure');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});
