@@ -26,6 +26,16 @@ manifest 新增 3 条 RM-EDIT-KIT、4 条 RM-FIXTURE-CLEANUP 和 1 条独立云�
 
 提交推送后用 scripts/sync_local_deployment.py 同步，核对文件、配置和实际 bundle 版本。无 DDL、配置或前端变更；发布前保留代码/配置/Nginx/观测证据并检查在途任务及 nginx -t。回退代码只影响之后分配的 bundle；已经运行的原沙箱继续按原 execution/attempt 对账，不能重提。
 
-私有调查证据位于 `.data/continuous-observation/archived-queued-root-cause.json`、`archived-stage-failure.json`、`archived-stage-sandbox.log`。隔离回归保留修复前后原始日志。普通非付费 171 个不同 Case 全部通过（先前 61 项与补齐环境后剩余 110 项合并，逐 ID 核对）；两次测试环境缺项中断均保留原报告，未篡改失败结果。159 单元、736 SQL 审查、240 配置及规范检查通过。两项容量证据复用相同准入路径的 observer-capacity-results.json：十万真实 HTTP 到达，3 个任务完成后下一批进入，外部执行器受控；不是十万真实云任务。最终提交、线上 bundle/云沙箱验收及服务复核结果在部署后补记。
+私有调查证据位于 `.data/continuous-observation/archived-queued-root-cause.json`、`archived-stage-failure.json`、`archived-stage-sandbox.log`。隔离回归保留修复前后原始日志。普通非付费 171 个不同 Case 全部通过（先前 61 项与补齐环境后剩余 110 项合并，逐 ID 核对）；两次测试环境缺项中断均保留原报告，未篡改失败结果。159 单元、736 SQL 审查、240 配置及规范检查通过。两项容量证据复用相同准入路径的 observer-capacity-results.json：十万真实 HTTP 到达，3 个任务完成后下一批进入，外部执行器受控；不是十万真实云任务。提交、线上 bundle/云沙箱验收及服务复核见下节。
 
 SQL 审查 JSON 仍为 736 条，本次未改变查询；同时把滞后的 CSV 台账与当前 JSON 同步，避免导出表继续指向旧源码摘要。CSV 中无关运行路径的差异来自已有审查记录同步，不代表业务查询被改写。
+
+## 实际发布验收（2026-12-12 17:04 北京时间）
+
+代码 `d90b0388f06f1cc227f8d912a7a97c7d68985a7c` 已推送 GitHub 并同步线上；436 个跟踪文件逐字节一致，10 份正式配置摘要不变。11 个服务保持原 PID 且全部 active，读取进程实际环境确认同类型实例配置一致。无 DDL、前端变更或服务重启；新任务实际记录的云 runner 版本为 `0a5dee44368e4be39e645ed4a503806278bad644b5af95828f6845a7052e6013`，与线上 bundle 摘要一致且能力探测 verified。
+
+独立真实云验收只提交一次 edit_script，最终 completed/done；报告返回原始文件 1795 字节、96×64，与生成输入完全一致。权威库只有一个媒体完成事件、一个已 retired 的沙箱分配、零生成 provider 请求。测试会话为 deleted、删除作业 done、账号已归档、人工租约释放，留有 test.fixture_cleanup 事件。本次 report 成功路径没有媒体回调；queued 回调明确取消的行为由四项真实 MySQL 回归证明，不能把本次云任务冒充导演接续验收。
+
+原 7 条 archived/queued 记录仍全部保留，原 edit_script 仍为 failed/done，失败结果和原 AttributeError 日志未改写。第一轮增量监控正确报告这次测试的一个媒体完成和一个人工测试轮次终态；没有新增 archived_unfinished、失败或未决资源，四个入口均为 200，索引 ready 且无 revision 落后。私有证据为 edit-kit-real-report.json、edit-kit-postdeploy-verification.json 和 edit-kit-postdeploy-monitor-1.log。发布备份位于 `.data/releases/edit-kit-fixture-20261212-165607/`。
+
+本次证明缺失 helper 的故障路径已修复及测试收尾受保护，不宣称完整 V3 十阶段、所有任意文件算法或十万真实云任务已验证。持续观测继续运行。
