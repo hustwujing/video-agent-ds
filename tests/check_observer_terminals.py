@@ -62,13 +62,18 @@ class ObserverTerminals(RealMySQL):
             cur.execute('UPDATE turns SET is_deleted=1 WHERE id=%s',(tid,))
         result=self.observe();state=json.loads(self.state.read_text())
         self.assertEqual((result['new_terminal_media'],result['new_terminal_turns']),(0,0))
+        self.assertEqual((result['new_archived_unfinished_media'],result['new_archived_unfinished_turns']),(1,1))
+        self.assertEqual(result['archived_unfinished']['turns'][0]['id'],tid)
         self.assertNotIn(jid,state['pending_media']);self.assertNotIn(tid,state['pending_turns'])
+        again=self.observe()
+        self.assertEqual((again['new_archived_unfinished_media'],again['new_archived_unfinished_turns']),(0,0))
 
     def test_director_failure_between_samples_is_reported_once(self):
         self.observe()
-        tid=db.ident(); self.raw_turn(self.uid,self.cid,tid,status='failed')
-        self.assertEqual(self.observe().get('new_failed_turns'),1)
-        self.assertEqual(self.observe().get('new_failed_turns'),0)
+        for status in ('failed','interrupted'):
+            tid=db.ident(); self.raw_turn(self.uid,self.cid,tid,status=status)
+            self.assertEqual(self.observe().get('new_failed_turns'),1)
+            self.assertEqual(self.observe().get('new_failed_turns'),0)
 
     def test_older_director_finishes_after_newer_terminal(self):
         tid=db.ident(); self.raw_turn(self.uid,self.cid,tid,status='running')
@@ -85,11 +90,14 @@ class ObserverTerminals(RealMySQL):
         for _ in range(page*2+1):
             jid=self.raw_job(self.uid,self.cid,self.tid); self.finish(jid)
         tail=self.raw_job(self.uid,self.cid,self.tid)
+        archived=self.raw_job(self.uid,self.cid,self.tid)
         first=self.observe(); self.assertTrue(first['media_backlog'])
         self.finish(tail)
+        with db.tx() as cur:cur.execute('UPDATE media_jobs SET is_deleted=1 WHERE id=%s',(archived,))
         second=self.observe(); self.assertTrue(second['media_backlog'])
         third=self.observe(); self.assertFalse(third['media_backlog'])
         self.assertEqual(sum(row['new_failed_media'] for row in (first,second,third)),page*2+2)
+        self.assertEqual(sum(row['new_archived_unfinished_media'] for row in (first,second,third)),1)
         self.assertEqual(self.observe()['new_failed_media'],0)
 
 

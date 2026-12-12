@@ -27,6 +27,38 @@ def load_context() -> dict[str, Any]:
     return json.loads(Path(ctx_path).read_text(encoding="utf-8"))
 
 
+def input_files() -> list[dict[str, Any]]:
+    """Return authorized staged files from the host's bounded input manifest."""
+    context = load_context()
+    result, seen = [], set()
+    for group in ("inputs", "workspace_inputs", "uploads"):
+        for item in context.get(group) or []:
+            if not isinstance(item, dict):
+                continue
+            path = str(item.get("local_path") or "").strip()
+            if path and path not in seen and Path(path).is_file():
+                result.append(item)
+                seen.add(path)
+    return result
+
+
+def require_input(*, role: str | None = None, suffix: str | None = None) -> Path:
+    """Select exactly one staged file; never search outside the input manifest."""
+    matches = []
+    for item in input_files():
+        path = Path(str(item["local_path"]))
+        roles = item.get("roles") or ([item.get("role")] if item.get("role") else [])
+        name = str(item.get("path") or item.get("filename") or path.name)
+        if role and role not in roles:
+            continue
+        if suffix and not (name.endswith(suffix) or path.name.endswith(suffix)):
+            continue
+        matches.append(path)
+    if len(matches) != 1:
+        raise FileNotFoundError(f"Expected one authorized input, found {len(matches)}")
+    return matches[0]
+
+
 def output_path() -> Path:
     """Return the designated output file path where the script must write its result."""
     raw = os.environ.get("OUTPUT_PATH", "").strip()

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from shared import conversation_deletion,db,library_paths,materials,media,workspace_projection
+from shared import conversation_deletion,db,library_paths,materials,media,turns,workspace_projection
 from shared.objects import ObjectStore
 from shared.settings import DATA
 from shared.business import run_cli
@@ -132,22 +132,51 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
 
 def cleanup(case):
     if not case:return True
-    with db.tx() as cur:
-        cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1",(case['cid'],))
-        active=cur.fetchone()
-        cur.execute("SELECT p.task_id FROM provider_attempts p FORCE INDEX (ix_provider_conversation_state) "
-                    "WHERE p.conversation_id=%s AND p.state IN ('submitting','accepted','unknown','collecting') LIMIT 1",(case['cid'],))
-        external=cur.fetchone()
-    if active or external:
+    # This fixture owns an artificial director lease. It never claims to test
+    # director consumption; teardown must explicitly close its queued callbacks.
+    # This bounded helper is not a cleanup entry point for user conversations.
+    def deferred(reason):
         print(json.dumps({'event':'real_case.cleanup_deferred','conversation_id':case['cid'],
-                          'job_id':active['id'] if active else None,'provider_task_id':external['task_id'] if external else None},ensure_ascii=False),flush=True)
+                          'reason':reason},ensure_ascii=False),flush=True)
         return False
+    if case.get('username')!='real-material-'+case['uid'][:12]:return deferred('fixture_identity')
     with db.tx() as cur:
-        cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting',lease=NULL,lease_until=NULL,director_turn_id=NULL WHERE id=%s",(case['cid'],))
-        conversation_deletion.enqueue(cur,case['cid'])
+        cur.execute('SELECT is_deleted,lease,lease_until>NOW(6) AS lease_valid FROM conversations '
+                    'WHERE id=%s AND owner_id=%s FOR UPDATE',(case['cid'],case['uid']))
+        parent=cur.fetchone()
+        cur.execute('SELECT id FROM accounts WHERE id=%s AND username=%s',(case['uid'],case['username']))
+        if not parent or not cur.fetchone():return deferred('fixture_identity')
+        if not parent['is_deleted']:
+            if parent['lease']!=case['lease'] or not parent['lease_valid']:return deferred('director_lease_changed')
+            cur.execute('SELECT id,status,phase FROM media_jobs WHERE conversation_id=%s AND is_deleted IN (0,1) ORDER BY pk_id LIMIT 65',(case['cid'],))
+            jobs=cur.fetchall()
+            if len(jobs)>64:return deferred('fixture_job_bound')
+            if any(row['status'] in {'queued','running'} or row['phase']=='cleanup' for row in jobs):return deferred('media_unfinished')
+            cur.execute("SELECT task_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) "
+                        "WHERE conversation_id=%s AND state IN ('submitting','accepted','unknown','collecting') LIMIT 1",(case['cid'],))
+            if cur.fetchone():return deferred('provider_unresolved')
+            if jobs:
+                cur.execute("SELECT id FROM sandbox_allocation_attempts WHERE job_id IN %s AND state IN ('active','retiring') LIMIT 1",(tuple(row['id'] for row in jobs),))
+                if cur.fetchone():return deferred('sandbox_unresolved')
+            cur.execute("SELECT id,source,status FROM turns WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 ORDER BY sequence_id LIMIT 65",(case['cid'],))
+            pending=cur.fetchall()
+            if len(pending)>64:return deferred('fixture_callback_bound')
+            if any(row['status']!='queued' or row['source']!='media' for row in pending):return deferred('director_unfinished')
+            for row in pending:
+                if turns.cancel(cur,case['cid'],row['id'])!='cancelled':raise RuntimeError('Fixture callback did not close')
+            db.event(cur,case['cid'],'test.fixture_cleanup',{'reason':'stage_fixture_teardown',
+                     'cancelled_callback_ids':[row['id'] for row in pending]})
+            cur.execute("UPDATE conversations SET is_deleted=1,deletion_state='deleting',lease=NULL,lease_until=NULL,director_turn_id=NULL "
+                        "WHERE id=%s AND owner_id=%s AND lease=%s AND is_deleted=0",(case['cid'],case['uid'],case['lease']))
+            if cur.rowcount!=1:raise RuntimeError('Fixture cleanup lost ownership')
+            conversation_deletion.enqueue(cur,case['cid'])
     for _ in range(100):
         if not conversation_deletion.process_one():break
-    with db.tx() as cur:cur.execute('UPDATE accounts SET is_deleted=1,mtime=NOW(6) WHERE id=%s',(case['uid'],))
+    with db.tx() as cur:
+        cur.execute('SELECT state FROM conversation_deletion_jobs WHERE conversation_id=%s AND is_deleted=0',(case['cid'],))
+        job=cur.fetchone()
+        if not job or job['state']!='done':return deferred('deletion_incomplete')
+        cur.execute('UPDATE accounts SET is_deleted=1,mtime=NOW(6) WHERE id=%s AND username=%s',(case['uid'],case['username']))
     return True
 
 

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 145,
-  "total_cases": 206,
+  "new_cases": 153,
+  "total_cases": 214,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -4872,6 +4872,184 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-001",
+      "title": "both kits select arbitrary authorized bytes",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_both_kits_select_arbitrary_authorized_bytes",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-002",
+      "title": "missing ambiguous and unlisted inputs fail closed",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_missing_ambiguous_and_unlisted_inputs_fail_closed",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-003",
+      "title": "shipped runner executes original report contract",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_shipped_runner_executes_original_report_contract",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FIXTURE-CLEANUP-001",
+      "title": "callbacks have explicit cancel events before archive",
+      "origin": "new",
+      "source": "owned MySQL fixture teardown and independent connections",
+      "selector": "test_callbacks_have_explicit_cancel_events_before_archive",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_fixture_cleanup.py",
+      "impacts": [
+        "mysql",
+        "deletion",
+        "lease",
+        "test_lifecycle"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FIXTURE-CLEANUP-002",
+      "title": "cleanup preserves running turns user queue and cleanup phase",
+      "origin": "new",
+      "source": "owned MySQL fixture teardown and independent connections",
+      "selector": "test_cleanup_preserves_running_turns_user_queue_and_cleanup_phase",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_fixture_cleanup.py",
+      "impacts": [
+        "mysql",
+        "deletion",
+        "lease",
+        "test_lifecycle"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FIXTURE-CLEANUP-003",
+      "title": "independent cleanup attempts retire each callback once",
+      "origin": "new",
+      "source": "owned MySQL fixture teardown and independent connections",
+      "selector": "test_independent_cleanup_attempts_retire_each_callback_once",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_fixture_cleanup.py",
+      "impacts": [
+        "mysql",
+        "deletion",
+        "lease",
+        "test_lifecycle"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FIXTURE-CLEANUP-004",
+      "title": "unresolved archived requests and foreign lease preserve fixture",
+      "origin": "new",
+      "source": "owned MySQL fixture teardown and independent connections",
+      "selector": "test_unresolved_archived_requests_and_foreign_lease_preserve_fixture",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_fixture_cleanup.py",
+      "impacts": [
+        "mysql",
+        "deletion",
+        "lease",
+        "test_lifecycle"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-REPORT-BUNDLE-001",
+      "title": "actual cloud runner resolves authorized input and returns a verified report",
+      "origin": "new",
+      "source": "one owned media job, real BOSS and cloud sandbox; no director model call",
+      "selector": "real_edit_report_bundle",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_edit_report.py",
+      "suite_args": [
+        "--output",
+        ".data/real-machine-results/edit-report.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_EDIT_REPORT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_EDIT_REPORT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage",
+        "test_lifecycle"
+      ],
+      "asserts": [
+        "mysql_authority",
+        "actual_input_bytes",
+        "report_receipt",
+        "single_completion",
+        "sandbox_cleanup",
+        "fixture_terminal_events"
       ]
     }
   ]

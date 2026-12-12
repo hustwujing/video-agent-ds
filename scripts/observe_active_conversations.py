@@ -14,7 +14,7 @@ from shared.storage_budget import require_data_path
 def iso(value):return value.isoformat() if value else None
 
 
-TERMINAL={'completed','failed','cancelled'}
+TERMINAL={'completed','failed','cancelled','interrupted'}
 
 
 def pending_ids(state,key,limit):
@@ -25,17 +25,24 @@ def pending_ids(state,key,limit):
     return ids
 
 
-def merge_terminals(active,new,previous,reported,pk,cursor,limit):
+def validate_reported(reported,limit):
     if (not isinstance(reported,dict) or len(reported)>limit or any(
             not re.fullmatch('[0-9a-f]{32}',key) or type(number) is not int or number<1
             for key,number in reported.items())):
         raise RuntimeError('Invalid terminal deduplication checkpoint')
+
+
+def merge_terminals(active,new,previous,reported,archived_reported,pk,cursor,limit):
+    validate_reported(reported,limit);validate_reported(archived_reported,limit)
     rows={row['id']:row for row in [*active,*new,*previous]}
     terminals=[row for row in rows.values() if row['status'] in TERMINAL and row['id'] not in reported]
+    archived=[row for row in rows.values() if row['status'] not in TERMINAL and row.get('is_deleted') and row['id'] not in archived_reported]
     ahead={key:number for key,number in reported.items() if number>cursor}
     ahead.update({row['id']:row[pk] for row in terminals if row[pk]>cursor})
-    if len(ahead)>limit:raise RuntimeError('Terminal deduplication exceeds observation bounds')
-    return (terminals,[row['id'] for row in rows.values() if row['status'] not in TERMINAL and not row.get('is_deleted')],ahead)
+    archived_ahead={key:number for key,number in archived_reported.items() if number>cursor}
+    archived_ahead.update({row['id']:row[pk] for row in archived if row[pk]>cursor})
+    if len(ahead)>limit or len(archived_ahead)>limit:raise RuntimeError('Terminal deduplication exceeds observation bounds')
+    return (terminals,[row['id'] for row in rows.values() if row['status'] not in TERMINAL and not row.get('is_deleted')],ahead,archived,archived_ahead)
 
 
 def main():
@@ -98,8 +105,8 @@ def main():
             prior_turns=list(cur.fetchall())
         next_cursor=max([cursor,*[row['pk_id'] for row in new_media]])
         next_turn_cursor=max([turn_cursor,*[row['sequence_id'] for row in new_turns]])
-        recent,next_media,reported_media=merge_terminals(media,new_media,prior_media,state.get('reported_media',{}),'pk_id',next_cursor,media_limit)
-        recent_turns,next_turns,reported_turns=merge_terminals(turns,new_turns,prior_turns,state.get('reported_turns',{}),'sequence_id',next_turn_cursor,turn_limit)
+        recent,next_media,reported_media,archived_media,archived_reported_media=merge_terminals(media,new_media,prior_media,state.get('reported_media',{}),state.get('reported_archived_media',{}),'pk_id',next_cursor,media_limit)
+        recent_turns,next_turns,reported_turns,archived_turns,archived_reported_turns=merge_terminals(turns,new_turns,prior_turns,state.get('reported_turns',{}),state.get('reported_archived_turns',{}),'sequence_id',next_turn_cursor,turn_limit)
         if len(turns)>=turn_limit:raise RuntimeError('Active turn snapshot exceeds configured queue bounds')
         if len(media)>=media_limit:raise RuntimeError('Active media snapshot exceeds configured queue bounds')
         if len(next_media)>=media_limit or len(next_turns)>=turn_limit:raise RuntimeError('Pending observation exceeds active queue bounds')
@@ -127,7 +134,9 @@ def main():
         connection.rollback()
     report={'observed_at':datetime.now(timezone.utc).isoformat(),'active_turns':len(turns),'active_media':len(media),
         'new_terminal_media':len(recent),'new_failed_media':sum(row['status']=='failed' for row in recent),
-        'new_terminal_turns':len(recent_turns),'new_failed_turns':sum(row['status']=='failed' for row in recent_turns),
+        'new_terminal_turns':len(recent_turns),'new_failed_turns':sum(row['status'] in {'failed','interrupted'} for row in recent_turns),
+        'new_archived_unfinished_media':len(archived_media),'new_archived_unfinished_turns':len(archived_turns),
+        'archived_unfinished':{'media':archived_media,'turns':archived_turns},
         'turn_bootstrap':state.get('last_turn_sequence') is None,
         'media_backlog':media_backlog,'turn_backlog':turn_backlog,
         'conversation_count':len(conversations),'conversations':list(conversations.values())}
@@ -138,9 +147,10 @@ def main():
             state_target=state_path.resolve();require_data_path(state_target);state_target.parent.mkdir(parents=True,exist_ok=True)
             checkpoint={'version':2,'last_terminal_media_pk':next_cursor,
                         'last_turn_sequence':next_turn_cursor,'pending_media':next_media,'pending_turns':next_turns,
-                        'reported_media':reported_media,'reported_turns':reported_turns}
+                        'reported_media':reported_media,'reported_turns':reported_turns,
+                        'reported_archived_media':archived_reported_media,'reported_archived_turns':archived_reported_turns}
             temp=state_target.with_suffix(state_target.suffix+'.tmp');temp.write_text(json.dumps(checkpoint)+'\n');temp.replace(state_target)
-        print(json.dumps({key:report[key] for key in ('observed_at','active_turns','active_media','new_terminal_media','new_failed_media','new_terminal_turns','new_failed_turns','media_backlog','turn_backlog','conversation_count')},ensure_ascii=False))
+        print(json.dumps({key:report[key] for key in ('observed_at','active_turns','active_media','new_terminal_media','new_failed_media','new_terminal_turns','new_failed_turns','new_archived_unfinished_media','new_archived_unfinished_turns','media_backlog','turn_backlog','conversation_count')},ensure_ascii=False))
     else:print(json.dumps(report,ensure_ascii=False,default=str))
 
 

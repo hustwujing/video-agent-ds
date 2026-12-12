@@ -214,6 +214,19 @@ def build():
     add(cases,'RM-OBSERVER',observer_methods,
         'tests/check_observer_terminals.py','owned MySQL and restarted observation subprocesses',
         ['observability','mysql','director_scheduler','media_scheduler'],'new')
+    add(cases,'RM-EDIT-KIT',methods('tests/check_edit_kit_bundle.py','EditKitBundle'),
+        'tests/check_edit_kit_bundle.py','actual deployment bundle in real child processes',
+        ['sandbox','input_contract','storage'],'new')
+    add(cases,'RM-FIXTURE-CLEANUP',methods('tests/check_fixture_cleanup.py','FixtureCleanup'),
+        'tests/check_fixture_cleanup.py','owned MySQL fixture teardown and independent connections',
+        ['mysql','deletion','lease','test_lifecycle'],'new')
+    cases.append({'id':'RM-EDIT-REPORT-BUNDLE-001','title':'actual cloud runner resolves authorized input and returns a verified report',
+        'origin':'new','source':'one owned media job, real BOSS and cloud sandbox; no director model call',
+        'selector':'real_edit_report_bundle','fidelity':'end_to_end_no_mock',
+        'suite_command':'tests/run_real_edit_report.py','suite_args':['--output','.data/real-machine-results/edit-report.json'],
+        'requires_env':['XIAOBAI_RUN_REAL_EDIT_REPORT'],'requires_env_values':{'XIAOBAI_RUN_REAL_EDIT_REPORT':'1'},
+        'execution_class':'exclusive','impacts':['sandbox','input_contract','storage','test_lifecycle'],
+        'asserts':['mysql_authority','actual_input_bytes','report_receipt','single_completion','sandbox_cleanup','fixture_terminal_events']})
     injected={
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
@@ -236,7 +249,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,145,206):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,153,214):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 
