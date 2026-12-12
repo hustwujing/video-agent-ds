@@ -208,6 +208,9 @@ def build():
         'requires_env':['XIAOBAI_RUN_REAL_UPLOAD_EDIT'],'requires_env_values':{'XIAOBAI_RUN_REAL_UPLOAD_EDIT':'1'},
         'execution_class':'exclusive','impacts':['upload','storage','sandbox','input_contract','director_scheduler','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','exact_downloaded_bytes','sandbox_cleanup']})
+    add(cases,'RM-OBSERVER',methods('tests/check_observer_terminals.py','ObserverTerminals'),
+        'tests/check_observer_terminals.py','owned MySQL and restarted observation subprocesses',
+        ['observability','mysql','director_scheduler','media_scheduler'],'new')
     injected={
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
@@ -230,7 +233,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,139,200):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,144,205):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

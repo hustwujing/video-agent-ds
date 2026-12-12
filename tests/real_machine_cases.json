@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 139,
-  "total_cases": 200,
+  "new_cases": 144,
+  "total_cases": 205,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -4746,6 +4746,111 @@
         "diagnostic_trace",
         "exact_downloaded_bytes",
         "sandbox_cleanup"
+      ]
+    },
+    {
+      "id": "RM-OBSERVER-001",
+      "title": "archived pending media terminal remains observable",
+      "origin": "new",
+      "source": "owned MySQL and restarted observation subprocesses",
+      "selector": "test_archived_pending_media_terminal_remains_observable",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_observer_terminals.py",
+      "impacts": [
+        "observability",
+        "mysql",
+        "director_scheduler",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-OBSERVER-002",
+      "title": "backlog pages do not repeat watched terminal ahead of cursor",
+      "origin": "new",
+      "source": "owned MySQL and restarted observation subprocesses",
+      "selector": "test_backlog_pages_do_not_repeat_watched_terminal_ahead_of_cursor",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_observer_terminals.py",
+      "impacts": [
+        "observability",
+        "mysql",
+        "director_scheduler",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-OBSERVER-003",
+      "title": "director failure between samples is reported once",
+      "origin": "new",
+      "source": "owned MySQL and restarted observation subprocesses",
+      "selector": "test_director_failure_between_samples_is_reported_once",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_observer_terminals.py",
+      "impacts": [
+        "observability",
+        "mysql",
+        "director_scheduler",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-OBSERVER-004",
+      "title": "older director finishes after newer terminal",
+      "origin": "new",
+      "source": "owned MySQL and restarted observation subprocesses",
+      "selector": "test_older_director_finishes_after_newer_terminal",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_observer_terminals.py",
+      "impacts": [
+        "observability",
+        "mysql",
+        "director_scheduler",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-OBSERVER-005",
+      "title": "older media completion survives restart and cursor advance",
+      "origin": "new",
+      "source": "owned MySQL and restarted observation subprocesses",
+      "selector": "test_older_media_completion_survives_restart_and_cursor_advance",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_observer_terminals.py",
+      "impacts": [
+        "observability",
+        "mysql",
+        "director_scheduler",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
       ]
     }
   ]

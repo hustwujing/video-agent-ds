@@ -1,11 +1,11 @@
 {
-  "statements": 729,
+  "statements": 736,
   "files": 53,
   "functions": 237,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 205,
+  "re_reviewed": 212,
   "unchanged": 524,
-  "review_scope": "source and lifecycle review with real MySQL, fault, restore and capacity validation",
+  "review_scope": "source and lifecycle review; bounded observer creation/pending cursor review added",
   "candidate_runtime_validation": "passed; live deployment acceptance recorded separately"
 }
