@@ -9,23 +9,26 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import time
 import urllib.request
 import zipfile
 
-from PIL import Image, ImageDraw
 from shared import db
 from shared.storage_budget import require_data_path
 from run_real_user_chaos_matrix import BASE, Client
 
 
 def samples():
-    picture = Image.new('RGB', (160, 96), 'white')
-    ImageDraw.Draw(picture).rectangle((40, 24, 119, 71), fill=(16, 80, 192))
-    png = io.BytesIO(); picture.save(png, format='PNG')
+    pixels = bytes(channel for y in range(96) for x in range(160)
+                   for channel in ((16, 80, 192) if 40 <= x <= 119 and 24 <= y <= 71 else (255, 255, 255)))
+    png = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+                          '-s', '160x96', '-i', 'pipe:0', '-frames:v', '1', '-threads', '1',
+                          '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'],
+                         input=pixels, capture_output=True, check=True, timeout=15).stdout
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w') as output: output.writestr('record.txt', 'independent archive')
-    return {'形状.png': png.getvalue(), '说明.txt': '原始记录：北极星\n'.encode(),
+    return {'形状.png': png, '说明.txt': '原始记录：北极星\n'.encode(),
             '测量.bin': bytes(range(256)), '资料.zip': archive.getvalue(),
             '无扩展名': b'opaque\x00\xffpayload', '空文件.dat': b''}
 
@@ -78,10 +81,19 @@ def verify(client, expected):
         for name, raw in expected.items():
             if archive.getinfo(name).file_size != len(raw) or archive.read(name) != raw:
                 raise RuntimeError('Uploaded bytes changed during transfer/delivery')
-    with Image.open(io.BytesIO(download(client, outputs['cutout.png']['id']))) as image:
-        if image.size != (160, 96) or image.mode != 'RGBA': raise RuntimeError('Cutout dimensions/alpha missing')
-        if image.getpixel((0, 0))[3] != 0 or image.getpixel((80, 48)) != (16, 80, 192, 255):
-            raise RuntimeError('Cutout did not preserve foreground and remove background')
+    cutout = download(client, outputs['cutout.png']['id'])
+    probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                            '-show_entries', 'stream=width,height,pix_fmt', '-of', 'json', 'pipe:0'],
+                           input=cutout, capture_output=True, check=True, timeout=15)
+    streams = json.loads(probe.stdout)['streams']
+    if streams != [{'width':160, 'height':96, 'pix_fmt':'rgba'}]:
+        raise RuntimeError('Cutout dimensions/alpha missing')
+    pixels = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-frames:v', '1',
+                             '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
+                            input=cutout, capture_output=True, check=True, timeout=15).stdout
+    center = (48 * 160 + 80) * 4
+    if len(pixels) != 160 * 96 * 4 or pixels[3] != 0 or pixels[center:center+4] != bytes((16, 80, 192, 255)):
+        raise RuntimeError('Cutout did not preserve foreground and remove background')
     if not allocations or any(row['state'] != 'retired' for row in allocations):
         raise RuntimeError('Acceptance sandbox cleanup remains pending')
     if events.count('job.completed') != 1 or 'job.failed' in events:
