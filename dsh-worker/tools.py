@@ -160,6 +160,7 @@ class Tools:
         self.failed_tool_calls = {}
         self.tool_correction_failures = {}
         self.tool_transient_failures = {}
+        self.suppress_assistant = False
 
     def cli(self, command, root):
         return run_cli(command, root, check=self.check)
@@ -179,6 +180,9 @@ class Tools:
         self.manifest = manifest
 
     def call(self,name,args):
+        # A new tool attempt ends the prior correction interval. Only a fresh,
+        # retryable side-effect-free failure may open another one.
+        self.suppress_assistant=False
         blocked = self.blocked_tools.get(name)
         if blocked:
             obs.event("tool.retry.blocked", operation=name, error_code=blocked.code)
@@ -209,14 +213,16 @@ class Tools:
                 limit=configured('DSH_TOOL_CORRECTION_RETRIES')
                 obs.event('tool.correction.allowed' if count<=limit else 'tool.correction.blocked',operation=name,
                           error_code=failure.code,failed_attempt=count,retry_limit=limit)
-                if count>limit:self.blocked_tools[name]=Failure('tool_correction_exhausted','本轮参数修正次数已用完',
+                if count<=limit:self.suppress_assistant=True
+                else:self.blocked_tools[name]=Failure('tool_correction_exhausted','本轮参数修正次数已用完',
                     'input_validation','向用户说明仍缺少的参数，等待下一轮补充')
             elif failure.retryable and failure.code in TRANSIENT_TOOL_ERRORS:
                 count=self.tool_transient_failures.get(name,0)+1;self.tool_transient_failures[name]=count
                 limit=configured('DSH_TOOL_TRANSIENT_RETRIES')
                 obs.event('tool.transient_retry.allowed' if count<=limit else 'tool.transient_retry.blocked',operation=name,
                           error_code=failure.code,failed_attempt=count,retry_limit=limit)
-                if count>limit:self.blocked_tools[name]=Failure('tool_transient_retry_exhausted','本轮临时错误重试次数已用完',
+                if count<=limit:self.suppress_assistant=True
+                else:self.blocked_tools[name]=Failure('tool_transient_retry_exhausted','本轮临时错误重试次数已用完',
                     failure.phase,'稍后继续原任务，不要创建新的外部任务')
             elif not failure.retryable:
                 self.failed_tool_calls.setdefault(name,set()).add(fingerprint)

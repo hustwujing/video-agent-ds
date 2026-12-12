@@ -128,6 +128,16 @@ class SandboxRecovery(unittest.TestCase):
                 with self.assertRaises(OperationError) as caught:runtime.call(tool, request)
                 self.assertEqual(caught.exception.failure.code, "sandbox_retry_requires_user")
 
+    def test_public_correction_suppression_uses_retry_state_not_message_text(self):
+        runtime=Tools({"id":"c"*32,"lease":"l"*32},{"id":"t"*32},ROOT)
+        failure=OperationError(Failure('invalid_input','任意业务参数无效','input_validation','修正参数',True))
+        runtime._call=Mock(side_effect=failure)
+        with patch('tools.configured',return_value=5),self.assertRaises(OperationError):runtime.call('plan_init',{'topic':'first'})
+        self.assertTrue(runtime.suppress_assistant)
+        runtime._call=Mock(return_value={'ok':True})
+        self.assertEqual(runtime.call('plan_init',{'topic':'second'}),{'ok':True})
+        self.assertFalse(runtime.suppress_assistant)
+
     def test_preparation_retry_limit_is_hard(self):
         job = {**self.job(), "allocation_deadline": int(time.time()) + 60, "sandbox_retries": 1}
         failure = Failure("sandbox_capabilities_failed", "依赖检查失败", "sandbox_capabilities", retryable=True)

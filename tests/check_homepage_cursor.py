@@ -85,12 +85,12 @@ class HomepageCursor(unittest.TestCase):
     def test_actual_director_callback_uses_fenced_source_without_extra_query(self):
         module=runpy.run_path('dsh-worker/main.py');adapt=module['adapt_events']
         public_text=module['public_assistant_text']
-        self.assertIsNone(public_text('角色绑定格式需要调整，我先去掉前缀再试一次'))
-        self.assertIsNone(public_text('生成提交被挡住了，版本对不上，我调整一下'))
-        self.assertIsNone(public_text('任务已提交，进度会更新到任务卡。'))
-        self.assertIsNone(public_text('自定义剪辑工具这轮返回了参数/结果异常，我先换个方式。'))
-        self.assertIsNone(public_text('自定义剪辑连续返回异常，我排查后再试一次。'))
-        self.assertEqual(public_text('素材版本对不上，当前无法继续，请重新选择。'),'素材版本对不上，当前无法继续，请重新选择。')
+        correction=SimpleNamespace(suppress_assistant=True,background_job=None)
+        submitted=SimpleNamespace(suppress_assistant=False,background_job='j'*32)
+        final=SimpleNamespace(suppress_assistant=False,background_job=None)
+        self.assertIsNone(public_text('任意语言和业务里的暂态纠错正文',correction))
+        self.assertIsNone(public_text('任意异步任务受理后的重复正文',submitted))
+        self.assertEqual(public_text('最终失败或正常回复必须保留',final),'最终失败或正常回复必须保留')
         self.assertEqual(public_text('首镜已经生成，我正在检查画面。'),'首镜已经生成，我正在检查画面。')
         for source in ('user','media'):
             cid,lease=self.conversation();tid=self.turn(cid,source)
