@@ -97,6 +97,12 @@ class V3DistributedAdaptation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'s3'):tools.require_filled_script(state,{'phase':'batch','shot_ids':['s3']})
         tools.require_filled_script(state,{'phase':'batch','shot_ids':['s4']})
         tools.require_filled_script(state,{'phase':'design'})
+        with self.assertRaisesRegex(ValueError,'每批最多'):
+            tools.require_script_batch(state,{'items':[{'shot_id':'s1','new_dialogue':'第一镜'}]},1,2)
+        tools.require_script_batch(state,{'items':[{'shot_id':'s1','new_dialogue':'第一镜'},
+                                                   {'shot_id':'s3','new_dialogue':'第三镜'}]},1,2)
+        with self.assertRaisesRegex(ValueError,'最多包含 2'):
+            tools.require_script_batch(state,{'items':[{'shot_id':str(index)} for index in range(3)]},0,2)
 
     def test_paid_submission_uses_xiaobai_provider_ledger(self):
         business=ROOT/'experiments/video-agent'

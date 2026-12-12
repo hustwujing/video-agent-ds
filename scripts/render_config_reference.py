@@ -146,6 +146,7 @@ DSH_SESSION_CLOSE_SECONDS|单会话取消、释放及相关控制 RPC 的等待�
 DSH_TOOL_TIMEOUT_SECONDS|导演工具执行及桥接等待秒数；须覆盖文档预处理和 VISION_TIMEOUT_SECONDS，并留出回传余量，避免识别请求被外层提前截断。
 DSH_TOOL_CORRECTION_RETRIES|同一导演轮次内，同一工具因无副作用的输入参数校验失败后允许改参重试的次数，默认 5；相同参数立即拒绝，权限、素材绑定、授权和未知副作用错误不适用。
 DSH_TOOL_TRANSIENT_RETRIES|同一导演轮次内，同一工具遇到已知无副作用临时错误时允许原参数重试的次数，默认 5；queue_busy、用户授权错误和未知副作用不适用。
+DSH_SCRIPT_PATCH_BATCH_SIZE|导演一次原子剧本补丁允许包含的最大镜头数，默认 6；多镜剧本按此大小分批，每批一次提交，最后一批可少于上限。
 CLUSTER_MEDIA_ADMISSION_SLOTS|每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。
 CLUSTER_MEDIA_POLL_SLOTS|每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。
 CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。
@@ -265,6 +266,7 @@ def scope(name, group):
         'DSH_TOOL_TIMEOUT_SECONDS':'每次导演工具执行／桥接',
         'DSH_TOOL_CORRECTION_RETRIES':'每个导演轮次／每个工具',
         'DSH_TOOL_TRANSIENT_RETRIES':'每个导演轮次／每个工具',
+        'DSH_SCRIPT_PATCH_BATCH_SIZE':'每次原子剧本补丁',
         'SANDBOX_AGENT_RETRIES':'单个沙箱 execution',
         'VISION_TIMEOUT_SECONDS':'每次宿主机图片识别',
         'VISION_CONNECT_RETRIES':'每次宿主机图片／视频识别',

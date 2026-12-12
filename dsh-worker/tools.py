@@ -161,6 +161,7 @@ class Tools:
         self.tool_correction_failures = {}
         self.tool_transient_failures = {}
         self.suppress_assistant = False
+        self.script_patch_calls = 0
 
     def cli(self, command, root):
         return run_cli(command, root, check=self.check)
@@ -647,6 +648,7 @@ class Tools:
                 raise ValueError("计划阶段无效")
             payload = args["payload"]
             state = read_state(self.root, run_id(selected))
+            if args["stage"] == "script":self.require_script_batch(state,payload,self.script_patch_calls,configured('DSH_SCRIPT_PATCH_BATCH_SIZE'))
             if args["stage"] == "bind_uploads":
                 if set(payload) - {"asset_ids", "shot_ids"}:
                     raise ValueError("绑定附件仅接受 asset_ids 和可选的 shot_ids")
@@ -691,6 +693,7 @@ class Tools:
             cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
             db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
         self.manifest = manifest
+        if name=='plan_patch' and args.get('stage')=='script':self.script_patch_calls+=1
         return result
 
     def hydrate_research_assets(self,args):
@@ -824,6 +827,27 @@ class Tools:
         return {"approval_id": approval_id, "status": "pending", "quote": quote}
 
     @staticmethod
+    def compiled_script(shot):
+        spec=shot.get('shot_spec') if isinstance(shot.get('shot_spec'),dict) else {}
+        mode=str(shot.get('dialogue_mode') or spec.get('dialogue_mode') or '').strip().lower()
+        if spec.get('audio_enabled') is False or mode=='none':return True
+        if str(shot.get('dialogue_text') or '').strip():return True
+        lines=shot.get('dialogue_lines') or spec.get('dialogue_lines') or []
+        return any(isinstance(line,dict) and str(line.get('text') or line.get('dialogue') or '').strip() for line in lines)
+
+    @classmethod
+    def require_script_batch(cls,state,payload,prior_calls,batch_size):
+        items=payload.get('items') or payload.get('scenes') or payload.get('shots') or []
+        if not isinstance(items,list):return
+        if len(items)>batch_size:raise ValueError(f'单次剧本补丁最多包含 {batch_size} 个镜头，请按配置分批提交')
+        incoming={str(item.get('shot_id') or item.get('beat_id') or item.get('scene_id') or '')
+                  for item in items if isinstance(item,dict)}
+        remaining=[shot['shot_id'] for shot in state.get('video_shots',[])
+                   if shot.get('shot_state')=='generate' and not cls.compiled_script(shot) and shot.get('shot_id') not in incoming]
+        if prior_calls>=1 and len(items)==1 and remaining:
+            raise ValueError(f'本轮还有多个镜头缺少剧本，请按每批最多 {batch_size} 个镜头提交同一个 script items 列表；最后一批可为单镜：'+', '.join(remaining))
+
+    @staticmethod
     def require_filled_script(state,args):
         if args.get('phase') not in {'smoke','batch'}:return
         summary=state.get('summary') or {}
@@ -840,14 +864,7 @@ class Tools:
         targets=targets or generated[:1]
         missing=[]
         for shot in targets:
-            spec=shot.get('shot_spec') if isinstance(shot.get('shot_spec'),dict) else {}
-            mode=str(shot.get('dialogue_mode') or spec.get('dialogue_mode') or '').strip().lower()
-            silent=spec.get('audio_enabled') is False or mode=='none'
-            lines=shot.get('dialogue_lines') or spec.get('dialogue_lines') or []
-            structured=bool(str(shot.get('dialogue_text') or '').strip()) or any(
-                isinstance(line,dict) and bool(str(line.get('text') or line.get('dialogue') or '').strip()) for line in lines)
-            filled=structured or silent
-            if not filled:missing.append(str(shot.get('shot_id') or ''))
+            if not Tools.compiled_script(shot):missing.append(str(shot.get('shot_id') or ''))
         if missing:
             raise ValueError('以下待拍镜头还没有写清具体台词、说话人与动作：'+', '.join(missing)+
                              '。请先用 plan_patch(stage="script") 补全，避免角色念占位文字或朗读分镜说明')

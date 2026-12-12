@@ -138,6 +138,7 @@ GROUPS = {
         ("DSH_TOOL_TIMEOUT_SECONDS", 720, 60, 7200, "Director tool bridge and native tool execution timeout"),
         ("DSH_TOOL_CORRECTION_RETRIES", 5, 0, 10, "Corrected retries per tool and director turn after side-effect-free input validation failures"),
         ("DSH_TOOL_TRANSIENT_RETRIES", 5, 0, 10, "Same-argument retries per tool and director turn after known side-effect-free transient failures"),
+        ("DSH_SCRIPT_PATCH_BATCH_SIZE", 6, 1, 30, "Maximum shot script items in one atomic director plan patch"),
         ("CLUSTER_DSH_HARNESS_COUNT", 12, 1, 1024, "Native director Harness processes across the cluster"),
         ("DSH_SUPERVISOR_SECONDS", 2, 1, 30, "Shared native process health check interval"),
         ("DSH_RESTART_MAX_SECONDS", 30, 1, 120, "Maximum native restart backoff"),
