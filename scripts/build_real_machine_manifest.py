@@ -150,6 +150,18 @@ def build():
             'requires_env':['XIAOBAI_RUN_REAL_USER_CHAOS'],'requires_env_values':{'XIAOBAI_RUN_REAL_USER_CHAOS':'1'},
             'execution_class':'exclusive' if selector=='restart_and_resume' else 'parallel','impacts':['user_chaos',*impacts],
             'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    v3_director_extensions=(
+      ('RM-V3-DIRECTOR-NATIVE-001','V3 local blueprint uses native catalog without external discovery','director_native_tool_first',['api','materials','milvus','director_scheduler','user_visible']),
+      ('RM-V3-DIRECTOR-QC-001','V3 shot frames use native QC and resume the latest director checkpoint','director_extract_qc_continuation',['materials','media_scheduler','director_scheduler','storage','user_visible']),
+      ('RM-V3-EXACT-AUDIT-001','V3 exact-package character references complete one calibrated video audit','exact_reference_video_audit',['materials','provider','media_preview','user_visible']),
+    )
+    for case_id,title,selector,impacts in v3_director_extensions:
+        cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock V3 distributed director extension',
+            'selector':selector,'fidelity':'end_to_end_no_mock','suite_command':'tests/run_real_v3_director_extensions.py',
+            'suite_args':['--case',selector],'requires_env':['XIAOBAI_RUN_REAL_USER_CHAOS'],
+            'requires_env_values':{'XIAOBAI_RUN_REAL_USER_CHAOS':'1'},'execution_class':'parallel',
+            'impacts':['v3_extension',*impacts],
+            'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-USER-LIVE-BROWSER-001','title':'ordinary browser message survives reload through Nginx API and DSH',
         'origin':'new','source':'no-mock deployed Chromium through Nginx, API, MySQL, Redis and DSH','selector':'live_browser_user_flow',
         'fidelity':'end_to_end_no_mock','suite_command':'tests/run_real_live_browser.py','requires_env':['XIAOBAI_RUN_REAL_USER_CHAOS'],
@@ -190,7 +202,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,120,181):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,123,184):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

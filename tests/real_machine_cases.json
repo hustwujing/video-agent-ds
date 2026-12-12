@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 120,
-  "total_cases": 181,
+  "new_cases": 123,
+  "total_cases": 184,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -3671,6 +3671,107 @@
         "multiprocess",
         "lease",
         "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-V3-DIRECTOR-NATIVE-001",
+      "title": "V3 local blueprint uses native catalog without external discovery",
+      "origin": "new",
+      "source": "no-mock V3 distributed director extension",
+      "selector": "director_native_tool_first",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v3_director_extensions.py",
+      "suite_args": [
+        "--case",
+        "director_native_tool_first"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "v3_extension",
+        "api",
+        "materials",
+        "milvus",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-V3-DIRECTOR-QC-001",
+      "title": "V3 shot frames use native QC and resume the latest director checkpoint",
+      "origin": "new",
+      "source": "no-mock V3 distributed director extension",
+      "selector": "director_extract_qc_continuation",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v3_director_extensions.py",
+      "suite_args": [
+        "--case",
+        "director_extract_qc_continuation"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "v3_extension",
+        "materials",
+        "media_scheduler",
+        "director_scheduler",
+        "storage",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-V3-EXACT-AUDIT-001",
+      "title": "V3 exact-package character references complete one calibrated video audit",
+      "origin": "new",
+      "source": "no-mock V3 distributed director extension",
+      "selector": "exact_reference_video_audit",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v3_director_extensions.py",
+      "suite_args": [
+        "--case",
+        "exact_reference_video_audit"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_USER_CHAOS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_USER_CHAOS": "1"
+      },
+      "execution_class": "parallel",
+      "impacts": [
+        "v3_extension",
+        "materials",
+        "provider",
+        "media_preview",
         "user_visible"
       ],
       "asserts": [

@@ -1,6 +1,6 @@
-# 181 个真机 Case 集合
+# 184 个真机 Case 集合
 
-权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 120 条、总计 181 条，Case ID 不重复。每条显式声明 `fidelity`；35 条 `end_to_end_no_mock` 由 12 条真实付费／沙箱、10 条 V3 阶段、12 条真实 HTTP 用户行为和 1 条部署 Chromium 主路径组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
+权威清单是 [`tests/real_machine_cases.json`](../tests/real_machine_cases.json)，由 `scripts/build_real_machine_manifest.py` 生成并强制校验：原有 61 条、新增 123 条、总计 184 条，Case ID 不重复。每条显式声明 `fidelity`；38 条 `end_to_end_no_mock` 由 12 条真实付费／沙箱、10 条 V3 阶段、12 条真实 HTTP 用户行为、3 条 V3 分布式导演扩展和 1 条部署 Chromium 主路径组成。付费 Case 未授权时 runner 记录 `skipped`，不能记成通过。
 
 | 分组 | 数量 | 验证重点 |
 | --- | ---: | --- |

@@ -2,7 +2,7 @@
 
 ## 结论
 
-当前 manifest 共 181 条 Case，最终 **181/181 通过，failed/skipped/not_run 均为 0**。测试业务与测试框架版本为 `24970ba3c27cb42acf6d207eed0fb4e180e5c402`；本报告提交只更新脱敏证据与文档。
+该轮 manifest 共 181 条 Case，最终 **181/181 通过，failed/skipped/not_run 均为 0**。测试业务与测试框架版本为 `24970ba3c27cb42acf6d207eed0fb4e180e5c402`；后续新增 Case 以当前 manifest 和更新报告为准，本报告只记录该轮脱敏证据。
 
 | 类型 | 数量 | 结果 |
 | --- | ---: | ---: |
