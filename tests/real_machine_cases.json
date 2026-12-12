@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 180,
-  "total_cases": 241,
+  "new_cases": 184,
+  "total_cases": 245,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5641,6 +5641,98 @@
         "mysql",
         "materials",
         "cache",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-GENERATION-BATCH-001",
+      "title": "approved batch starts all items once with bounded concurrency",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_approved_batch_starts_all_items_once_with_bounded_concurrency",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-GENERATION-BATCH-002",
+      "title": "cancelled job still reconciles every accepted shot",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_cancelled_job_still_reconciles_every_accepted_shot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-GENERATION-BATCH-003",
+      "title": "collection retry keeps all original receipts without new submissions",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_collection_retry_keeps_all_original_receipts_without_new_submissions",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-GENERATION-BATCH-004",
+      "title": "pending receipts do not starve later shots after takeover",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_pending_receipts_do_not_starve_later_shots_after_takeover",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
         "user_visible"
       ],
       "asserts": [

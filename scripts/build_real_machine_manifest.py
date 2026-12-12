@@ -249,8 +249,11 @@ def build():
     add(cases,'RM-CACHE-SIDE-EFFECTS',methods('tests/check_cache_side_effects.py','CacheSideEffects'),
         'tests/check_cache_side_effects.py','owned SQL/SQLite/HTTP immutable packages with failed optional reports',
         ['mysql','materials','cache','user_visible'],'new')
+    add(cases,'RM-GENERATION-BATCH',methods('tests/check_generation_batch.py','GenerationBatch'),
+        'tests/check_generation_batch.py','owned MySQL, real file locks and bounded thread pools with controlled upstream',
+        ['mysql','provider','media_scheduler','lease','user_visible'],'new')
     for case in cases:
-        if case['id'].startswith(('RM-ACTIVITY-SNAPSHOT','RM-CACHE-SIDE-EFFECTS')):
+        if case['id'].startswith(('RM-ACTIVITY-SNAPSHOT','RM-CACHE-SIDE-EFFECTS','RM-GENERATION-BATCH')):
             case['fidelity']='real_dependency_with_fault_injection'
             case['evidence_scope']='real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls'
     injected={
@@ -275,7 +278,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,180,241):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,184,245):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

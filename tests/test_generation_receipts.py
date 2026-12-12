@@ -70,5 +70,23 @@ class ReceiptTests(unittest.TestCase):
             round_number[0]=4;executor.run_generation('run',phase='repair',shot_ids=['a'],runner=lambda _:None)
             self.assertEqual(state['credits_spent'],1350);self.assertEqual(len(state['video_shots'][0]['takes']),2)
 
+    def test_fatal_halt_still_stops_queued_batch_work(self):
+        state={'resolution':'720p','aspect_ratio':'16:9','phase':'PLAN','updream_project_id':'fixture','credits_spent':0,
+               'video_shots':[{'shot_id':str(i),'shot_state':'generate','duration_sec':4,'status':'pending','ref_images':[]} for i in range(9)],
+               'design_image_stage':[],'summary':{},'budget':{}}
+        lock=threading.RLock();calls=[]
+        def load(_):return copy.deepcopy(state)
+        def save(data):state.clear();state.update(copy.deepcopy(data))
+        def result(run,root,shot,policy,project,dry,runner,repair,snapshot,cancel):
+            calls.append(shot['shot_id'])
+            if shot['shot_id']!='0':self.assertTrue(cancel.wait(timeout=3))
+            return {'shot_id':shot['shot_id'],'status':'halted','error':{'code':'INSUFFICIENT_CREDIT'},'attempts':[]}
+        with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
+                load_adapter_policy=lambda:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
+                _recompute_summary=lambda _:None,_execute_single_video_shot=result,_emit_progress=lambda *a,**k:None):
+            output=executor.run_generation('run',phase='batch',runner=lambda _:None,max_concurrency=1)
+        self.assertTrue(output['halted']);self.assertFalse(output['ok'])
+        self.assertLess(len(calls),len(state['video_shots']))
+
 
 if __name__=='__main__':unittest.main()

@@ -1916,6 +1916,7 @@ def _run_generation_locked(
         workers = 1 if total_targets == 1 else max(1, min(max_concurrency, total_targets))
         done_so_far = 0
         failed_so_far = 0
+        waiting_so_far = 0
 
         cancel_event = threading.Event()
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -1937,7 +1938,10 @@ def _run_generation_locked(
                         "attempts": [{"status": "failed", "error": {"code": "WORKER_EXCEPTION", "message": str(exc)}}],
                     }
                 video_results.append(vres)
-                if vres.get("status") == "halted":
+                # Durable pending/collection receipts yield this worker round;
+                # they must not cancel siblings that still need reconciliation.
+                pending_receipt = bool(_durable_pending_task(vres.get("error")))
+                if vres.get("status") == "halted" and not pending_receipt:
                     cancel_event.set()
                     for pending_f in futs:
                         if pending_f is not fut:
@@ -1990,6 +1994,8 @@ def _run_generation_locked(
                                     sh["takes"] = takes
                                     sh["active_take_index"] = len(takes) - 1
                                     live["credits_spent"] = int(live.get("credits_spent", 0)) + estimated
+                            elif pending_receipt:
+                                waiting_so_far += 1
                             else:
                                 failed_so_far += 1
                         _recompute_summary(live)
@@ -1998,16 +2004,22 @@ def _run_generation_locked(
                 else:
                     if vres["status"] == "completed":
                         done_so_far += 1
+                    elif pending_receipt:
+                        waiting_so_far += 1
                     else:
                         failed_so_far += 1
 
                 _emit_progress(
                     "batch_progress",
-                    f"已完成 {done_so_far}/{total_targets} 镜" + (f"（失败/中止 {failed_so_far}）" if failed_so_far else "") + f" · 最新：{vres['shot_id']} ({vres['status']})",
+                    f"已完成 {done_so_far}/{total_targets} 镜"
+                    + (f"（等待生成或回收 {waiting_so_far}）" if waiting_so_far else "")
+                    + (f"（失败/中止 {failed_so_far}）" if failed_so_far else "")
+                    + f" · 最新：{vres['shot_id']} ({'等待生成或回收' if pending_receipt else vres['status']})",
                     shot_id=vres["shot_id"],
                     shot_status=vres["status"],
                     completed=done_so_far,
                     failed=failed_so_far,
+                    waiting=waiting_so_far,
                     total=total_targets,
                     model=vres.get("model"),
                     route=vres.get("route_used"),
