@@ -128,6 +128,8 @@ class TestPostAssembleAllSixPresets(unittest.TestCase):
         rep = self._assert_preset("edit_douyin_hook_frame", (540, 960))
         self.assertEqual(rep["wrapper_mode"], "16:9_centered_in_9:16")
         self.assertTrue(rep["has_audio"])
+        self.assertIn('douyin_hook_banner',rep['burned_overlays'])
+        self.assertTrue(any(item=='libass' or item.startswith('png_subtitles(') for item in rep['burned_overlays']))
 
     def test_05_suspense_cctv_fx(self) -> None:
         rep = self._assert_preset("edit_suspense_cctv", (854, 480))

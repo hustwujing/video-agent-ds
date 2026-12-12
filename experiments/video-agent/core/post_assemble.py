@@ -184,6 +184,18 @@ def _ffmpeg_has_filter(name: str) -> bool:
     return f" {name} " in r.stdout
 
 
+def _ffmpeg_filter_path(path: Path) -> str:
+    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace("[", "\\[").replace("]", "\\]")
+
+
+def _system_text_font() -> Path | None:
+    try:
+        result=subprocess.run(['fc-match','WenQuanYi Zen Hei','-f','%{file}'],capture_output=True,text=True,timeout=5)
+        path=Path(result.stdout.strip())
+        return path if result.returncode==0 and path.is_file() else None
+    except (FileNotFoundError,OSError,subprocess.SubprocessError):return None
+
+
 def _ensure_swift_text_renderer() -> Path | None:
     cache_dir = EXPERIMENT_ROOT / ".cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -924,6 +936,39 @@ def post_assemble(
                             ov_cmd += ["-c:v", "libx264", "-crf", "19", "-preset", "fast", "-pix_fmt", "yuv420p", str(sub_vid)]
                             _run_ffmpeg(ov_cmd)
                             video_stage = sub_vid
+                else:
+                    # Linux production does not have macOS AppKit/Swift. Use
+                    # the already verified FFmpeg libass/drawtext filters and
+                    # fail closed if required text cannot actually be burned.
+                    filters: list[str] = []
+                    if has_subs_to_burn:
+                        if not _ffmpeg_has_filter('subtitles'):
+                            raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录成片字幕','composition','检查 FFmpeg libass 能力'))
+                        filters.append(f"subtitles='{_ffmpeg_filter_path(out_ass)}'")
+                        burned_overlays.append('libass')
+                    if wrapper_mode == "16:9_centered_in_9:16":
+                        font=_system_text_font()
+                        if not font or not _ffmpeg_has_filter('drawtext'):
+                            raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录竖屏标题','composition','检查 FFmpeg drawtext 与中文字体'))
+                        hook_file=tdir/'hook_title.txt';hook_file.write_text(effective_hook,encoding='utf-8')
+                        filters.append("drawtext=fontfile='"+_ffmpeg_filter_path(font)+"':textfile='"+_ffmpeg_filter_path(hook_file)+
+                            "':expansion=none:fontcolor=0xFFE600:fontsize="+str(max(24,int(final_w*0.064)))+
+                            ":borderw=5:bordercolor=black:box=1:boxcolor=0x141414AA:boxborderw=12:x=(w-text_w)/2:y=h*0.045")
+                        burned_overlays.append('douyin_hook_banner')
+                    if vfx.get('cctv_timestamp'):
+                        font=_system_text_font()
+                        if not font or not _ffmpeg_has_filter('drawtext'):
+                            raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录监控时间标记','composition','检查 FFmpeg drawtext 与字体'))
+                        badge_file=tdir/'cctv_badge.txt';badge_file.write_text('REC ● CAM-04  '+str(state.get('blueprint_title') or '')[:18],encoding='utf-8')
+                        filters.append("drawtext=fontfile='"+_ffmpeg_filter_path(font)+"':textfile='"+_ffmpeg_filter_path(badge_file)+
+                            "':expansion=none:fontcolor=0xFF3B30:fontsize="+str(max(16,int(final_h*0.036)))+
+                            ":borderw=3:bordercolor=black:x=w*0.04:y=h*0.04")
+                        burned_overlays.append('cctv_timestamp')
+                    if filters:
+                        fallback_text=tdir/'text_fallback.mp4'
+                        command=['-i',str(video_stage),'-vf',','.join(filters),'-c:v','libx264','-crf','19','-preset','fast','-pix_fmt','yuv420p']
+                        command += ['-c:a','copy'] if keep_clip_audio else ['-an']
+                        command.append(str(fallback_text));_run_ffmpeg(command);video_stage=fallback_text
 
         # 4. Multi-track Audio Mix (Mute + Aligned BGM / Per-Shot BGM Segment Sync / 3-Track Ducking + Timed SFX)
         bgm_path: Path | None = Path(bgm_override) if bgm_override else None

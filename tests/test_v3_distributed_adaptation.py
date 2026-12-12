@@ -79,6 +79,7 @@ class V3DistributedAdaptation(unittest.TestCase):
         self.assertIn('同一对话的媒体任务严格串行',runtime)
         self.assertIn('多个 `video_read` 必须对用户表述为“逐镜验收”',runtime)
         self.assertIn('禁止对用户声称“并行提交多个验收”',director)
+        self.assertIn('不得凭记忆手写、交换 width/height',runtime)
 
     def test_plan_cli_does_not_eagerly_load_offline_template_migration(self):
         cli=(ROOT/'experiments/video-agent/core/cli.py').read_text()

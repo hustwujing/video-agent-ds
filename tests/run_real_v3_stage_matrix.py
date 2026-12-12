@@ -81,7 +81,11 @@ def main():
             assert Path(frame['local_path']).is_file();results.append(emit('adapter_style_frame_real',frame_id=frame['frame_id']))
             post=run_cli(['post-assemble','--run-id',run_id,'--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
             output=Path(post.get('output_video') or post.get('video_path') or post.get('mp4_path'));assert output.is_file()
-            results.append(emit('adapter_post_assemble_real',bytes=output.stat().st_size))
+            run_cli(['plan-patch','--run-id',run_id,'--stage','subtitles','--payload-json',
+                '{"hook_title":"不同题材竖屏验证","subtitles":[{"shot_id":"shot_01","start_ms":200,"end_ms":1800,"text":"这是一条通用字幕"}]}'],workspace)
+            vertical=run_cli(['post-assemble','--run-id',run_id,'--editing-preset','edit_douyin_hook_frame','--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
+            assert 'douyin_hook_banner' in vertical['burned_overlays'] and any(item=='libass' or item.startswith('png_subtitles(') for item in vertical['burned_overlays'])
+            results.append(emit('adapter_post_assemble_real',bytes=output.stat().st_size,vertical_overlays=vertical['burned_overlays']))
             source=next(shot for shot in plan['video_shots'] if shot['shot_id']=='shot_01')['source_clip_local'];source_path=Path(source);assert source_path.is_file()
             source_ref=ObjectStore.attachments().put(source_path)
             manifest=store.snapshot(workspace,portable=True)
