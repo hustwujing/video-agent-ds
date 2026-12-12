@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 160,
-  "total_cases": 221,
+  "new_cases": 164,
+  "total_cases": 225,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5194,6 +5194,94 @@
         "diagnostics",
         "mysql",
         "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-TASK-SOURCES-001",
+      "title": "callback keeps exact original and caller cannot replace it",
+      "origin": "new",
+      "source": "owned MySQL source snapshots, concurrent updates, fences and bounded history",
+      "selector": "test_callback_keeps_exact_original_and_caller_cannot_replace_it",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_task_sources.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-TASK-SOURCES-002",
+      "title": "foreign root lost lease cancel and rollback cannot publish sources",
+      "origin": "new",
+      "source": "owned MySQL source snapshots, concurrent updates, fences and bounded history",
+      "selector": "test_foreign_root_lost_lease_cancel_and_rollback_cannot_publish_sources",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_task_sources.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-TASK-SOURCES-003",
+      "title": "source budget rejects before accepting update without truncation",
+      "origin": "new",
+      "source": "owned MySQL source snapshots, concurrent updates, fences and bounded history",
+      "selector": "test_source_budget_rejects_before_accepting_update_without_truncation",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_task_sources.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "mysql",
+        "lease",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-TASK-SOURCES-004",
+      "title": "updates preserve each user message and replay without new revision",
+      "origin": "new",
+      "source": "owned MySQL source snapshots, concurrent updates, fences and bounded history",
+      "selector": "test_updates_preserve_each_user_message_and_replay_without_new_revision",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_task_sources.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "mysql",
+        "lease",
+        "media_scheduler"
       ],
       "asserts": [
         "user_visible",

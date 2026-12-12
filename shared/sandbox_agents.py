@@ -2,7 +2,7 @@
 
 import os
 
-from . import db, media, sandbox_issues, telemetry as obs
+from . import db, media, sandbox_issues, task_sources, workflow, telemetry as obs
 from .errors import Failure, OperationError
 from .task_activity import snapshot as activity_snapshot
 from .runtime_config import value
@@ -37,7 +37,8 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
     if not job or job["status"] not in ("queued", "running") or job["cancel_requested"]:
         return {"status": "closed", "job_id": job_id}
     media.inputs_for_cursor(cur, cid, attachments)
-    payload = {"instruction": instruction, "upload_ids": attachments, **(extra or {})}
+    payload = {"instruction": instruction, "upload_ids": attachments,
+               **{k: v for k, v in (extra or {}).items() if k != 'user_request'}}
     if artifacts is not None:
         media.artifact_names(artifacts)
         payload["expected_artifacts"] = artifacts
@@ -48,15 +49,27 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
     cur.execute('SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE',(job_id,));revision_state=cur.fetchone()
     if not revision_state or (revision_state['revision']>=limit and not previous):
         raise OperationError(Failure('sandbox_update_limit','当前后台任务已追加较多修改','input_validation','请等待当前任务结束后新建任务'))
+    if previous:
+        frozen = db.decode(previous['payload'])
+        if 'user_request' in frozen:
+            payload['user_request'] = frozen['user_request']
+    else:
+        source = workflow.link(cur, cid, turn)
+        payload['user_request'] = task_sources.capture(cur, cid, source['root_turn_id'])
+    cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision LIMIT %s', (job_id,limit+1))
+    previous_rows=cur.fetchall()
+    if len(previous_rows)>limit:raise RuntimeError('Sandbox update history exceeds configured bound')
+    previous_updates = [db.decode(row['payload']) for row in previous_rows]
+    task_sources.history([base, *previous_updates, payload])
+    if not previous and any(item.get('user_request', {}).get('turn_id') == payload['user_request']['turn_id']
+                            for item in [base, *previous_updates]):
+        # Repeated callbacks may share one root; store its text only once.
+        payload.pop('user_request')
     if base.get('protocol_version', 1) >= 2:
         from .task_contract import normalize_request, input_refs
         from .task_inputs import resolve
         selected_refs = input_refs(base)
-        cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision LIMIT %s', (job_id,limit+1))
-        previous_rows=cur.fetchall()
-        if len(previous_rows)>limit:raise RuntimeError('Sandbox update history exceeds configured bound')
-        for row in previous_rows:
-            previous_update = db.decode(row['payload'])
+        for previous_update in previous_updates:
             selected_refs.extend(input_refs(previous_update))
             base.update(previous_update)
         selected_refs.extend(input_refs(payload))

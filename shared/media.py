@@ -138,7 +138,7 @@ def submit(cid, lease, turn, kind, selected, args):
         checked_id(args["editing_preset"])
     if kind == "agent_edit":
         from .task_contract import normalize_request
-        args = normalize_request(args)
+        args = normalize_request({k: v for k, v in args.items() if k != 'user_request'})
         from .sandbox_agents import model_for, selected as select_harness
         if not args["instruction"].strip() or len(args["instruction"]) > 24000:
             raise ValueError("请提供 24000 字以内的任务说明")
@@ -226,6 +226,9 @@ def submit(cid, lease, turn, kind, selected, args):
         from .admission import check
         check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
         jid = db.ident();context=workflow.link(cur,cid,turn)
+        if kind == 'agent_edit':
+            from .task_sources import capture
+            args['user_request'] = capture(cur, cid, context['root_turn_id'])
         wait_seconds=configured('QUEUE_GENERATION_MAX_WAIT_SECONDS' if kind=='run_generation' else 'QUEUE_EDITING_MAX_WAIT_SECONDS')
         cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",

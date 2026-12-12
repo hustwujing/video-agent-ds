@@ -228,6 +228,8 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
     if exists(sandbox, path):
         request = json.loads(read(sandbox, path))
     else:
+        from shared.task_sources import history
+        user_requests = history([spec, *updates[:revision]])
         media.progress(job, "sandbox_input_transfer")
         inputs = prepare_inputs(sandbox, job, spec, store, manifest)
         expected = spec.get("expected_artifacts", [])
@@ -241,7 +243,8 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
         execution_id = db.ident()
         token = f"{job['id']}.{execution_id}.{secrets.token_hex(32)}"
         request = {"revision": revision, "execution_id": execution_id, "cursor": state["event_cursor"],
-                   "instruction": "".join(instructions), "harness": spec["harness"], "model": spec["model"],
+                   "instruction": "".join(instructions), "user_requests": user_requests,
+                   "harness": spec["harness"], "model": spec["model"],
                    "image_harness": bool(spec.get("sandbox_template")) and spec["harness"] != "codex",
                    "capability": token, "gateway": gateway, "expected_artifacts": expected,
                    **{k: contract[k] for k in ("protocol_version", "input_mode", "result_mode") if k in contract},

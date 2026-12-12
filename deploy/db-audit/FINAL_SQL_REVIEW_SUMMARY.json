@@ -1,11 +1,10 @@
 {
-  "statements": 736,
-  "files": 53,
-  "functions": 237,
+  "statements": 737,
+  "files": 54,
+  "functions": 238,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 212,
-  "unchanged": 524,
-  "review_scope": "source and lifecycle review; bounded observer creation/pending cursor review added",
-  "candidate_runtime_validation": "passed; live deployment acceptance recorded separately"
+  "re_reviewed": 20,
+  "unchanged": 717,
+  "review_scope": "authoritative user source snapshot, update dedupe and immutable execution handoff"
 }

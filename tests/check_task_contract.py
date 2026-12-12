@@ -71,7 +71,9 @@ def main():
             assert retained['revision']==2
             cur.execute('SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND revision=2',(jid,))
             assert db.decode(cur.fetchone()['payload'])['input_mode']=='selected'
-            try:sandbox_agents.update(cur,cid,db.ident(),jid,'bad',[],[],extra={'result_mode':'files'})
+            invalid_turn=db.ident()
+            cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(invalid_turn,cid,invalid_turn,cid))
+            try:sandbox_agents.update(cur,cid,invalid_turn,jid,'bad',[],[],extra={'result_mode':'files'})
             except ValueError:pass
             else:raise AssertionError('update removed required outputs')
             # Finish only this fixture through the real failure/public event path.

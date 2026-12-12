@@ -27,6 +27,49 @@ def request(**changes):
 
 
 class ContractTests(unittest.TestCase):
+    def test_original_requirements_reach_runtime_without_overwriting_scoped_task(self):
+        original = {'turn_id': 'a' * 32, 'text': '交付 checked-inputs.zip；原件.bin 的字节不变。'}
+        later = {'turn_id': 'b' * 32, 'text': '只检查已有产物，不重新处理。'}
+        spec = request(instruction='review checked.zip', harness='deepseek', model='fixture',
+                       user_request=original)
+        state = {'execution_revision': 1, 'execution_id': 'e' * 32, 'event_cursor': 3}
+        updates = [{'instruction': 'only inspect', 'user_request': later}]
+        with patch.object(agent_job, 'exists', return_value=False), \
+             patch.object(agent_job.media, 'progress'), patch.object(agent_job, 'prepare_inputs', return_value=[]), \
+             patch.object(agent_job.db, 'ident', return_value='e' * 32), patch.object(agent_job, 'put') as put:
+            value = agent_job.prepare_execution(object(), {'id': 'job'}, spec, state, updates, None, {}, 'gateway')
+        written = json.loads(put.call_args.args[2])
+        self.assertEqual(written['user_requests'], [original, later])
+        self.assertEqual(written['expected_artifacts'], ['结果.json'])
+        prompt = runner.task_prompt(value, {'inputs': []})
+        self.assertIn(json.dumps([original, later], ensure_ascii=False), prompt)
+        self.assertIn('review checked.zip', prompt)
+        self.assertIn('仅执行本次子任务范围', prompt)
+        self.assertIn('提交 blocked', prompt)
+        # A persisted execution is immutable, including after host restart or a
+        # later user message. It must not acquire new requirements mid-execution.
+        with patch.object(agent_job, 'exists', return_value=True), \
+             patch.object(agent_job, 'read', return_value=json.dumps(written)), \
+             patch.object(agent_job, 'put') as overwrite, patch.object(agent_job, 'prepare_inputs') as inputs:
+            restored = agent_job.prepare_execution(object(), {'id': 'job'}, {}, state, [], None, {}, 'changed')
+        self.assertEqual(restored, written); overwrite.assert_not_called(); inputs.assert_not_called()
+
+    def test_source_conflicts_and_escaped_history_are_bounded_without_content_guessing(self):
+        from shared import task_sources
+        item = {'turn_id': 'a' * 32, 'text': '输入 任意.bin；输出 无后缀；\n\x00"\\'}
+        self.assertEqual(task_sources.history([{'user_request': item}] * 1000), [item])
+        with self.assertRaises(OperationError):
+            task_sources.history([{'user_request': item}, {'user_request': {**item, 'text': 'changed'}}])
+        self.assertEqual(task_sources.history([{'instruction': 'legacy scoped task'}]), [])
+        second = {**item, 'turn_id': 'b' * 32}
+        expected = [item, second]
+        from shared import db
+        exact = len(db.encode(expected).encode('utf-8'))
+        with patch.object(task_sources, 'MAX_HISTORY_BYTES', exact):
+            self.assertEqual(task_sources.history([{'user_request': row} for row in expected]), expected)
+        with patch.object(task_sources, 'MAX_HISTORY_BYTES', exact - 1), self.assertRaises(OperationError):
+            task_sources.history([{'user_request': row} for row in expected])
+
     def test_old_empty_input_and_no_output_requests_are_rejected(self):
         # The two historical bad submissions omitted structured inputs and/or delivery.
         for spec in ({'instruction': 'read context and assemble'},
