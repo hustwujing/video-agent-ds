@@ -352,6 +352,16 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         state['video_shots'][1]['dialogue_lines']=[{'speaker':'角色乙','text':'也说好了'}]
         self.assertTrue(_recompute_summary(state)['summary']['script_filled'])
 
+    def test_qc_prop_rules_require_a_concrete_shot_binding(self) -> None:
+        from core.shot_compiler import build_qc_rubric
+        spec={'is_rewrite_prop':True,'core_prop_name':'任意全局占位道具','slot_bindings':{},'audio_enabled':False}
+        without=build_qc_rubric({'ref_images':[]},spec,{})
+        self.assertFalse(any('核心道具清晰呈现' in rule for rule in without['must_replace']))
+        shot={'ref_images':[{'asset_code':'PR_ANY_CONCRETE','owner_name':'本镜实际道具','uploaded_url':'https://example.invalid/ref.png'}]}
+        with_ref=build_qc_rubric(shot,spec,{})
+        self.assertIn('核心道具清晰呈现「本镜实际道具」且物理接触自然',with_ref['must_replace'])
+        self.assertIn('固定核心道具外形、颜色与结构严格对齐参考图，不得变形为无关物件',with_ref['must_keep'])
+
     def test_video_read_shared_decision_rubric_compilation_and_verdict_synthesis(self) -> None:
         """Xiaobai's shared VLM compiles qc_rubric questions and maps calibrated scores cleanly."""
         import json

@@ -657,9 +657,15 @@ def build_qc_rubric(
             must_replace.append("台下观众席人物与背景完整转绘为目标画风，不保留原片写实画面")
         elif crowd_mode == "replace_cast":
             must_replace.append(f"观众席人物替换为：{spec.get('crowd_label') or '指定客串角色'}")
-    raw_prop_name = str(spec.get("core_prop_name") or "").strip()
-    if raw_prop_name and spec.get("is_rewrite_prop") and len(raw_prop_name) <= 28:
-        must_replace.append(f"核心道具清晰呈现「{raw_prop_name}」且物理接触自然")
+    fixed_prop_refs = [
+        ref for ref in (shot.get("ref_images") or [])
+        if is_concrete_ref(ref) and str(ref.get("asset_code") or ref.get("role_tag") or "").startswith("PR_")
+    ]
+    if spec.get("is_rewrite_prop"):
+        for ref in fixed_prop_refs:
+            label=str(ref.get('owner_name') or ref.get('name') or ref.get('asset_code') or ref.get('role_tag')).strip()
+            rule=f"核心道具清晰呈现「{label}」且物理接触自然"
+            if label and rule not in must_replace:must_replace.append(rule)
     fg_overlays = spec.get("foreground_overlays") or []
     replaced_slots = set((spec.get("slot_bindings") or {}).keys())
     removed_fg_slots = set(spec.get("removed_foreground_slots") or [])
@@ -674,12 +680,7 @@ def build_qc_rubric(
             must_keep.append(prule)
         else:
             must_keep.append(f"完整保留前景元素「{fg.get('role_name') or fg.get('slot_id')}」并与主体动作协调，绝不消除或混淆")
-    has_fixed_prop_ref = any(
-        str(r.get("asset_code") or r.get("role_tag") or "").startswith("PR_")
-        for r in (shot.get("ref_images") or [])
-        if is_concrete_ref(r)
-    )
-    if has_fixed_prop_ref:
+    if fixed_prop_refs:
         must_keep.append("固定核心道具外形、颜色与结构严格对齐参考图，不得变形为无关物件")
 
     forbid_leaks: list[str] = ["串脸/变回原片人物", "多手多脚/肢体穿模/角色克隆分身", "画面字幕/乱码文字/水印"]
