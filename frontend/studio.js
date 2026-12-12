@@ -766,7 +766,8 @@ function renderHeaderBar() {
         : "尚未同步";
       const prefix="方案暂未刷新，已有内容已保留。";
       const detail=String(tab.viewSyncError||"").replaceAll(prefix,"");
-      status.textContent = tab.viewSyncError ? prefix + detail : "连接已断开，正在重连 · 最后更新 " + time;
+      status.textContent = tab.viewSyncError ? prefix + detail :
+        (tab.liveSyncError ? "进度暂未同步，正在自动重试 · 最后更新 " : "连接已断开，正在重连 · 最后更新 ") + time;
     }
   }
   if (homeDot && homeTxt) {
@@ -1491,12 +1492,13 @@ function renderTaskActivity(job) {
   </div>`;
 }
 
-function renderMessageStatus(item) {
+function renderMessageStatus(item, progressUnavailable = false) {
   const delivery = item.delivery;
   if (!delivery || delivery === "done") return "";
   const failed = delivery === "failed";
   const settled = failed || delivery === "finished";
-  const text = {
+  const unsynced = progressUnavailable && ["queued", "running"].includes(delivery);
+  const text = unsynced ? "已收到，进度暂未同步，正在自动重试" : {
     sending: "正在发送…",
     waiting: "等待空位中，内容已保存在此浏览器",
     queued: item.queueClass===1 ? "已收到，优先排队" : "已收到，正在排队",
@@ -1507,7 +1509,7 @@ function renderMessageStatus(item) {
   const elapsed = Math.max(0, Math.floor((Date.now() - item.sentAt) / 1000));
   const timeData={queued_at:item.queuedAt || item.sentAt,processing_started_at:item.processingStartedAt,queue_wait_ms:item.queueWaitMs};
   const timing=delivery==='running'||delivery==='queued' ? taskClock(timeData) : `${delivery==='waiting'?'等待提交':'发送中'} <span data-progress-since="${esc(item.sentAt)}">${fmtClock(elapsed)}</span>`;
-  const clock = !settled && item.sentAt ? `<span class="message-status-clock">${timing}
+  const clock = !settled && !unsynced && item.sentAt ? `<span class="message-status-clock">${timing}
        ${delivery === "running" && item.stageAt && !item.stageDone ? `<span> · 本步骤已用 <span data-progress-since="${esc(item.stageAt)}">${fmtClock((Date.now() - item.stageAt) / 1000)}</span></span>` : ""}</span>` : "";
   const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) :
     delivery === "waiting" ? B("cancelWaiting", "取消等待", "message-retry", item.requestId) : "";
@@ -1579,7 +1581,7 @@ function renderChatStream(preserveScroll = false) {
       const atts = (it.attachments || []).map(renderChatAttachment).join("");
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}"><div class="user-bubble"><div class="chat-markdown">${renderMd(it.text)}</div>${atts}</div></div>`);
       if (it.queued && !it.delivery) liveStatuses.push('<div class="message-status" role="status">正在排队</div>');
-      const status = renderMessageStatus(it);
+      const status = renderMessageStatus(it, tab.liveSyncError);
       if (it.delivery === "running" && it.activeTurnId === tab.runningTurn) hasRunningMessage = true;
       if (status) (["sending", "queued", "running"].includes(it.delivery) ? liveStatuses : parts).push(status);
     } else if (it.kind === "approval_gate") {
@@ -2439,15 +2441,19 @@ function connectLiveSse() {
       if (tab.historyPending) await syncLiveHistory(tab);
       if (!current()) return;
       const state = await BackendAdapter.json(BackendAdapter.conversation(tab.id) + "/activity");
+      if (!current()) return;
       tab.liveStatusOk = true;
+      const wasUnsynced = tab.liveSyncError;
+      tab.liveSyncError = false;
       renderHeaderBar();
+      if (wasUnsynced) renderChatStream(true);
       if (state.cursor > tab.cursor) await syncLiveHistory(tab);
       if (!current() || document.hidden) return;
       if (state.running && Date.now() >= (tab.sseRetryAt || 0)) openLiveSse();
       if (state.running && !S.eventSource) delay = Math.max(1000,(tab.sseRetryAt || Date.now())-Date.now());
       if (state.queued) delay = S.browser.queue_poll_ms || 15000;
     } catch (error) {
-      if (current()) { tab.liveStatusOk = false; renderHeaderBar(); }
+      if (current()) { tab.liveStatusOk = false; tab.liveSyncError = true; renderHeaderBar(); renderChatStream(true); }
       delay = Math.max(S.browser.queue_poll_ms || 15000, (error.retryAfter || 0) * 1000);
     } finally {
       if (current()) S.liveWatchTimer = setTimeout(check, delay * (1 + Math.random()));
@@ -3292,12 +3298,14 @@ async function deliverMessage(tab, item) {
       if (activeTab() === tab) renderChatStream();
     }, () => !item.waitCancelled && item.sendGeneration === generation);
     if (result.waiting_cancelled) return;
-    try{if(localStorage.getItem("xiaobai:entry-draft")===item.text)localStorage.removeItem("xiaobai:entry-draft");}catch{}
-    const key = "xiaobai:pending:" + tab.id;
-    if (JSON.parse(localStorage.getItem(key) || "null")?.requestId === item.requestId) localStorage.removeItem(key);
     if (!item.acknowledged) {
       Object.assign(item, {id: result.turn_id, delivery: "queued", queued: true, acknowledged: true});
     }
+    try{if(localStorage.getItem("xiaobai:entry-draft")===item.text)localStorage.removeItem("xiaobai:entry-draft");}catch{}
+    try {
+      const key = "xiaobai:pending:" + tab.id;
+      if (JSON.parse(localStorage.getItem(key) || "null")?.requestId === item.requestId) localStorage.removeItem(key);
+    } catch { showToast("消息已收到，但浏览器未能清理本地草稿，请勿重复发送"); }
   } catch (error) {
     if (!item.acknowledged) {
       item.delivery = "failed";

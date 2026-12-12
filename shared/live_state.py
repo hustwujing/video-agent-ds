@@ -6,6 +6,14 @@ import secrets
 from redis.exceptions import RedisError
 from .runtime_config import value
 from .turn_ready import writer
+from . import telemetry as obs
+
+
+class ActivityRefreshPending(RedisError):
+    """Cache coordination could not admit a bounded SQL snapshot read."""
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def client():
@@ -21,30 +29,45 @@ def key(kind, ident):
     return os.getenv('XIAOBAI_REDIS_PREFIX','xiaobai:')+'live:{'+family+':'+ident+'}:'+kind
 
 
-def activity(cid, uid, load):
+def activity(cid, uid, load, min_cursor=0):
     redis = client()
     cached = redis.get(key('state', cid))
     if cached:
         result = json.loads(cached)
         if result['owner_id'] != uid:
             raise PermissionError()
-        return result
+        if result['cursor'] >= min_cursor:
+            return result
     token = secrets.token_hex(12)
     lock = key('lock', cid)
     if not redis.set(lock, token, nx=True, ex=value('LIVE_CACHE_LOCK_SECONDS')):
-        raise RedisError('Activity snapshot being refreshed')
+        raise ActivityRefreshPending('lock_busy')
     try:
         version = redis.get(key('version', cid)) or '0'
+        # load must return one consistent SQL snapshot. A later commit may
+        # prevent caching it, but does not invalidate this completed read.
         result = load()
-        # An event committed during SQL loading must invalidate this snapshot.
-        stored = redis.eval("if (redis.call('get',KEYS[1]) or '0')==ARGV[1] then "
-                            "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[3]); return 1 end; return 0", 2,
-                            key('version', cid), key('state', cid), version, json.dumps(result), value('LIVE_CACHE_SECONDS'))
-        if not stored:
-            raise RedisError('Activity changed while loading')
+        if result['cursor'] < min_cursor:
+            raise ActivityRefreshPending('cursor_behind')
+        try:
+            stored = redis.eval("if redis.call('get',KEYS[3])~=ARGV[4] then return -1 end; "
+                "if (redis.call('get',KEYS[1]) or '0')~=ARGV[1] then return 0 end; "
+                "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[3]); return 1", 3,
+                key('version', cid), key('state', cid), lock, version, json.dumps(result),
+                value('LIVE_CACHE_SECONDS'), token)
+            if stored != 1:
+                obs.event('activity.snapshot.uncached', conversation_id=cid,
+                          reason='lock_lost' if stored == -1 else 'changed_during_load', cursor=result['cursor'])
+        except RedisError as error:
+            obs.event('activity.snapshot.cache_write_failed', conversation_id=cid, error_type=type(error).__name__)
         return result
     finally:
-        redis.eval("if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end", 1, lock, token)
+        try:
+            redis.eval("if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end", 1, lock, token)
+        except RedisError as error:
+            # The finite lock TTL still bounds recovery. Do not replace either
+            # the completed read or its original authorization/SQL failure.
+            obs.event('activity.snapshot.cache_release_failed', conversation_id=cid, error_type=type(error).__name__)
 
 
 def cache_session(token_hash, uid, ttl):

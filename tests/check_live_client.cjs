@@ -5,7 +5,7 @@ const {chromium} = require('playwright');
   const browser = await chromium.launch({executablePath: process.env.CHROME_PATH, args:['--no-sandbox']});
   try {
     const page = await browser.newPage();
-    let phase = 'idle', streams = 0, listReads=0, historyReads=0, foregroundEvents=[];
+    let phase = 'idle', streams = 0, listReads=0, historyReads=0, foregroundEvents=[], activityFails=false, activityReads=0, submissions=0;
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     const queued = {seq:1,kind:'turn.queued',turn_id:'task',payload:{source:'user',text:'draft',request_id:'request-test'}};
@@ -17,11 +17,16 @@ const {chromium} = require('playwright');
       let json = [];
       if (url.pathname.endsWith('/limits')) json={max_input_files:8,browser:{idle_poll_ms:60000,queue_poll_ms:15000},sandbox_harnesses:[]};
       else if (url.pathname.endsWith('/conversations')) {listReads++;json=[{id:'conversation',title:'live test',media_seq:0}];}
-      else if (url.pathname.endsWith('/history')) {
+      else if (url.pathname.endsWith('/messages')) {
+        submissions++;
+        return route.fulfill({status:202,json:{turn_id:'storage-accepted'}});
+      } else if (url.pathname.endsWith('/history')) {
         historyReads++;
         const events = phase==='idle'?[]:phase==='queued'?[queued]:phase==='running'?[queued,started]:[queued,started,answer,finished];
         json={events:[...events,...foregroundEvents].filter(e=>e.seq>Number(url.searchParams.get('after'))),more:false};
       } else if (url.pathname.endsWith('/activity')) {
+        activityReads++;
+        if (activityFails) return route.fulfill({status:503,headers:{'Retry-After':'30'},json:{detail:'状态服务暂不可用，请稍后重试'}});
         json={running:phase==='running',queued:phase==='queued',cursor:{idle:0,queued:1,running:2,done:4}[phase]};
       } else if (url.pathname.endsWith('/events')) {
         streams++;
@@ -43,6 +48,16 @@ const {chromium} = require('playwright');
     await page.evaluate(()=>connectLiveSse());
     await page.waitForFunction(()=>activeTab()?.cursor===1);
     assert.equal(streams,0,'queued task opened SSE');
+    activityFails=true;
+    await page.evaluate(()=>connectLiveSse());
+    await page.waitForFunction(()=>activeTab()?.liveSyncError);
+    assert((await page.locator('#chat-active-status').innerText()).includes('进度暂未同步'));
+    assert(!(await page.locator('#chat-active-status').innerText()).includes('正在排队'));
+    assert.equal(await page.locator('#chat-active-status [data-progress-since]').count(),0,'unknown progress kept counting as queue time');
+    const failedReads=activityReads;
+    await page.waitForTimeout(150);
+    assert.equal(activityReads,failedReads,'status error caused immediate retry');
+    activityFails=false;
     phase='running';
     await page.evaluate(()=>connectLiveSse());
     await page.waitForFunction(()=>activeTab()?.sseRetryAt>Date.now() && !S.eventSource);
@@ -212,6 +227,18 @@ const {chromium} = require('playwright');
     });
     assert((await page.locator('#chat').innerText()).includes('已收到，优先排队'));
     assert.deepEqual(errors,[]);
-    console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state and foreground refresh');
+    const accepted=await page.evaluate(async()=>{
+      const tab=activeTab(),key='xiaobai:pending:'+tab.id;
+      const item={kind:'user',id:'storage-request',requestId:'storage-request',text:'cache cleanup fixture',uploads:[],sentAt:Date.now(),delivery:'sending'};
+      tab.history.push(item);localStorage.setItem(key,JSON.stringify(item));
+      const remove=Storage.prototype.removeItem;
+      Storage.prototype.removeItem=function(name){if(name===key)throw new DOMException('owned storage fault','SecurityError');return remove.call(this,name);};
+      try {await deliverMessage(tab,item);return {delivery:item.delivery,acknowledged:item.acknowledged,id:item.id};}
+      finally {Storage.prototype.removeItem=remove;localStorage.removeItem(key);}
+    });
+    assert.deepEqual(accepted,{delivery:'queued',acknowledged:true,id:'storage-accepted'},'local cleanup changed an accepted message into failure');
+    assert.equal(submissions,1,'cache failure resubmitted a user message');
+    assert.deepEqual(errors,[]);
+    console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state, foreground refresh and accepted-message cache failure');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

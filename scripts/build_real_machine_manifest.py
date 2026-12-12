@@ -243,6 +243,16 @@ def build():
     add(cases,'RM-UPLOAD-DOWNLOAD',methods('tests/check_upload_download.py','UploadDownload'),
         'tests/check_upload_download.py','owned loopback HTTP with real Secure cookies and bounded binary downloads',
         ['upload','storage','test_lifecycle'],'new')
+    add(cases,'RM-ACTIVITY-SNAPSHOT',methods('tests/check_activity_refresh.py','ActivityRefresh'),
+        'tests/check_activity_refresh.py','owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster',
+        ['mysql','redis','api','sse','user_visible'],'new')
+    add(cases,'RM-CACHE-SIDE-EFFECTS',methods('tests/check_cache_side_effects.py','CacheSideEffects'),
+        'tests/check_cache_side_effects.py','owned SQL/SQLite/HTTP immutable packages with failed optional reports',
+        ['mysql','materials','cache','user_visible'],'new')
+    for case in cases:
+        if case['id'].startswith(('RM-ACTIVITY-SNAPSHOT','RM-CACHE-SIDE-EFFECTS')):
+            case['fidelity']='real_dependency_with_fault_injection'
+            case['evidence_scope']='real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls'
     injected={
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
@@ -265,7 +275,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,165,226):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,180,241):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

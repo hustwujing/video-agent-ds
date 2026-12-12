@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 165,
-  "total_cases": 226,
+  "new_cases": 180,
+  "total_cases": 241,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5309,6 +5309,347 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-001",
+      "title": "cache unlock failure does not mask owner rejection",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_cache_unlock_failure_does_not_mask_owner_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-002",
+      "title": "cache write and unlock outage cannot fail completed sql read",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_cache_write_and_unlock_outage_cannot_fail_completed_sql_read",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-003",
+      "title": "commit during load returns consistent snapshot without retry",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_commit_during_load_returns_consistent_snapshot_without_retry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-004",
+      "title": "competing reader does not bypass cache fill lock",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_competing_reader_does_not_bypass_cache_fill_lock",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-005",
+      "title": "dependency failure keeps backoff and never reads sql",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_dependency_failure_keeps_backoff_and_never_reads_sql",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-006",
+      "title": "expired lock cannot overwrite or release successor",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_expired_lock_cannot_overwrite_or_release_successor",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-007",
+      "title": "http progress race returns 200 and sse delivers terminal",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_http_progress_race_returns_200_and_sse_delivers_terminal",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-008",
+      "title": "logout does not claim success if revocation cache write fails",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_logout_does_not_claim_success_if_revocation_cache_write_fails",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-009",
+      "title": "native cluster and existing live lifecycle",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_native_cluster_and_existing_live_lifecycle",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-010",
+      "title": "rollback and foreign owner preserve cache authority",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_rollback_and_foreign_owner_preserve_cache_authority",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-011",
+      "title": "sse minimum cursor uses one load without regression",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_sse_minimum_cursor_uses_one_load_without_regression",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-CACHE-SIDE-EFFECTS-001",
+      "title": "cold package survives downloading and ready report failures",
+      "origin": "new",
+      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "selector": "test_cold_package_survives_downloading_and_ready_report_failures",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cache_side_effects.py",
+      "impacts": [
+        "mysql",
+        "materials",
+        "cache",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-CACHE-SIDE-EFFECTS-002",
+      "title": "integrity error is preserved when error reporting also fails",
+      "origin": "new",
+      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "selector": "test_integrity_error_is_preserved_when_error_reporting_also_fails",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cache_side_effects.py",
+      "impacts": [
+        "mysql",
+        "materials",
+        "cache",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-CACHE-SIDE-EFFECTS-003",
+      "title": "revocation still blocks an existing package",
+      "origin": "new",
+      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "selector": "test_revocation_still_blocks_an_existing_package",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cache_side_effects.py",
+      "impacts": [
+        "mysql",
+        "materials",
+        "cache",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-CACHE-SIDE-EFFECTS-004",
+      "title": "warm package survives access report failure",
+      "origin": "new",
+      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "selector": "test_warm_package_survives_access_report_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cache_side_effects.py",
+      "impacts": [
+        "mysql",
+        "materials",
+        "cache",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
     }
   ]
 }

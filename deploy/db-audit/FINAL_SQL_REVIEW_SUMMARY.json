@@ -1,10 +1,10 @@
 {
-  "statements": 737,
+  "statements": 738,
   "files": 54,
   "functions": 238,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 20,
-  "unchanged": 717,
-  "review_scope": "authoritative user source snapshot, update dedupe and immutable execution handoff"
+  "re_reviewed": 4,
+  "unchanged": 734,
+  "review_scope": "consistent activity snapshot, optional cache reporting, and required logout revocation"
 }

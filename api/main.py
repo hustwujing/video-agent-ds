@@ -295,8 +295,10 @@ def login(body: Credentials, response: Response):
 def logout(request: Request, response: Response, uid: str = Depends(owner)):
     try:
         live_state.revoke(accounts.token_hash(request.cookies[COOKIE]))
-    except RedisError:
-        pass
+    except RedisError as error:
+        obs.event('auth.logout.revoke_failed', error_type=type(error).__name__)
+        raise HTTPException(503, '退出登录暂未完成，请稍后重试',
+                            headers={'Retry-After': str(configured('QUEUE_RETRY_SECONDS'))}) from None
     with db.tx() as cur:
         cur.execute("DELETE FROM login_sessions WHERE token_hash=%s AND owner_id=%s",
                     (accounts.token_hash(request.cookies[COOKIE]), uid))
@@ -410,6 +412,10 @@ def event_page(cid, uid, after):
 def activity_snapshot(cid, uid, min_cursor=0):
     def load():
         with db.tx() as cur:
+            # Cursor and activity counts must describe the same committed view.
+            # READ COMMITTED could otherwise combine an old cursor with idle
+            # counts from a newer completion and make the browser miss events.
+            cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
             row = conversation(cur, cid, uid, lock=False, full=False)
             cur.execute('SELECT queued_turns,running_turns,queued_media,running_media FROM conversation_activity_state WHERE conversation_id=%s AND is_deleted=0',(cid,))
             state = cur.fetchone() or {'queued_turns':0,'running_turns':0,'queued_media':0,'running_media':0}
@@ -417,14 +423,14 @@ def activity_snapshot(cid, uid, min_cursor=0):
                     'running': bool(state['running_turns'] or state['running_media']),
                     'queued': bool(state['queued_turns'] or state['queued_media'])}
     try:
-        result = live_state.activity(cid, uid, load)
-        if result['cursor'] < min_cursor:
-            live_state.client().delete(live_state.key('state', cid))
-            result = live_state.activity(cid, uid, load)
+        result = live_state.activity(cid, uid, load, min_cursor)
         return {k: v for k, v in result.items() if k != 'owner_id'}
     except PermissionError:
         raise HTTPException(404, '对话不存在') from None
-    except RedisError:
+    except RedisError as error:
+        obs.event('activity.snapshot.unavailable', conversation_id=cid, error_type=type(error).__name__,
+                  reason=error.reason if isinstance(error, live_state.ActivityRefreshPending) else 'redis_error',
+                  error_code='state_service_unavailable')
         raise HTTPException(503, '状态服务暂不可用，请稍后重试', headers={'Retry-After': str(configured('QUEUE_RETRY_SECONDS'))}) from None
 
 

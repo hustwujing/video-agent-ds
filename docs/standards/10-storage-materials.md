@@ -49,6 +49,7 @@
 - 只有任务真正引用精确版本时才下载原始包；十万素材元信息可搜索不等于每进程下载十万包。
 - 下载到唯一 staging，校验 BOSS size/SHA、ZIP 路径、文件数、展开总字节和清单后原子 rename。
 - 已有 ready cache hit 必须重新比对 SQL SHA 和 canonical path；不为命中内容再次预留空间。
+- `material_process_cache_status` 仅用于观测；上报失败不得阻断已校验包的读取、使 ready 变为 error 或覆盖原始下载／校验异常。一次上报失败只记录原因，不在业务路径追加重试。SQL 精确版本与撤销校验、SQLite 包状态、完整性、磁盘预算及 GC 租约仍是必守边界。
 - 下载失败不能覆盖已可用版本，临时目录不能成为 current。
 - 跨进程磁盘预算使用文件锁预留在途字节；检查型“当前大小 + 新包”不足以防并发超额。
 - SQLite 记录 downloading/ready/error、last access 和字节；启动把中断下载标错并 quick_check。

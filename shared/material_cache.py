@@ -1,6 +1,7 @@
 """Per-process rebuildable package-cache inventory; never business authority."""
 
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -76,13 +77,18 @@ def connect():
 
 
 def report(item_id,item_version,state,last_access,error=None):
+    """Observability only; failure must not change verified package usability."""
     if not _node:return
-    from . import db
-    with db.tx() as cur:
-        cur.execute('INSERT INTO material_process_cache_status(node,service,pid,item_id,item_version,state,last_access_at,error) '
-                    'VALUES(%s,%s,%s,%s,%s,%s,FROM_UNIXTIME(%s),%s) ON DUPLICATE KEY UPDATE service=VALUES(service),pid=VALUES(pid),'
-                    'state=VALUES(state),last_access_at=VALUES(last_access_at),error=VALUES(error),is_deleted=0,mtime=NOW()',
-                    (_node,_service,_pid,item_id,item_version,state,last_access,error))
+    from . import db,telemetry as obs
+    try:
+        with db.tx() as cur:
+            cur.execute('INSERT INTO material_process_cache_status(node,service,pid,item_id,item_version,state,last_access_at,error) '
+                        'VALUES(%s,%s,%s,%s,%s,%s,FROM_UNIXTIME(%s),%s) ON DUPLICATE KEY UPDATE service=VALUES(service),pid=VALUES(pid),'
+                        'state=VALUES(state),last_access_at=VALUES(last_access_at),error=VALUES(error),is_deleted=0,mtime=NOW()',
+                        (_node,_service,_pid,item_id,item_version,state,last_access,error))
+    except Exception as failure:
+        obs.event('material.cache_report_failed',level=logging.WARNING,item_id=item_id,item_version=item_version,
+                  cache_state=state,error_type=type(failure).__name__)
 
 
 @contextmanager
