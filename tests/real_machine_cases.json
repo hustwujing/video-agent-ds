@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 144,
-  "total_cases": 205,
+  "new_cases": 145,
+  "total_cases": 206,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -4838,6 +4838,27 @@
       "origin": "new",
       "source": "owned MySQL and restarted observation subprocesses",
       "selector": "test_older_media_completion_survives_restart_and_cursor_advance",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_observer_terminals.py",
+      "impacts": [
+        "observability",
+        "mysql",
+        "director_scheduler",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-OBSERVER-006",
+      "title": "archived unfinished rows leave pending without fake completion",
+      "origin": "new",
+      "source": "owned MySQL and restarted observation subprocesses",
+      "selector": "test_archived_unfinished_rows_leave_pending_without_fake_completion",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_observer_terminals.py",
       "impacts": [

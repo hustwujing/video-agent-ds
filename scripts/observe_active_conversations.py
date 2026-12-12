@@ -35,7 +35,7 @@ def merge_terminals(active,new,previous,reported,pk,cursor,limit):
     ahead={key:number for key,number in reported.items() if number>cursor}
     ahead.update({row['id']:row[pk] for row in terminals if row[pk]>cursor})
     if len(ahead)>limit:raise RuntimeError('Terminal deduplication exceeds observation bounds')
-    return (terminals,[row['id'] for row in rows.values() if row['status'] not in TERMINAL],ahead)
+    return (terminals,[row['id'] for row in rows.values() if row['status'] not in TERMINAL and not row.get('is_deleted')],ahead)
 
 
 def main():

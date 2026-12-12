@@ -53,6 +53,17 @@ class ObserverTerminals(RealMySQL):
         self.assertEqual(self.observe()['new_failed_media'],1)
         self.assertEqual(self.observe()['new_failed_media'],0)
 
+    def test_archived_unfinished_rows_leave_pending_without_fake_completion(self):
+        jid=self.raw_job(self.uid,self.cid,self.tid)
+        tid=db.ident();self.raw_turn(self.uid,self.cid,tid,status='queued')
+        self.observe()
+        with db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET is_deleted=1 WHERE id=%s',(jid,))
+            cur.execute('UPDATE turns SET is_deleted=1 WHERE id=%s',(tid,))
+        result=self.observe();state=json.loads(self.state.read_text())
+        self.assertEqual((result['new_terminal_media'],result['new_terminal_turns']),(0,0))
+        self.assertNotIn(jid,state['pending_media']);self.assertNotIn(tid,state['pending_turns'])
+
     def test_director_failure_between_samples_is_reported_once(self):
         self.observe()
         tid=db.ident(); self.raw_turn(self.uid,self.cid,tid,status='failed')
