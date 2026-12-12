@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 188,
-  "total_cases": 249,
+  "new_cases": 189,
+  "total_cases": 250,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5822,6 +5822,30 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-AUDIO-EXPECTATION-001",
+      "title": "technical audio expectation accepts non speech and rejects silence",
+      "origin": "new",
+      "source": "real FFmpeg/FFprobe with owned synthetic clips",
+      "selector": "test_technical_audio_expectation_accepts_non_speech_and_rejects_silence",
+      "fidelity": "real_dependency",
+      "suite_command": "experiments/video-agent/tests/test_video_read_takes_and_viewmodel.py",
+      "impacts": [
+        "technical_audio",
+        "user_visible"
+      ],
+      "asserts": [
+        "missing_stream_rejected",
+        "silent_stream_rejected",
+        "non_speech_audio_accepted",
+        "accurate_audio_message"
+      ],
+      "suite_args": [
+        "VideoReadTakesAndViewModelTests.test_technical_audio_expectation_accepts_non_speech_and_rejects_silence",
+        "-v"
+      ],
+      "evidence_scope": "real technical media checks; inherited upload stub is unused; no model/cloud or speech recognition claim"
     }
   ]
 }

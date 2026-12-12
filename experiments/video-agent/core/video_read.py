@@ -192,9 +192,9 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
             warnings.append(f"实际时长 {dur:.2f}s 与目标 {target_duration_sec:.2f}s 偏差较大 ({dur_delta:+.2f}s)")
     if expect_audio is True:
         if not has_audio:
-            blockers.append("预期包含配音/音轨，但成片缺少音频流")
+            blockers.append("预期包含声音，但成片缺少音频流")
         elif is_silent:
-            blockers.append(f"预期包含配音，但音频轨近似全静音（平均响度 {mean_vol} dB）")
+            blockers.append(f"预期包含声音，但音频轨近似全静音（平均响度 {mean_vol} dB）")
     if is_clipped:
         warnings.append(f"音轨峰值接近削波爆音（max={max_vol} dB）")
     if black_segments:

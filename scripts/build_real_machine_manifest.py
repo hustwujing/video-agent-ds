@@ -256,6 +256,13 @@ def build():
     add(cases,'RM-GENERATION-BATCH',methods('tests/check_generation_batch.py','GenerationBatch'),
         'tests/check_generation_batch.py','owned MySQL, real file locks and bounded thread pools with controlled upstream',
         ['mysql','provider','media_scheduler','lease','user_visible'],'new')
+    audio_case='test_technical_audio_expectation_accepts_non_speech_and_rejects_silence'
+    add(cases,'RM-AUDIO-EXPECTATION',[audio_case],
+        'experiments/video-agent/tests/test_video_read_takes_and_viewmodel.py',
+        'real FFmpeg/FFprobe with owned synthetic clips', ['technical_audio','user_visible'],'new')
+    cases[-1].update(suite_args=['VideoReadTakesAndViewModelTests.'+audio_case,'-v'],
+        asserts=['missing_stream_rejected','silent_stream_rejected','non_speech_audio_accepted','accurate_audio_message'],
+        evidence_scope='real technical media checks; inherited upload stub is unused; no model/cloud or speech recognition claim')
     for case in cases:
         if case['id'].startswith(('RM-ACTIVITY-SNAPSHOT','RM-CACHE-SIDE-EFFECTS','RM-GENERATION-BATCH')):
             case['fidelity']='real_dependency_with_fault_injection'
@@ -282,7 +289,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,188,249):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,189,250):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -29,7 +29,7 @@ from core.video_read import read_video, run_tech_audit  # noqa: E402
 from mock_upload import mock_asset_upload  # noqa: E402
 
 
-def _make_test_mp4(dst: Path, duration: float = 2.0, with_audio: bool = True, black: bool = False) -> Path:
+def _make_test_mp4(dst: Path, duration: float = 2.0, with_audio: bool = True, black: bool = False, silent_audio: bool = False) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     # Use animated testsrc2 for normal motion clips so freezedetect does not flag static frames
     vsrc = f"color=c=black:s=640x360:d={duration}" if black else f"testsrc2=size=640x360:rate=24:duration={duration}"
@@ -38,11 +38,13 @@ def _make_test_mp4(dst: Path, duration: float = 2.0, with_audio: bool = True, bl
         cmd += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}"]
     cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast"]
     if with_audio:
+        if silent_audio:
+            cmd += ["-af", "volume=0"]
         cmd += ["-c:a", "aac", "-shortest"]
     else:
         cmd += ["-an"]
     cmd.append(str(dst))
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, check=True, capture_output=True, timeout=30)
     return dst
 
 
@@ -121,6 +123,25 @@ class VideoReadTakesAndViewModelTests(unittest.TestCase):
             blk = _make_test_mp4(Path(td) / "black_silent.mp4", duration=1.5, with_audio=False, black=True)
             audit = run_tech_audit(blk, target_duration_sec=1.5, expect_audio=True)
             self.assertTrue(audit["blockers"], f"Expected blockers for black+missing audio, got {audit}")
+
+    def test_technical_audio_expectation_accepts_non_speech_and_rejects_silence(self) -> None:
+        test_root = EXP_ROOT.parents[1] / ".data"
+        test_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="audio-expectation-", dir=test_root) as td:
+            missing = _make_test_mp4(Path(td) / "no-audio.mp4", duration=1.5, with_audio=False)
+            audit = run_tech_audit(missing, expect_audio=True)
+            self.assertIn("预期包含声音，但成片缺少音频流", audit["blockers"])
+            # Audio expectations include music/effects: a non-speech tone is valid,
+            # while an existing but silent stream must still fail the technical check.
+            for silent in (False, True):
+                with self.subTest(silent_audio=silent):
+                    clip = _make_test_mp4(Path(td) / f"tone-{silent}.mp4", duration=1.5, silent_audio=silent)
+                    audio = run_tech_audit(clip, expect_audio=True)
+                    self.assertTrue(audio["has_audio"])
+                    self.assertEqual(bool(audio["blockers"]), silent)
+                    if silent:
+                        self.assertIn("近似全静音", " ".join(audio["blockers"]))
+                        self.assertNotIn("配音", " ".join(audio["blockers"]))
 
     def test_takes_versioning_and_select_take_restore(self) -> None:
         st = self._init_feifan()
