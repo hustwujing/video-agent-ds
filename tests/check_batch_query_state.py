@@ -102,6 +102,19 @@ class BatchQueryState(unittest.TestCase):
         self.assertNotIn('stderr',db.encode(db.decode(public[0]['payload'])))
         self.assertIn('正在自动重试',db.decode(public[1]['payload'])['message'])
 
+    def test_file_delivery_text_is_private_but_text_result_remains_public(self):
+        files,_,_=self.sandbox()
+        with db.tx() as cur:cur.execute('UPDATE media_jobs SET payload=%s WHERE id=%s',(db.encode({'result_mode':'files','expected_artifacts':['result.mp4']}),files['id']))
+        sandbox_agents.commit_events(files,[{'sequence':1,'revision':0,'kind':'text','text':'/workspace/edit/private technical report'},
+            {'sequence':2,'revision':0,'kind':'stage','stage':'agent_checking'}])
+        text,_,_=self.sandbox()
+        sandbox_agents.commit_events(text,[{'sequence':1,'revision':0,'kind':'text','text':'user requested body'},
+            {'sequence':2,'revision':0,'kind':'stage','stage':'agent_checking'}])
+        with db.tx() as cur:
+            cur.execute("SELECT COUNT(*) n FROM conversation_events WHERE conversation_id=%s AND kind='job.text' AND is_deleted=0",(files['conversation_id'],));self.assertEqual(cur.fetchone()['n'],0)
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.text' AND is_deleted=0",(text['conversation_id'],));body=db.decode(cur.fetchone()['payload'])
+        self.assertEqual(body['text'],'user requested body')
+
     def test_deadline_change_and_sandbox_loss_revoke_visibility(self):
         import aliyun
         job,token,_=self.sandbox();aliyun.owned(job['id'],job['lease'],{'execution_deadline':int(time.time())-1})

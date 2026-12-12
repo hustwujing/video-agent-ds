@@ -122,7 +122,28 @@ def exact_reference_video_audit():
     finally:cleanup(case)
 
 
-CASES={fn.__name__:fn for fn in (director_native_tool_first,director_extract_qc_continuation,exact_reference_video_audit)}
+def director_edit_script_continuation():
+    case=None
+    try:
+        case,run_id=prepare_huaqiang_case();finish_seed(case)
+        with db.tx() as cur:
+            request='edit-'+db.ident()[:12]
+            db.enqueue(cur,case['cid'],'user:'+request,'user',{'text':
+                '请使用当前方案内现成的 run_edit_script 专用工具运行一个零积分 Python 报告任务：调用 edit_kit.report 返回 summary="专用剪辑链路正常"；output_target=report，不交付文件。不要使用通用 run_sandbox_task。'})
+        turns,jobs=wait_conversation(case)
+        kinds=[row['kind'] for row in jobs]
+        if kinds!=['edit_script'] or jobs[0]['status']!='completed':raise RuntimeError('director did not use native edit_script: '+repr(jobs))
+        with db.tx() as cur:
+            cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND kind='job.completed' AND ref_type='job' AND ref_id=(SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='edit_script' AND is_deleted=0 ORDER BY pk_id DESC LIMIT 1) ORDER BY seq DESC LIMIT 1",(case['cid'],case['cid']));completed=cur.fetchone()
+            cur.execute("SELECT e.seq FROM conversation_events e JOIN turns t ON t.id=e.turn_id WHERE e.conversation_id=%s AND e.kind='assistant.message' AND t.source='media' AND e.seq>%s ORDER BY e.seq LIMIT 1",(case['cid'],completed['seq']));summary=cur.fetchone()
+            cur.execute('SELECT checkpoint FROM conversations WHERE id=%s',(case['cid'],));checkpoint=db.decode(cur.fetchone()['checkpoint'])
+        if not summary or not checkpoint:raise RuntimeError('edit_script did not resume the latest director session')
+        return emit('director_edit_script_continuation',conversation_id=case['cid'],run_id=run_id,job_kind=kinds[0],media_callback=True)
+    finally:cleanup(case)
+
+
+CASES={fn.__name__:fn for fn in (director_native_tool_first,director_extract_qc_continuation,
+    exact_reference_video_audit,director_edit_script_continuation)}
 
 
 def main():

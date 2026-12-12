@@ -88,6 +88,8 @@ class HomepageCursor(unittest.TestCase):
         self.assertIsNone(public_text('角色绑定格式需要调整，我先去掉前缀再试一次'))
         self.assertIsNone(public_text('生成提交被挡住了，版本对不上，我调整一下'))
         self.assertIsNone(public_text('任务已提交，进度会更新到任务卡。'))
+        self.assertIsNone(public_text('自定义剪辑工具这轮返回了参数/结果异常，我先换个方式。'))
+        self.assertIsNone(public_text('自定义剪辑连续返回异常，我排查后再试一次。'))
         self.assertEqual(public_text('素材版本对不上，当前无法继续，请重新选择。'),'素材版本对不上，当前无法继续，请重新选择。')
         self.assertEqual(public_text('首镜已经生成，我正在检查画面。'),'首镜已经生成，我正在检查画面。')
         for source in ('user','media'):

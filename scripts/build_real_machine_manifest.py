@@ -154,6 +154,7 @@ def build():
       ('RM-V3-DIRECTOR-NATIVE-001','V3 local blueprint uses native catalog without external discovery','director_native_tool_first',['api','materials','milvus','director_scheduler','user_visible']),
       ('RM-V3-DIRECTOR-QC-001','V3 shot frames use native QC and resume the latest director checkpoint','director_extract_qc_continuation',['materials','media_scheduler','director_scheduler','storage','user_visible']),
       ('RM-V3-EXACT-AUDIT-001','V3 exact-package character references complete one calibrated video audit','exact_reference_video_audit',['materials','provider','media_preview','user_visible']),
+      ('RM-V3-DIRECTOR-EDIT-001','V3 director native edit-script resumes the latest checkpoint without generic sandbox fallback','director_edit_script_continuation',['materials','sandbox','media_scheduler','director_scheduler','user_visible']),
     )
     for case_id,title,selector,impacts in v3_director_extensions:
         cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock V3 distributed director extension',
@@ -202,7 +203,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,123,184):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,124,185):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

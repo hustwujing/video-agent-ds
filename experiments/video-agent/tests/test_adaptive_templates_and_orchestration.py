@@ -328,6 +328,20 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         self.assertEqual(_decision_answer('warn','choice'),{'choice':'warn'})
         self.assertEqual(_decision_answer(None,'score'),{})
 
+    def test_voiceover_qc_requires_asr_and_never_checks_lipsync(self) -> None:
+        from core.video_read import _build_decision_questions
+        context={'expected_dialogue':'全听我的','expect_speech':True,'expect_audio':True,'dialogue_mode':'voiceover',
+                 'qc_rubric':{'must_keep':['旁白台词完整','动作连贯'],'forbid_leaks':['漏说核心台词','人物闭嘴发声','出现旧背景']}}
+        questions,_=_build_decision_questions(context,{'has_audio':True},None)
+        self.assertNotIn('dialogue_spoken_matches',questions);self.assertNotIn('lipsync_natural',questions)
+        self.assertFalse(any('台词' in item.get('instructions','') or '闭嘴' in item.get('instructions','') for item in questions.values()))
+        context['asr_transcript']='全听我的'
+        voiceover,_=_build_decision_questions(context,{'has_audio':True},None)
+        self.assertIn('dialogue_spoken_matches',voiceover);self.assertNotIn('lipsync_natural',voiceover)
+        context['dialogue_mode']='spoken'
+        spoken,_=_build_decision_questions(context,{'has_audio':True},None)
+        self.assertIn('dialogue_spoken_matches',spoken);self.assertIn('lipsync_natural',spoken)
+
     def test_video_read_shared_decision_rubric_compilation_and_verdict_synthesis(self) -> None:
         """Xiaobai's shared VLM compiles qc_rubric questions and maps calibrated scores cleanly."""
         import json

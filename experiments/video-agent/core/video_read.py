@@ -983,17 +983,27 @@ def _build_decision_questions(
         brief_parts.append(f"镜头标题：{context['title']}")
     if context.get("expected_visual"):
         brief_parts.append(f"预期画面与动作：{context['expected_visual'][:360]}")
-    if context.get("expected_dialogue"):
+    dialogue_mode=str(context.get('dialogue_mode') or 'spoken').strip().lower()
+    if dialogue_mode in {'voiceover','inner_monologue'}:
+        brief_parts.append('对白形式：画外音/内心独白，画面人物无需张嘴，不检查口型同步')
+    has_asr=bool(str(context.get('asr_transcript') or '').strip())
+    if context.get("expected_dialogue") and has_asr:
         brief_parts.append(f"预期台词：{context['expected_dialogue'][:160]}")
-    if context.get("asr_transcript"):
+    if has_asr:
         brief_parts.append(f"本地 ASR 实听：{context['asr_transcript'][:160]}")
     rubric = context.get("qc_rubric") if isinstance(context.get("qc_rubric"), dict) else {}
-    if rubric.get("must_keep"):
-        brief_parts.append("必保项：" + "；".join(rubric["must_keep"][:4]))
+    def auditable(rule):
+        value=str(rule);audio=any(token in value for token in ('台词','对白','漏说','静音','发声','声音'))
+        lipsync=any(token in value for token in ('口型','张嘴','闭嘴'))
+        return not (audio and not has_asr) and not (lipsync and dialogue_mode!='spoken')
+    must_keep=[rule for rule in (rubric.get("must_keep") or []) if auditable(rule)]
+    forbid_leaks=[rule for rule in (rubric.get("forbid_leaks") or []) if auditable(rule)]
+    if must_keep:
+        brief_parts.append("必保项：" + "；".join(must_keep[:4]))
     if rubric.get("must_replace"):
         brief_parts.append("必替项：" + "；".join(rubric["must_replace"][:4]))
-    if rubric.get("forbid_leaks"):
-        brief_parts.append("否决红线：" + "；".join(rubric["forbid_leaks"][:5]))
+    if forbid_leaks:
+        brief_parts.append("否决红线：" + "；".join(forbid_leaks[:5]))
     if focus:
         brief_parts.append(f"本次专项重点：{focus}")
     brief_summary = " | ".join(brief_parts) or "通用视频生成质量质检"
@@ -1075,7 +1085,7 @@ def _build_decision_questions(
         }
         meta["char_count_ok"] = {"kind": "positive", "category": "visual", "label": f"核心人数符合预期（{cnt} 人）"}
 
-    for idx_k, rule in enumerate((rubric.get("must_keep") or [])[:4]):
+    for idx_k, rule in enumerate(must_keep[:4]):
         qid = f"keep_{idx_k}"
         questions[qid] = {"type": "noul", "instructions": f"视频是否完整满足这项必保要求：「{rule}」？"}
         meta[qid] = {"kind": "positive", "category": "motion", "label": f"必保项未达标：{rule}"}
@@ -1085,9 +1095,10 @@ def _build_decision_questions(
         questions[qid] = {"type": "noul", "instructions": f"视频是否准确完成了这项必替目标：「{rule}」？"}
         meta[qid] = {"kind": "positive", "category": "visual", "label": f"必替项未达标：{rule}"}
 
-    for idx_l, rule in enumerate((rubric.get("forbid_leaks") or [])[:5]):
+    for idx_l, rule in enumerate(forbid_leaks[:5]):
+        rule_text=str(rule)
         # Skip generic defects already covered by dedicated questions
-        if any(dup in str(rule) for dup in ("字幕", "水印", "多手多脚", "串脸/变回原片人物")):
+        if any(dup in rule_text for dup in ("字幕", "水印", "多手多脚", "串脸/变回原片人物")):
             continue
         qid = f"leak_{idx_l}"
         questions[qid] = {
@@ -1096,7 +1107,7 @@ def _build_decision_questions(
         }
         meta[qid] = {"kind": "defect", "category": "visual", "label": f"触发否决红线：{rule}"}
 
-    if expect_speech and tech.get("has_audio"):
+    if expect_speech and tech.get("has_audio") and has_asr:
         exp_dlg = str(context.get("expected_dialogue") or "").strip()
         if exp_dlg:
             questions["dialogue_spoken_matches"] = {
@@ -1104,11 +1115,12 @@ def _build_decision_questions(
                 "instructions": f"仔细听视频音轨：角色实际说出的台词内容是否基本完整对应预期台词「{exp_dlg}」（无严重漏词、错词或胡言乱语）？",
             }
             meta["dialogue_spoken_matches"] = {"kind": "positive", "category": "audio", "label": f"台词音频与预期一致（{exp_dlg[:36]}）"}
-        questions["lipsync_natural"] = {
-            "type": "noul",
-            "instructions": "视频中角色开口说话时，嘴型动作与人声音轨节奏是否基本同步自然（无明显闭嘴发声或音画脱节）？",
-        }
-        meta["lipsync_natural"] = {"kind": "positive", "category": "lipsync", "label": "口型与对白音轨同步自然"}
+        if dialogue_mode=='spoken':
+            questions["lipsync_natural"] = {
+                "type": "noul",
+                "instructions": "视频中角色开口说话时，嘴型动作与人声音轨节奏是否基本同步自然（无明显闭嘴发声或音画脱节）？",
+            }
+            meta["lipsync_natural"] = {"kind": "positive", "category": "lipsync", "label": "口型与对白音轨同步自然"}
 
     if focus:
         questions["focus_satisfied"] = {
@@ -1468,6 +1480,7 @@ def _resolve_video_target(
             ctx["source_clip_local"] = shot.get("source_clip_local")
             ctx["remote_url"] = shot.get("result_url") if chosen_key == "generated_local_path" else shot.get("uploaded_clip_url")
             ctx["speakers"] = list(shot.get("speakers") or [])
+            ctx["dialogue_mode"] = str(shot.get("dialogue_mode") or (shot.get("shot_spec") or {}).get("dialogue_mode") or "spoken")
 
             is_source_inspection = (source_kind == "source") or (chosen_key == "source_clip_local")
             if is_source_inspection:
@@ -1872,6 +1885,7 @@ def read_video(
         "tech_checks": tech,
         "fallback_grid_path": fallback_grid_path,
         "engine_errors": engine_errors,
+        "audio_evidence": "asr" if (asr_res and asr_res.get("ok") and _meaningful_asr_text(asr_res.get("text", ""))) else "technical_only",
     }
     if isinstance(analysis.get("decision_scores"), dict):
         report["decision_scores"] = analysis["decision_scores"]

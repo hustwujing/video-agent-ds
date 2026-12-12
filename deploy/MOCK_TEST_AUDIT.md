@@ -5,7 +5,7 @@
 本轮调整：
 
 - manifest 每条 Case 增加 `fidelity`：`end_to_end_no_mock`、`real_dependency`、`real_dependency_with_fault_injection`、`browser_contract`、`isolated_capacity`。
-- 38 条端到端发布门禁不得引入 `patch/Mock`，由 `tests/test_real_machine_fidelity.py` 静态阻断。新增的 `live_browser_user_flow` 真实贯穿 Chromium→Nginx→API→MySQL/Redis→DSH；3 条 V3 导演扩展真实贯穿专用工具路由、媒体回排和 Qwen 精确参考验收，均不拦截业务入口。
+- 39 条端到端发布门禁不得引入 `patch/Mock`，由 `tests/test_real_machine_fidelity.py` 静态阻断。新增的 `live_browser_user_flow` 真实贯穿 Chromium→Nginx→API→MySQL/Redis→DSH；4 条 V3 导演扩展真实贯穿专用工具路由、媒体回排、Qwen 精确参考验收和专用剪辑接续，均不拦截业务入口。
 - `tests/test_video_read_online.py` 和 `tests/test_cli_remote_environment.py` 保留为毫秒级回归；它们只证明命令构造／环境传递，对应可用性必须再由 `adapter_video_read_real`、`adapter_reference_discover_real`、`adapter_reference_analyze_real`、`user_corrupt_video` 证明。
 - 浏览器脚本如果只替换 fetch／SSE，标记为 `browser_contract`；它们验证 DOM 与文案，不证明 API／DB／Worker 可用。
 - 真实 DB 上的故障注入保留，因为稳定重现迟到回执、丢通知、磁盘满等稀有时序需要可控故障源；结论限于不变量，不写“线上依赖已验证”。

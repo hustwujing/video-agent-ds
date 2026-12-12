@@ -87,6 +87,7 @@ def commit_events(job, events):
         row = media.owned(cur, job, lock=True)
         if row["cancel_requested"]:
             return
+        publish_text=(db.decode(row["payload"]) or {}).get("result_mode")=="text"
         cur.execute("SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
         cursor = cur.fetchone()["event_cursor"]
         text = ""
@@ -114,7 +115,7 @@ def commit_events(job, events):
                 text += event["text"][:8192]
                 continue
             if text:
-                db.event(cur, job["conversation_id"], "job.text", {**body, "text": text}, job["turn_id"])
+                if publish_text:db.event(cur, job["conversation_id"], "job.text", {**body, "text": text}, job["turn_id"])
                 text = ""
             if kind == "issue" and isinstance(event.get("issue"), dict):
                 diagnostic=sandbox_issues.diagnostic(obs.scrub(event["issue"]))
@@ -132,6 +133,6 @@ def commit_events(job, events):
                 db.event(cur, job["conversation_id"], "job.progress", {**body, "stage": event["stage"]}, job["turn_id"])
         flush_activity()
         if text:
-            db.event(cur, job["conversation_id"], "job.text",
-                     {"job_id": job["id"], "revision": events[-1]["revision"], "text": text}, job["turn_id"])
+            if publish_text:db.event(cur, job["conversation_id"], "job.text",
+                {"job_id": job["id"], "revision": events[-1]["revision"], "text": text}, job["turn_id"])
         cur.execute("UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s AND is_deleted=0", (cursor, job["id"]))

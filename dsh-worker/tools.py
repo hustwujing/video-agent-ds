@@ -38,6 +38,7 @@ TOOL_STAGES = {
     "workspace_list": "正在读取工作区文件清单",
     "edit_context": "正在读取剪辑素材和环境信息",
     "agent_edit": "正在准备自定义处理",
+    "edit_script": "正在准备自定义剪辑",
     "job_status": "正在查询后台任务",
 }
 RUN = {"run_id": STRING}
@@ -106,8 +107,8 @@ SCHEMAS = [
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
     schema("run_sandbox_task", "现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
-    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。复杂通用文件任务仍用 run_sandbox_task。",
-           {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS},["language","code","title","output_target"]),
+    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
+           {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS,"continue_after":BOOLEAN},["language","code","title","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，取消该任务。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
@@ -225,13 +226,16 @@ class Tools:
         validate(name, args)
         if name == "run_sandbox_task":
             name = "agent_edit"
+        elif name == "run_edit_script":
+            name = "edit_script"
+            args={**args,"continue_after":args.get("continue_after",True)}
         if (name == "agent_edit" and self.request.get("kind") == "agent_edit"
                 and self.request.get("status") == "failed"):
             raise OperationError(Failure(
                 "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
                 "向用户说明最终失败原因；只有用户明确要求重试后才能新建任务",
             ))
-        runtime_materials=name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation"}
+        runtime_materials=name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation","edit_script"}
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             if name == "report_progress":

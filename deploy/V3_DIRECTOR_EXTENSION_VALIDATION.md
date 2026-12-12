@@ -7,9 +7,10 @@
 | `RM-V3-DIRECTOR-NATIVE-001` | HTTP API → DSH → Milvus/MySQL catalog | 通过；「华强买瓜」返回现成 V3 方案摘要，后台媒体任务为 0，没有误发 `reference_discover`。 |
 | `RM-V3-DIRECTOR-QC-001` | 精确素材包 → DSH → `extract_qc` → edit Worker → BOSS → media callback → DSH checkpoint | 通过；唯一媒体任务为 `extract_qc`，没有 `agent_edit`；产出 1 张联系表，原会话回排并给出总结。 |
 | `RM-V3-EXACT-AUDIT-001` | 精确蓝图／角色版本 → video_read → qwen3.8-flash decision rubric → media callback | 通过；`engine_errors=0`，合法角色参考图未被路径门禁拒绝；准备、查看、推理、整理四阶段各出现一次，没有第二轮完整 VLM 循环。 |
+| `RM-V3-DIRECTOR-EDIT-001` | DSH → `run_edit_script` → edit_script 媒体任务 → 隔离沙箱 → media callback → DSH checkpoint | 验证专用剪辑工具不再空参数调用 CLI，也不会误退化到通用 `agent_edit`；完成后回到原会话总结。 |
 
 第三条首次执行时，业务断言已经通过，但测试脚本在 media callback 尚未结束时删除测试会话，触发“导演投影仍 running”的清理保护。根因是测试等待条件只等媒体 job 终态，没有等待自动回排的 DSH turn。修复后 Case 同时等待媒体终态和对话所有 turn 终态，再执行清理；从干净前置条件重跑通过。该修改不影响前两条已通过 Case：第一条没有媒体回排，第二条原本已经等待完整对话空闲。
 
 该清理异常还暴露出一个跨域隔离问题：Indexer 的 leader 顺带执行有界会话清理，清理异常原本会被当成 Milvus 索引失败，把已经校验有效的 collection 状态改成 `error`。现改为会话／登录清理独立记录 `material.housekeeping.failed` 并在后续周期重试，不污染素材检索可用性；若索引状态此前因这类异常进入 `error`，下一周期立即校验 collection 数量和摘要，校验通过后恢复 `ready`。单元测试覆盖清理失败隔离、立即复核和 `error → ready` 恢复。
 
-当前 manifest 因此从 181 条扩为 184 条：原有 61 条、新增 123 条；`end_to_end_no_mock` 从 35 条增为 38 条。
+当前 manifest 因此从 181 条扩为 185 条：原有 61 条、新增 124 条；`end_to_end_no_mock` 从 35 条增为 39 条。

@@ -56,6 +56,7 @@
 - 准备超时只有在 `execution_id` 为空时可重建沙箱；先删除或隔离旧 attempt。
 - 修订更新必须递增 revision；旧执行只能结算它已预留的预算，不能重新获得授权。
 - 沙箱任务必须声明 input mode、result mode 和 expected artifacts；宿主独立核验每个文件。
+- 当前拍摄方案内的脚本剪辑优先走 `edit_script` 媒体任务，DSH 的 `run_edit_script` 只负责提交该持久任务，不在导演进程直接执行 CLI，也不得因可修正参数错误无条件退化成新的通用 `agent_edit`。
 - blocked/missing input 不能用占位文件或无关素材伪装成功。
 - 沙箱模型执行失败后，只有在同一 execution 内未写终态回执、交付目录为空且错误明确属于脚本或无副作用临时模型错误时，才允许按 `SANDBOX_AGENT_RETRIES` 自动调整；重试共享原任务时限、模型预算和 capability，不新建媒体任务或沙箱。原始 stdout/stderr 只保留经过脱敏和字节截断的内部诊断，用户事件继续使用归一化错误。
 

@@ -87,11 +87,18 @@ def main():
             assert media.finish(job,result=result,failed=True,revision=2)=='failed'
             cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.failed' ORDER BY seq DESC LIMIT 1",(cid,))
             assert db.decode(cur.fetchone()['payload'])['result']['task_status']=='blocked'
-            cur.execute('DELETE FROM material_task_refs WHERE task_id IN (%s,%s)',(tid,jid))
+            script_tools=Tools(conversation,{'id':second_turn},root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
+            script_tools.request={}
+            script=script_tools.call('run_edit_script',{'run_id':'run_fixture','language':'python','code':'print(1)','title':'native edit',
+                'output_target':'report','expected_artifacts':[]})
+            cur.execute('SELECT kind,payload FROM media_jobs WHERE id=%s',(script['job_id'],));script_row=cur.fetchone();script_payload=db.decode(script_row['payload'])
+            assert script_row['kind']=='edit_script' and script_payload['continue_after'] is True
+            assert media.cancel(cur,cid,script['job_id'])=='cancelled'
+            cur.execute('DELETE FROM material_task_refs WHERE task_id IN (%s,%s,%s)',(tid,jid,script['job_id']))
             cur.execute('DELETE FROM sandbox_agent_updates WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM sandbox_agent_jobs WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM approvals WHERE conversation_id=%s',(cid,))
-            cur.execute('DELETE FROM media_job_queue WHERE job_id=%s',(jid,))
+            cur.execute('DELETE FROM media_job_queue WHERE job_id IN (%s,%s)',(jid,script['job_id']))
             for table in ('conversation_events','media_jobs','turns'):
                 cur.execute('DELETE FROM '+table+' WHERE conversation_id=%s',(cid,))
             cur.execute('DELETE FROM assets WHERE id=%s',(aid,))
@@ -99,7 +106,7 @@ def main():
             cur.execute('DELETE FROM media_owner_queue WHERE owner_id=%s',(uid,))
             cur.execute('DELETE FROM media_owner_usage WHERE owner_id=%s',(uid,))
             cur.execute('DELETE FROM accounts WHERE id=%s',(uid,))
-    print('PASS: real SQL/Tools context refs, nine mixed inputs, missing/foreign inputs, required files, update replay/fencing, blocked terminal event')
+    print('PASS: task refs, sandbox contract, approval scope, update fencing, blocked terminal event, native edit-script routing and continuation')
 
 
 if __name__=='__main__':main()
