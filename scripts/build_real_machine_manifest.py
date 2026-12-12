@@ -240,6 +240,9 @@ def build():
     add(cases,'RM-TASK-SOURCES',methods('tests/check_task_sources.py','TaskSources'),
         'tests/check_task_sources.py','owned MySQL source snapshots, concurrent updates, fences and bounded history',
         ['sandbox','input_contract','mysql','lease','media_scheduler'],'new')
+    add(cases,'RM-UPLOAD-DOWNLOAD',methods('tests/check_upload_download.py','UploadDownload'),
+        'tests/check_upload_download.py','owned loopback HTTP with real Secure cookies and bounded binary downloads',
+        ['upload','storage','test_lifecycle'],'new')
     injected={
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
@@ -262,7 +265,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,164,225):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,165,226):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

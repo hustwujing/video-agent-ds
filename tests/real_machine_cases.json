@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 164,
-  "total_cases": 225,
+  "new_cases": 165,
+  "total_cases": 226,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5282,6 +5282,26 @@
         "mysql",
         "lease",
         "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UPLOAD-DOWNLOAD-001",
+      "title": "secure session is explicit on loopback and binary download is bounded",
+      "origin": "new",
+      "source": "owned loopback HTTP with real Secure cookies and bounded binary downloads",
+      "selector": "test_secure_session_is_explicit_on_loopback_and_binary_download_is_bounded",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_upload_download.py",
+      "impacts": [
+        "upload",
+        "storage",
+        "test_lifecycle"
       ],
       "asserts": [
         "user_visible",

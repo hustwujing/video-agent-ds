@@ -50,11 +50,40 @@ def rows(cid):
 
 
 def download(client, aid):
-    request = urllib.request.Request(BASE+f'/api/conversations/{client.cid}/assets/{aid}')
+    # The owned test client also uses this explicit cookie on loopback HTTP;
+    # CookieJar correctly declines to attach a production Secure cookie there.
+    headers = {'Cookie': '; '.join(cookie.name+'='+cookie.value for cookie in client.cookies)}
+    request = urllib.request.Request(BASE+f'/api/conversations/{client.cid}/assets/{aid}', headers=headers)
     with client.opener.open(request, timeout=30) as response:
         raw = response.read(1024**2 + 1)
         if len(raw) > 1024**2: raise RuntimeError('Acceptance artifact exceeded byte bound')
         return raw
+
+
+def verify_files(expected, archive_bytes, cutout):
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        if set(archive.namelist()) != set(expected) or len(archive.infolist()) != len(expected):
+            raise RuntimeError('Archive does not contain exactly the selected inputs')
+        for name, raw in expected.items():
+            if archive.getinfo(name).file_size != len(raw) or archive.read(name) != raw:
+                raise RuntimeError('Uploaded bytes changed during transfer/delivery')
+    probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                            '-show_entries', 'stream=width,height,pix_fmt', '-of', 'json', 'pipe:0'],
+                           input=cutout, capture_output=True, check=True, timeout=15)
+    streams = json.loads(probe.stdout)['streams']
+    if streams != [{'width':92, 'height':60, 'pix_fmt':'rgba'}]:
+        raise RuntimeError('Cutout must crop actual content with exactly six pixels on every side')
+    pixels = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-frames:v', '1',
+                             '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
+                            input=cutout, capture_output=True, check=True, timeout=15).stdout
+    if len(pixels) != 92 * 60 * 4:
+        raise RuntimeError('Unexpected decoded image length')
+    for y in range(60):
+        for x in range(92):
+            pixel = pixels[(y * 92 + x) * 4:(y * 92 + x + 1) * 4]
+            foreground = 6 <= x < 86 and 6 <= y < 54
+            if (foreground and pixel != bytes((16, 80, 192, 255))) or (not foreground and pixel[3] != 0):
+                raise RuntimeError('Cutout has changed foreground, residual specks, or incorrect transparent margins')
 
 
 def verify(client, expected):
@@ -77,30 +106,8 @@ def verify(client, expected):
     outputs = {name: next((row for row in assets if row['name'].endswith('-'+name)), None)
                for name in ('checked-inputs.zip', 'cutout.png')}
     if not all(outputs.values()): raise RuntimeError('Missing downloadable acceptance artifact')
-    with zipfile.ZipFile(io.BytesIO(download(client, outputs['checked-inputs.zip']['id']))) as archive:
-        if set(archive.namelist()) != set(expected) or len(archive.infolist()) != len(expected):
-            raise RuntimeError('Archive does not contain exactly the selected inputs')
-        for name, raw in expected.items():
-            if archive.getinfo(name).file_size != len(raw) or archive.read(name) != raw:
-                raise RuntimeError('Uploaded bytes changed during transfer/delivery')
-    cutout = download(client, outputs['cutout.png']['id'])
-    probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
-                            '-show_entries', 'stream=width,height,pix_fmt', '-of', 'json', 'pipe:0'],
-                           input=cutout, capture_output=True, check=True, timeout=15)
-    streams = json.loads(probe.stdout)['streams']
-    if streams != [{'width':92, 'height':60, 'pix_fmt':'rgba'}]:
-        raise RuntimeError('Cutout must crop actual content with exactly six pixels on every side')
-    pixels = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-frames:v', '1',
-                             '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
-                            input=cutout, capture_output=True, check=True, timeout=15).stdout
-    if len(pixels) != 92 * 60 * 4:
-        raise RuntimeError('Unexpected decoded image length')
-    for y in range(60):
-        for x in range(92):
-            pixel = pixels[(y * 92 + x) * 4:(y * 92 + x + 1) * 4]
-            foreground = 6 <= x < 86 and 6 <= y < 54
-            if (foreground and pixel != bytes((16, 80, 192, 255))) or (not foreground and pixel[3] != 0):
-                raise RuntimeError('Cutout has changed foreground, residual specks, or incorrect transparent margins')
+    verify_files(expected, download(client, outputs['checked-inputs.zip']['id']),
+                 download(client, outputs['cutout.png']['id']))
     if not allocations or any(row['state'] != 'retired' for row in allocations):
         raise RuntimeError('Acceptance sandbox cleanup remains pending')
     if events.count('job.completed') != 1 or 'job.failed' in events:
