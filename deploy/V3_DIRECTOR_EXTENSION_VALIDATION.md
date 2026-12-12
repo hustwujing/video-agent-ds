@@ -13,4 +13,6 @@
 
 该清理异常还暴露出一个跨域隔离问题：Indexer 的 leader 顺带执行有界会话清理，清理异常原本会被当成 Milvus 索引失败，把已经校验有效的 collection 状态改成 `error`。现改为会话／登录清理独立记录 `material.housekeeping.failed` 并在后续周期重试，不污染素材检索可用性；若索引状态此前因这类异常进入 `error`，下一周期立即校验 collection 数量和摘要，校验通过后恢复 `ready`。单元测试覆盖清理失败隔离、立即复核和 `error → ready` 恢复。
 
+专用剪辑 Case 首次执行还发现两个适配缺口：DSH 已正确提交 `edit_script`，但模型把 `edit_kit.report` 错写成字符串／关键字参数，任务正常失败；失败回执轮次随后又自动提交了第二个新任务。现已在导演契约明确 `edit_kit.report({"summary":"..."})` 的对象参数，并把 `edit_script` 与通用沙箱统一纳入失败回执重提门禁：终态失败后只能向用户说明，只有后续用户消息明确授权才能新建任务。
+
 当前 manifest 因此从 181 条扩为 185 条：原有 61 条、新增 124 条；`end_to_end_no_mock` 从 35 条增为 39 条。

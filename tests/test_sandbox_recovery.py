@@ -119,12 +119,14 @@ class SandboxRecovery(unittest.TestCase):
         self.assertIn("重新准备", payload["message"])
 
     def test_failed_media_turn_cannot_create_an_unbounded_new_job(self):
-        tools = Tools({"id": "c" * 32, "lease": "l" * 32}, {"id": "t" * 32}, ROOT)
-        tools.request = {"kind": "agent_edit", "status": "failed", "job_id": "j" * 32}
-        request = {"instruction": "重新剪辑", "title": "重试", "input_mode": "none", "result_mode": "text"}
-        with self.assertRaises(OperationError) as caught:
-            tools.call("run_sandbox_task", request)
-        self.assertEqual(caught.exception.failure.code, "sandbox_retry_requires_user")
+        cases=(('agent_edit','run_sandbox_task',{"instruction": "重新剪辑", "title": "重试", "input_mode": "none", "result_mode": "text"}),
+               ('edit_script','run_edit_script',{'run_id':'run','language':'python','code':'print(1)','title':'重试','output_target':'report'}))
+        for kind,tool,request in cases:
+            with self.subTest(kind=kind):
+                runtime = Tools({"id": "c" * 32, "lease": "l" * 32}, {"id": "t" * 32}, ROOT)
+                runtime.request = {"kind": kind, "status": "failed", "job_id": "j" * 32}
+                with self.assertRaises(OperationError) as caught:runtime.call(tool, request)
+                self.assertEqual(caught.exception.failure.code, "sandbox_retry_requires_user")
 
     def test_preparation_retry_limit_is_hard(self):
         job = {**self.job(), "allocation_deadline": int(time.time()) + 60, "sandbox_retries": 1}

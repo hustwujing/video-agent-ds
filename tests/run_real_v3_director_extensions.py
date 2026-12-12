@@ -129,7 +129,7 @@ def director_edit_script_continuation():
         with db.tx() as cur:
             request='edit-'+db.ident()[:12]
             db.enqueue(cur,case['cid'],'user:'+request,'user',{'text':
-                '请使用当前方案内现成的 run_edit_script 专用工具运行一个零积分 Python 报告任务：调用 edit_kit.report 返回 summary="专用剪辑链路正常"；output_target=report，不交付文件。不要使用通用 run_sandbox_task。'})
+                '请使用当前方案内现成的 run_edit_script 专用工具运行一个零积分 Python 报告任务。脚本必须精确使用：import edit_kit; edit_kit.report({"summary":"专用剪辑链路正常"})。output_target=report，不交付文件，不要使用通用 run_sandbox_task。'})
         turns,jobs=wait_conversation(case)
         kinds=[row['kind'] for row in jobs]
         if kinds!=['edit_script'] or jobs[0]['status']!='completed':raise RuntimeError('director did not use native edit_script: '+repr(jobs))

@@ -229,7 +229,7 @@ class Tools:
         elif name == "run_edit_script":
             name = "edit_script"
             args={**args,"continue_after":args.get("continue_after",True)}
-        if (name == "agent_edit" and self.request.get("kind") == "agent_edit"
+        if (name in {"agent_edit","edit_script"} and self.request.get("kind") == name
                 and self.request.get("status") == "failed"):
             raise OperationError(Failure(
                 "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
