@@ -20,7 +20,7 @@ from aliyun import (APP, SANDBOX_USER, WORK_DIR, _configuration, collect, invent
                     preparation_expired, preparation_timeout, sandbox_step, stage_runner, create_sandbox)
 from shared import db, media, sandbox_agents, sandbox_issues, telemetry as obs
 from shared.errors import Failure, OperationError
-from shared.objects import ObjectStore
+from shared.objects import ObjectStore, digest
 from shared.runtime_config import value as configured
 from shared.settings import DATA, ROOT
 from shared.workspace import require_file
@@ -101,9 +101,13 @@ def prepare_inputs(sandbox, job, spec, store, manifest, *, previous=()):
         key = sha256(item['ref'].encode()).hexdigest()[:32]
         ref = item.pop('object_ref')
         input_ref = item.pop('ref')
-        old_roles = inputs.get(key, {}).get('roles', [])
+        previous_input = inputs.get(key, {})
+        old_roles = previous_input.get('roles', [])
         item['roles'] = sorted(set(old_roles + item['roles']))
-        inputs[key] = {'key': key, **item, 'ref': ref, 'input_ref': input_ref, 'sha256': ref['sha256']}
+        checksum = ref.get('sha256')
+        if not checksum and previous_input.get('ref') == ref:
+            checksum = previous_input.get('sha256')
+        inputs[key] = {'key': key, **item, 'ref': ref, 'input_ref': input_ref, 'sha256': checksum}
     if len(inputs) > configured('SANDBOX_MAX_INPUT_FILES'):
         raise ValueError('沙箱选用的素材文件数量超过配置上限')
     if sum(item["size"] for item in inputs.values()) > BYTES_LIMIT:
@@ -111,12 +115,16 @@ def prepare_inputs(sandbox, job, spec, store, manifest, *, previous=()):
     for key, item in inputs.items():
         extension = Path(item["name"]).suffix.lower()
         remote = folder / (key + (extension if re.fullmatch(r"\.[a-z0-9]{1,12}", extension) else ""))
-        if not exists(sandbox, remote):
+        if not item['sha256'] or not exists(sandbox, remote):
             ref = item["ref"]
             # A seekable temporary file preserves normal SDK upload behavior.
             with TemporaryDirectory(dir=DATA / "tmp") as temp:
                 source = Path(temp) / "input"
                 store.get(ref, source)
+                # Direct uploads are pinned by ETag, not a content-addressed key.
+                # Hash their verified bytes before publishing the sandbox manifest.
+                if not item['sha256']:
+                    item['sha256'] = digest(source)['sha256']
                 with source.open("rb") as data:
                     put(sandbox, remote, data, atomic=True)
         item["local_path"] = str(remote)

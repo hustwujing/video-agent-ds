@@ -1,0 +1,168 @@
+"""Real HTTP upload -> director -> cloud sandbox -> downloadable file acceptance.
+
+Uses one owned account and synthetic files; requires explicit targeted-run enablement.
+No mocks and no resubmission of an existing user task.
+"""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import time
+import urllib.request
+import zipfile
+
+from PIL import Image, ImageDraw
+from shared import db
+from shared.storage_budget import require_data_path
+from run_real_user_chaos_matrix import BASE, Client
+
+
+def samples():
+    picture = Image.new('RGB', (160, 96), 'white')
+    ImageDraw.Draw(picture).rectangle((40, 24, 119, 71), fill=(16, 80, 192))
+    png = io.BytesIO(); picture.save(png, format='PNG')
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as output: output.writestr('record.txt', 'independent archive')
+    return {'形状.png': png.getvalue(), '说明.txt': '原始记录：北极星\n'.encode(),
+            '测量.bin': bytes(range(256)), '资料.zip': archive.getvalue(),
+            '无扩展名': b'opaque\x00\xffpayload', '空文件.dat': b''}
+
+
+def rows(cid):
+    with db.connect() as connection, connection.cursor() as cur:
+        cur.execute('START TRANSACTION READ ONLY')
+        cur.execute('SELECT id,status,source FROM turns WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id LIMIT 17', (cid,))
+        turns = cur.fetchall()
+        cur.execute('SELECT id,kind,status,phase,sandbox_id FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 9', (cid,))
+        jobs = cur.fetchall()
+        cur.execute('SELECT pk_id,state FROM provider_attempts WHERE conversation_id=%s LIMIT 1', (cid,))
+        provider = cur.fetchall()
+        connection.rollback()
+    if len(turns) == 17 or len(jobs) == 9: raise RuntimeError('Acceptance fixture exceeded task bounds')
+    return turns, jobs, provider
+
+
+def download(client, aid):
+    request = urllib.request.Request(BASE+f'/api/conversations/{client.cid}/assets/{aid}')
+    with client.opener.open(request, timeout=30) as response:
+        raw = response.read(1024**2 + 1)
+        if len(raw) > 1024**2: raise RuntimeError('Acceptance artifact exceeded byte bound')
+        return raw
+
+
+def verify(client, expected):
+    turns, jobs, provider = rows(client.cid)
+    if provider or any(row['status'] != 'completed' for row in turns+jobs):
+        raise RuntimeError('Acceptance contains failed, pending or generation work')
+    if len(jobs) != 1 or jobs[0]['kind'] != 'agent_edit':
+        raise RuntimeError('Acceptance must exercise exactly one generic sandbox job')
+    jid = jobs[0]['id']
+    with db.connect() as connection, connection.cursor() as cur:
+        cur.execute('START TRANSACTION READ ONLY')
+        cur.execute('SELECT id,name,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 17', (client.cid,))
+        assets = cur.fetchall()
+        cur.execute("SELECT state FROM sandbox_allocation_attempts WHERE job_id=%s ORDER BY id LIMIT 5", (jid,))
+        allocations = cur.fetchall()
+        cur.execute("SELECT kind FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind IN ('job.completed','job.failed','job.cleanup.completed') AND is_deleted=0 ORDER BY seq LIMIT 9", (client.cid, jid))
+        events = [row['kind'] for row in cur.fetchall()]
+        connection.rollback()
+    if len(assets) == 17 or len(allocations) == 5: raise RuntimeError('Acceptance exceeded artifact/allocation bounds')
+    outputs = {name: next((row for row in assets if row['name'].endswith('-'+name)), None)
+               for name in ('checked-inputs.zip', 'cutout.png')}
+    if not all(outputs.values()): raise RuntimeError('Missing downloadable acceptance artifact')
+    with zipfile.ZipFile(io.BytesIO(download(client, outputs['checked-inputs.zip']['id']))) as archive:
+        if set(archive.namelist()) != set(expected) or len(archive.infolist()) != len(expected):
+            raise RuntimeError('Archive does not contain exactly the selected inputs')
+        for name, raw in expected.items():
+            if archive.getinfo(name).file_size != len(raw) or archive.read(name) != raw:
+                raise RuntimeError('Uploaded bytes changed during transfer/delivery')
+    with Image.open(io.BytesIO(download(client, outputs['cutout.png']['id']))) as image:
+        if image.size != (160, 96) or image.mode != 'RGBA': raise RuntimeError('Cutout dimensions/alpha missing')
+        if image.getpixel((0, 0))[3] != 0 or image.getpixel((80, 48)) != (16, 80, 192, 255):
+            raise RuntimeError('Cutout did not preserve foreground and remove background')
+    if not allocations or any(row['state'] != 'retired' for row in allocations):
+        raise RuntimeError('Acceptance sandbox cleanup remains pending')
+    if events.count('job.completed') != 1 or 'job.failed' in events:
+        raise RuntimeError('Acceptance completion event is missing or duplicated')
+    return {'job_id':jid, 'input_count':len(expected), 'verified_file_types':['png','text','binary','zip','no_extension','empty'],
+            'outputs':{name:row['id'] for name,row in outputs.items()},
+            'input_hashes':{name:hashlib.sha256(raw).hexdigest() for name,raw in expected.items()},
+            'sandbox_allocations':len(allocations), 'sandbox_retired':True, 'provider_submissions':0,
+            'completed_events':events.count('job.completed')}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--timeout', type=int, default=600)
+    args = parser.parse_args()
+    if os.getenv('XIAOBAI_RUN_REAL_UPLOAD_EDIT') != '1':
+        raise RuntimeError('Targeted real upload/sandbox/model acceptance must be authorized')
+    if not 30 <= args.timeout <= 900: raise ValueError('timeout must be 30..900 seconds')
+    target = args.output.resolve(); require_data_path(target); target.parent.mkdir(parents=True, exist_ok=True)
+    report = {'case':'real_upload_edit_delivery', 'passed':False, 'cleanup':'pending'}
+    client = Client(); expected = samples()
+    def save(): target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
+    try:
+        client.start('直传任意文件与图片编辑验收')
+        report['conversation_id'] = client.cid; save()
+        asset_ids = []
+        for name, raw in expected.items():
+            asset_ids.append(client.upload(name, raw)); time.sleep(1)
+        with db.connect() as connection, connection.cursor() as cur:
+            cur.execute('SELECT object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 7', (client.cid,))
+            refs = [db.decode(row['object_ref']) for row in cur.fetchall()]
+        if len(refs) != 6 or any('sha256' in ref or 'etag' not in ref for ref in refs):
+            raise RuntimeError('Acceptance did not enter through direct-upload ETag references')
+        prompt = ('请立即用一个通用沙箱任务处理这六个附件，不要生成图片或视频，不要另建方案。'
+                  '交付两个文件：checked-inputs.zip 和 cutout.png。'
+                  'ZIP 内原样保存全部六个附件，文件名依次保留形状.png、说明.txt、测量.bin、资料.zip、无扩展名、空文件.dat，'
+                  '去掉上传系统加的编号前缀，不解压资料.zip，不修改任何输入字节。'
+                  '对形状.png 用 Python/Pillow 把纯白背景变透明，蓝色矩形及画布尺寸保持原样，输出 RGBA 的 cutout.png。'
+                  '文件处理不需要外部生成模型；用现有沙箱 Python 完成，全部完成后给出两个可下载文件。')
+        client.call('POST', f'/api/conversations/{client.cid}/messages',
+                    {'text':prompt, 'request_id':'upload-edit-'+db.ident(), 'asset_ids':asset_ids,
+                     'sandbox_harness':'deepseek'}, expected=(202,))
+        deadline = time.monotonic()+args.timeout; last = None
+        while time.monotonic() < deadline:
+            turns, jobs, provider = rows(client.cid)
+            current = [(row['kind'], row['status'], row['phase']) for row in jobs]
+            if current != last:
+                print(json.dumps({'event':'real_upload_edit.progress', 'jobs':current}), flush=True); last = current
+                report['jobs'] = jobs; save()
+            if provider: raise RuntimeError('Unexpected generation request in file-only acceptance')
+            if any(row['status'] in {'failed','cancelled'} for row in turns+jobs):
+                raise RuntimeError('Real upload/edit workflow reached an unexpected failure')
+            if turns and jobs and all(row['status']=='completed' for row in turns+jobs) and all(row['phase']!='cleanup' for row in jobs):
+                report.update(verify(client, expected)); report['passed'] = True; break
+            time.sleep(2)
+        else: raise TimeoutError('Real upload/edit acceptance exceeded its deadline; original task retained')
+    except Exception as error:
+        report.update(error_type=type(error).__name__, error=str(error)[:500]); raise
+    finally:
+        try:
+            if client.cid:
+                turns, jobs, provider = rows(client.cid)
+                if provider or any(row['status'] in {'queued','running'} for row in turns+jobs) or any(row['phase']=='cleanup' for row in jobs):
+                    report['cleanup'] = 'deferred_original_work_retained'
+                else:
+                    status, _ = client.call('DELETE', f'/api/conversations/{client.cid}', expected=(200,404,409))
+                    if status in (200,404):
+                        with db.tx() as cur:
+                            cur.execute('UPDATE login_sessions SET is_deleted=1 WHERE owner_id=%s', (client.uid,))
+                            cur.execute('UPDATE accounts SET is_deleted=1 WHERE id=%s', (client.uid,))
+                        report['cleanup'] = 'owned_account_archived_and_conversation_deletion_accepted'
+                    else: report['cleanup'] = 'deferred'
+        except Exception as cleanup_error:
+            report['cleanup'] = 'failed_original_work_retained'
+            report['cleanup_error'] = type(cleanup_error).__name__
+            if report['passed']:
+                report['passed'] = False
+                raise
+        finally:
+            save(); print(json.dumps(report, ensure_ascii=False), flush=True)
+
+
+if __name__ == '__main__': main()

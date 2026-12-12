@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 134,
-  "total_cases": 195,
+  "new_cases": 139,
+  "total_cases": 200,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -4622,6 +4622,130 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-UPLOAD-INPUT-001",
+      "title": "changed upload etag fails before sandbox file delivery",
+      "origin": "new",
+      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "selector": "test_changed_upload_etag_fails_before_sandbox_file_delivery",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_uploaded_sandbox_inputs.py",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL and conditional HTTP reads; local sandbox file fixture does not prove cloud availability"
+    },
+    {
+      "id": "RM-UPLOAD-INPUT-002",
+      "title": "direct uploads of arbitrary file types get exact digests",
+      "origin": "new",
+      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "selector": "test_direct_uploads_of_arbitrary_file_types_get_exact_digests",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_uploaded_sandbox_inputs.py",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL and conditional HTTP reads; local sandbox file fixture does not prove cloud availability"
+    },
+    {
+      "id": "RM-UPLOAD-INPUT-003",
+      "title": "foreign conversation cannot stage uploaded bytes",
+      "origin": "new",
+      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "selector": "test_foreign_conversation_cannot_stage_uploaded_bytes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_uploaded_sandbox_inputs.py",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL and conditional HTTP reads; local sandbox file fixture does not prove cloud availability"
+    },
+    {
+      "id": "RM-UPLOAD-INPUT-004",
+      "title": "revision reuses frozen bytes and recovery rebuilds missing manifest",
+      "origin": "new",
+      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "selector": "test_revision_reuses_frozen_bytes_and_recovery_rebuilds_missing_manifest",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_uploaded_sandbox_inputs.py",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL and conditional HTTP reads; local sandbox file fixture does not prove cloud availability"
+    },
+    {
+      "id": "RM-UPLOAD-EDIT-001",
+      "title": "direct uploads of arbitrary file types survive real sandbox editing and download",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_upload_edit_delivery",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--output",
+        ".data/real-machine-results/upload-edit.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "exact_downloaded_bytes",
+        "sandbox_cleanup"
       ]
     }
   ]

@@ -194,6 +194,20 @@ def build():
     add(cases,'RM-PRIORITY',methods('tests/check_priority_dispatch.py','PriorityDispatch'),
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
+    add(cases,'RM-UPLOAD-INPUT',methods('tests/check_uploaded_sandbox_inputs.py','UploadedInputs'),
+        'tests/check_uploaded_sandbox_inputs.py','owned SQL/HTTP storage and local sandbox file fixture',
+        ['upload','storage','sandbox','input_contract'],'new')
+    for case in cases:
+        if case['id'].startswith('RM-UPLOAD-INPUT-'):
+            case['fidelity']='real_dependency_with_fault_injection'
+            case['evidence_scope']='real SQL and conditional HTTP reads; local sandbox file fixture does not prove cloud availability'
+    cases.append({'id':'RM-UPLOAD-EDIT-001','title':'direct uploads of arbitrary file types survive real sandbox editing and download',
+        'origin':'new','source':'owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads',
+        'selector':'real_upload_edit_delivery','fidelity':'end_to_end_no_mock',
+        'suite_command':'tests/run_real_upload_edit.py','suite_args':['--output','.data/real-machine-results/upload-edit.json'],
+        'requires_env':['XIAOBAI_RUN_REAL_UPLOAD_EDIT'],'requires_env_values':{'XIAOBAI_RUN_REAL_UPLOAD_EDIT':'1'},
+        'execution_class':'exclusive','impacts':['upload','storage','sandbox','input_contract','director_scheduler','user_visible'],
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','exact_downloaded_bytes','sandbox_cleanup']})
     injected={
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
@@ -216,7 +230,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,134,195):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,139,200):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 
