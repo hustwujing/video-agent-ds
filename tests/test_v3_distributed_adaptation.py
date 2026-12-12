@@ -73,6 +73,13 @@ class V3DistributedAdaptation(unittest.TestCase):
         self.assertIn('from shared.vision import responses',research)
         self.assertIn('submit_and_wait',executor)
 
+    def test_director_describes_serial_media_audits_truthfully(self):
+        runtime=(ROOT/'dsh-worker/runtime.py').read_text()
+        director=(ROOT/'dsh-worker/director.md').read_text()
+        self.assertIn('同一对话的媒体任务严格串行',runtime)
+        self.assertIn('多个 `video_read` 必须对用户表述为“逐镜验收”',runtime)
+        self.assertIn('禁止对用户声称“并行提交多个验收”',director)
+
     def test_plan_cli_does_not_eagerly_load_offline_template_migration(self):
         cli=(ROOT/'experiments/video-agent/core/cli.py').read_text()
         prefix=cli[:cli.index('def main()')]
