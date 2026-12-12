@@ -30,7 +30,7 @@ SSE 连接建立后持续由同一个 API 进程服务；独立 activity/history
 
 SSE 连接上限使用共享 MySQL 固定期限预留，Redis 缓存淘汰不改变额度。A 的连接尚未释放时，在 B 建立同对话第二条连接会被拒绝；正常断开释放，进程崩溃后按租约到期回收。两 API 实机验证见 tests/check_multi_api.py：B 提交、A 在 3 秒内收到推送（兜底间隔 30 秒），断开 A 后到 B 按游标恢复。
 
-导演 Worker 同样不绑定对话：A 提交媒体任务并保存检查点后，B 可领取下一轮并恢复会话。媒体完成事务只更新结果、文件和完成事件，不写导演检查点；需接续时按 media:job_id 幂等入队。B 尚在运行则接续等待，下一 Worker 取得对话租约后恢复 B 最新检查点。agent_edit／edit_script 成功默认只交付结果卡，continue_after=true 才自动接续；失败会接续。tests/check_turn_handoff.py 使用真实 MySQL 验证交接顺序、最新检查点、重复回执及成功接续策略。
+导演 Worker 同样不绑定对话：A 提交媒体任务并保存检查点后，B 可领取下一轮并恢复会话。媒体完成事务只更新结果、文件和完成事件，不写导演检查点；需接续时按 media:job_id 幂等入队。B 尚在运行则接续等待，下一 Worker 取得对话租约后恢复 B 最新检查点。DSH 提交的 agent_edit 默认 `continue_after=true`，成功或失败都回到原对话，由任意 Worker 恢复最新 checkpoint；只有任务结果卡已完整回答且无需验收或总结时才显式关闭。edit_script 仍按调用方声明决定是否接续。tests/check_turn_handoff.py 使用真实 MySQL 验证交接顺序、最新检查点、重复回执及成功接续策略。
 
 ## 集群总量和实例数
 

@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .loader import LIBRARY_ROOT, RUNS_ROOT, TEMPLATES_ROOT, WORKSPACE_ROOT
+from .loader import LIBRARY_ROOT, RUNS_ROOT, TEMPLATES_ROOT, WORKSPACE_ROOT,allowed_local_media_path
 from .sandbox_kit.remote_worker import MAX_OUTPUT_BYTES, WORK_DIR
 
 SANDBOX_USER = "updream"
@@ -59,7 +59,7 @@ def remote_context(
         source = Path(value).resolve()
         allowed = (source in allowed_uploads and source.is_relative_to(upload_root)) or source in pinned
         if workspace_inputs is None:
-            allowed = allowed or any(source.is_relative_to(root) for root in allowed_roots)
+            allowed = allowed or any(source.is_relative_to(root) for root in allowed_roots) or allowed_local_media_path(source)
         if not allowed or not source.is_file():
             return None
         key = hashlib.sha256(os.fsencode(source)).hexdigest()[:24]

@@ -87,7 +87,9 @@ def restrict(workspace: Path) -> None:
         if os.environ.get('VIDEO_AGENT_TEMPLATES_ROOT'):
             view = Path(os.environ['VIDEO_AGENT_TEMPLATES_ROOT']).resolve(strict=True)
             shared_paths.append(view)
-            shared_paths.extend(material_targets(view))
+            exact_material_roots=material_targets(view)
+            shared_paths.extend(exact_material_roots)
+            os.environ['VIDEO_AGENT_ALLOWED_MATERIAL_ROOTS']=os.pathsep.join(map(str,exact_material_roots))
         else:
             shared_paths.append(EXPERIMENT.parents[1] / "templates")
         root = EXPERIMENT.parents[1]

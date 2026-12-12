@@ -51,8 +51,16 @@ def main():
             submitted=tools.call('run_sandbox_task',{'title':'nine inputs','instruction':'verify selected bytes','input_mode':'selected','input_refs':refs,'result_mode':'files','expected_artifacts':['结果.json']})
             jid=submitted['job_id'];cur.execute('SELECT payload FROM media_jobs WHERE id=%s',(jid,));spec=db.decode(cur.fetchone()['payload'])
             assert spec['protocol_version']==2 and spec['result_mode']=='files'
+            assert spec['continue_after'] is True,'DSH sandbox work must resume the originating conversation by default'
             assert len(task_inputs.resolve(spec,cid,manifest))==9
             assert 'shots' not in spec and 'OUTPUT_PATH' not in json.dumps(spec)
+            # The signed confirmation card, not a model-repeated shot list, is
+            # authoritative. This also covers an intentionally empty phase scope.
+            approval=db.ident();approved_run='r'*32
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,%s,'smoke',%s,'approved','fixture',%s)",
+                        (approval,cid,approved_run,approval,db.encode({'workspace':'fixture','shot_ids':[]})))
+            normalized=tools.approved_generation_args(approved_run,{'approval_id':approval,'phase':'smoke','shot_ids':['shot_03']})
+            assert normalized['shot_ids']==[]
             updated=sandbox_agents.update(cur,cid,tid,jid,'new output',[],['新结果.json'],extra={'input_refs':[refs[0]],'result_mode':'files'})
             replay=sandbox_agents.update(cur,cid,tid,jid,'new output',[],['新结果.json'],extra={'input_refs':[refs[0]],'result_mode':'files'})
             assert updated==replay and updated['revision']==1
@@ -67,9 +75,11 @@ def main():
             except ValueError:pass
             else:raise AssertionError('update removed required outputs')
             # Finish only this fixture through the real failure/public event path.
-            joblease=db.ident()
-            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",(joblease,jid))
-            job={'id':jid,'conversation_id':cid,'turn_id':tid,'run_id':'','kind':'agent_edit','lease':joblease,'payload':db.encode(spec)}
+            with patch('shared.media_queue.recover_expired',return_value=False), \
+                 patch('shared.media_queue.expired',return_value=[]), \
+                 patch('shared.media_queue.candidate',return_value=[jid]):
+                job=media.claim('editing',admission=True)
+            assert job and job['id']==jid
             result={'code':'sandbox_task_blocked','message':'任务受阻：缺少依赖','task_status':'blocked','missing_inputs':['required audio']}
             # A failed attempt still observes the pending revision fence.
             assert media.finish(job,result=result,failed=True,revision=0)=='revision_pending'
@@ -80,10 +90,14 @@ def main():
             cur.execute('DELETE FROM material_task_refs WHERE task_id IN (%s,%s)',(tid,jid))
             cur.execute('DELETE FROM sandbox_agent_updates WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM sandbox_agent_jobs WHERE job_id=%s',(jid,))
+            cur.execute('DELETE FROM approvals WHERE conversation_id=%s',(cid,))
+            cur.execute('DELETE FROM media_job_queue WHERE job_id=%s',(jid,))
             for table in ('conversation_events','media_jobs','turns'):
                 cur.execute('DELETE FROM '+table+' WHERE conversation_id=%s',(cid,))
             cur.execute('DELETE FROM assets WHERE id=%s',(aid,))
             cur.execute('DELETE FROM conversations WHERE id=%s',(cid,))
+            cur.execute('DELETE FROM media_owner_queue WHERE owner_id=%s',(uid,))
+            cur.execute('DELETE FROM media_owner_usage WHERE owner_id=%s',(uid,))
             cur.execute('DELETE FROM accounts WHERE id=%s',(uid,))
     print('PASS: real SQL/Tools context refs, nine mixed inputs, missing/foreign inputs, required files, update replay/fencing, blocked terminal event')
 

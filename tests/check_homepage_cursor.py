@@ -83,7 +83,13 @@ class HomepageCursor(unittest.TestCase):
         with db.tx() as cur:cur.execute('SELECT COUNT(*) AS n FROM conversation_events WHERE conversation_id=%s',(cid,));self.assertEqual(cur.fetchone()['n'],96)
 
     def test_actual_director_callback_uses_fenced_source_without_extra_query(self):
-        adapt=runpy.run_path('dsh-worker/main.py')['adapt_events']
+        module=runpy.run_path('dsh-worker/main.py');adapt=module['adapt_events']
+        public_text=module['public_assistant_text']
+        self.assertIsNone(public_text('角色绑定格式需要调整，我先去掉前缀再试一次'))
+        self.assertIsNone(public_text('生成提交被挡住了，版本对不上，我调整一下'))
+        self.assertIsNone(public_text('任务已提交，进度会更新到任务卡。'))
+        self.assertEqual(public_text('素材版本对不上，当前无法继续，请重新选择。'),'素材版本对不上，当前无法继续，请重新选择。')
+        self.assertEqual(public_text('首镜已经生成，我正在检查画面。'),'首镜已经生成，我正在检查画面。')
         for source in ('user','media'):
             cid,lease=self.conversation();tid=self.turn(cid,source)
             notification=SimpleNamespace(method='session.event',payload={'event':{'type':'assistant/message','data':{'source':'media','content':[{'type':'text','text':'callback'}]}}})

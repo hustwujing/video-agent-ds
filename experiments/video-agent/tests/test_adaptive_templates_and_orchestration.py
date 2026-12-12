@@ -321,6 +321,13 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         self.assertTrue(t_long["overflow"])
         self.assertGreater(t_long["recommended_duration_sec"], 6.0)
 
+    def test_video_decision_adapter_accepts_flat_qwen_answers(self) -> None:
+        from core.video_read import _decision_answer
+        self.assertEqual(_decision_answer(1.2,'score'),{'score':1.2})
+        self.assertEqual(_decision_answer(0.82,'noul'),{'noul':0.82})
+        self.assertEqual(_decision_answer('warn','choice'),{'choice':'warn'})
+        self.assertEqual(_decision_answer(None,'score'),{})
+
     def test_video_read_shared_decision_rubric_compilation_and_verdict_synthesis(self) -> None:
         """Xiaobai's shared VLM compiles qc_rubric questions and maps calibrated scores cleanly."""
         import json
@@ -373,20 +380,22 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
                 self.assertTrue(any(k.startswith("leak_") for k in qs))
                 # Simulate a leak blocker detected on the first leak rule
                 answers = {
-                    "verdict": {"type": "choice", "choice": "fail", "confidence": 0.91, "probabilities": {"fail": 0.91, "warn": 0.06, "pass": 0.03}},
-                    "visual_score": {"type": "score", "score": 1.2, "confidence": 0.6},
-                    "motion_score": {"type": "score", "score": 3.2, "confidence": 0.7},
-                    "character_match": {"type": "noul", "noul": 0.88, "confidence": 0.88},
-                    "style_consistent": {"type": "noul", "noul": 0.20, "confidence": 0.80},
-                    "has_anatomy_or_clone_glitch": {"type": "noul", "noul": 0.12, "confidence": 0.88},
-                    "has_motion_glitch": {"type": "noul", "noul": 0.15, "confidence": 0.85},
-                    "has_text_or_watermark_glitch": {"type": "noul", "noul": 0.08, "confidence": 0.92},
+                    # qwen3.8-flash may legally flatten typed answers to scalar
+                    # values. The adapter must not trigger a second full VLM pass.
+                    "verdict": "fail",
+                    "visual_score": 1.2,
+                    "motion_score": 3.2,
+                    "character_match": 0.88,
+                    "style_consistent": 0.20,
+                    "has_anatomy_or_clone_glitch": 0.12,
+                    "has_motion_glitch": 0.15,
+                    "has_text_or_watermark_glitch": 0.08,
                 }
                 for qk in qs:
                     if qk.startswith("leak_"):
-                        answers[qk] = {"type": "noul", "noul": 0.89, "confidence": 0.89}
+                        answers[qk] = 0.89
                     elif qk not in answers:
-                        answers[qk] = {"type": "noul", "noul": 0.82, "confidence": 0.82}
+                        answers[qk] = 0.82
                 resp_doc = {"answers": answers, "usage": {"total_tokens": 900, "total_output_tokens": 0}}
                 return json.dumps(resp_doc,ensure_ascii=False)
 

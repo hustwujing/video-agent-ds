@@ -20,23 +20,13 @@ from typing import Any, Iterator
 from shared import telemetry as obs
 from shared.errors import Failure,OperationError,provider_failure,record
 
-from .loader import LIBRARY_ROOT, TEMPLATES_ROOT, load_blueprint, load_json
+from .loader import LIBRARY_ROOT, TEMPLATES_ROOT, allowed_local_media_path,load_blueprint, load_json
 from .orchestrator import RUNS_ROOT, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
 
 
 def _is_allowed_local_video_path(path: Path) -> bool:
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError:
-        return False
-    for root in (RUNS_ROOT.resolve(), LIBRARY_ROOT.resolve(), TEMPLATES_ROOT.resolve(), Path(tempfile.gettempdir()).resolve()):
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    return allowed_local_media_path(path)
 
 
 @contextmanager

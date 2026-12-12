@@ -11,6 +11,7 @@ import json
 import functools
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,34 @@ if OWNER_ID and not re.fullmatch(r"[a-f0-9]{32}", OWNER_ID):
     raise ValueError("Invalid workspace identity")
 WORKSPACE_ROOT = Path(os.environ["VIDEO_AGENT_WORKSPACES_DIR"]).resolve() / OWNER_ID if OWNER_ID else EXPERIMENT_ROOT
 RUNS_ROOT = WORKSPACE_ROOT / "runs"
+
+
+def _allowed_exact_material_roots() -> list[Path]:
+    """Accept only package roots prevalidated and granted by owner_exec."""
+    raw=os.environ.get('VIDEO_AGENT_ALLOWED_MATERIAL_ROOTS','')
+    if not raw:return []
+    cache=Path(os.environ.get('XIAOBAI_LIBRARY_CACHE_ROOT',
+        str(Path(os.environ.get('XIAOBAI_DATA',REPO_ROOT/'.data'))/'material-library'))).resolve()
+    roots=[]
+    for value in raw.split(os.pathsep):
+        if not value:continue
+        try:root=Path(value).resolve(strict=True);relative=root.relative_to(cache)
+        except (OSError,ValueError):continue
+        if (root.is_dir() and len(relative.parts)==4 and re.fullmatch(r'process-\d+-[a-f0-9]{12}',relative.parts[0])
+                and relative.parts[1]=='packages' and relative.parts[2].isdigit()
+                and re.fullmatch(r'\d+-[a-f0-9]{64}',relative.parts[3])):
+            roots.append(root)
+    return roots
+
+
+def allowed_local_media_path(path: Path) -> bool:
+    """Mirror the online Landlock grant without allowing arbitrary cache paths."""
+    try:resolved=path.resolve(strict=True)
+    except OSError:return False
+    roots=[RUNS_ROOT.resolve(),LIBRARY_ROOT.resolve(),TEMPLATES_ROOT.resolve(),Path(tempfile.gettempdir()).resolve()]
+    if OWNER_ID:roots.append(WORKSPACE_ROOT.resolve())
+    roots.extend(_allowed_exact_material_roots())
+    return any(resolved==root or resolved.is_relative_to(root) for root in roots)
 
 ASPECT_RATIO_MAP = {
     "16:9 横屏": "16:9",
@@ -259,29 +288,17 @@ def load_shared_assets() -> dict[str, dict[str, Any]]:
     }
 
 
-def _is_within_any_root(candidate: Path, roots: tuple[Path, ...]) -> bool:
-    resolved = candidate.resolve()
-    for root in roots:
-        try:
-            resolved.relative_to(root.resolve())
-            return True
-        except ValueError:
-            continue
-    return False
-
-
 def _resolve_local_file(base_dir: Path, rel_or_abs: str | None) -> str | None:
     if not rel_or_abs:
         return None
-    allowed_roots = (base_dir.resolve(), TEMPLATES_ROOT.resolve(), LIBRARY_ROOT.resolve(), RUNS_ROOT.resolve())
     p = Path(rel_or_abs)
     if p.is_absolute():
-        if p.exists() and _is_within_any_root(p, allowed_roots):
+        if p.exists() and (p.resolve().is_relative_to(base_dir.resolve()) or allowed_local_media_path(p)):
             return str(p.resolve())
         return None
     for root in (base_dir, base_dir.parent, base_dir.parent.parent, base_dir.parent.parent.parent):
         cand = (root / rel_or_abs).resolve()
-        if cand.exists() and _is_within_any_root(cand, allowed_roots):
+        if cand.exists() and (cand.is_relative_to(base_dir.resolve()) or allowed_local_media_path(cand)):
             return str(cand)
     return None
 

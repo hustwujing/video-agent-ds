@@ -37,6 +37,7 @@ SHOOTING_RULESET = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
 from .loader import (
     ASPECT_RATIO_MAP,
     RUNS_ROOT,
+    allowed_local_media_path,
     expand_character_pack,
     load_adapter_policy,
     load_all_blueprints,
@@ -1774,20 +1775,7 @@ def run_dir_of(run_id: str) -> Path:
 
 def _is_allowed_local_ref_path(path: Path) -> bool:
     """Restrict local reference paths to project media roots or system temp dir (blocks arbitrary host reads)."""
-    import tempfile
-    from .loader import LIBRARY_ROOT, TEMPLATES_ROOT
-
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError:
-        return False
-    for root in (RUNS_ROOT.resolve(), LIBRARY_ROOT.resolve(), TEMPLATES_ROOT.resolve(), Path(tempfile.gettempdir()).resolve()):
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    return allowed_local_media_path(path)
 
 
 @contextmanager
@@ -2011,6 +1999,14 @@ def _resolve_slot_character_flexible(
 
     if not raw_text:
         return []
+
+    # Catalog results are sometimes echoed back with an explicit entity-type
+    # prefix. Treat these as the same stable ID instead of making the director
+    # spend user-visible turns guessing the accepted spelling.
+    for prefix in ('catalog:character:','material:character:','character:','character/'):
+        if raw_text.startswith(prefix):
+            raw_text=raw_text[len(prefix):].strip()
+            break
 
     if raw_text.startswith("research_img:"):
         return _attach_locked_views([_make_research_image_character(raw_text)])

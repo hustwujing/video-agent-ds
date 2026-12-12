@@ -1,6 +1,7 @@
 import random
 import logging
 import os
+import re
 import tempfile
 import time
 import signal
@@ -24,6 +25,30 @@ from shared import library_paths
 from shared.material_sync import Synchronizer
 
 log = logging.getLogger("xiaobai.dsh")
+
+
+_INTERNAL_CORRECTION_PATTERNS = (
+    ("角色绑定", "格式"),
+    ("引用格式", "调整"),
+    ("正确引用", "格式"),
+    ("缺必填", "槽位"),
+    ("去掉", "前缀"),
+    ("生成提交", "被挡"),
+    ("范围校验", "失败"),
+    ("版本", "对不上"),
+)
+
+
+def public_assistant_text(text):
+    """Hide transient tool-parameter corrections while retaining real replies."""
+    clean=re.sub(r'\s+',' ',str(text or '')).strip()
+    if not clean:return None
+    if clean in {'任务已提交，进度会更新到任务卡。','任务已提交，进度会显示在任务卡。'}:
+        return None
+    corrective=any(token in clean for token in ('我先','我会','我改','我换','我调整','我修正','再试','重试','去掉','改成','重新提交'))
+    if corrective and any(all(token in clean for token in pattern) for pattern in _INTERNAL_CORRECTION_PATTERNS):
+        return None
+    return str(text).strip()
 
 
 def report_progress(conversation, turn, stage):
@@ -51,7 +76,9 @@ def adapt_events(conversation, turn, check):
             message = data.get("message", data)
             text = "".join(block.get("text", "") for block in message.get("content", [])
                            if block.get("type") == "text")
+            text=public_assistant_text(text)
             if not text:
+                obs.event('assistant.message.suppressed',reason='redundant_or_transient')
                 return
             payload = {"text": text}
             public_kind = "assistant.message"

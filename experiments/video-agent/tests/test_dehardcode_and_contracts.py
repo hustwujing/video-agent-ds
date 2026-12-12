@@ -1024,6 +1024,16 @@ class TestAntiOverfittingAndStrictValidationContracts(_BaseContractTest):
         with self.assertRaises(ValueError):
             orchestrator._align_named_image_tags("主体是[参考图1]（乙），背景参考[参考图2]", refs)
 
+    def test_catalog_character_transport_prefixes_are_normalized(self) -> None:
+        # Catalog entity prefixes are transport metadata, not part of the
+        # stable character ID. They are normalized without another user turn.
+        with mock.patch.object(orchestrator,'expand_character_pack',return_value=[{'pack_id':'char_doubao'}]) as expand, \
+             mock.patch.object(orchestrator,'_attach_locked_views',side_effect=lambda value,**kwargs:value):
+            for prefixed in ("character:char_doubao", "catalog:character:char_doubao", "material:character:char_doubao"):
+                resolved=orchestrator._resolve_slot_character_flexible(prefixed)
+                self.assertEqual(resolved,[{'pack_id':'char_doubao'}],prefixed)
+            self.assertEqual([call.args[0] for call in expand.call_args_list],['char_doubao']*3)
+
     def test_uploads_never_guess_scene_from_filename_or_overwrite_bgm_with_voice(self) -> None:
         """1) A character image whose filename contains '舞台' (with role_tag='角色参考图') must NOT
            be misclassified as layer_role='scene'.

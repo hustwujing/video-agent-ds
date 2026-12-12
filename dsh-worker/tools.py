@@ -37,7 +37,7 @@ TOOL_STAGES = {
     "read_file": "正在打开文件",
     "workspace_list": "正在读取工作区文件清单",
     "edit_context": "正在读取剪辑素材和环境信息",
-    "agent_edit": "正在提交沙箱任务",
+    "agent_edit": "正在准备自定义处理",
     "job_status": "正在查询后台任务",
 }
 RUN = {"run_id": STRING}
@@ -74,7 +74,7 @@ SCHEMAS = [
     schema("catalog_get", "读取模板、角色或剪辑预设详情，各版本、slot 和素材以返回为准。",
            {"type": {"enum": ["blueprint", "character", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
-    schema("reference_discover", "联网查找热梗、角色设定或解析用户给出的公开链接元信息。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
+    schema("reference_discover", "仅在 catalog_search 未命中合适方案/角色时，联网查找热梗、角色设定或解析公开链接。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
            {"query":STRING,"url":STRING,"scope":{"enum":["auto","bilibili","moegirl","character","web"]},"context_hint":STRING,"max_candidates":INTEGER,
             "direct_analyze":BOOLEAN}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息。",
@@ -99,13 +99,13 @@ SCHEMAS = [
     schema("post_assemble", "异步按计划合片及混音，返回任务号。",
            {**RUN, "editing_preset": STRING, "resolution": STRING, "hook_title": STRING,
             "fallback_source": BOOLEAN,"approval_id":STRING}, ["run_id"]),
-    schema("extract_qc", "异步抽取质检图，检查计划镜头。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("extract_qc", "异步抽取计划镜头的代表帧和联系表。用户说‘抽几帧、看看画面、做联系表’时优先使用；无需为普通抽帧启动通用沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("extract_style_frame", "异步从原片或镜头提取可复用的画风参考帧。", {**RUN,"source":STRING,"timestamp_sec":NUMBER,"ratio":NUMBER,"frame_id":STRING,"label":STRING},["run_id","source"]),
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
-    schema("run_sandbox_task", "遇到任何需要写代码做的事情，就把任务交给沙箱。填写目标、素材和验收条件，沙箱负责写代码、运行、修复和交付。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
+    schema("run_sandbox_task", "现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
     schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。复杂通用文件任务仍用 run_sandbox_task。",
            {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS},["language","code","title","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
@@ -295,7 +295,10 @@ class Tools:
             self.restore_metadata(current["workspace"])
             return self.approval(selected, args)
         if name == "agent_edit":
-            return self.submit(name, selected, {**args, "harness": self.request.get("sandbox_harness")})
+            return self.submit(name, selected, {**args,"continue_after":args.get('continue_after',True),
+                                                "harness": self.request.get("sandbox_harness")})
+        if name=='run_generation' and args.get('approval_id'):
+            args=self.approved_generation_args(selected,args)
         if name in MEDIA and not args.get("dry_run"):
             return self.submit(name, selected, args)
         if name == "asset_list":
@@ -362,6 +365,22 @@ class Tools:
             result["capabilities"] = edit_runtime.profile()
             result = describe(result, self.manifest)
         return result
+
+    def approved_generation_args(self,selected,args):
+        """The confirmation card is authoritative for the generation scope."""
+        with db.tx() as cur:
+            cur.execute('SELECT run_id,phase,scope FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0',
+                        (args['approval_id'],self.cid));approval=cur.fetchone()
+        if not approval or approval['run_id']!=(selected or '') or approval['phase']!=args.get('phase'):
+            return args
+        scope=db.decode(approval['scope']) or {}
+        if not isinstance(scope,dict):return args
+        shots=scope.get('shot_ids')
+        if not isinstance(shots,list) or any(not isinstance(shot,str) for shot in shots):return args
+        normalized={**args,'shot_ids':shots}
+        if args.get('shot_ids',[])!=shots:
+            obs.event('generation.scope.normalized',approval_id=args['approval_id'],requested_count=len(args.get('shot_ids',[])),approved_count=len(shots))
+        return normalized
 
     def resolve_text_file(self, cur, current, args):
         aid, path = args.get("asset_id"), args.get("path")

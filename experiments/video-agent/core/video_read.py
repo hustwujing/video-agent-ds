@@ -21,7 +21,7 @@ from shared.errors import Failure,OperationError
 from shared.runtime_config import value as configured
 from shared.vision import complete as vision_complete
 
-from .loader import LIBRARY_ROOT, TEMPLATES_ROOT
+from .loader import LIBRARY_ROOT, TEMPLATES_ROOT,allowed_local_media_path
 from .media_ops import probe_media
 from .orchestrator import RUNS_ROOT, _BINDING_HEADER, _active_take, _now_iso, audit_ref_sources, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
@@ -749,24 +749,7 @@ def _build_audit_prompt(mode: str, context: dict[str, Any], tech: dict[str, Any]
 
 
 def _is_allowed_local_media_path(path: Path) -> bool:
-    """Allow local media strictly under project asset roots or the system temp directory (blocks arbitrary host reads)."""
-    try:
-        resolved = path.resolve(strict=True)
-    except OSError:
-        return False
-    allowed_roots = [
-        RUNS_ROOT.resolve(),
-        LIBRARY_ROOT.resolve(),
-        TEMPLATES_ROOT.resolve(),
-        Path(tempfile.gettempdir()).resolve(),
-    ]
-    for root in allowed_roots:
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    return allowed_local_media_path(path)
 
 
 def _prepare_audit_images(sources: list[tuple[str, str]], directory: Path,
@@ -1137,6 +1120,13 @@ def _build_decision_questions(
     return questions, meta
 
 
+def _decision_answer(value: Any, field: str) -> dict[str, Any]:
+    if isinstance(value,dict):return value
+    if field=='choice' and isinstance(value,str):return {'choice':value}
+    if field in {'score','noul'} and type(value) in (int,float):return {field:value}
+    return {}
+
+
 def _call_gemini_decision_audit(
     video_path: Path,
     work: Path,
@@ -1189,20 +1179,18 @@ def _call_gemini_decision_audit(
     raw=_parse_json_lenient(_shared_vision([{'role':'user','content':content}],model=VIDEO_MODEL))
 
     answers = raw.get("answers") or {}
-    if not answers:
+    if not isinstance(answers,dict) or not answers:
         raise RuntimeError("Gemini Decision 1 未返回 answers 字段")
 
     def _prob(qid: str) -> float | None:
-        a = answers.get(qid)
-        if not isinstance(a, dict):
-            return None
+        a = _decision_answer(answers.get(qid),'noul')
         if "noul" in a:
-            return float(a["noul"])
+            return max(0.0,min(1.0,float(a["noul"])))
         return None
 
     def _score10(qid: str, default: int = 7) -> int:
-        a = answers.get(qid)
-        if not isinstance(a, dict) or "score" not in a:
+        a = _decision_answer(answers.get(qid),'score')
+        if "score" not in a:
             return default
         # 5-level 0..4 expected score mapped cleanly onto 1..10 scale
         s04 = float(a["score"])
@@ -1210,18 +1198,23 @@ def _call_gemini_decision_audit(
 
     vis_score = _score10("visual_score", 7)
     mot_score = _score10("motion_score", 7)
-    v_ans = answers.get("verdict") or {}
+    v_ans = _decision_answer(answers.get("verdict"),'choice')
     raw_verdict = str(v_ans.get("choice") or "warn").lower()
     v_conf = float(v_ans.get("confidence") or 0.0)
+    probabilities=v_ans.get('probabilities') if isinstance(v_ans.get('probabilities'),dict) else {}
+
+    def _raw_score(qid: str) -> float:
+        value=_decision_answer(answers.get(qid),'score').get('score',0.0)
+        return float(value) if type(value) in (int,float) else 0.0
 
     issues: list[dict[str, Any]] = []
     passed_checks: list[str] = []
     decision_scores: dict[str, Any] = {
         "verdict_choice": raw_verdict,
         "verdict_confidence": round(v_conf, 3),
-        "verdict_probabilities": {k: round(float(v), 3) for k, v in (v_ans.get("probabilities") or {}).items()},
-        "visual_score_raw": round(float((answers.get("visual_score") or {}).get("score", 0.0)), 3),
-        "motion_score_raw": round(float((answers.get("motion_score") or {}).get("score", 0.0)), 3),
+        "verdict_probabilities": {k: round(float(v), 3) for k, v in probabilities.items() if type(v) in (int,float)},
+        "visual_score_raw": round(_raw_score("visual_score"), 3),
+        "motion_score_raw": round(_raw_score("motion_score"), 3),
     }
 
     for qid, info in q_meta.items():
