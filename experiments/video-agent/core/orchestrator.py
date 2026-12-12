@@ -5009,6 +5009,7 @@ def build_working_memory(run_id_or_state: str | dict[str, Any]) -> dict[str, Any
         "resolution": state.get("resolution"),
         "aspect_ratio": state.get("aspect_ratio"),
         "sound_mode": state.get("sound_mode"),
+        "post_audio_expectation": (state.get("post_assembly") or {}).get("expect_audio"),
         "effective_safety_risk_tier": state.get("effective_safety_risk_tier"),
         "authorization": {
             "valid": auth_valid,
@@ -6170,6 +6171,11 @@ def _apply_patch_stage_in_memory(
         for shot in state["video_shots"]:
             if shot["shot_id"] in touched_shots:
                 _sync_shot_ref_index_block(shot, state)
+
+    elif stage == "post_audio":
+        if set(payload) != {"expect_audio"} or type(payload["expect_audio"]) is not bool:
+            raise ValueError("post_audio 仅接受布尔值 expect_audio，表示成片是否必须有声音")
+        state.setdefault("post_assembly", {})["expect_audio"] = payload["expect_audio"]
 
     elif stage == "editing_preset":
         pid = payload.get("editing_preset_id") or payload.get("preset_id")

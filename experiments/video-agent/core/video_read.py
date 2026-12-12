@@ -666,6 +666,8 @@ def _build_audit_prompt(mode: str, context: dict[str, Any], tech: dict[str, Any]
     if context.get("expect_speech") is not None:
         if context["expect_speech"]:
             ctx_lines.append("- 音轨预期：含角色开口对白/配音")
+        elif context.get("is_post_output") and context.get("expect_audio") is False:
+            ctx_lines.append("- 音轨预期：允许无声成片，不要求音乐、对白或口型同步，不以缺音轨或静音判失败。")
         elif context.get("target_kind") == "shot_generated" and context.get("expect_audio") is False:
             ctx_lines.append(
                 "- 音轨预期：纯视觉无声单镜（BGM 将在后期合片时贴回，当前成片 has_audio=False 完全正常，切勿以缺少音频、无声或缺少 BGM 判失败/告警）"
@@ -676,7 +678,7 @@ def _build_audit_prompt(mode: str, context: dict[str, Any], tech: dict[str, Any]
             )
     elif context.get("expect_audio") is not None:
         ctx_lines.append(
-            f"- 是否预期含角色开口配音：{'是' if context['expect_audio'] else '否（纯视觉无声单镜/后期贴音乐，has_audio=False 属正常预期，切勿判缺失音轨）'}"
+            f"- 是否预期包含声音：{'是（声音不等于配音，不据此要求对白）' if context['expect_audio'] else '否（允许无声，不以缺失音轨判失败）'}"
         )
     rubric = context.get("qc_rubric")
     if isinstance(rubric, dict) and rubric:
@@ -983,6 +985,8 @@ def _build_decision_questions(
         brief_parts.append(f"镜头标题：{context['title']}")
     if context.get("expected_visual"):
         brief_parts.append(f"预期画面与动作：{context['expected_visual'][:360]}")
+    if context.get("is_post_output") and context.get("expect_audio") is False:
+        brief_parts.append("允许无声成片，不要求音乐、对白或口型同步，不以缺音轨或静音判失败")
     dialogue_mode=str(context.get('dialogue_mode') or 'spoken').strip().lower()
     if dialogue_mode in {'voiceover','inner_monologue'}:
         brief_parts.append('对白形式：画外音/内心独白，画面人物无需张嘴，不检查口型同步')
@@ -1434,7 +1438,16 @@ def _resolve_video_target(
         clean_bp_title = re.sub(r"模板$", "", clean_bp_title).strip() or str(state.get("blueprint_title") or "")
         ctx["title"] = f"{clean_bp_title} · 成片 ({latest.get('preset_name') or latest.get('preset_id')})"
         ctx["target_duration_sec"] = latest.get("duration_sec")
-        ctx["expect_audio"] = False if (latest.get("audio_muted") or state.get("sound_mode") == "无声") else True
+        post = state.get("post_assembly") or {}
+        if "expect_audio" in post:
+            if type(post["expect_audio"]) is not bool:
+                raise ValueError("成片声音验收要求无效，请用 post_audio 保存布尔值 expect_audio")
+            ctx["expect_audio"] = post["expect_audio"]
+            ctx["audio_expectation_source"] = "post_assembly.expect_audio"
+        else:
+            ctx["expect_audio"] = False if (latest.get("audio_muted") or state.get("sound_mode") == "无声") else True
+            ctx["audio_expectation_source"] = "output_audio_muted_or_sound_mode"
+        ctx["audio_expectation_plan_version"] = int(state.get("plan_version") or 1)
         all_dlgs = [
             str(s.get("dialogue_text") or "").strip()
             for s in state.get("video_shots", [])
@@ -1442,7 +1455,7 @@ def _resolve_video_target(
         ]
         ctx["expect_speech"] = (
             False
-            if state.get("sound_mode") in ("纯音乐后期贴回", "无声")
+            if not ctx["expect_audio"] or state.get("sound_mode") in ("纯音乐后期贴回", "无声")
             else bool(all_dlgs or state.get("sound_mode") == "用角色预装干声说新台词")
         )
         if ctx["expect_speech"] and all_dlgs:
@@ -1887,6 +1900,13 @@ def read_video(
         "engine_errors": engine_errors,
         "audio_evidence": "asr" if (asr_res and asr_res.get("ok") and _meaningful_asr_text(asr_res.get("text", ""))) else "technical_only",
     }
+    if ctx.get("is_post_output"):
+        report["audio_expectation"] = {
+            "expect_audio": ctx["expect_audio"],
+            "expect_speech": ctx["expect_speech"],
+            "source": ctx["audio_expectation_source"],
+            "plan_version": ctx["audio_expectation_plan_version"],
+        }
     if isinstance(analysis.get("decision_scores"), dict):
         report["decision_scores"] = analysis["decision_scores"]
     if isinstance(analysis.get("decision_usage"), dict):

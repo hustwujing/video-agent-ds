@@ -263,6 +263,20 @@ def build():
     cases[-1].update(suite_args=['VideoReadTakesAndViewModelTests.'+audio_case,'-v'],
         asserts=['missing_stream_rejected','silent_stream_rejected','non_speech_audio_accepted','accurate_audio_message'],
         evidence_scope='real technical media checks; inherited upload stub is unused; no model/cloud or speech recognition claim')
+    add(cases,'RM-POST-AUDIO',methods('tests/check_post_audio_expectation.py','PostAudioExpectation'),
+        'tests/check_post_audio_expectation.py','real child processes, owned plan files and FFmpeg/FFprobe media',
+        ['technical_audio','plan','user_visible'],'new')
+    for case in cases[-2:]:
+        case.update(fidelity='real_dependency',
+            asserts=['explicit_expectation_persisted','required_audio_not_relaxed','invalid_batch_not_persisted','no_paid_request'],
+            evidence_scope='real plan patch, persisted reload, both audit prompts and offline technical report; no visual model quality claim')
+    add(cases,'RM-POST-AUDIO-TOOLS',methods('tests/check_post_audio_tools.py','PostAudioTools'),
+        'tests/check_post_audio_tools.py','owned MySQL and object store with real CLI and publication fault hooks',
+        ['technical_audio','plan','mysql','lease'],'new')
+    for case in cases[-2:]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            asserts=['workspace_cas','receipt_replay','lease_and_cancel_fence','no_media_submission'],
+            evidence_scope='real plan tool, concurrent CLI processes, owned SQL/storage; injected expiry/cancellation after CLI')
     for case in cases:
         if case['id'].startswith(('RM-ACTIVITY-SNAPSHOT','RM-CACHE-SIDE-EFFECTS','RM-GENERATION-BATCH')):
             case['fidelity']='real_dependency_with_fault_injection'
@@ -289,7 +303,7 @@ def build():
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,189,250):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,193,254):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

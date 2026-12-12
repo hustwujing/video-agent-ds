@@ -82,7 +82,7 @@ SCHEMAS = [
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
     schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的图片、视频或音频附件。",
            PLAN),
-    schema("plan_patch", "给当前计划添加创作内容。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。",
+    schema("plan_patch", "给当前计划添加创作内容。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。",
            {**RUN, "stage": STRING, "payload": OBJECT}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
@@ -640,7 +640,7 @@ class Tools:
         else:
             stages = {"script", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
                                      "remove_ref_image", "add_shots", "remove_shots", "reorder_shots",
-                                     "editing_preset", "subtitles", "qc_repair", "character_view", "select_take",
+                                     "editing_preset", "post_audio", "subtitles", "qc_repair", "character_view", "select_take",
                                      "bind_uploads", "world_adapt", "style_transfer", "replace_slot", "batch"}
             if studio:
                 stages.add("studio_config")

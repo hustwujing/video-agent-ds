@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 189,
-  "total_cases": 250,
+  "new_cases": 193,
+  "total_cases": 254,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5846,6 +5846,92 @@
         "-v"
       ],
       "evidence_scope": "real technical media checks; inherited upload stub is unused; no model/cloud or speech recognition claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-001",
+      "title": "explicit silence survives reload and required audio still fails",
+      "origin": "new",
+      "source": "real child processes, owned plan files and FFmpeg/FFprobe media",
+      "selector": "test_explicit_silence_survives_reload_and_required_audio_still_fails",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_expectation.py",
+      "impacts": [
+        "technical_audio",
+        "plan",
+        "user_visible"
+      ],
+      "asserts": [
+        "explicit_expectation_persisted",
+        "required_audio_not_relaxed",
+        "invalid_batch_not_persisted",
+        "no_paid_request"
+      ],
+      "evidence_scope": "real plan patch, persisted reload, both audit prompts and offline technical report; no visual model quality claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-002",
+      "title": "invalid and partial batch never persist",
+      "origin": "new",
+      "source": "real child processes, owned plan files and FFmpeg/FFprobe media",
+      "selector": "test_invalid_and_partial_batch_never_persist",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_expectation.py",
+      "impacts": [
+        "technical_audio",
+        "plan",
+        "user_visible"
+      ],
+      "asserts": [
+        "explicit_expectation_persisted",
+        "required_audio_not_relaxed",
+        "invalid_batch_not_persisted",
+        "no_paid_request"
+      ],
+      "evidence_scope": "real plan patch, persisted reload, both audit prompts and offline technical report; no visual model quality claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-TOOLS-001",
+      "title": "expired lease or cancel after cli cannot publish plan",
+      "origin": "new",
+      "source": "owned MySQL and object store with real CLI and publication fault hooks",
+      "selector": "test_expired_lease_or_cancel_after_cli_cannot_publish_plan",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_post_audio_tools.py",
+      "impacts": [
+        "technical_audio",
+        "plan",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "workspace_cas",
+        "receipt_replay",
+        "lease_and_cancel_fence",
+        "no_media_submission"
+      ],
+      "evidence_scope": "real plan tool, concurrent CLI processes, owned SQL/storage; injected expiry/cancellation after CLI"
+    },
+    {
+      "id": "RM-POST-AUDIO-TOOLS-002",
+      "title": "multi worker race and receipt replay preserve one committed version",
+      "origin": "new",
+      "source": "owned MySQL and object store with real CLI and publication fault hooks",
+      "selector": "test_multi_worker_race_and_receipt_replay_preserve_one_committed_version",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_post_audio_tools.py",
+      "impacts": [
+        "technical_audio",
+        "plan",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "workspace_cas",
+        "receipt_replay",
+        "lease_and_cancel_fence",
+        "no_media_submission"
+      ],
+      "evidence_scope": "real plan tool, concurrent CLI processes, owned SQL/storage; injected expiry/cancellation after CLI"
     }
   ]
 }

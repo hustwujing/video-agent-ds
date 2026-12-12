@@ -4,7 +4,7 @@
   "functions": 238,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 4,
-  "unchanged": 485,
-  "review_scope": "consistent activity snapshot, optional cache reporting, and required logout revocation"
+  "re_reviewed": 5,
+  "unchanged": 733,
+  "review_scope": "post_audio plan stage: unchanged SQL with workspace CAS, lease/cancel and receipt review"
 }
