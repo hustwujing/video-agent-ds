@@ -87,9 +87,15 @@ class V3DistributedAdaptation(unittest.TestCase):
                'script_stage':{'status':'pending'},'video_shots':[
                    {'shot_id':'s1','shot_state':'generate','status':'pending','dialogue_text':'','prompt_needs_script_fill':True},
                    {'shot_id':'s2','shot_state':'generate','status':'pending','dialogue_text':'写好了'},
+                   {'shot_id':'s3','shot_state':'generate','status':'pending','dialogue_text':'','prompt_needs_script_fill':False},
+                   {'shot_id':'s4','shot_state':'generate','status':'pending','dialogue_text':'','dialogue_mode':'none'},
                ]}
         with self.assertRaisesRegex(ValueError,'s1'):tools.require_filled_script(state,{'phase':'smoke'})
+        state['script_stage']['status']='completed'
+        with self.assertRaisesRegex(ValueError,'s1'):tools.require_filled_script(state,{'phase':'smoke'})
         tools.require_filled_script(state,{'phase':'batch','shot_ids':['s2']})
+        with self.assertRaisesRegex(ValueError,'s3'):tools.require_filled_script(state,{'phase':'batch','shot_ids':['s3']})
+        tools.require_filled_script(state,{'phase':'batch','shot_ids':['s4']})
         tools.require_filled_script(state,{'phase':'design'})
 
     def test_paid_submission_uses_xiaobai_provider_ledger(self):

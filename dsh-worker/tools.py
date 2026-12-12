@@ -828,7 +828,9 @@ class Tools:
         if args.get('phase') not in {'smoke','batch'}:return
         summary=state.get('summary') or {}
         needs=bool(summary.get('has_script_stage') or state.get('script_stage')) and not bool(summary.get('script_filled') or state.get('script_output'))
-        if not needs or str((state.get('script_stage') or {}).get('status') or '')=='completed':return
+        # A stage label is not proof that structured dialogue reached the
+        # executable shots. Only compiled shot fields can authorize paid work.
+        if not needs:return
         generated=[shot for shot in state.get('video_shots',[]) if shot.get('shot_state')=='generate']
         requested=set(args.get('shot_ids') or [])
         if requested:targets=[shot for shot in generated if shot.get('shot_id') in requested]
@@ -838,9 +840,13 @@ class Tools:
         targets=targets or generated[:1]
         missing=[]
         for shot in targets:
-            silent=isinstance(shot.get('shot_spec'),dict) and shot['shot_spec'].get('audio_enabled') is False
-            filled=(bool(str(shot.get('dialogue_text') or '').strip()) or bool(shot.get('custom_prompt_override'))
-                    or shot.get('prompt_needs_script_fill') is False or silent)
+            spec=shot.get('shot_spec') if isinstance(shot.get('shot_spec'),dict) else {}
+            mode=str(shot.get('dialogue_mode') or spec.get('dialogue_mode') or '').strip().lower()
+            silent=spec.get('audio_enabled') is False or mode=='none'
+            lines=shot.get('dialogue_lines') or spec.get('dialogue_lines') or []
+            structured=bool(str(shot.get('dialogue_text') or '').strip()) or any(
+                isinstance(line,dict) and bool(str(line.get('text') or line.get('dialogue') or '').strip()) for line in lines)
+            filled=structured or silent
             if not filled:missing.append(str(shot.get('shot_id') or ''))
         if missing:
             raise ValueError('以下待拍镜头还没有写清具体台词、说话人与动作：'+', '.join(missing)+
