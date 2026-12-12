@@ -14,6 +14,7 @@
 6. 对话删除终结原来可能在持有 deletion job 时更新 conversation；现改为持久 `finalizing` 两阶段，先提交 deletion job 进度，再在不持 job 锁时幂等更新 conversation，最后幂等标记 done。任一步崩溃都可继续。
 7. 素材清理原来可能先改 usage 再更新 ref，而正常释放是 ref→usage；现统一先锁引用行，再按 `(item_id,item_version)` 排序更新 usage，避免多素材任务之间交叉等待。
 8. 线上重复执行最终迁移时，迁移后指纹校验把会按设计重建且 mtime 会变化的派生投影也当成业务权威逐字节比较，导致结构与投影已经验证通过后仍拒绝发布。现明确分成两层：业务权威表保留原列逐行摘要且必须完全不变；派生投影由 `verify` 对照权威计数、队首、workspace、SSE 和引用不变量验证。
+9. `check_task_contract.py` 的真实 SQL fixture 直接硬删 task refs，并漏掉媒体回排 turn 继承的引用，污染了测试数据库的 usage 投影。测试清理现先调用生产 `ref→usage` 释放路径处理该 conversation 的全部 task/conversation refs，再删除隔离 fixture。部署后审计确认并软释放 22 条父对象已完全不存在的测试 ref，重算 2 个受影响版本；复审为 0 error、0 warning。
 
 除上述问题外，没有发现会把下游失败误提交为成功、允许失租约 Worker 覆盖终态、重复扣费提交、把新素材版本替换旧任务引用，或依赖同机共享文件的缺口。
 

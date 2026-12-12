@@ -7,7 +7,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-from shared import db, media, sandbox_agents, task_inputs
+from shared import conversation_deletion, db, media, sandbox_agents, task_inputs
 from shared.errors import OperationError
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -94,7 +94,14 @@ def main():
             cur.execute('SELECT kind,payload FROM media_jobs WHERE id=%s',(script['job_id'],));script_row=cur.fetchone();script_payload=db.decode(script_row['payload'])
             assert script_row['kind']=='edit_script' and script_payload['continue_after'] is True
             assert media.cancel(cur,cid,script['job_id'])=='cancelled'
-            cur.execute('DELETE FROM material_task_refs WHERE task_id IN (%s,%s,%s)',(tid,jid,script['job_id']))
+            # Media completion creates callback turns which inherit exact
+            # material refs. Release every fixture ref through the production
+            # ref->usage order before hard-deleting this isolated fixture.
+            for table in ('material_task_refs','conversation_material_refs'):
+                cur.execute('SELECT id FROM '+table+' WHERE conversation_id=%s AND is_deleted=0 ORDER BY id',(cid,))
+                ref_ids=[row['id'] for row in cur.fetchall()]
+                if ref_ids:conversation_deletion._release_material_batch(cur,table,ref_ids)
+                cur.execute('DELETE FROM '+table+' WHERE conversation_id=%s',(cid,))
             cur.execute('DELETE FROM sandbox_agent_updates WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM sandbox_agent_jobs WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM approvals WHERE conversation_id=%s',(cid,))
