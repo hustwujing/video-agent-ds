@@ -3,11 +3,27 @@ import hashlib
 import re
 
 from . import db
-from .settings import ROOT
+from .settings import ROOT, MAX_INPUT_FILES
+from .task_contract import validate_input_mode
 
 RUNNER_FILES = ("remote_worker.py", "edit_kit.py")
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm"}
 VIDEO_TARGETS = {"post_output", "shot_take"}
+
+
+def validate_script_inputs(spec):
+    """Validate bounded selection before admission; never infer files from code."""
+    selections = []
+    for field in ('upload_ids', 'workspace_paths'):
+        items = spec.get(field, [])
+        if (not isinstance(items, list) or len(items) > MAX_INPUT_FILES
+                or any(not isinstance(item, str) or not 1 <= len(item) <= 1000 for item in items)):
+            raise ValueError(f'{field} 须为文件引用列表，每次最多选择 {MAX_INPUT_FILES} 个文件')
+        selections.append(set(items))
+    count = sum(len(items) for items in selections)
+    if count > MAX_INPUT_FILES:
+        raise ValueError(f'每次脚本任务最多选择 {MAX_INPUT_FILES} 个文件')
+    validate_input_mode(spec.get('input_mode'), bool(count), 'workspace_paths 或 upload_ids')
 
 
 def bundle():

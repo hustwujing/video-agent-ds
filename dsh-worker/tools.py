@@ -9,7 +9,7 @@ from pathlib import Path
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
-from shared.errors import Failure, OperationError
+from shared.errors import Failure, OperationError, from_exception
 from shared.documents import DOCUMENT_TYPES, parse
 from shared.objects import ObjectStore, public
 from shared.settings import MAX_INPUT_FILES
@@ -92,7 +92,7 @@ SCHEMAS = [
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
-    schema("edit_context", "读取可选素材引用及元数据。所选 inputs 条目原样传给 run_sandbox_task.input_refs；metadata 不会自动注入沙箱。", RUN),
+    schema("edit_context", "读取可选素材引用及元数据，不传输文件。通用沙箱按 contract 传 input_refs；自定义剪辑按 edit_script_contract 传 workspace_paths/upload_ids。", RUN),
     schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
@@ -107,8 +107,8 @@ SCHEMAS = [
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
     schema("run_sandbox_task", "现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
-    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
-           {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS,"continue_after":BOOLEAN},["language","code","title","output_target"]),
+    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。必须声明 input_mode；使用现有素材时选 selected，并传 workspace_paths 或 upload_ids，读取 edit_context 不会传输文件。只有完全不需要输入文件时选 none。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
+           {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"input_mode":{"enum":["none","selected"]},"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS,"continue_after":BOOLEAN},["language","code","title","input_mode","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，取消该任务。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
@@ -119,7 +119,10 @@ BY_NAME = {tool["name"]: tool["inputSchema"] for tool in SCHEMAS}
 
 def validate(name, args):
     schema = BY_NAME[name]
-    if not set(schema["required"]) <= set(args) <= set(schema["properties"]):
+    missing = set(schema["required"]) - set(args)
+    if missing:
+        raise ValueError("缺少工具参数：" + "、".join(sorted(missing)))
+    if not set(args) <= set(schema["properties"]):
         raise ValueError("工具参数不符合约定")
     types = {"array": list, "object": dict, "string": str, "integer": int, "boolean": bool,"number":(int,float)}
     if len(json.dumps(args, ensure_ascii=False)) > 160000:
@@ -201,8 +204,8 @@ class Tools:
             if self.library_root is None:return self._call(name,args)
             from shared.library_paths import bound
             with bound(self.library_root):return self._call(name,args)
-        except OperationError as error:
-            failure=error.failure
+        except (OperationError, ValueError) as error:
+            failure=from_exception(error)
             if failure.side_effect_state!='none':
                 self.blocked_tools[name]=failure
                 obs.event('tool.retry.blocked',operation=name,error_code=failure.code,reason='side_effect_'+failure.side_effect_state)
@@ -242,6 +245,9 @@ class Tools:
                 "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
                 "当前任务已失败，须用户明确要求重试才能新建任务。说明原失败原因；此限制不代表连续失败或重试次数耗尽，不得据此猜测历史失败次数",
             ))
+        if name == "edit_script":
+            from shared.edit_runtime import validate_script_inputs
+            validate_script_inputs(args)
         runtime_materials=name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation","edit_script"}
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)

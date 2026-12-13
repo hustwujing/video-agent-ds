@@ -11,8 +11,11 @@ def director_input(text):
     return ("当前沙箱交接协议 v2：edit_context.inputs 是可选素材引用，metadata 只供规划。"
             "run_sandbox_task 必须明确 input_mode=none/selected 和 result_mode=text/files；"
             "依赖素材时传所选 input_refs，文件任务必须声明 expected_artifacts。"
-            "沙箱实际读取 inputs[].local_path，不自动获得 shots、bgm_path 或 OUTPUT_PATH。"
-            "交付用 artifact_path，调用 finish_task 提交 completed/blocked/failed 回执；缺依赖不能用占位替代。"
+            "run_edit_script 同样必须声明 input_mode；selected 时把工作区引用的路径传 workspace_paths，"
+            "把附件 ID 传 upload_ids，读取 edit_context 不会自动传输素材。"
+            "通用沙箱实际读取 inputs[].local_path，不自动获得 shots、bgm_path 或 OUTPUT_PATH，"
+            "用 artifact_path 交付文件并调用 finish_task 提交 completed/blocked/failed 回执。"
+            "自定义剪辑使用 edit_kit.require_input 读取已选输入，output_path 交付主文件或 report 交付报告。缺依赖不能用占位替代。"
             "不要照搬旧会话中的旧协议。\n本轮消息：\n" + text)
 
 
@@ -54,15 +57,20 @@ def input_refs(spec):
     return result
 
 
+def validate_input_mode(mode, has_inputs, fields):
+    """Both sandbox entry points require an explicit, consistent input choice."""
+    if mode not in ('none', 'selected'):
+        raise ValueError('请声明 input_mode：none（无需素材）或 selected（使用已选素材）')
+    if mode == 'selected' and not has_inputs:
+        raise ValueError('任务声明使用素材，但未选择任何素材；请传入 ' + fields + '。读取素材上下文不会自动传输文件')
+    if mode == 'none' and has_inputs:
+        raise ValueError('已有素材引用时 input_mode 必须为 selected')
+
+
 def normalize_request(spec):
     """Only new submissions are strict; persisted v1 jobs retain their contract."""
     refs = input_refs(spec)
-    if spec.get('input_mode') not in ('none', 'selected'):
-        raise ValueError('请声明 input_mode：none（无需素材）或 selected（使用已选素材）')
-    if spec['input_mode'] == 'selected' and not refs:
-        raise ValueError('任务声明使用素材，但未选择任何素材；请传入 edit_context.inputs 或附件/工作区引用')
-    if spec['input_mode'] == 'none' and refs:
-        raise ValueError('已有素材引用时 input_mode 必须为 selected')
+    validate_input_mode(spec.get('input_mode'), bool(refs), 'input_refs、upload_ids 或 workspace_paths')
     mode = spec.get('result_mode')
     names = spec.get('expected_artifacts', [])
     if mode not in ('text', 'files'):

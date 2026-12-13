@@ -110,6 +110,9 @@ def describe(context, manifest):
     metadata = convert(context)
     return {'protocol_version': VERSION, 'run_id': context.get('run_id'), 'metadata': metadata,
             'inputs': entries, 'capabilities': context.get('capabilities', {}),
+            'edit_script_contract': 'run_edit_script 使用 input_mode=selected，并把所选 workspace:<路径> 的路径部分传 workspace_paths，'
+                                    '把附件 ID 传 upload_ids。只有明确不需要任何输入文件时才选 none。'
+                                    '读取本上下文不等于传输文件；执行时用 edit_kit.require_input 读取已选素材。',
             'contract': '仅为可选素材元数据。将所选 inputs 条目原样传入 run_sandbox_task.input_refs，'
                         '并声明 input_mode=selected。沙箱 load_context() 只提供 inputs（含 roles/local_path）和 capabilities；'
                         '不自动注入 metadata 中的业务字段。文件任务声明 result_mode=files 和 expected_artifacts，'

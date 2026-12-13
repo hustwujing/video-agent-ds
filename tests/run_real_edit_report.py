@@ -41,7 +41,7 @@ def main():
                   "edit_kit.report({'input_bytes':info['size_bytes'],'width':info['width'],'height':info['height']})\n")
         submitted = media.submit(case['cid'], case['lease'], case['tid'], 'edit_script', '',
             {'language': 'python', 'code': script, 'title': '授权输入报告验收', 'output_target': 'report',
-             'timeout_sec': 60, 'upload_ids': [], 'workspace_paths': [logical], 'expected_artifacts': []})
+             'timeout_sec': 60, 'input_mode': 'selected', 'upload_ids': [], 'workspace_paths': [logical], 'expected_artifacts': []})
         report['job_id'] = submitted['job_id']
         # Persist the original identity before waiting; failure never submits it again.
         args.output.parent.mkdir(parents=True, exist_ok=True)

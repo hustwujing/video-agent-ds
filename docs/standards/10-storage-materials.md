@@ -22,6 +22,7 @@
 - 用户上传附件使用对话 `asset_id` 授权；角色槽位需要上传图时，服务端在同一次 Plan 调用中校验 `asset_ids` 并转换临时 upload ID，不能要求用户或模型拼内部路径／ID。
 - 附件直传引用使用 `object_id/etag/size` 固定对象，不要求已有 `sha256`。沙箱准备必须先通过原 ETag/大小约束读取，再按原始字节分块计算缺少的 SHA-256，写入执行输入清单；不得把 ETag 当成 SHA-256、改写原存储引用或按图片格式特判。文本、图片、二进制、压缩包、无扩展名和空文件遵循同一规则。已有内容寻址引用继续校验原摘要；同一冻结引用在修订中复用摘要，输入清单落盘前中断可重新读取校验，运行时继续独立校验大小和摘要。
 - 自定义剪辑的 `input_files/require_input` 必须同时存在于本地 helper 与 `shared.edit_runtime.bundle()` 实际上传的云端 helper；回归必须执行真实 bundle，不能只测实验目录副本。输入只从宿主有界授权清单选择，兼容 inputs/workspace_inputs/uploads、角色与文件名后缀；缺失或多个匹配明确失败，不扫描目录猜文件。选择不解析类型，二进制、无扩展名和空文件均保留原字节。
+- 新 `run_edit_script` 请求必须显式声明 input_mode=selected/none；selected 通过 workspace_paths/upload_ids 声明非空清单，none 只用于完全无输入任务且不允许同时传素材。每个列表先按 MAX_INPUT_FILES 拦截原始条数，合计去重数量也受同一上限；入队前按权威 workspace 和当前对话附件归属核验。edit_context 只返回可选元数据，不授予或自动传输文件。不得解析脚本猜依赖、自动水合整个方案或按文件类型猜选材。存量持久任务按原冻结清单继续执行，不改写、不重提。
 - 媒体任务交接给 turn 时，事务内先建立新 active 引用，再释放父引用。
 - 普通软删除阻止新发现但不破坏历史绑定；版权/安全/隐私撤销通过 `material_revocations` 覆盖历史。
 

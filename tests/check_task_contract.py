@@ -92,7 +92,7 @@ def main():
             script_tools=Tools(conversation,{'id':second_turn},root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
             script_tools.request={}
             script=script_tools.call('run_edit_script',{'run_id':'run_fixture','language':'python','code':'print(1)','title':'native edit',
-                'output_target':'report','expected_artifacts':[]})
+                'output_target':'report','expected_artifacts':[],'input_mode':'none'})
             cur.execute('SELECT kind,payload FROM media_jobs WHERE id=%s',(script['job_id'],));script_row=cur.fetchone();script_payload=db.decode(script_row['payload'])
             assert script_row['kind']=='edit_script' and script_payload['continue_after'] is True
             assert media.cancel(cur,cid,script['job_id'])=='cancelled'

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 193,
-  "total_cases": 254,
+  "new_cases": 199,
+  "total_cases": 260,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5932,6 +5932,138 @@
         "no_media_submission"
       ],
       "evidence_scope": "real plan tool, concurrent CLI processes, owned SQL/storage; injected expiry/cancellation after CLI"
+    },
+    {
+      "id": "RM-EDIT-INPUTS-001",
+      "title": "empty undeclared and oversized inputs never enqueue",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_empty_undeclared_and_oversized_inputs_never_enqueue",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
+      "id": "RM-EDIT-INPUTS-002",
+      "title": "expired lease and cancelled turn cannot enqueue valid selection",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
+      "id": "RM-EDIT-INPUTS-003",
+      "title": "parallel duplicate submissions and cancel keep one job",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_parallel_duplicate_submissions_and_cancel_keep_one_job",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
+      "id": "RM-EDIT-INPUTS-004",
+      "title": "selected files keep arbitrary types and exact selection",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_selected_files_keep_arbitrary_types_and_exact_selection",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
+      "id": "RM-EDIT-INPUTS-005",
+      "title": "tool reports missing mode and can correct before submission",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_tool_reports_missing_mode_and_can_correct_before_submission",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
+      "id": "RM-EDIT-INPUTS-006",
+      "title": "unavailable workspace and foreign attachment rejected before admission",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_unavailable_workspace_and_foreign_attachment_rejected_before_admission",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
     }
   ]
 }

@@ -302,8 +302,16 @@ def build():
             case['replacement_case_ids']=['RM-USER-CONFLICT-001','RM-USER-FLIP-001','RM-USER-CANCEL-RESUME-001']
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
+    add(cases,'RM-EDIT-INPUTS',methods('tests/check_edit_script_inputs.py','EditScriptInputs'),
+        'tests/check_edit_script_inputs.py','owned MySQL native script admission and tool boundary',
+        ['mysql','sandbox','input_contract','admission','lease'],'new')
+    for case in cases[-6:]:
+        case.update(asserts=['input_selection','durable_admission','user_visible_error'],
+                    evidence_scope='owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim')
+        if case['selector']=='test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection':
+            case['fidelity']='real_dependency_with_fault_injection'
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,193,254):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,199,260):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

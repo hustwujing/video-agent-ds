@@ -4,10 +4,9 @@ import time
 
 from . import db, telemetry as obs, turns, workflow,media_queue
 from .business import checked_id
-from .edit_runtime import script_output
+from .edit_runtime import script_output, validate_script_inputs
 from .runtime_config import value as configured
 from .errors import Failure, OperationError
-from .settings import MAX_INPUT_FILES
 from .workspace import require_file
 
 
@@ -127,6 +126,8 @@ def artifact_names(names):
 
 
 def submit(cid, lease, turn, kind, selected, args):
+    if kind == "edit_script":
+        validate_script_inputs(args)
     for key in ("shot_ids", "upload_ids"):
         for value in args.get(key, []):
             checked_id(value)
@@ -147,16 +148,11 @@ def submit(cid, lease, turn, kind, selected, args):
                 "sandbox_template": os.environ.get("XIAOBAI_MEDIA_TEMPLATE_" + choice.upper(), "").strip()}
         if not args["model"]:
             raise ValueError("后台模型尚未配置")
-    if kind == "edit_script" and (len(set(args.get("upload_ids", [])))
-            + len(set(args.get("workspace_paths", []))) > MAX_INPUT_FILES):
-        raise ValueError(f"每次任务最多选择 {MAX_INPUT_FILES} 个文件")
     if kind == "edit_script":
         target, extension = script_output(args.get("output_target"), args.get("output_ext"))
         args = {**args, "output_target": target, "output_ext": extension}
         if target == "report" and args.get("expected_artifacts"):
             raise ValueError("仅报告模式不能声明交付文件")
-        if len(set(args.get("upload_ids", []))) + len(set(args.get("workspace_paths", []))) > MAX_INPUT_FILES:
-            raise ValueError(f"每次脚本任务最多选择 {MAX_INPUT_FILES} 个文件")
     if kind in {"agent_edit", "edit_script"}:
         artifact_names(args.get("expected_artifacts", []))
     if kind == "video_read" and sum(bool(args.get(field)) for field in ("asset_id", "path", "source")) != 1:
@@ -211,6 +207,8 @@ def submit(cid, lease, turn, kind, selected, args):
             return {"job_id": existing["id"], "status": existing["status"]}
         if active_media(cur, cid):
             raise ValueError("当前对话已有媒体任务在运行")
+        if kind == "edit_script":
+            inputs_for_cursor(cur, cid, args.get("upload_ids", []))
         if kind in {"run_generation","post_assemble"}:
             approval_phase=args["phase"] if kind=="run_generation" else "post"
             cur.execute("SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 "

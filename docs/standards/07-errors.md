@@ -49,6 +49,8 @@
 - `invalid_input/input_validation/side_effect_state=none` 允许模型依据错误修正参数后在同一轮有限重试；相同参数立即拒绝。权限、素材未绑定、用户授权、accepted/completed/unknown 不属于改参重试。
 - 自动重试超过上限后进入明确终态，不能永远显示同一进度。
 - `sandbox_retry_requires_user` 仅说明当前媒体任务已失败，失败回执轮次禁止新建同类任务；它不是历史失败计数，也不能据此声称连续失败或重试次数已耗尽。导演先说明原终态错误，历史次数只引用实际记录。
+- 自定义剪辑与通用沙箱均在持久受理前校验显式输入模式；缺失 input_mode、selected 空清单、none 与清单冲突返回 invalid_input/input_validation/none，提示缺失字段和正确素材选择方式。工具 schema 缺必填项时列出字段名。此时可有限改参；任务受理后的输入丢失或终态失败仍遵循原任务对账与禁止自动新建规则。
+- 工具边界的 ValueError 参数错误也必须计入同一轮改参次数及相同参数去重，不能因为异常类不同绕过 DSH_TOOL_CORRECTION_RETRIES；公开错误仍统一由 from_exception 归一化。
 
 ## 错误持久化与诊断
 
