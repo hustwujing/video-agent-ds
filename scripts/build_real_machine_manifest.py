@@ -323,8 +323,18 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['visible_warning','approval_dedupe','workspace_lease_cancel_fence','no_media_submission'],
                     evidence_scope='real concurrent SQL/CLI publication; injected lease, cancel, revision and timeout; no paid calls')
+    for klass, prefix in (('EditFailureProcesses', 'RM-EDIT-ERROR-PROCESS'),
+                          ('EditFailureHandoff', 'RM-EDIT-ERROR-HANDOFF')):
+        names = methods('tests/check_edit_failure_diagnostics.py', klass)
+        add(cases, prefix, names, 'tests/check_edit_failure_diagnostics.py',
+            'shipped native script processes and owned SQL failure handoff',
+            ['sandbox','mysql','director_handoff','errors','user_visible'], 'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection' if klass.endswith('Handoff') else 'real_dependency',
+                        asserts=['bounded_private_evidence','public_error','no_paid_replay'],
+                        evidence_scope='real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,208,269):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,215,276):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

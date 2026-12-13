@@ -400,7 +400,7 @@ def execution_summary(cur, job, outputs):
                                for name, _, ref in outputs]}
 
 
-def publish(cur, job, outcome, result, assets):
+def publish(cur, job, outcome, result, assets, *, script_diagnostic=None):
     cid, jid = job["conversation_id"], job["id"]
     metrics=workflow.timing(cur,'media_jobs',jid);context=workflow.stored(cur,cid,job['turn_id'],job)
     finished=metrics['observed_at']
@@ -426,13 +426,20 @@ def publish(cur, job, outcome, result, assets):
             payload["continue_after"] = True
         if args.get("harness"):
             payload["sandbox_harness"] = args["harness"]
-    db.enqueue(cur, cid, "media:" + jid, "media", {**payload, "origin_turn_id": job["turn_id"]},
+    continuation = {**payload, "origin_turn_id": job["turn_id"]}
+    if job['kind'] == 'edit_script' and outcome == 'failed' and script_diagnostic:
+        continuation['script_diagnostic'] = script_diagnostic
+    db.enqueue(cur, cid, "media:" + jid, "media", continuation,
                trace_id=job.get("trace_id") or jid)
 
 
-def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False, revision=None):
+def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False, revision=None,
+           script_diagnostic=None):
     cid, jid = job["conversation_id"], job["id"]
     outcome = "failed" if failed else "completed"
+    if script_diagnostic:
+        from .edit_diagnostics import continuation
+        script_diagnostic = continuation(script_diagnostic)
     with db.tx() as cur:
         cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
         current = owned(cur, job, lock=True)
@@ -489,7 +496,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media_type, db.encode(ref)))
             assets.append({"id": asset_id, "name": name, "media_type": media_type,
                            "url": f"./api/conversations/{cid}/assets/{asset_id}"})
-        publish(cur, job, outcome, result, assets)
+        publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic)
         from .materials import release
         release(cur,'media',jid)
         return outcome

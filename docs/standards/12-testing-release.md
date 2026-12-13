@@ -60,6 +60,8 @@
 
 ## 最低验证要求
 
+原生脚本错误链路使用 `tests/check_edit_failure_diagnostics.py` 验证真实下发 bundle 的异常、任意类型输入及超时部分输出，并用隔离 MySQL 验证失败回执到导演的私有诊断、公开事件脱敏、双 Worker 重复完成、取消、丢租约和事务回滚。输入 helper 返回 Path，字符串处理显式转换；不把某个脚本失败修正为全局自动重试。
+
 - Python：受影响单测、`py_compile`，必要时完整 `unittest discover`。
 - JavaScript：`node --check` 和对应 `.cjs` 测试。
 - 真机集合：manifest 数量／唯一性门，受影响 Case 报告；发布前执行全部非付费 Case，并对已授权付费 Case保留脱敏结果和上游任务号。

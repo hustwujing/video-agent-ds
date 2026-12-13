@@ -4,7 +4,7 @@
   "functions": 238,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 7,
-  "unchanged": 731,
-  "review_scope": "post audio availability: unchanged SQL, bounded preflight outside transaction, fenced and idempotent approval publication"
+  "re_reviewed": 1,
+  "unchanged": 737,
+  "review_scope": "native script diagnostics: unchanged SQL, bounded private evidence, fenced atomic completion and sanitized event projection"
 }

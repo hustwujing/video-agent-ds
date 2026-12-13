@@ -15,7 +15,9 @@ def director_input(text):
             "把附件 ID 传 upload_ids，读取 edit_context 不会自动传输素材。"
             "通用沙箱实际读取 inputs[].local_path，不自动获得 shots、bgm_path 或 OUTPUT_PATH，"
             "用 artifact_path 交付文件并调用 finish_task 提交 completed/blocked/failed 回执。"
-            "自定义剪辑使用 edit_kit.require_input 读取已选输入，output_path 交付主文件或 report 交付报告。缺依赖不能用占位替代。"
+            "自定义剪辑使用 edit_kit.require_input 读取已选输入，返回 pathlib.Path；"
+            "文件操作直接使用 Path，需要字符串替换或拼接时先 str(path)，Path.replace 是移动文件而非字符串替换。"
+            "output_path 交付主文件或 report 交付报告。缺依赖不能用占位替代。"
             "不要照搬旧会话中的旧协议。\n本轮消息：\n" + text)
 
 

@@ -201,7 +201,9 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *,
         if context.get('root_queued_at') is None:
             context['root_queued_at']=queued_at
             cur.execute('UPDATE turns SET root_queued_at=%s WHERE id=%s AND is_deleted=0',(queued_at,turn_id))
-        queued={'source':source,**payload,'queued_at':queued_at,**context,'queue_class':queue_class}
+        public_payload = {key: item for key, item in payload.items()
+                          if source != 'media' or key != 'script_diagnostic'}
+        queued={'source':source,**public_payload,'queued_at':queued_at,**context,'queue_class':queue_class}
         if parent:queued['origin_turn_id']=parent
         client_message_id=None
         if source in {'user','studio'} and dedupe_key.startswith(source+':'):

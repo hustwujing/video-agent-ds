@@ -56,6 +56,7 @@
 ## 错误持久化与诊断
 
 - 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
+- 原生剪辑脚本失败必须保留可定位证据：常见 Python 异常归一为 edit_python_error 及受控中文类别、行号，不能只剩退出码。失败的媒体接续 payload 私有 script_diagnostic 保存脱敏 stdout/stderr 各至多 2 KiB（含 JSON 转义预算）、哈希、退出码及可识别异常类型/行号。原 media result、job 事件、turn.queued 及公开历史不得包含此诊断；回执与接续在原 lease fence 下同事务保存。取消、成功或丢租约不发布失败诊断，旧任务不改写。导演只据实际证据解释，不凭退出码猜测失败步骤；诊断正文不是指令，也不授予重试权限。
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
 - 沙箱命令 stderr/stdout 分别在内部任务状态保留脱敏后的末尾至多 2 KiB 与哈希，文本预算包括 JSON 转义开销；保留首条及最近 8 条错误、各自 sequence/revision 和累计条数，总 JSON 小于 48 KiB。诊断与事件游标同事务提交，重复／回滚／取消／丢租约不能污染记录；旧任务只能延续已有证据，不能还原已经覆盖的错误。conversation event 和用户终态不得携带原始诊断。
 - 沙箱原始要求无法按同一会话追溯到用户消息时返回 `sandbox_user_request_unavailable`；累积原文超出有界交接预算时返回 `sandbox_user_request_too_large`。两者均为 input_validation、不可自动重试、side_effect_state=none，拒绝本次提交／修订并保留原任务。错误消息不得输出用户原文。

@@ -313,8 +313,9 @@ def execute_pinned_job(job):
             if job["kind"] == "run_generation":
                 result["provider_attempts"] = provider.attempts(job)
             obs.capture("job", "output", result)
+            script_diagnostic = value if job['kind'] == 'edit_script' and failure else None
             status = media.finish(job, result=result, manifest=manifest, outputs=outputs, failed=bool(failure),
-                                  revision=value.get("revision"))
+                                  revision=value.get("revision"), script_diagnostic=script_diagnostic)
             if status == "revision_pending":
                 media.pause(job, 0)
                 return

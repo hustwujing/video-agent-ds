@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 208,
-  "total_cases": 269,
+  "new_cases": 215,
+  "total_cases": 276,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -6256,6 +6256,160 @@
         "no_media_submission"
       ],
       "evidence_scope": "real concurrent SQL/CLI publication; injected lease, cancel, revision and timeout; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-PROCESS-001",
+      "title": "command and timeout evidence remains bounded and scrubbed",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_command_and_timeout_evidence_remains_bounded_and_scrubbed",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-PROCESS-002",
+      "title": "documented string conversion preserves arbitrary input",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_documented_string_conversion_preserves_arbitrary_input",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-PROCESS-003",
+      "title": "path type error and unrelated name error reach the same boundary",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_path_type_error_and_unrelated_name_error_reach_the_same_boundary",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-HANDOFF-001",
+      "title": "callback insert failure rolls back result events and quota",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_callback_insert_failure_rolls_back_result_events_and_quota",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-HANDOFF-002",
+      "title": "cancelled and successful results do not receive failed script evidence",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_cancelled_and_successful_results_do_not_receive_failed_script_evidence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-HANDOFF-003",
+      "title": "expired lease cannot publish diagnostics or terminal event",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_expired_lease_cannot_publish_diagnostics_or_terminal_event",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-HANDOFF-004",
+      "title": "failed result and private callback commit once across workers",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_failed_result_and_private_callback_commit_once_across_workers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
     }
   ]
 }

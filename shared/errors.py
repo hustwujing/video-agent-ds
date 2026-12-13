@@ -158,6 +158,14 @@ def edit_failure(value):
                        "按原始路径选择素材，使用剪辑上下文返回的本地挂载路径")
     exit_code = value.get("exit_code")
     if type(exit_code) is int and exit_code:
+        from .edit_diagnostics import PYTHON_FAILURES, python_issue
+        issue = python_issue(value)
+        if issue:
+            message = PYTHON_FAILURES[issue['exception_type']]
+            if issue.get('line'):
+                message += f"（第 {issue['line']} 行）"
+            return Failure('edit_python_error', message, 'execution',
+                           '具体报错已保留，修正脚本后按用户授权继续')
         return Failure("edit_script_failed", f"剪辑脚本退出（代码 {exit_code}）", "execution",
                        "使用排查编号查看脚本日志")
     return None
