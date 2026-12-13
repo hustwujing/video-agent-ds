@@ -107,7 +107,7 @@ SCHEMAS = [
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
     schema("run_sandbox_task", "现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
-    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。必须声明 input_mode；使用现有素材时选 selected，并传 workspace_paths 或 upload_ids，读取 edit_context 不会传输文件。只有完全不需要输入文件时选 none。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
+    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。必须声明 input_mode；使用现有素材时选 selected，并传 workspace_paths 或 upload_ids，读取 edit_context 不会传输文件。脚本使用 require_input(ref=完整的 workspace:路径 或 asset:ID)，选择清单不绑定 role。只有完全不需要输入文件时选 none。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
            {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"input_mode":{"enum":["none","selected"]},"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS,"continue_after":BOOLEAN},["language","code","title","input_mode","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，请求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),

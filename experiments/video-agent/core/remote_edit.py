@@ -85,8 +85,9 @@ def remote_context(
         "audit_refs": [],
     }
     if workspace_inputs is not None:
-        selected["workspace_inputs"] = [{"path": name, "local_path": str(WORKSPACE_ROOT / name)}
+        selected["workspace_inputs"] = [{"ref": "workspace:" + name, "path": name, "local_path": str(WORKSPACE_ROOT / name)}
                                         for name in workspace_inputs]
+    selected["uploads"] = [{**item, "ref": "asset:" + item["upload_id"]} for item in selected["uploads"]]
     mapped = rewrite(selected)
     mapped["uploads"] = [item for item in mapped["uploads"] if item["local_path"]]
     if attachment_inputs is not None:

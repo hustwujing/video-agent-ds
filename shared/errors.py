@@ -153,6 +153,9 @@ def edit_failure(value):
     ):
         return Failure("edit_drawtext_dimensions", "FFmpeg 无法解析字幕位置中的 ih 或 iw", "execution",
                        "drawtext 请用 h 或 w 指代画面高度或宽度，例如把 y=ih-96 改为 y=h-96")
+    if "edit_input_selector:" in stderr:
+        return Failure("edit_input_selector_invalid", "脚本的素材选择条件未匹配唯一授权文件", "execution",
+                       "使用已选素材的完整 ref；角色必须有明确绑定。具体选择条件已保留在执行诊断中")
     if re.search(r"missing inputs|final video not resolvable|No such file or directory|FileNotFoundError|没有找到.*输入", stderr, re.I):
         return Failure("edit_input_missing", "剪辑脚本找不到所需素材", "input_validation",
                        "按原始路径选择素材，使用剪辑上下文返回的本地挂载路径")

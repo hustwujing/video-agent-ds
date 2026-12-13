@@ -54,6 +54,9 @@
 - 自定义剪辑与通用沙箱均在持久受理前校验显式输入模式；缺失 input_mode、selected 空清单、none 与清单冲突返回 invalid_input/input_validation/none，提示缺失字段和正确素材选择方式。工具 schema 缺必填项时列出字段名。此时可有限改参；任务受理后的输入丢失或终态失败仍遵循原任务对账与禁止自动新建规则。
 - 工具边界的 ValueError 参数错误也必须计入同一轮改参次数及相同参数去重，不能因为异常类不同绕过 DSH_TOOL_CORRECTION_RETRIES；公开错误仍统一由 from_exception 归一化。
 
+- 原生剪辑顶层字面量素材选择校验失败在入队前返回 invalid_input/input_validation/none，保留行号和选择契约；不创建任务、沙箱或供应商请求。动态选择运行失败返回 edit_input_selector_invalid/execution，私有诊断保留有界选择条件和匹配数，公开消息不暴露内部路径；仍禁止失败回执轮次自动新建任务。
+- 所有媒体完成、失败、取消接续在发送给导演时标记 billing_status=unverified 并解释回执不含实际账单，不改写持久任务和历史事件。side_effect_state、空产物与任务终态均不能替代计费证据；此标记也不是退款或重试授权。
+
 ## 错误持久化与诊断
 
 - `director_append_unknown` 表示追加投递回执未确认；`director_session_interrupted` 表示原生连接中断。均为 `retryable=false/side_effect_state=unknown`，指导先核对已提交任务，不能自动重新发送用户消息或工具。父租约过期的 `turn_interrupted` 同样不构成重试授权。

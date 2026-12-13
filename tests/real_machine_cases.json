@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 245,
-  "total_cases": 306,
+  "new_cases": 250,
+  "total_cases": 311,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -5018,6 +5018,66 @@
       ]
     },
     {
+      "id": "RM-EDIT-KIT-008",
+      "title": "dynamic unbound roles surface selector evidence without searching",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_dynamic_unbound_roles_surface_selector_evidence_without_searching",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-009",
+      "title": "exact refs distinguish identical names and preserve arbitrary bytes",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_exact_refs_distinguish_identical_names_and_preserve_arbitrary_bytes",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-EDIT-KIT-010",
+      "title": "remote manifest keeps workspace and attachment references",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_remote_manifest_keeps_workspace_and_attachment_references",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
       "id": "RM-FIXTURE-CLEANUP-001",
       "title": "callbacks have explicit cancel events before archive",
       "origin": "new",
@@ -6066,6 +6126,28 @@
       "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
     },
     {
+      "id": "RM-EDIT-INPUTS-007",
+      "title": "unbound literal selectors reject before admission and exact refs can correct",
+      "origin": "new",
+      "source": "owned MySQL native script admission and tool boundary",
+      "selector": "test_unbound_literal_selectors_reject_before_admission_and_exact_refs_can_correct",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_script_inputs.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "input_selection",
+        "durable_admission",
+        "user_visible_error"
+      ],
+      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
       "id": "RM-POST-AUDIO-AVAILABILITY-001",
       "title": "available audio reaches real mix and persistent report",
       "origin": "new",
@@ -6307,6 +6389,28 @@
       "origin": "new",
       "source": "shipped native script processes and owned SQL failure handoff",
       "selector": "test_path_type_error_and_unrelated_name_error_reach_the_same_boundary",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_failure_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "mysql",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_private_evidence",
+        "public_error",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-EDIT-ERROR-PROCESS-004",
+      "title": "dynamic selector failure preserves evidence and execution phase",
+      "origin": "new",
+      "source": "shipped native script processes and owned SQL failure handoff",
+      "selector": "test_dynamic_selector_failure_preserves_evidence_and_execution_phase",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
       "impacts": [

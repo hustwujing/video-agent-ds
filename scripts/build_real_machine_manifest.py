@@ -215,9 +215,7 @@ def build():
         'tests/check_observer_terminals.py','owned MySQL and restarted observation subprocesses',
         ['observability','mysql','director_scheduler','media_scheduler'],'new')
     kit_methods=methods('tests/check_edit_kit_bundle.py','EditKitBundle')
-    original_kit_methods=['test_both_kits_select_arbitrary_authorized_bytes',
-                          'test_missing_ambiguous_and_unlisted_inputs_fail_closed',
-                          'test_shipped_runner_executes_original_report_contract']
+    original_kit_methods=['test_both_kits_select_arbitrary_authorized_bytes', 'test_missing_ambiguous_and_unlisted_inputs_fail_closed', 'test_shipped_runner_executes_original_report_contract', 'test_card_batch_rejects_invalid_bounds_before_writing', 'test_linux_cards_are_transparent_and_keep_literal_multilingual_text', 'test_missing_cjk_font_is_reported_without_delivering_a_blank_card', 'test_shipped_runner_overlays_five_cards_and_preserves_audio_and_canvas']
     add(cases,'RM-EDIT-KIT',original_kit_methods+[name for name in kit_methods if name not in original_kit_methods],
         'tests/check_edit_kit_bundle.py','actual deployment bundle in real child processes',
         ['sandbox','input_contract','storage'],'new')
@@ -302,10 +300,13 @@ def build():
             case['replacement_case_ids']=['RM-USER-CONFLICT-001','RM-USER-FLIP-001','RM-USER-CANCEL-RESUME-001']
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
-    add(cases,'RM-EDIT-INPUTS',methods('tests/check_edit_script_inputs.py','EditScriptInputs'),
+    original_input_methods=['test_empty_undeclared_and_oversized_inputs_never_enqueue', 'test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection', 'test_parallel_duplicate_submissions_and_cancel_keep_one_job', 'test_selected_files_keep_arbitrary_types_and_exact_selection', 'test_tool_reports_missing_mode_and_can_correct_before_submission', 'test_unavailable_workspace_and_foreign_attachment_rejected_before_admission']
+    input_methods=methods('tests/check_edit_script_inputs.py','EditScriptInputs')
+    input_methods=original_input_methods+[name for name in input_methods if name not in original_input_methods]
+    add(cases,'RM-EDIT-INPUTS',input_methods,
         'tests/check_edit_script_inputs.py','owned MySQL native script admission and tool boundary',
         ['mysql','sandbox','input_contract','admission','lease'],'new')
-    for case in cases[-6:]:
+    for case in cases[-len(input_methods):]:
         case.update(asserts=['input_selection','durable_admission','user_visible_error'],
                     evidence_scope='owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim')
         if case['selector']=='test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection':
@@ -326,6 +327,9 @@ def build():
     for klass, prefix in (('EditFailureProcesses', 'RM-EDIT-ERROR-PROCESS'),
                           ('EditFailureHandoff', 'RM-EDIT-ERROR-HANDOFF')):
         names = methods('tests/check_edit_failure_diagnostics.py', klass)
+        appended='test_dynamic_selector_failure_preserves_evidence_and_execution_phase'
+        if appended in names:
+            names.remove(appended); names.append(appended)
         add(cases, prefix, names, 'tests/check_edit_failure_diagnostics.py',
             'shipped native script processes and owned SQL failure handoff',
             ['sandbox','mysql','director_handoff','errors','user_visible'], 'new')
@@ -354,7 +358,7 @@ def build():
                     asserts=['pending_not_terminal','single_cancel_event','quota_release','lease_owner_fence'],
                     evidence_scope='real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,245,306):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,250,311):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

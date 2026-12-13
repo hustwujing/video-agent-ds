@@ -216,6 +216,9 @@ def input_text(turn, active_task=None):
         "media": "后台剪辑或生成任务已结束。根据结果给用户更新，必要时继续工作。",
         "copy": "这是一个由现有对话复制进度而来的新对话，可用 run_get 查看已复制计划。",
     }
+    if turn["source"] == "media":
+        value = {**value, "billing_status": "unverified",
+                 "billing_guidance": "此任务回执不含实际账单。失败、无产物或 side_effect_state=none 不能证明未计费；不得据此声称没有费用或已退款。"}
     if turn["source"] == "media" and value.get("status") == "cancelled":
         return "用户已取消此媒体任务。说明取消结果和已有产物，等待用户下一次指令。\n" + encode(value)
     return labels[turn["source"]] + "\n" + encode(value)

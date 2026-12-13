@@ -60,6 +60,8 @@
 
 ## 最低验证要求
 
+原生剪辑的精确素材引用需通过 `tests/test_edit_selectors.py`、`tests/check_edit_script_inputs.py`、`tests/check_edit_kit_bundle.py` 与 `tests/check_edit_failure_diagnostics.py`：无执行预检、隔离 MySQL 入队拒绝与纠正、实际清单映射、两种真实 helper 子进程读取同名与任意类型输入、动态失败证据和各媒体终态的账单未知语义。记录静态检查覆盖范围，不能称为任意 Python 代码验证或真实模型正确率证明。
+
 活跃会话追加使用 `tests/check_director_inbox.py`、`tests/check_director_inbox_native.py`、`tests/check_director_inbox_flow.py` 的 25 条用例：隔离 MySQL、实际固定版本 DS 原生进程、工具桥和 loopback 模型，明确标记受控依赖与故障注入。覆盖阻塞模型／工具时投递、seal、重复身份、取消／失租／进程死亡、时钟／引用／配额、100 条消息边界和无损迁移恢复；旧队列、优先标记心跳、共享进程和同负载十万 HTTP 到达另外回归。不把 loopback 模型视作真实云端可用性。
 
 原生脚本错误链路使用 `tests/check_edit_failure_diagnostics.py` 验证真实下发 bundle 的异常、任意类型输入及超时部分输出，并用隔离 MySQL 验证失败回执到导演的私有诊断、公开事件脱敏、双 Worker 重复完成、取消、丢租约和事务回滚。输入 helper 返回 Path，字符串处理显式转换；不把某个脚本失败修正为全局自动重试。

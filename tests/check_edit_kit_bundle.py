@@ -57,6 +57,58 @@ class EditKitBundle(unittest.TestCase):
         for kit in (self.kit, ROOT / 'experiments/video-agent/core/sandbox_kit'):
             self.assertEqual(self.execute(code, context, kit=kit), ['rejected'] * 3)
 
+    def test_exact_refs_distinguish_identical_names_and_preserve_arbitrary_bytes(self):
+        rows = []
+        for index, (ref, data) in enumerate((('workspace:docs/one.pdf', b'%PDF fixture'),
+                                            ('workspace:other/one.pdf', b'other bytes'),
+                                            ('asset:' + 'a' * 32, b''),
+                                            ('workspace:' + 'dir/'*249 + 'file', b'long ref'))):
+            path = self.root / str(index); path.write_bytes(data)
+            rows.append({'ref': ref, 'local_path': str(path), 'filename': 'one.pdf'})
+        code = ("import edit_kit,json\n"
+                "print(json.dumps([edit_kit.require_input(ref=r['ref']).read_bytes().hex() "
+                "for r in edit_kit.input_files()]))")
+        for kit in (self.kit, ROOT / 'experiments/video-agent/core/sandbox_kit'):
+            self.assertEqual(self.execute(code, {'inputs': rows}, kit=kit),
+                             [b'%PDF fixture'.hex(), b'other bytes'.hex(), '', b'long ref'.hex()])
+
+    def test_dynamic_unbound_roles_surface_selector_evidence_without_searching(self):
+        path = self.root / 'mounted.bin'; path.write_bytes(b'input')
+        context = {'workspace_inputs': [{'path': 'data/mounted.bin', 'local_path': str(path)}]}
+        code = ("import edit_kit,json\nlabel='background_audio'\n"
+                "try: edit_kit.require_input(role=label)\n"
+                "except FileNotFoundError as e: print(json.dumps(str(e)))")
+        for kit in (self.kit, ROOT / 'experiments/video-agent/core/sandbox_kit'):
+            detail = self.execute(code, context, kit=kit)
+            self.assertIn('edit_input_selector: matched 0', detail)
+            self.assertIn('background_audio', detail)
+            self.assertNotIn(str(self.root), detail)
+
+    def test_remote_manifest_keeps_workspace_and_attachment_references(self):
+        code = '''import json,os,shutil
+from pathlib import Path
+from core.loader import WORKSPACE_ROOT
+from core.remote_edit import remote_context
+import edit_kit
+WORKSPACE_ROOT.mkdir(parents=True)
+document=WORKSPACE_ROOT/'document';document.write_bytes(b'document bytes')
+upload=WORKSPACE_ROOT/'upload';upload.write_bytes(b'')
+ctx,files=remote_context({'uploads':[],'audit_refs':[],'active_shots':[]},None,set(),
+    ['document'],[{'upload_id':'b'*32,'filename':'document','local_path':str(upload)}])
+raw=json.dumps(ctx)
+for i,(remote,source) in enumerate(files.items()):
+    staged=Path.cwd()/('staged-'+str(i));shutil.copyfile(source,staged)
+    raw=raw.replace(remote,str(staged))
+manifest=Path.cwd()/'staged.json';manifest.write_text(raw)
+os.environ['EDIT_CONTEXT_JSON']=str(manifest)
+print(json.dumps({r['ref']:edit_kit.require_input(ref=r['ref']).read_bytes().hex() for r in ctx['inputs']}))
+'''
+        run = subprocess.run([sys.executable, '-c', code], cwd=self.root,
+            env={**os.environ, 'PYTHONPATH': os.pathsep.join((str(ROOT), str(ROOT/'experiments/video-agent'), str(self.kit))),
+                 'VIDEO_AGENT_OWNER_ID': 'c'*32, 'VIDEO_AGENT_WORKSPACES_DIR': str(self.root/'owned')},
+            capture_output=True, text=True, timeout=20, check=True)
+        self.assertEqual(json.loads(run.stdout), {'workspace:document': b'document bytes'.hex(), 'asset:'+'b'*32: ''})
+
     def test_shipped_runner_executes_original_report_contract(self):
         source = self.root / 'different-topic.mp4'
         subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',

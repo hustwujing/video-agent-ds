@@ -73,6 +73,21 @@ class EditScriptInputs(lab.RealMySQL):
         self.assertEqual(result['status'], 'queued')
         self.cancel(result['job_id'])
 
+    def test_unbound_literal_selectors_reject_before_admission_and_exact_refs_can_correct(self):
+        codes = ['import edit_kit\np=edit_kit.require_input(role="main_document")',
+                 'import edit_kit as kit\np=kit.require_input()',
+                 'from edit_kit import require_input as choose\np=choose(ref="workspace:elsewhere.txt")']
+        for code in codes:
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, 'require_input'):
+                self.tool().call('run_edit_script', self.spec(input_mode='selected', code=code,
+                                workspace_paths=['inputs/document.pdf', 'inputs/source.mp4']))
+            self.assert_empty()
+        code = 'import edit_kit\np=edit_kit.require_input(ref="workspace:inputs/document.pdf")'
+        result = self.tool().call('run_edit_script', self.spec(input_mode='selected', code=code,
+                                 workspace_paths=['inputs/document.pdf']))
+        self.assertEqual(result['status'], 'queued')
+        self.cancel(result['job_id'])
+
     def test_selected_files_keep_arbitrary_types_and_exact_selection(self):
         aid = db.ident()
         with db.tx() as cur:

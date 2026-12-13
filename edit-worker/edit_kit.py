@@ -45,20 +45,32 @@ def input_files() -> list[dict[str, Any]]:
     return result
 
 
-def require_input(*, role: str | None = None, suffix: str | None = None) -> Path:
-    """Select exactly one staged file; never search outside the input manifest."""
+def require_input(*, ref: str | None = None, role: str | None = None, suffix: str | None = None) -> Path:
+    """Select one authorized file by exact reference or an existing selector."""
+    selectors = {key: value for key, value in {'ref': ref, 'role': role, 'suffix': suffix}.items() if value is not None}
+    if any(not isinstance(value, str) or not value or len(value) > (1010 if key == 'ref' else 1000) for key, value in selectors.items()):
+        raise ValueError("Input selectors must be nonempty bounded strings (ref: 1010 characters; role/suffix: 1000)")
     matches = []
     for item in input_files():
-        path = Path(str(item["local_path"]))
-        roles = item.get("roles") or ([item.get("role")] if item.get("role") else [])
-        name = str(item.get("path") or item.get("filename") or path.name)
+        path = Path(str(item['local_path']))
+        roles = item.get('roles') or ([item.get('role')] if item.get('role') else [])
+        source_ref = item.get('ref')
+        if not source_ref and item.get('upload_id'):
+            source_ref = 'asset:' + str(item['upload_id'])
+        if not source_ref and item.get('path'):
+            source_ref = 'workspace:' + str(item['path'])
+        name = str(item.get('path') or item.get('filename') or path.name)
+        if ref and ref != source_ref:
+            continue
         if role and role not in roles:
             continue
         if suffix and not (name.endswith(suffix) or path.name.endswith(suffix)):
             continue
         matches.append(path)
     if len(matches) != 1:
-        raise FileNotFoundError(f"Expected one authorized input, found {len(matches)}")
+        detail = json.dumps(selectors, ensure_ascii=False)[:1200]
+        raise FileNotFoundError(f"edit_input_selector: matched {len(matches)} authorized files; selectors={detail}; "
+                                "use an exact selected ref; role requires an explicit manifest binding")
     return matches[0]
 
 

@@ -24,6 +24,8 @@ def validate_script_inputs(spec):
     if count > MAX_INPUT_FILES:
         raise ValueError(f'每次脚本任务最多选择 {MAX_INPUT_FILES} 个文件')
     validate_input_mode(spec.get('input_mode'), bool(count), 'workspace_paths 或 upload_ids')
+    from .edit_selectors import validate_selectors
+    validate_selectors(spec)
 
 
 def bundle():

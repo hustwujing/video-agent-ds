@@ -62,6 +62,15 @@ class EditFailureProcesses(unittest.TestCase):
         self.assertEqual(value['exit_code'], 0, value)
         self.assertIsNone(media_failure(value, 'edit_script'))
 
+    def test_dynamic_selector_failure_preserves_evidence_and_execution_phase(self):
+        value = self.run_script('import edit_kit\nrole="reference_document"\np=edit_kit.require_input(role=role)')
+        failure = media_failure(value, 'edit_script')
+        self.assertEqual((failure.code, failure.phase, failure.retryable),
+                         ('edit_input_selector_invalid', 'execution', False))
+        evidence = edit_diagnostics.continuation(value)
+        self.assertIn('reference_document', evidence['stderr_tail'])
+        self.assertNotIn('reference_document', db.encode(failure.public()))
+
     def test_command_and_timeout_evidence_remains_bounded_and_scrubbed(self):
         value = self.run_script("import sys,time\nprint('partial output',flush=True)\n"
             "print('password=private-canary',file=sys.stderr,flush=True)\ntime.sleep(4)\n")
