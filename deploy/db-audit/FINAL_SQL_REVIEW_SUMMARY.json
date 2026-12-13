@@ -1,10 +1,9 @@
 {
-  "statements": 738,
-  "files": 54,
-  "functions": 238,
+  "statements": 751,
+  "files": 56,
+  "functions": 244,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 1,
-  "unchanged": 737,
-  "review_scope": "native script diagnostics: unchanged SQL, bounded private evidence, fenced atomic completion and sanitized event projection"
+  "re_reviewed": 53,
+  "unchanged": 698
 }

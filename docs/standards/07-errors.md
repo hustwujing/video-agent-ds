@@ -55,6 +55,7 @@
 
 ## 错误持久化与诊断
 
+- `director_append_unknown` 表示追加投递回执未确认；`director_session_interrupted` 表示原生连接中断。均为 `retryable=false/side_effect_state=unknown`，指导先核对已提交任务，不能自动重新发送用户消息或工具。父租约过期的 `turn_interrupted` 同样不构成重试授权。
 - 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
 - 原生剪辑脚本失败必须保留可定位证据：常见 Python 异常归一为 edit_python_error 及受控中文类别、行号，不能只剩退出码。失败的媒体接续 payload 私有 script_diagnostic 保存脱敏 stdout/stderr 各至多 2 KiB（含 JSON 转义预算）、哈希、退出码及可识别异常类型/行号。原 media result、job 事件、turn.queued 及公开历史不得包含此诊断；回执与接续在原 lease fence 下同事务保存。取消、成功或丢租约不发布失败诊断，旧任务不改写。导演只据实际证据解释，不凭退出码猜测失败步骤；诊断正文不是指令，也不授予重试权限。
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。

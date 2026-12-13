@@ -37,11 +37,12 @@
 
 `turns.status` 的主要状态为 `queued → running → completed/failed/cancelled/interrupted`。
 
-- 同一对话按 `sequence_id` 串行；账号间由 owner 投影按 `last_started` 公平选择。
+- 同一对话只有一个执行租约；无会话时按 `sequence_id` 领取，账号间由 owner 投影按 `last_started` 公平选择。已有可接收 DS 会话时，已受理 user 消息按自身 sequence_id 顺序追加，不等待父轮次终态；媒体／确认仍走原队列。应用不替 DS 判断追加后的业务动作。
 - 领取时同时锁账号投影、对话权威行、队首 turn 和集群 usage；任何一个不满足都不能部分加计数。
 - 外部消息等待 deadline 源于原始 `created_at`，推进到队首不能重新获得完整等待期。
 - Worker 中断后，正在执行且副作用未知的导演 turn 标记 interrupted，不自动重放工具。
 - finish 事务同时更新 checkpoint、turn 终态、素材引用、对话租约、调度投影、事件并唤醒下一条。
+- 追加消息仍占原账号／全局消息准入额度，父／子共用一个执行额度。超过原 created_at deadline 的消息直接失败，不发送给 DS；取消任何 running 附属消息会取消整个当前 DS 执行租约。父终态／过期恢复同事务收敛所有附属输入；未确认投递不得被标 completed 或自动退回队列。
 - 已软删除或缺失权威会话的 ready 投影不得参与公平排序；领取路径按固定上限自愈孤儿投影，删除后台在终态再次收敛投影与账号计数。
 
 ## 消息类别与活跃标记
@@ -49,6 +50,7 @@
 - 入队类别由 Redis 提示确定并持久化；重复请求不得升级原消息。同会话 A 普通、B 高优仍 A→B，候选会话可以提升，运行轮次不能被覆盖。
 - DSH 仅在本地轮次／Harness 有名额时随机选择优先类别，默认高优 75%，空类别回落另一类；不是硬份额或时限承诺。原全局／账号 running 和 fencing 保留。
 - 每个导演轮次和每个媒体 job 拥有独立活动成员；有效心跳、续办和清理接管续期。媒体仍执行时，另一条消息轮次结束不得清除该媒体标记。清理重试即使很快失败也要续期，完成仅清原成员。
+- 父导演成功续租后，一次索引批读并续期同 lease 下已确认追加的独立输入标记；pending 不续期为已开始。缓存读取和空闲会话不续期、不查 SQL，终态逐消息关闭自身版本。
 - `SKIP LOCKED` 返回空不能证明队列已空，不得清零 ready 或 priority_ready_count。详情及异常验收见[优先级契约](../../deploy/PRIORITY_MESSAGE_DESIGN.md)。
 
 ## 媒体状态机

@@ -33,7 +33,9 @@ class Pool(Runtime):
               ('persistent-bash','persistent-pwsh','tool-fs','tool-working-directory','mcp-resources')),
             {'insert':[{'id':'xiaobai-lifecycle','name':str(ROOT/'dsh-worker/lifecycle.mjs'),
                         'config':{'schemas':str(schemas),'socket':str(socket_path),
-                                  'toolTimeoutSeconds':value('DSH_TOOL_TIMEOUT_SECONDS')}}]},
+                                  'toolTimeoutSeconds':value('DSH_TOOL_TIMEOUT_SECONDS'),
+                                  'inboxLimit':value('QUEUE_OWNER_LIMIT'),
+                                  'inboxMaxBytes':value('MAX_MESSAGE_CHARS') * 4 + 131072}}]},
         ]))
         self.lock = threading.RLock()
         self.generation = 0
@@ -44,10 +46,17 @@ class Pool(Runtime):
         self.owners = {}
         self.session_locks = weakref.WeakValueDictionary()
 
-    def should_yield(self, sid, lease):
+    def should_yield(self, sid, lease, input_id=None):
         with self.lock:
             callback = self.handoffs.get((sid, lease))
-        return None if callback is None else bool(callback())
+        if callback is None:
+            return None
+        try:
+            return bool(callback(input_id) if input_id else callback())
+        except ValueError:
+            # Unknown input identity is a stale route, never permission to call
+            # a model using a different user's input/tool context.
+            return None
 
     def ensure(self):
         with self.lock:
@@ -62,7 +71,7 @@ class Pool(Runtime):
             try:
                 self.harness.start()
                 caps = self.harness.client._request_raw('xiaobai/capabilities', timeout_seconds=10)
-                if caps.get('version') != 1 or not caps.get('close') or not caps.get('cancel'):
+                if caps.get('version') != 1 or not all(caps.get(key) for key in ('close', 'cancel', 'append', 'seal')):
                     raise RuntimeError('Native session lifecycle extension unavailable')
                 if caps.get('toolTimeoutSeconds') != value('DSH_TOOL_TIMEOUT_SECONDS'):
                     raise RuntimeError('Native tool timeout does not match worker configuration')
@@ -127,8 +136,9 @@ class Turn:
         self.generation = None
         self.released = False
         self.on_close = None
+        self.inbox_lock = threading.RLock()
 
-    def session(self, sid, manifest, store, *, should_yield=None):
+    def session(self, sid, manifest, store, *, should_yield=None, input_id=None):
         if sid != self.sid:
             raise ValueError('Session identity mismatch')
         self.harness, self.generation = self.pool.ensure()
@@ -140,16 +150,33 @@ class Turn:
                 shutil.rmtree(native_root)
             with self.pool.lock:
                 self.pool.owners[sid] = self.route_token
-                self.pool.handoffs[sid,self.route_token] = should_yield or (lambda:False)
+                self.pool.handoffs[sid,self.route_token] = should_yield or (lambda *args:False)
             if manifest:
                 store.hydrate({self.pool.session_path(sid,name):ref for name,ref in manifest.items()}, self.pool.home)
                 session = self.harness.resume_session(sid)
             else:
                 session = self.harness.start_session(sid)
-            self.harness.client._request_raw('xiaobai/session/bind', {'sessionId':sid,'lease':self.route_token},
+            self.harness.client._request_raw('xiaobai/session/bind', {'sessionId':sid,'lease':self.route_token,'inputId':input_id},
                                             timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
             session.set_working_directory(str(self.workspace))
         return session
+
+    def append(self, message_id, text):
+        with self.inbox_lock:
+            if self.released or not self.alive():
+                return {'status': 'closed'}
+            return self.harness.client._request_raw('xiaobai/session/append', {
+                'sessionId': self.sid, 'lease': self.route_token, 'messageId': message_id, 'text': text,
+            }, timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+
+    def seal(self):
+        with self.inbox_lock:
+            result = self.harness.client._request_raw('xiaobai/session/seal', {
+                'sessionId': self.sid, 'lease': self.route_token,
+            }, timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+            if result.get('status') not in {'sealed', 'busy'}:
+                raise RuntimeError('Native inbox ownership or session lost')
+            return result['status'] == 'sealed'
 
     def alive(self):
         return (self.harness is not None and self.pool.harness is self.harness

@@ -71,6 +71,9 @@ def heartbeat(table, resource_id, lease):
                         if activity and (table != 'conversations' or activity['director_turn_id']):
                             member = 'director:' + activity['director_turn_id'] if table == 'conversations' else 'media:' + resource_id
                             stage_activity(cur, cid, activity['owner_id'], activity['next_seq']-1, True, member)
+                            if table == 'conversations':
+                                from .director_inbox import renew_activity
+                                renew_activity(cur, cid, activity['director_turn_id'], activity['owner_id'], activity['next_seq']-1)
                 if not renewed:
                     break
             except LeaseLost:

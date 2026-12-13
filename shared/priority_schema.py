@@ -10,7 +10,8 @@ REQUIRED = {
 
 INDEXES = {
     'accounts': {'idx_account_priority_refresh': ('message_priority', 'is_deleted', 'pk_id')},
-    'turns': {'ix_turn_priority': ('conversation_id', 'is_deleted', 'queue_class', 'status', 'sequence_id')},
+    'turns': {'ix_turn_priority': ('conversation_id', 'is_deleted', 'queue_class', 'status', 'sequence_id'),
+              'ix_turn_inbox': ('conversation_id', 'source', 'status', 'is_deleted', 'sequence_id')},
     'director_conversation_queue': {'idx_director_priority_head': ('owner_id', 'state', 'is_deleted', 'is_priority', 'head_sequence_id', 'id')},
     'director_owner_queue': {'idx_director_priority_owner': ('priority_eligible', 'is_deleted', 'last_started', 'id'),
                              'idx_director_normal_owner': ('normal_eligible', 'is_deleted', 'last_started', 'id')},

@@ -13,6 +13,7 @@ from threading import Event, Thread
 from mcp import Bridge, Handler
 from shared_runtime import Group
 from tools import Tools
+from inbox import Inbox
 
 from shared import db, telemetry as obs, turns
 from shared.errors import Cancelled, Failure, OperationError, from_exception
@@ -65,6 +66,8 @@ def adapt_events(conversation, turn, check, tools=None):
             return
         item = notification.payload.get("event", {})
         kind = item.get("type")
+        context = tools.for_input(item.get('data', {}).get('inputTurnId')) if tools else None
+        event_turn = context.turn if context else turn_id
         if isinstance(kind, str) and kind.startswith(("compaction/", "context/compact")):
             obs.event("dsh.compaction", stage=kind)
         if kind not in {"assistant/message", "step/start"}:
@@ -74,7 +77,7 @@ def adapt_events(conversation, turn, check, tools=None):
             message = data.get("message", data)
             text = "".join(block.get("text", "") for block in message.get("content", [])
                            if block.get("type") == "text")
-            original=text;text=public_assistant_text(text,tools)
+            original=text;text=public_assistant_text(text,context)
             if text and text!=original.strip():obs.event('assistant.message.redacted',reason='internal_metadata')
             if not text:
                 obs.event('assistant.message.suppressed',reason='redundant_or_transient')
@@ -84,15 +87,17 @@ def adapt_events(conversation, turn, check, tools=None):
         else:
             public_kind, payload = "turn.progress", {"status": "working"}
         with db.tx() as cur:
-            current=turns.assert_running(cur, cid, turn_id, conversation["lease"],with_source=True)
+            current=turns.assert_running(cur, cid, event_turn, conversation["lease"],with_source=True)
             if current is None:raise db.LeaseLost()
-            db.event(cur, cid, public_kind, payload, turn_id,turn_source=current['source'])
+            if context:
+                payload.update(root_turn_id=context.root_turn_id, root_queued_at=context.root_queued_at)
+            db.event(cur, cid, public_kind, payload, event_turn,turn_source=current['source'])
 
     return notify
 
 
 @contextmanager
-def watch_stop(runtime, conversation, turn):
+def watch_stop(runtime, conversation, turn, inbox=None):
     stop = Event()
     cancelled = Event()
     lost = Event()
@@ -114,6 +119,8 @@ def watch_stop(runtime, conversation, turn):
                 if lost.is_set() or cancelled.is_set():
                     interrupted_at = interrupted_at or time.monotonic()
                     runtime.interrupt(force=time.monotonic() - interrupted_at >= 2)
+                elif inbox is not None:
+                    inbox.poll(row['next_seq'])
             except Exception as error:
                 obs.event("turn.control.poll_failed", level=logging.WARNING, error_type=type(error).__name__)
 
@@ -122,6 +129,8 @@ def watch_stop(runtime, conversation, turn):
             raise Cancelled()
         if lost.is_set():
             raise db.LeaseLost()
+        if inbox is not None:
+            inbox.check()
 
     with db.tx() as cur:
         turns.assert_running(cur, cid, tid, conversation["lease"])
@@ -146,13 +155,15 @@ def execute(runtime, bridge, conversation, turn):
 def execute_turn(runtime, bridge, conversation, turn):
     cid, sid = conversation["id"], conversation["session_id"]
     phase = "initialization"
+    inbox = Inbox(runtime, conversation, turn)
     with heartbeat("conversations", cid, conversation["lease"]), library_paths.pinned_task('turn',turn['id'],cid) as material_root:
         try:
-            with watch_stop(runtime, conversation, turn) as check, tempfile.TemporaryDirectory(dir=runtime.directory) as temp:
+            with watch_stop(runtime, conversation, turn, inbox) as check, tempfile.TemporaryDirectory(dir=runtime.directory) as temp:
                 root = Path(temp) / cid
                 root.mkdir()
                 store = ObjectStore()
                 with bridge.use(Tools(conversation, turn, root, store=store, check=check,library_root=material_root)) as tools:
+                    inbox.tools = tools
                     if turn["source"] == "studio":
                         tools.studio_action(db.decode(turn["payload"]))
                         obs.event("turn.end", status=turns.finish(conversation, turn))
@@ -161,7 +172,7 @@ def execute_turn(runtime, bridge, conversation, turn):
                     phase = "session_restore" if conversation["checkpoint"] else "initialization"
                     report_progress(conversation, turn, phase)
                     session = runtime.session(sid, db.decode(conversation["checkpoint"]), store,
-                                              should_yield=tools.should_yield)
+                                              should_yield=tools.should_yield, input_id=turn['id'])
                     phase = "execution"
                     report_progress(conversation, turn, "working")
                     check()
@@ -174,14 +185,14 @@ def execute_turn(runtime, bridge, conversation, turn):
                     obs.capture("dsh.rpc", "input", {"sessionId": sid, "contentBlocks": [{"type": "text", "text": request}]},
                                 fields={"method": "session/prompt"})
                     obs.event("dsh.run.start", session_id=sid)
-                    result = session.run(request, on_notification=adapt_events(conversation, turn, check,tools))
+                    result = inbox.run(session, request, on_notification=adapt_events(conversation, turn, check,tools))
                     obs.event("dsh.run.end", finish_reason=result.finish_reason)
                     # Release only this native session; disposal drains its log.
                     runtime.stop()
                     check()
                     if result.finish_reason not in {"success", "end_turn", "completed"}:
                         raise OperationError(Failure("dsh_execution_failed", "导演未正常完成本轮", "execution",
-                                                     "查看排查编号后重新发送需要处理的消息"))
+                                                     "先核对已提交任务的状态，再决定后续处理", False, "unknown"))
                     phase = "checkpoint"
                     report_progress(conversation, turn, phase)
                     checkpoint = runtime.checkpoint(sid, store)

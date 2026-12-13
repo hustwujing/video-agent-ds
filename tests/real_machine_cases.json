@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 215,
-  "total_cases": 276,
+  "new_cases": 240,
+  "total_cases": 301,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -6410,6 +6410,631 @@
         "no_paid_replay"
       ],
       "evidence_scope": "real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-001",
+      "title": "append keeps admission quota and does not claim another executor",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_append_keeps_admission_quota_and_does_not_claim_another_executor",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-002",
+      "title": "attached cancel reaches original lease and wins checkpoint",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_attached_cancel_reaches_original_lease_and_wins_checkpoint",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-003",
+      "title": "attached material references release with terminal transaction",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_attached_material_references_release_with_terminal_transaction",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-004",
+      "title": "child heartbeat and terminal clock use original message identity",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_child_heartbeat_and_terminal_clock_use_original_message_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-005",
+      "title": "competing reservations and duplicate request preserve one input",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_competing_reservations_and_duplicate_request_preserve_one_input",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-006",
+      "title": "expired user is failed without delivery or resetting original deadline",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_expired_user_is_failed_without_delivery_or_resetting_original_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-007",
+      "title": "failed terminal transaction rolls back parent and children",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_failed_terminal_transaction_rolls_back_parent_and_children",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-008",
+      "title": "index migration preserves messages repeats and rejects drift",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_index_migration_preserves_messages_repeats_and_rejects_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-009",
+      "title": "lost lease rejects late ack and recovers all attached inputs",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_lost_lease_rejects_late_ack_and_recovers_all_attached_inputs",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-010",
+      "title": "maximum admitted inbox finishes atomically with bounded resources",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_maximum_admitted_inbox_finishes_atomically_with_bounded_resources",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-011",
+      "title": "media callback waits while user messages append in arrival order",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_media_callback_waits_while_user_messages_append_in_arrival_order",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-012",
+      "title": "migrated backup restores all business columns and triggers into empty database",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_migrated_backup_restores_all_business_columns_and_triggers_into_empty_database",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-013",
+      "title": "parent cancel blocks appended tool before control thread observes it",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_parent_cancel_blocks_appended_tool_before_control_thread_observes_it",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-014",
+      "title": "sealed session rejection restores only definitely unaccepted message",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_sealed_session_rejection_restores_only_definitely_unaccepted_message",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-015",
+      "title": "unacknowledged delivery cannot be completed or requeued",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_unacknowledged_delivery_cannot_be_completed_or_requeued",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-NATIVE-001",
+      "title": "busy append is idempotent and reaches next step before turn ends",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_busy_append_is_idempotent_and_reaches_next_step_before_turn_ends",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_native.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-NATIVE-002",
+      "title": "checkpoint restore binds new input instead of old appended identity",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_checkpoint_restore_binds_new_input_instead_of_old_appended_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_native.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-NATIVE-003",
+      "title": "idle append then seal waits for the accepted message",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_idle_append_then_seal_waits_for_the_accepted_message",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_native.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-001",
+      "title": "accepted append with lost rpc receipt fails unknown without replay",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_accepted_append_with_lost_rpc_receipt_fails_unknown_without_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-002",
+      "title": "cancel attached input wins worker completion",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_cancel_attached_input_wins_worker_completion",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-003",
+      "title": "input contexts keep attachments handoff and unknown side effect guards",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_input_contexts_keep_attachments_handoff_and_unknown_side_effect_guards",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-004",
+      "title": "native process death fails both inputs without replaying",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_native_process_death_fails_both_inputs_without_replaying",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-005",
+      "title": "twelve live sessions receive append with one executor each",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_twelve_live_sessions_receive_append_with_one_executor_each",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-006",
+      "title": "user append during background submission survives original handoff",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_user_append_during_background_submission_survives_original_handoff",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-007",
+      "title": "user append during model call uses its own tools and completes once",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_user_append_during_model_call_uses_its_own_tools_and_completes_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
     }
   ]
 }

@@ -30,6 +30,7 @@
 
 ## 时间口径
 
+- 追加消息保留自己的 root、queue_wait_ms 和 processing_started_at；原生确认后发自身 turn.started，终态从其持久 started 事件批读时钟。delivery=append/origin_turn_id 只用于关联，不能把父轮次耗时或身份冒充子消息。原生模型步骤、工具及 assistant 事件使用实际消费的 inputTurnId。
 - 使用数据库时间生成 queued/started/finished 的跨实例业务时间。
 - 单进程耗时使用 monotonic clock。
 - `queue_wait_ms` 首次领取后冻结；恢复和轮询不重算。

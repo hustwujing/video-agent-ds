@@ -165,6 +165,29 @@ class Tools:
         self.tool_transient_failures = {}
         self.suppress_assistant = False
         self.script_patch_calls = 0
+        self.inputs = {self.turn: self}
+        self.input_lock = Lock()
+        self.unsafe_tools = {}
+
+    def add_input(self, turn):
+        with self.input_lock:
+            if turn['id'] in self.inputs:
+                return self.inputs[turn['id']]
+            if len(self.inputs) >= configured('QUEUE_OWNER_LIMIT') + 1:
+                raise RuntimeError('Director input context limit exceeded')
+            context = Tools(self.conversation, turn, self.root, store=self.store,
+                            check=self.check, library_root=self.library_root)
+            context.request = db.decode(turn['payload']) or {}
+            context.unsafe_tools = self.unsafe_tools
+            self.inputs[turn['id']] = context
+            return context
+
+    def for_input(self, input_id=None):
+        with self.input_lock:
+            context = self.inputs.get(input_id or self.turn)
+        if context is None:
+            raise ValueError('当前消息不属于此会话的有效投递')
+        return context
 
     def cli(self, command, root):
         return run_cli(command, root, check=self.check)
@@ -187,7 +210,7 @@ class Tools:
         # A new tool attempt ends the prior correction interval. Only a fresh,
         # retryable side-effect-free failure may open another one.
         self.suppress_assistant=False
-        blocked = self.blocked_tools.get(name)
+        blocked = self.unsafe_tools.get(name) or self.blocked_tools.get(name)
         if blocked:
             obs.event("tool.retry.blocked", operation=name, error_code=blocked.code)
             raise OperationError(Failure(
@@ -207,6 +230,7 @@ class Tools:
         except (OperationError, ValueError) as error:
             failure=from_exception(error)
             if failure.side_effect_state!='none':
+                self.unsafe_tools[name]=failure
                 self.blocked_tools[name]=failure
                 obs.event('tool.retry.blocked',operation=name,error_code=failure.code,reason='side_effect_'+failure.side_effect_state)
             elif failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=failure
@@ -899,8 +923,8 @@ class Tools:
             self.background_job = result["job_id"]
         return result
 
-    def should_yield(self):
-        return self.background_job is not None
+    def should_yield(self, input_id=None):
+        return self.for_input(input_id).background_job is not None
 
 
 def validate_plan_data(value):

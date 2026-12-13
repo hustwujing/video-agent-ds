@@ -3,6 +3,7 @@
 import net from 'node:net';
 import {readFile} from 'node:fs/promises';
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {createHash} from 'node:crypto';
 import {HarnessSdkJsonRpcServer} from 'file:///snapshot/node/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js';
 
 export const name = 'xiaobai-session-lifecycle';
@@ -52,15 +53,33 @@ export async function apply(ctx, config) {
       const headers = new Headers(init?.headers || (typeof input === 'object' ? input.headers : undefined));
       headers.set('X-Xiaobai-Session', route.sid);
       headers.set('X-Xiaobai-Lease', route.lease || '');
+      if (route.inputId) headers.set('X-Xiaobai-Input', route.inputId);
       return originalFetch(input, {...init, headers});
     };
     const create = prototype.createSession;
     if (typeof create !== 'function' || typeof prototype.handleRequest !== 'function') throw new Error('Unsupported SDK lifecycle ABI');
     prototype.createSession = async function(...args) {
       const record = await create.apply(this, args);
-      const agent = record.handle.agent, step = agent.step;
+      const agent = record.handle.agent, step = agent.step, preStep = agent.preStep;
+      agent.xiaobaiInputs = new Map();
+      agent.preStep = async function(...stepArgs) {
+        const decision = await preStep.apply(this, stepArgs);
+        if (decision.kind !== 'reject') {
+          for (const message of decision.messages) {
+            if (message.role === 'user' && this.xiaobaiInputs.has(message.id)) this.xiaobaiInputId = message.id;
+          }
+        }
+        return decision;
+      };
+      const append = agent.session.append;
+      agent.session.append = function(type, data, ...rest) {
+        if ((type === 'step/start' || type === 'assistant/message') && agent.xiaobaiInputId) {
+          data = {...data, inputTurnId:agent.xiaobaiInputId};
+        }
+        return append.call(this, type, data, ...rest);
+      };
       agent.step = function(...stepArgs) {
-        return requestSession.run({sid:String(this.session.id),lease:this.xiaobaiLease}, () => step.apply(this, stepArgs));
+        return requestSession.run({sid:String(this.session.id),lease:this.xiaobaiLease,inputId:this.xiaobaiInputId}, () => step.apply(this, stepArgs));
       };
       return record;
     };
@@ -68,13 +87,43 @@ export async function apply(ctx, config) {
     prototype.handleRequest = async function(method, params) {
       if (method === 'xiaobai/capabilities') {
         if (!(this.sessions instanceof Map) || !(this.sessionCreations instanceof Map)) throw new Error('Unsupported SDK lifecycle layout');
-        return {version:1, close:true, cancel:true, toolTimeoutSeconds:config?.toolTimeoutSeconds ?? null, sessions:[...this.sessions.keys()]};
+        return {version:1, close:true, cancel:true, append:true, seal:true,
+          toolTimeoutSeconds:config?.toolTimeoutSeconds ?? null, sessions:[...this.sessions.keys()]};
       }
       if (method === 'xiaobai/session/bind') {
         const record = await this.getOrCreateSession(params.sessionId);
         if (typeof params.lease !== 'string' || !params.lease) throw new Error('Session lease required');
         record.handle.agent.xiaobaiLease = params.lease;
+        if (params.inputId != null) {
+          if (!/^[a-f0-9]{32}$/.test(params.inputId)) throw new Error('Invalid input identity');
+          record.handle.agent.xiaobaiInputId = params.inputId;
+        }
         return {status:'bound'};
+      }
+      if (method === 'xiaobai/session/append' || method === 'xiaobai/session/seal') {
+        const record = this.sessions.get(params?.sessionId);
+        if (!record) return {status:'closed'};
+        const agent = record.handle.agent;
+        if (!params.lease || agent.xiaobaiLease !== params.lease) return {status:'stale'};
+        if (method.endsWith('/seal')) {
+          if (agent.phase.kind !== 'idle' || agent.inbox.hasPending) return {status:'busy'};
+          agent.xiaobaiSealed = true;
+          return {status:'sealed'};
+        }
+        const {messageId, text} = params;
+        if (!/^[a-f0-9]{32}$/.test(messageId) || typeof text !== 'string' || !text
+            || Buffer.byteLength(text, 'utf8') > config.inboxMaxBytes) throw new Error('Invalid inbox message');
+        const digest = createHash('sha256').update(text).digest('hex');
+        const previous = agent.xiaobaiInputs.get(messageId);
+        if (previous) {
+          if (previous !== digest) throw new Error('Inbox message identity conflict');
+          return {status:'accepted', messageId};
+        }
+        if (agent.xiaobaiSealed || this.xiaobaiClosures?.has(params.sessionId)) return {status:'closed'};
+        if (agent.xiaobaiInputs.size >= config.inboxLimit) throw new Error('Inbox capacity exceeded');
+        agent.xiaobaiInputs.set(messageId, digest);
+        agent.steer({id:messageId,role:'user',source:{kind:'user'},content:[{type:'text',text}]});
+        return {status:'accepted', messageId};
       }
       if (method === 'xiaobai/session/cancel' || method === 'xiaobai/session/close') {
         const sid = params?.sessionId;
@@ -91,6 +140,7 @@ export async function apply(ctx, config) {
           if (!record) return {status:'closed'};
           const agent = record.handle.agent;
           if (params.lease && agent.xiaobaiLease !== params.lease) return {status:'stale'};
+          agent.xiaobaiSealed = true;
           if (typeof agent.cancel !== 'function' || typeof record.handle.dispose !== 'function') throw new Error('Unsupported SDK session handle');
           agent.cancel({kind:'user'});
           await agent.whenIdle();
@@ -124,6 +174,7 @@ export async function apply(ctx, config) {
       output:{schema:{}, render:(_args, value) => [{type:'text',text:JSON.stringify(value)}]},
       async execute(args, exec) {
         const reply = await rpc(config.socket, {jsonrpc:'2.0',id:exec.id || 'tool',session_id:String(exec.agent.session.id),lease:exec.agent.xiaobaiLease,
+          input_id:requestSession.getStore()?.inputId || exec.agent.xiaobaiInputId,
           method:'tools/call',params:{name:schema.name,arguments:args}}, exec.signal, timeoutMs);
         if (reply.isError) throw new Error(reply.content?.[0]?.text || 'Tool failed');
         return JSON.parse(reply.content[0].text);

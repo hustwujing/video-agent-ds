@@ -39,7 +39,8 @@ class Relay:
                     return
                 body = self.rfile.read(size)
                 with obs.bind(**fields):
-                    routed = session_route(self.headers.get('X-Xiaobai-Session'), self.headers.get('X-Xiaobai-Lease')) if session_route else False
+                    routed = session_route(self.headers.get('X-Xiaobai-Session'), self.headers.get('X-Xiaobai-Lease'),
+                                           self.headers.get('X-Xiaobai-Input')) if session_route else False
                     if session_route and routed is None:
                         self.send_error(409, 'Session model lease expired')
                         return

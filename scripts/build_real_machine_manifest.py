@@ -333,8 +333,20 @@ def build():
             case.update(fidelity='real_dependency_with_fault_injection' if klass.endswith('Handoff') else 'real_dependency',
                         asserts=['bounded_private_evidence','public_error','no_paid_replay'],
                         evidence_scope='real local scripts and isolated SQL; injected lease, cancel and rollback; no paid calls')
+    for file, klass, prefix in (
+            ('tests/check_director_inbox.py', 'InboxSQL', 'RM-DIRECTOR-INBOX-SQL'),
+            ('tests/check_director_inbox_native.py', 'NativeInbox', 'RM-DIRECTOR-INBOX-NATIVE'),
+            ('tests/check_director_inbox_flow.py', 'DirectorInboxFlow', 'RM-DIRECTOR-INBOX-FLOW')):
+        names = methods(file, klass)
+        add(cases, prefix, names, file, 'owned MySQL and pinned native session inbox; loopback model',
+            ['mysql','director_scheduler','lease','admission','director_handoff','user_visible'], 'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                        asserts=['immediate_native_append','message_identity','lease_cancel_recovery',
+                                 'bounded_resources','no_automatic_replay'],
+                        evidence_scope='real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,215,276):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,240,301):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

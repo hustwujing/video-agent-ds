@@ -38,15 +38,16 @@ class Handler(socketserver.StreamRequestHandler):
             try:
                 sid = request.get('session_id')
                 with self.server.routes_lock:
-                    tools = self.server.routes.get(sid) if sid else self.server.active
-                if not tools:
+                    route = self.server.routes.get(sid) if sid else self.server.active
+                if not route:
                     raise ValueError("当前没有活跃对话")
+                tools = route.for_input(request.get('input_id')) if hasattr(route, 'for_input') else route
                 if sid and request.get('lease') != tools.lease:
                     raise ValueError('会话工具租约已失效')
                 with tools.activity:
                     with self.server.routes_lock:
                         current = self.server.routes.get(sid) if sid else self.server.active
-                    if current is not tools:
+                    if current is not route:
                         raise ValueError("当前会话工具已经结束")
                     with obs.bind(trace_id=tools.trace_id, conversation_id=tools.cid, turn_id=tools.turn,root_turn_id=tools.root_turn_id,root_queued_at=tools.root_queued_at):
                         value = call_tool(tools, params)
@@ -146,8 +147,11 @@ class Bridge(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                 if self.routes.get(sid) is tools:
                     self.routes.pop(sid)
                 self.active = next(iter(self.routes.values())) if len(self.routes) == 1 else None
-            with tools.activity:
-                pass
+            with tools.input_lock if hasattr(tools, 'input_lock') else self.routes_lock:
+                contexts = list(tools.inputs.values()) if hasattr(tools, 'inputs') else [tools]
+            for context in contexts:
+                with context.activity:
+                    pass
 
     def __enter__(self):
         self.thread = Thread(target=self.serve_forever, daemon=True)

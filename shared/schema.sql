@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS turns (
   UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),
   KEY ix_turn_queue (status,source,is_deleted,created_at,owner_id,sequence_id),
   KEY ix_turn_conversation (conversation_id,is_deleted,sequence_id), KEY ix_turn_active (conversation_id,status,is_deleted,sequence_id),
+  KEY ix_turn_inbox (conversation_id,source,status,is_deleted,sequence_id) COMMENT '活跃会话追加用户消息',
   KEY ix_turn_root_queue(conversation_id,root_turn_id,source,status,is_deleted,sequence_id),
   KEY ix_turn_priority(conversation_id,is_deleted,queue_class,status,sequence_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

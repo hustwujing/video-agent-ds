@@ -9,6 +9,7 @@
 - 导演调度使用 `director_owner_queue`、`director_conversation_queue`、`director_queue_usage` 两级投影，实现账号公平、同对话串行和集群并发硬上限。
 - 队列准入使用独立 `queue_admission_usage`；6 个 SQL 触发器维护 insert/update/delete 和 owner/category/source 变化，不能以运行并发计数替代已受理队列数量。
 - Harness 常驻并由池管理；会话关闭释放会话环境，不关闭共享原生进程。进程死亡由监护逻辑拉起，未确认副作用的轮次不自动重放。
+- 活跃会话追加保持同一 lease、同一执行额度。每条已受理用户消息先持久预留为 running，再在事务外以其原 ID 投递 next-step inbox；原生确认后保存 native_message_id。该 SQL／原生边界不具备分布式原子提交，丢回执或进程死亡按 unknown 收敛，禁止自动重发。idle/append 用原生 seal 判定唯一先后，封口后的消息仍由正常队列处理。详见[会话追加协议](../../deploy/DIRECTOR_SESSION_APPEND.md)。
 
 ## 不变量
 

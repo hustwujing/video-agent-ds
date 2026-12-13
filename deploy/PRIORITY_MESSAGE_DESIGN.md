@@ -21,6 +21,8 @@
 
 ## 持久存储及同会话顺序
 
+活跃 DS 会话的用户追加仍保留固定 queue_class；消息按用户输入顺序进入原生 inbox，共用父执行租约。父心跳在一次有界索引读取后续期已确认附属消息各自的标记，pending 不续期，结束逐条关闭；不新增 Redis 键类型或读取回源。此扩展见[会话追加协议](DIRECTOR_SESSION_APPEND.md)。
+
 不增加业务表，正文仍只有 `turns` 一份：
 
 - `accounts.message_priority/priority_version`：持久用户等级及版本；普通用户无自助提级接口。

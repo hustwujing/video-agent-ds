@@ -317,7 +317,11 @@ class PriorityDispatch(unittest.TestCase):
     def test_fenced_heartbeat_renews_its_flag_without_message_reads_renewing(self):
         with patch.dict(os.environ,{'XIAOBAI_LEASE_HEARTBEAT_SECONDS':'1','XIAOBAI_PRIORITY_ACTIVE_CACHE_SECONDS':'10'}):
             self.enqueue();conversation,turn=turns.claim()
-            base=priority_cache.key('conversation',self.cid);member=self.uid+'|director:'+turn['id']
+            from shared import director_inbox
+            with db.tx() as cur: appended=db.enqueue(cur,self.cid,'user:heartbeat-append','user',{'text':'补充要求'})
+            child=director_inbox.reserve(conversation,turn);director_inbox.acknowledge(conversation,turn,child)
+            self.assertEqual(child['id'],appended)
+            base=priority_cache.key('conversation',self.cid);member=self.uid+'|director:'+appended
             before=self.client.pttl(base+':flag:'+member)
             with lease.heartbeat('conversations',self.cid,conversation['lease']):
                 time.sleep(1.2)
