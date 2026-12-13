@@ -1094,6 +1094,7 @@ def post_assemble(
         )
         loudnorm_str = f",{loudnorm_filter}" if loudnorm_filter else ""
 
+        bgm_applied = False
         if mix_rule == "静音原视频声音" and bgm_path and bgm_path.exists():
             # Pure MV BGM paste (with optional real SFX cues)
             acmd = ["-i", str(video_stage), "-stream_loop", "-1", "-i", str(bgm_path)]
@@ -1128,6 +1129,7 @@ def post_assemble(
                 fg.append(f"{''.join(mix_ins)}amix=inputs={len(mix_ins)}:duration=first:normalize=0{loudnorm_str}[aout]")
                 acmd += ["-filter_complex", ";".join(fg), "-map", "0:v:0", "-map", "[aout]", "-t", f"{total_dur:.3f}", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_mp4)]
             _run_ffmpeg(acmd)
+            bgm_applied = True
         elif keep_clip_audio and bgm_path and bgm_path.exists():
             # 3-track Sidechain Ducking (when mix_rule == 人声压低背景音 and ducking_db is non-zero) or equal-volume mix
             raw_bgm_vol = preset["audio_mix"].get("bgm_volume_db")
@@ -1176,6 +1178,7 @@ def post_assemble(
                 str(out_mp4),
             ]
             _run_ffmpeg(acmd)
+            bgm_applied = True
         else:
             # No-BGM pure-dialogue / SFX-only / silent export — still applies preset loudnorm_lufs + true-peak limiting & real SFX!
             if keep_clip_audio and sfx_files:
@@ -1227,6 +1230,7 @@ def post_assemble(
         "burned_overlays": burned_overlays,
         "warnings": assemble_warnings,
         "audio_availability": audio_availability,
+        "bgm_applied": bgm_applied,
         "sfx_cues_applied": sfx_cues_used,
         "sfx_cues_skipped": sfx_cues_skipped,
         "loudnorm_lufs_applied": loudnorm_applied,
@@ -1261,6 +1265,7 @@ def post_assemble(
                 "height": report["height"],
                 "duration_sec": report["final_duration_sec"],
                 "audio_availability": audio_availability,
+                "bgm_applied": bgm_applied,
             }
         )
         _recompute_summary(live)

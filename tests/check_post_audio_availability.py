@@ -51,6 +51,7 @@ print(json.dumps(post_assemble(args['run'],profile_resolution='480p')))
 ''')
         self.assertEqual(result['audio_availability']['warning_codes'], ['post_bgm_missing', 'post_sfx_missing'])
         self.assertEqual(result['audio_availability']['sfx_missing'], 1)
+        self.assertFalse(result['bgm_applied'])
         self.assertEqual(len(result['sfx_cues_skipped']), 1)
         self.assertTrue(any('背景音乐' in item for item in result['warnings']))
         self.assertTrue(any('音效' in item for item in result['warnings']))
@@ -86,13 +87,19 @@ print('{}')
         subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                         'sine=frequency=987:duration=1.5', '-f', 'wav', str(tone)],
                        capture_output=True, check=True, timeout=15)
-        for mode in ('bgm', 'sfx'):
+        for mode in ('bgm', 'sfx', 'muted_bgm', 'ducked_bgm'):
             with self.subTest(mode=mode):
+                presets = self.root / 'templates/shared_assets/editing_presets.json'
+                data = json.loads(presets.read_text())
+                data['presets'][0]['audio_mix'].update(
+                    mix_rule={'muted_bgm': '静音原视频声音', 'ducked_bgm': '人声压低背景音'}.get(mode, '等音量叠加'),
+                    ducking_db=12)
+                presets.write_text(json.dumps(data))
                 result = self.execute('''
 from core.orchestrator import load_run_state,save_run_state
 state=load_run_state(args['run']);pa=state['post_assembly']
-pa['aligned_audio_track']={'local_path':args['tone']} if args['mode']=='bgm' else None
-pa['sfx_cues']=[] if args['mode']=='bgm' else [{'asset_id':'forest','at_shot_id':'mountain',
+pa['aligned_audio_track']={'local_path':args['tone']} if args['mode']!='sfx' else None
+pa['sfx_cues']=[] if args['mode']!='sfx' else [{'asset_id':'forest','at_shot_id':'mountain',
  'offset_ms':100,'local_path':args['tone']}]
 save_run_state(state)
 from pathlib import Path
@@ -102,6 +109,9 @@ print(json.dumps({'report':report,'saved':load_run_state(args['run'])['post_outp
  'audible':_audio_has_audible_signal(Path(report['output_video']))}))
 ''', tone=str(tone), mode=mode)
                 self.assertEqual(result['report']['audio_availability']['warning_codes'], [])
+                self.assertEqual(result['report']['bgm_applied'], mode != 'sfx')
+                self.assertEqual(result['report']['bgm_segments_used'], [])
+                self.assertEqual(result['saved']['bgm_applied'], mode != 'sfx')
                 self.assertEqual(len(result['report']['sfx_cues_applied']), int(mode == 'sfx'))
                 self.assertTrue(result['audible'], 'available audio was silently dropped from the mix')
                 self.assertEqual(result['saved']['audio_availability'], result['report']['audio_availability'])
