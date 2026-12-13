@@ -248,7 +248,8 @@ class Tools:
         if name == "edit_script":
             from shared.edit_runtime import validate_script_inputs
             validate_script_inputs(args)
-        runtime_materials=name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation","edit_script"}
+        runtime_materials=(name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation","edit_script"}
+                           or name == 'request_approval' and args.get('phase') == 'post')
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             if name == "report_progress":
@@ -807,10 +808,24 @@ class Tools:
         summary = args["summary"][:500].strip()
         if not summary:
             raise ValueError("需要说明这次生成的内容")
+        checked_workspace = None
+        if args['phase'] == 'post':
+            from shared.post_audio import input_paths
+            checked_workspace = db.fingerprint(self.manifest)
+            names = sorted(set(references(input_paths(state), self.root, self.manifest)))
+            index = self.root / '.post-audio-index.json'
+            index.write_text(json.dumps(names, ensure_ascii=False), encoding='utf-8')
+            audio = self.cli(['post-audio-preflight', '--run-id', selected, '--workspace-index', str(index)], self.root)
+            quote['audio_availability'] = audio
+            notice = ''.join(audio['warnings'])
+            if notice: summary = (notice + '\n' + summary)[:500]
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             row = db.fence(cur, self.cid, self.lease)
-            scope = {"workspace": db.fingerprint(db.decode(row["workspace"])),
+            current_workspace = db.fingerprint(db.decode(row['workspace']))
+            if checked_workspace is not None and current_workspace != checked_workspace:
+                raise ValueError('工作区已更新，请重新读取方案并核对后期音频后再请求确认')
+            scope = {"workspace": current_workspace,
                      "shot_ids": sorted(set(args.get("shot_ids", [])))}
             dedupe=db.fingerprint([selected,args['phase'],scope])
             cur.execute("SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 2",(self.cid,dedupe))

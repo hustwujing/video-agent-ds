@@ -37,6 +37,7 @@
 - 最终失败只显示归一化原因、可行动建议和排查编号；后台保存原始 error type、阶段和 attempt。
 - 权限拒绝必须明确，不能静默不显示或返回空列表伪装成功。
 - 上传异步校验必须保留分页上传记录，失败包含字段级原因和示例包下载入口。
+- 后期计划中的背景音乐或实际启用、未跳过镜头的音效文件缺失，必须在新后期确认卡的持久 summary 与 quote.audio_availability 中提示；合片结果的 warnings、audio_availability 与 post_outputs 继续保留缺项。post_bgm_missing/post_sfx_missing 是缺项警告，不得凭成片 has_audio 推断音乐或音效齐全。只核对文件存在，不冒充解码、可听性或语义验收，不自动补生成／换素材。
 
 ## 重试语义
 

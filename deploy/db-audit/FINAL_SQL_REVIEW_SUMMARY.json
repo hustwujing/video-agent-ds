@@ -4,7 +4,7 @@
   "functions": 238,
   "ddl": 73,
   "pending": 0,
-  "re_reviewed": 16,
-  "unchanged": 479,
-  "review_scope": "post_audio plan stage: unchanged SQL with workspace CAS, lease/cancel and receipt review"
+  "re_reviewed": 7,
+  "unchanged": 731,
+  "review_scope": "post audio availability: unchanged SQL, bounded preflight outside transaction, fenced and idempotent approval publication"
 }

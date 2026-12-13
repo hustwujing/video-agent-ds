@@ -310,8 +310,21 @@ def build():
                     evidence_scope='owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim')
         if case['selector']=='test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection':
             case['fidelity']='real_dependency_with_fault_injection'
+    add(cases,'RM-POST-AUDIO-AVAILABILITY',methods('tests/check_post_audio_availability.py','PostAudioAvailability'),
+        'tests/check_post_audio_availability.py','owned files, real child processes and FFmpeg/FFprobe',
+        ['technical_audio','post_assembly','user_visible','material_view'],'new')
+    for case in cases[-6:]:
+        case.update(fidelity='real_dependency', asserts=['audio_availability','bounded_inputs','no_paid_request'],
+                    evidence_scope='owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim')
+    add(cases,'RM-POST-AUDIO-APPROVAL',methods('tests/check_post_audio_approval.py','PostAudioApproval'),
+        'tests/check_post_audio_approval.py','owned MySQL/object store, real CLI and publication fault hooks',
+        ['mysql','approval','lease','user_visible'],'new')
+    for case in cases[-3:]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['visible_warning','approval_dedupe','workspace_lease_cancel_fence','no_media_submission'],
+                    evidence_scope='real concurrent SQL/CLI publication; injected lease, cancel, revision and timeout; no paid calls')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,199,260):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,208,269):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

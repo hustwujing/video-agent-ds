@@ -29,9 +29,11 @@ from typing import Any
 
 from shared import telemetry as obs
 from shared.errors import Failure,OperationError
+from shared.post_audio import input_paths as post_audio_input_paths
 
 from .loader import EXPERIMENT_ROOT, load_shared_assets
 from .media_ops import probe_media
+from .post_audio import resolve_audio, resolve_sfx
 from .orchestrator import audit_ref_sources, _recompute_summary, _run_state_lock, load_run_state, run_dir_of, save_run_state
 
 SWIFT_TEXT_RENDERER = r"""
@@ -291,15 +293,7 @@ def write_subtitle_files(
 
 def _resolve_real_sfx_path(cue: dict[str, Any], sfx_catalog: dict[str, dict[str, Any]]) -> Path | None:
     """Resolve a real local audio file for an SFX cue; return None when missing (never synthesize sine-wave beeps!)."""
-    direct_lp = str(cue.get("local_path") or "").strip()
-    if direct_lp and Path(direct_lp).exists():
-        return Path(direct_lp)
-    aid = str(cue.get("asset_id") or "").strip()
-    cat_item = sfx_catalog.get(aid) or {}
-    cat_lp = str(cat_item.get("local_path") or "").strip()
-    if cat_lp and Path(cat_lp).exists():
-        return Path(cat_lp)
-    return None
+    return resolve_sfx(cue, sfx_catalog)
 
 
 def _audio_has_audible_signal(
@@ -512,6 +506,7 @@ def post_assemble(
 ) -> dict[str, Any]:
     """Assemble final MP4 using the selected v2 editing preset (✦0 credits)."""
     state = load_run_state(run_id)
+    post_audio_input_paths(state)
     shared = load_shared_assets()
     preset_id = editing_preset_id or state.get("editing_preset_id") or "edit_mv_beat_sync"
     if preset_id not in shared["editing_presets"]:
@@ -971,11 +966,9 @@ def post_assemble(
                         command.append(str(fallback_text));_run_ffmpeg(command);video_stage=fallback_text
 
         # 4. Multi-track Audio Mix (Mute + Aligned BGM / Per-Shot BGM Segment Sync / 3-Track Ducking + Timed SFX)
-        bgm_path: Path | None = Path(bgm_override) if bgm_override else None
-        if bgm_path is None:
-            aligned = pa.get("aligned_audio_track") or {}
-            if aligned.get("local_path") and Path(aligned["local_path"]).exists():
-                bgm_path = Path(aligned["local_path"])
+        audio_availability, bgm_path, resolved_sfx = resolve_audio(
+            state, preset, shared.get("audio_sfx") or {}, bgm_override=bgm_override)
+        assemble_warnings.extend(audio_availability['warnings'])
 
         # True trim_bgm_segment sync: when shots were skipped/subsetted/reordered (or custom shots inserted) on a beat-synced MV,
         # slice each template shot's exact [timeline_start_ms, +out_sec] segment from the full BGM track and handle custom-added shots seamlessly!
@@ -1055,17 +1048,15 @@ def post_assemble(
                 synced_bgm = tdir / "bgm_synced.wav"
                 _run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(seg_list), "-c:a", "pcm_s16le", str(synced_bgm)])
                 bgm_path = synced_bgm
-        sfx_catalog = shared.get("audio_sfx") or {}
         sfx_cues_used: list[dict[str, Any]] = []
         sfx_cues_skipped: list[dict[str, Any]] = []
         sfx_files: list[tuple[Path, int, float]] = []
         default_sfx_vol = float((preset.get("audio_mix") or {}).get("sfx_volume_db", -3.0))
         if preset.get("burn_sfx", True):
-            for cue in pa.get("sfx_cues", []):
+            for cue, real_sf in resolved_sfx:
                 sid = cue.get("at_shot_id")
                 if sid in shot_start_ms_map:
                     t_ms = max(0, shot_start_ms_map[sid] + int(cue.get("offset_ms", 0)))
-                    real_sf = _resolve_real_sfx_path(cue, sfx_catalog)
                     if real_sf is not None:
                         cue_vol = default_sfx_vol if cue.get("volume_db") is None else float(cue["volume_db"])
                         sfx_files.append((real_sf, t_ms, cue_vol))
@@ -1235,6 +1226,7 @@ def post_assemble(
         "subtitle_count": len(subtitles),
         "burned_overlays": burned_overlays,
         "warnings": assemble_warnings,
+        "audio_availability": audio_availability,
         "sfx_cues_applied": sfx_cues_used,
         "sfx_cues_skipped": sfx_cues_skipped,
         "loudnorm_lufs_applied": loudnorm_applied,
@@ -1268,6 +1260,7 @@ def post_assemble(
                 "width": report["width"],
                 "height": report["height"],
                 "duration_sec": report["final_duration_sec"],
+                "audio_availability": audio_availability,
             }
         )
         _recompute_summary(live)

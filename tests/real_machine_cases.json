@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 199,
-  "total_cases": 260,
+  "new_cases": 208,
+  "total_cases": 269,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -6064,6 +6064,198 @@
         "user_visible_error"
       ],
       "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-AVAILABILITY-001",
+      "title": "available audio reaches real mix and persistent report",
+      "origin": "new",
+      "source": "owned files, real child processes and FFmpeg/FFprobe",
+      "selector": "test_available_audio_reaches_real_mix_and_persistent_report",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_availability.py",
+      "impacts": [
+        "technical_audio",
+        "post_assembly",
+        "user_visible",
+        "material_view"
+      ],
+      "asserts": [
+        "audio_availability",
+        "bounded_inputs",
+        "no_paid_request"
+      ],
+      "evidence_scope": "owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-AVAILABILITY-002",
+      "title": "bounds and catalog fallback do not leak paths",
+      "origin": "new",
+      "source": "owned files, real child processes and FFmpeg/FFprobe",
+      "selector": "test_bounds_and_catalog_fallback_do_not_leak_paths",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_availability.py",
+      "impacts": [
+        "technical_audio",
+        "post_assembly",
+        "user_visible",
+        "material_view"
+      ],
+      "asserts": [
+        "audio_availability",
+        "bounded_inputs",
+        "no_paid_request"
+      ],
+      "evidence_scope": "owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-AVAILABILITY-003",
+      "title": "manifest is authoritative even without local download",
+      "origin": "new",
+      "source": "owned files, real child processes and FFmpeg/FFprobe",
+      "selector": "test_manifest_is_authoritative_even_without_local_download",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_availability.py",
+      "impacts": [
+        "technical_audio",
+        "post_assembly",
+        "user_visible",
+        "material_view"
+      ],
+      "asserts": [
+        "audio_availability",
+        "bounded_inputs",
+        "no_paid_request"
+      ],
+      "evidence_scope": "owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-AVAILABILITY-004",
+      "title": "no plan and disabled sfx are not missing audio",
+      "origin": "new",
+      "source": "owned files, real child processes and FFmpeg/FFprobe",
+      "selector": "test_no_plan_and_disabled_sfx_are_not_missing_audio",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_availability.py",
+      "impacts": [
+        "technical_audio",
+        "post_assembly",
+        "user_visible",
+        "material_view"
+      ],
+      "asserts": [
+        "audio_availability",
+        "bounded_inputs",
+        "no_paid_request"
+      ],
+      "evidence_scope": "owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-AVAILABILITY-005",
+      "title": "pinned material symlink allows only the granted package",
+      "origin": "new",
+      "source": "owned files, real child processes and FFmpeg/FFprobe",
+      "selector": "test_pinned_material_symlink_allows_only_the_granted_package",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_availability.py",
+      "impacts": [
+        "technical_audio",
+        "post_assembly",
+        "user_visible",
+        "material_view"
+      ],
+      "asserts": [
+        "audio_availability",
+        "bounded_inputs",
+        "no_paid_request"
+      ],
+      "evidence_scope": "owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-AVAILABILITY-006",
+      "title": "real assembly exposes missing bgm and active sfx",
+      "origin": "new",
+      "source": "owned files, real child processes and FFmpeg/FFprobe",
+      "selector": "test_real_assembly_exposes_missing_bgm_and_active_sfx",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_post_audio_availability.py",
+      "impacts": [
+        "technical_audio",
+        "post_assembly",
+        "user_visible",
+        "material_view"
+      ],
+      "asserts": [
+        "audio_availability",
+        "bounded_inputs",
+        "no_paid_request"
+      ],
+      "evidence_scope": "owned media/file presence and actual FFmpeg mix; no speech, music quality or model claim"
+    },
+    {
+      "id": "RM-POST-AUDIO-APPROVAL-001",
+      "title": "changed workspace and failed preflight never publish",
+      "origin": "new",
+      "source": "owned MySQL/object store, real CLI and publication fault hooks",
+      "selector": "test_changed_workspace_and_failed_preflight_never_publish",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_post_audio_approval.py",
+      "impacts": [
+        "mysql",
+        "approval",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "visible_warning",
+        "approval_dedupe",
+        "workspace_lease_cancel_fence",
+        "no_media_submission"
+      ],
+      "evidence_scope": "real concurrent SQL/CLI publication; injected lease, cancel, revision and timeout; no paid calls"
+    },
+    {
+      "id": "RM-POST-AUDIO-APPROVAL-002",
+      "title": "expired lease and cancellation after preflight never publish",
+      "origin": "new",
+      "source": "owned MySQL/object store, real CLI and publication fault hooks",
+      "selector": "test_expired_lease_and_cancellation_after_preflight_never_publish",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_post_audio_approval.py",
+      "impacts": [
+        "mysql",
+        "approval",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "visible_warning",
+        "approval_dedupe",
+        "workspace_lease_cancel_fence",
+        "no_media_submission"
+      ],
+      "evidence_scope": "real concurrent SQL/CLI publication; injected lease, cancel, revision and timeout; no paid calls"
+    },
+    {
+      "id": "RM-POST-AUDIO-APPROVAL-003",
+      "title": "two workers publish one visible warning card and replay",
+      "origin": "new",
+      "source": "owned MySQL/object store, real CLI and publication fault hooks",
+      "selector": "test_two_workers_publish_one_visible_warning_card_and_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_post_audio_approval.py",
+      "impacts": [
+        "mysql",
+        "approval",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "visible_warning",
+        "approval_dedupe",
+        "workspace_lease_cancel_fence",
+        "no_media_submission"
+      ],
+      "evidence_scope": "real concurrent SQL/CLI publication; injected lease, cancel, revision and timeout; no paid calls"
     }
   ]
 }

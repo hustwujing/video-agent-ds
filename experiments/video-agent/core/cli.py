@@ -37,6 +37,7 @@ from core.orchestrator import (
     patch_run_stage,
 )
 from core.post_assemble import post_assemble
+from core.post_audio import preflight as post_audio_preflight
 from core.uploads import delete_upload, list_uploads, register_upload_file
 from core.video_read import read_video
 from core.web_research import analyze_confirmed_reference, discover_reference
@@ -240,6 +241,10 @@ def main() -> None:
     p_post.add_argument("--hook-title", default="")
     p_post.add_argument("--resolution", default="", choices=["", "480p", "720p", "1080p"])
     p_post.add_argument("--fallback-source", action="store_true")
+
+    p_audio = sub.add_parser("post-audio-preflight")
+    p_audio.add_argument("--run-id", required=True)
+    p_audio.add_argument("--workspace-index", required=True)
 
     p_ectx = sub.add_parser("edit-context")
     p_ectx.add_argument("--run-id", default="")
@@ -461,6 +466,8 @@ def main() -> None:
                     offline_fallback=args.offline_only,
                 )
             )
+        elif args.cmd == "post-audio-preflight":
+            _emit(post_audio_preflight(args.run_id, args.workspace_index))
         elif args.cmd == "post-assemble":
             _emit(
                 post_assemble(
