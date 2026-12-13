@@ -110,9 +110,9 @@ SCHEMAS = [
     schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。必须声明 input_mode；使用现有素材时选 selected，并传 workspace_paths 或 upload_ids，读取 edit_context 不会传输文件。只有完全不需要输入文件时选 none。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
            {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"input_mode":{"enum":["none","selected"]},"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS,"continue_after":BOOLEAN},["language","code","title","input_mode","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
-    schema("cancel_sandbox_task", "用户明确要求停止当前任务时，取消该任务。", {"job_id": STRING}, ["job_id"]),
+    schema("cancel_sandbox_task", "用户明确要求停止当前任务时，请求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
-    schema("cancel_job", "取消当前对话中的任意后台生成、分析、合片或剪辑任务。", {"job_id":STRING},["job_id"]),
+    schema("cancel_job", "请求取消当前对话的后台生成、分析、合片或剪辑任务。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id":STRING},["job_id"]),
 ]
 BY_NAME = {tool["name"]: tool["inputSchema"] for tool in SCHEMAS}
 
@@ -136,6 +136,26 @@ def validate(name, args):
             raise ValueError(f"{key} 选项无效")
         if expected == "array" and "items" in definition and any(type(item) is not types[definition["items"].get("type","string")] for item in value):
             raise ValueError(f"{key} 元素类型无效")
+
+
+def cancellation_result(status):
+    status = status or "closed"
+    messages = {
+        "cancelling": "已登记取消请求，任务尚未结束",
+        "cancelled": "任务已取消",
+        "completed": "任务已经完成",
+        "failed": "任务已经失败",
+        "closed": "没有可取消的任务",
+    }
+    if status == "cancelling":
+        guidance = ("已提交的外部任务可能仍在执行并产生费用。等待原任务的终态通知，"
+                    "不能宣称已停止、已止损或已退款；不要重复取消或循环查询等待。"
+                    "原任务结束前不要修改其方案或重提，后续生成仍遵循原确认与授权规则。")
+    elif status in {"completed", "failed"}:
+        guidance = "本次取消未改变原结果。取消请求不证明上游未扣费或已退款，不构成重新提交的授权。"
+    else:
+        guidance = "只按返回状态说明结果；取消不证明上游停止执行、未扣费或已退款，不构成重新提交的授权。"
+    return {"status": status, "message": messages[status], "guidance": guidance}
 
 
 class Tools:
@@ -288,11 +308,11 @@ class Tools:
                 job_id = checked_id(args["job_id"])
                 if name=='cancel_job':
                     cur.execute('SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0',(job_id,self.cid))
-                    return {'status':media.cancel(cur,self.cid,job_id) if cur.fetchone() else 'closed'}
+                    return cancellation_result(media.cancel(cur,self.cid,job_id) if cur.fetchone() else 'closed')
                 if name == "cancel_sandbox_task":
                     cur.execute("SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit' AND is_deleted=0",
                                 (job_id, self.cid))
-                    return {"status": media.cancel(cur, self.cid, job_id) if cur.fetchone() else "closed"}
+                    return cancellation_result(media.cancel(cur, self.cid, job_id) if cur.fetchone() else "closed")
                 instruction = args["instruction"].strip()
                 uploads = args.get("upload_ids", [item["id"] for item in self.request.get("attachments", [])])
                 if not instruction or len(instruction) > 24000 or len(set(uploads)) > MAX_INPUT_FILES:

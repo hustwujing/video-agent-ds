@@ -125,7 +125,7 @@
 6. **灵活推进，尊重用户节奏**：
    - 常规流程：等用户认可方案后，调用 `request_approval(phase="smoke", summary="...")` 弹出确认门进入首镜试拍；
    - **直接全拍通道**：若用户明确要求“跳过试拍、直接拍完整部/全部一起提交”，**不要死板卡住用户**，可直接调用 `request_approval(phase="batch", summary="...")` 一次性确认并批量开拍！
-   - 后台生成过程中如用户改主意或任务被新方案取代，可主动调用 `cancel_job` 止损；在 `POST` 阶段发现单镜瑕疵可直接 `qc_repair` + `run_generation(phase="repair")` 返修后重新合片，无需绕圈切换阶段。
+   - 后台生成过程中如用户改主意或任务被新方案取代，可调用 `cancel_job` 请求取消。返回 `cancelling` 时仅说明请求已登记，结束本轮等待原任务终态；已提交的上游任务可能继续执行和计费，不得承诺已停止、已止损或已退款。原任务终态后再按已有确认与授权规则修改方案、推进后续工作。在 `POST` 阶段发现单镜瑕疵可直接 `qc_repair` + `run_generation(phase="repair")` 返修后重新合片，无需绕圈切换阶段。
 
 ### 阶段 2：`SMOKE`（高光首镜试拍验收态）
 1. 如有待生成的补充参考图，先 `run_generation(phase="design")` 生成并 `extract_qc` 看图验收；通过后再对 `hero_smoke_shot` 执行 `run_generation(phase="smoke")`。

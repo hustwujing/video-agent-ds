@@ -345,8 +345,16 @@ def build():
                         asserts=['immediate_native_append','message_identity','lease_cancel_recovery',
                                  'bounded_resources','no_automatic_replay'],
                         evidence_scope='real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls')
+    names = methods('tests/check_cancel_result_contract.py', 'CancelResultContract')
+    add(cases, 'RM-CANCEL-RESULT', names, 'tests/check_cancel_result_contract.py',
+        'owned MySQL cancellation tool replies and independent connection races',
+        ['mysql','cancellation','director_handoff','errors','user_visible'], 'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['pending_not_terminal','single_cancel_event','quota_release','lease_owner_fence'],
+                    evidence_scope='real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,240,301):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,245,306):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 240,
-  "total_cases": 301,
+  "new_cases": 245,
+  "total_cases": 306,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7035,6 +7035,121 @@
         "no_automatic_replay"
       ],
       "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls"
+    },
+    {
+      "id": "RM-CANCEL-RESULT-001",
+      "title": "completed failed missing and foreign jobs keep truth",
+      "origin": "new",
+      "source": "owned MySQL cancellation tool replies and independent connection races",
+      "selector": "test_completed_failed_missing_and_foreign_jobs_keep_truth",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_result_contract.py",
+      "impacts": [
+        "mysql",
+        "cancellation",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "pending_not_terminal",
+        "single_cancel_event",
+        "quota_release",
+        "lease_owner_fence"
+      ],
+      "evidence_scope": "real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls"
+    },
+    {
+      "id": "RM-CANCEL-RESULT-002",
+      "title": "expired director lease and cancelled turn cannot request cancel",
+      "origin": "new",
+      "source": "owned MySQL cancellation tool replies and independent connection races",
+      "selector": "test_expired_director_lease_and_cancelled_turn_cannot_request_cancel",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_result_contract.py",
+      "impacts": [
+        "mysql",
+        "cancellation",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "pending_not_terminal",
+        "single_cancel_event",
+        "quota_release",
+        "lease_owner_fence"
+      ],
+      "evidence_scope": "real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls"
+    },
+    {
+      "id": "RM-CANCEL-RESULT-003",
+      "title": "queued cancel is terminal and repeat keeps one event",
+      "origin": "new",
+      "source": "owned MySQL cancellation tool replies and independent connection races",
+      "selector": "test_queued_cancel_is_terminal_and_repeat_keeps_one_event",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_result_contract.py",
+      "impacts": [
+        "mysql",
+        "cancellation",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "pending_not_terminal",
+        "single_cancel_event",
+        "quota_release",
+        "lease_owner_fence"
+      ],
+      "evidence_scope": "real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls"
+    },
+    {
+      "id": "RM-CANCEL-RESULT-004",
+      "title": "running cancellation returns pending until worker settles",
+      "origin": "new",
+      "source": "owned MySQL cancellation tool replies and independent connection races",
+      "selector": "test_running_cancellation_returns_pending_until_worker_settles",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_result_contract.py",
+      "impacts": [
+        "mysql",
+        "cancellation",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "pending_not_terminal",
+        "single_cancel_event",
+        "quota_release",
+        "lease_owner_fence"
+      ],
+      "evidence_scope": "real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls"
+    },
+    {
+      "id": "RM-CANCEL-RESULT-005",
+      "title": "two connections repeat cancel once and hold quota",
+      "origin": "new",
+      "source": "owned MySQL cancellation tool replies and independent connection races",
+      "selector": "test_two_connections_repeat_cancel_once_and_hold_quota",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_result_contract.py",
+      "impacts": [
+        "mysql",
+        "cancellation",
+        "director_handoff",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "pending_not_terminal",
+        "single_cancel_event",
+        "quota_release",
+        "lease_owner_fence"
+      ],
+      "evidence_scope": "real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls"
     }
   ]
 }
