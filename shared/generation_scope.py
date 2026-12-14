@@ -2,7 +2,7 @@
 from . import db
 from .business import checked_id
 from .runtime_config import value
-from .objects import WORKSPACE
+from .objects import WORKSPACE, public
 
 
 # Execution observations do not grant consent or change the authored inputs.
@@ -38,6 +38,12 @@ def prepare(state, manifest, root=None):
     raw_videos=state.get('video_shots') or []
     if len(raw_images)>limit or len(raw_videos)>limit:
         raise ValueError('生成对象数量超过本次计划上限')
+    # Consent follows immutable inputs, not the director/worker's cache address.
+    # Reuse snapshot's exact pinned-package codec; unbound versions fail closed.
+    if root is not None:
+        state=public(state,root)
+        raw_images=state.get('design_image_stage') or []
+        raw_videos=state.get('video_shots') or []
     roots=tuple(prefix+'/' for prefix in (str(root) if root else '', WORKSPACE) if prefix)
 
     def canonical(item):

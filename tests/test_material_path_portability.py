@@ -49,6 +49,16 @@ class MaterialPathPortability(unittest.TestCase):
         expected=objects.REPOSITORY+'/templates/characters/same/ref.txt'
         saved=json.loads(self.store.blobs[refs['state.json']['sha256']])
         self.assertEqual(saved,{'path':expected});self.assertEqual(public,saved)
+        from shared import generation_scope as scope
+        plan={'run_id':'portable_scope','plan_version':1,'design_image_stage':[
+            {'design_id':'owned_image','prompt':'reference','ref_images':[{'local_path':expected}]}]}
+        frozen=scope.freeze(scope.prepare(plan,{}),'image','design',['owned_image'])
+        plan['design_image_stage'][0]['ref_images'][0]['local_path']=str(package/'ref.txt')
+        with library_paths.bound(view):
+            self.assertTrue(scope.matches(scope.prepare(plan,{},workspace),frozen))
+        second,_=self.material(222,'b'*12)
+        with library_paths.bound(second):
+            self.assertTrue(scope.matches(scope.prepare(plan,{},self.root/'worker'),frozen))
 
     def test_snapshot_hydrates_into_another_worker_after_old_cache_disappears(self):
         first,package=self.material(111,'a'*12);second,new_package=self.material(222,'b'*12)
@@ -84,6 +94,12 @@ class MaterialPathPortability(unittest.TestCase):
         with library_paths.bound(view):
             with self.assertRaises(OperationError) as caught:objects.rewrite(old,objects.WORKSPACE,str(self.root/'workspace'),objects.REPOSITORY,str(self.root))
         self.assertEqual(caught.exception.failure.code,'material_reference_unbound')
+        from shared import generation_scope as scope
+        plan={'run_id':'portable_scope','plan_version':1,'design_image_stage':[
+            {'design_id':'owned_image','prompt':'reference','ref_images':[{'local_path':old}]}]}
+        with library_paths.bound(view),self.assertRaises(OperationError) as denied:
+            scope.prepare(plan,{},self.root/'workspace')
+        self.assertEqual(denied.exception.failure.code,'material_reference_unbound')
 
     def test_empty_view_does_not_preserve_an_unbound_process_address(self):
         view=self.root/'empty-view';view.mkdir()

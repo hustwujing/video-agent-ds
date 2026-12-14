@@ -513,13 +513,14 @@ class PressureExpansionCases(RealMySQL):
             tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
             tool.manifest={}
             state={'run_id':'r','plan_version':1,'budget':{},'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}],'summary':{},'resolution':'720p'}
-            from shared import generation_scope
+            from shared import generation_scope, library_paths
             prepared=generation_scope.prepare(state,{})
             with db.tx() as cur:
                 generation_scope.sync(cur,cid,prepared)
                 for index in range(2):cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,f'{index:064x}'))
             path=Path(folder)/'runs/r/run_state.json';path.parent.mkdir(parents=True);path.write_text(json.dumps(state))
-            with patch.object(tool,'cli',return_value=state),patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
+            view=Path(folder)/'materials';view.mkdir()
+            with library_paths.bound(view),patch.object(tool,'cli',return_value=state),patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
                 with self.assertRaisesRegex(ValueError,'确认记录较多.*修改方案'):tool.approval('r',{'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']})
 
 

@@ -143,6 +143,35 @@ class GenerationScope(unittest.TestCase):
         self.assertTrue(scope.matches(scope.prepare(changed,{}),frozen))
         video=scope.freeze(scope.prepare(first,{}),'video','smoke',['shot_01'])
         self.assertFalse(scope.matches(scope.prepare(changed,{}),video))
+        # Approval may read portable metadata; workers restore the same exact
+        # material in different task views. Cache addresses are not new content.
+        from shared import library_paths
+        from shared.objects import REPOSITORY, WORKSPACE, rewrite
+        from shared.settings import ROOT
+        portable=self.state()
+        portable['video_shots'][0]['source_clip_local']=REPOSITORY+'/templates/blueprints/owned/source.mp4'
+        portable['video_shots'][0]['ref_images']=[{'local_path':REPOSITORY+'/templates/characters/owned/front.png'}]
+        portable['video_shots'][0]['prompt']='Use '+WORKSPACE+'/uploads/ref.png'
+        manifest={'uploads/ref.png':{'sha256':'a'*64,'size':12}}
+        frozen=scope.freeze(scope.prepare(portable,manifest),'video','smoke',['shot_01'])
+        cid=self.context()
+        with db.tx() as cur:scope.sync(cur,cid,scope.prepare(portable,manifest))
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ('director','worker-a','worker-b'):
+                root=Path(folder)/name;view=root/'materials';view.mkdir(parents=True)
+                with library_paths.bound(view):
+                    restored=json.loads(rewrite(json.dumps(portable),WORKSPACE,str(root),REPOSITORY,str(ROOT)))
+                    actual=scope.prepare(restored,manifest,root)
+                    self.assertTrue(scope.matches(actual,frozen))
+                    with db.tx() as cur:self.assertTrue(scope.require_current(cur,cid,'scope_run',frozen))
+                    restored['video_shots'][0]['ref_images'][0]['local_path']=str(view/'characters/owned/other.png')
+                    self.assertFalse(scope.matches(scope.prepare(restored,manifest,root),frozen))
+                    changed_manifest={'uploads/ref.png':{'sha256':'b'*64,'size':12}}
+                    # Exact workspace input bytes still invalidate consent.
+                    restored['video_shots'][0]['ref_images']=deepcopy(portable['video_shots'][0]['ref_images'])
+                    restored['video_shots'][0]['ref_images'].append({'local_path':str(root/'uploads/ref.png')})
+                    with_ref=scope.freeze(scope.prepare(restored,manifest,root),'video','smoke',['shot_01'])
+                    self.assertFalse(scope.matches(scope.prepare(restored,changed_manifest,root),with_ref))
 
     def approval_context(self,domain='image'):
         import check_v4_interactions
