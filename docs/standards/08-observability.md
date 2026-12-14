@@ -124,6 +124,8 @@
 
 供应商未返回 task_id 的提交失败必须在普通 provider.submit.end 日志保留上游错误码及经过 safe_reason 脱敏、压缩空白并限制 280 字符的 reason。详细原因不能只依赖 DEBUG；公共用户错误仍用机器状态及排查编号，不回显上游正文。
 
+该事件同时保留本系统原 request_key 与上游返回的 provider_node_id（若有），便于按原项目／请求对账。节点字段沿 receipt 白名单处理；详细正文不落账本，也不随公共错误返回。未知错误只丰富原回执，不能从节点存在、节点失败或空历史推断未扣费并重新提交。
+
 MCP 工具失败在普通 mcp.end 日志保留归一化公开错误 message 经 safe_reason 处理后的 reason（最多 280 字符），不依赖 DEBUG 才能定位字段错误；仍保留 code/phase/trace/type/site，不记录原始参数、异常正文或模型推理。
 
 

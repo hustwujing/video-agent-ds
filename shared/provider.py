@@ -163,10 +163,13 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 code = error_code(reply.get("error"))
                 # A response carrying no definitive rejection cannot authorize another submit.
                 unknown = not code or code in UNKNOWN
+                submission_receipt={**receipt_fields(record(reply.get('data'))),
+                                    **receipt_fields(acceptance)}
                 remember(job, key, state="unknown" if unknown else "rejected",
-                         error="SUBMISSION_UNKNOWN" if unknown else code)
+                         error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
                 obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                           status="unknown" if unknown else "rejected",error_code=code,
+                          request_key=key,provider_node_id=submission_receipt.get('node_id'),
                           reason=safe_reason(record(reply.get('error')).get('message')),
                           duration_ms=round((monotonic()-submission_started)*1000))
                 return response("SUBMISSION_UNKNOWN") if unknown else reply

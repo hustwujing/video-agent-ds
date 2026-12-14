@@ -31,7 +31,12 @@ class GenerationBatch(unittest.TestCase):
         calls=[]
         def upstream(command):
             calls.append(command)
-            return {'ok':False,'error':{'code':'UPSTREAM_ERROR','message':'temporary upstream failure'}}
+            reply={'ok':False,'error':{'code':'UPSTREAM_ERROR','message':'temporary upstream failure'}}
+            receipt={'node_id':77,'billing':{'credits_charged':2},'token':'private-credential',
+                     'prompt':'private input','unexpected':'not a receipt field'}
+            if kind=='video':reply['error']['data']=receipt
+            else:reply['data']=receipt
+            return reply
         item={'prompt':'A quiet landscape','ref_images':[],
               'adapter_routes':{tier:{'model':'fixture','params':{}} for tier in ('primary','fallback_1','fallback_2')}}
         if kind=='video':item.update(shot_id='one',duration_sec=4,shot_state='generate')
@@ -58,8 +63,10 @@ class GenerationBatch(unittest.TestCase):
                 self.assertEqual(result['attempts'][0]['route'],'primary')
             self.assertEqual(len(calls),0 if capacity else 1)
             with db.tx() as cur:
-                cur.execute('SELECT state,task_id FROM provider_attempts WHERE job_id=%s LIMIT 4',(job['id'],));rows=list(cur.fetchall())
-            self.assertEqual(rows,[] if capacity else [{'state':'unknown','task_id':None}])
+                cur.execute('SELECT state,task_id,receipt FROM provider_attempts WHERE job_id=%s LIMIT 4',(job['id'],));rows=list(cur.fetchall())
+            for row in rows:row['receipt']=db.decode(row['receipt']) or {}
+            self.assertEqual(rows,[] if capacity else [{'state':'unknown','task_id':None,
+                'receipt':{'node_id':77,'credits_charged':2}}])
 
     def test_unknown_video_submission_never_switches_route_or_resubmits(self):
         self.exercise_unresolved('video')
