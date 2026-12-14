@@ -83,12 +83,13 @@ class Canary:
         duration = 22 if self.name == 'duration_audio' else 5
         audio = self.name in {'duration_audio', 'native_bgm', 'native_subtitles'}
         shot = {'duration_sec': duration, 'prompt': '固定镜头，雨后窗边一只蓝色陶瓷花瓶，柔和自然光。',
-                'enable_audio': audio, 'dialogue': '',
+                'enable_audio': audio, 'dialogue': '', 'dialogue_mode': 'none',
                 'voice_direction': '只有柔和钢琴和窗外雨声，无人声。'}
         if self.name == 'native_bgm':
             shot.update(native_bgm=True, native_subtitles=False)
         elif self.name == 'native_subtitles':
             shot.update(native_bgm=False, native_subtitles=True, dialogue='雨停了，天亮了。',
+                        dialogue_mode='voiceover',
                         voice_direction='自然轻声说话，画面下方显示与对白一致的字幕。')
         with self.workspace() as (root, previous):
             plan = run_cli(['plan-init', '--blueprint', 'free_create', '--max-shots', '1',

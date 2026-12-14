@@ -18,7 +18,7 @@ class SourcePlanTools(lab.RealMySQL):
     workspace = fixture.PostAudioTools.workspace
 
     def init(self, **shot):
-        result = self.tool('initial').call('plan_init', {
+        result = self.tool('initial-' + db.ident()).call('plan_init', {
             'blueprint': 'free_create', 'topic': '原创教室',
             'script_shots': [{'prompt': '窗前的老师抬头。', 'dialogue': '早上好。', **shot}]})
         return result.get('run_id') or result['view']['run_id']
@@ -60,12 +60,28 @@ class SourcePlanTools(lab.RealMySQL):
             view = self.tool('view-audio').call('run_get', {'run_id': rid})
             self.assertTrue(view['video_shots'][0]['native_bgm'])
             self.assertTrue(view['video_shots'][0]['native_subtitles'])
+            music = self.init(dialogue='', dialogue_mode='none', enable_audio=True, native_bgm=True,
+                              voice_direction='无对白，风铃与柔和弦乐。')
+            with db.tx() as cur:
+                cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
+                            (self.cid, music))
+            card = self.tool('music-approval').call('request_approval', {'run_id': music, 'phase': 'smoke',
+                'shot_ids': ['shot_01'], 'summary': '仅环境音与弦乐，无对白'})
+            self.assertEqual(card['quote']['domain'], 'video')
+            music_view = self.tool('music-view').call('run_get', {'run_id': music})
+            self.assertTrue(music_view['video_shots'][0]['adapter_routes']['primary']['params']['sound'])
+            self.tool('music-spoken').call('plan_patch', {'run_id': music, 'stage': 'shot_refs',
+                'payload': {'shot_id': 'shot_01', 'dialogue_mode': 'spoken'}})
+            with self.assertRaisesRegex(ValueError, '台词'):
+                self.tool('missing-dialogue').call('request_approval', {'run_id': music, 'phase': 'smoke',
+                    'shot_ids': ['shot_01'], 'summary': '对白未填写，必须拒绝'})
 
     def test_declared_options_reject_string_boolean_without_publishing_workspace(self):
         props = BY_NAME['plan_init']['properties']['script_shots']['items']['properties']
         for key in ('native_bgm', 'native_subtitles', 'requires_source_video'):
             self.assertEqual(props[key]['type'], ['boolean', 'null'])
         self.assertEqual(props['present_slots']['type'], 'array')
+        self.assertIn('none', props['dialogue_mode']['enum'])
         with library_paths.bound(self.folder / 'templates'):
             before = self.workspace()
             with self.assertRaises((OperationError, ValueError)) as caught:

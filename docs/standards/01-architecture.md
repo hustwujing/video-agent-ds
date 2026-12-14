@@ -67,6 +67,8 @@
 
 ## 依赖方向
 
+- 镜头的声音开关与对白模式分别表达：`dialogue_mode=none` 可以配合原生配乐或环境音，不能因开启声音就强制填写对白。工具 schema、方案编译、修改、审批门禁与供应商提交提示必须一致；其他对白模式继续要求明确台词。无对白模式不得自动补人物干声，也不得静默丢弃冲突台词或说话人；冲突在发布方案前明确拒绝，沿用原版本与授权失效规则。
+
 - API/Worker 可以调用 `shared/`；`shared/` 不得反向导入 API 路由或前端逻辑。
 - 业务状态转换必须经领域函数完成，例如 `db.enqueue`、`turns.finish`、`media.finish`、素材引用 pin/release；路由不得复制半套状态更新。
 - 外部 SDK 适配集中在 provider、objects、material_search、vision、aliyun 等边界模块；领域代码不散落供应商错误码和认证细节。

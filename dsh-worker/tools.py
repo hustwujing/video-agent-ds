@@ -53,6 +53,9 @@ TRANSIENT_TOOL_ERRORS={"catalog_busy","catalog_unavailable","database_unavailabl
 SHOT_INPUT = {"type": "object", "properties": {
     **{key: STRING for key in ('shot_id', 'title', 'prompt', 'visual_action', 'speaker', 'dialogue', 'voice_direction')},
     'duration_sec': NUMBER,
+    'enable_audio': BOOLEAN,
+    'dialogue_mode': {'enum': ['spoken', 'inner_monologue', 'voiceover', 'none'],
+                      'description': 'none 表示无对白，可同时开启原生配乐或环境音；其他模式须提供明确台词。'},
     'present_slots': {**IDS, 'maxItems': 100, 'description': '本镜出镜的 slots 名称；空数组为空镜，省略则使用全部绑定角色。画外音说话人单独填写。'},
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}

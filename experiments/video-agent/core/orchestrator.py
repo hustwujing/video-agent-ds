@@ -57,6 +57,7 @@ from .shot_compiler import (
     recompile_shot,
     slot_subject_kind,
     replace_dialogue_cues,
+    validate_no_dialogue,
 )
 from .uploads import get_upload, resolve_user_character_spec
 
@@ -64,7 +65,7 @@ DEFAULT_VIDEO_RESOLUTION = "720p"
 
 VALID_PHASES = ("PLAN", "SMOKE", "BATCH", "POST")
 VALID_SHOT_STATES = ("generate", "reuse_clean", "skip")
-VALID_DIALOGUE_MODES = ("spoken", "inner_monologue", "voiceover")
+VALID_DIALOGUE_MODES = ("spoken", "inner_monologue", "voiceover", "none")
 
 
 def _now_iso() -> str:
@@ -1364,6 +1365,8 @@ def _backfill_shot_audios_from_present_chars(
     all_chars_map: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Backfill concrete preloaded dry audios for all characters present in a shot (including redrawn/superseded ones and template NPCs)."""
+    if (shot.get("dialogue_mode") or (shot.get("shot_spec") or {}).get("dialogue_mode")) == "none":
+        return
     cmap = all_chars_map if all_chars_map is not None else load_all_characters()
     bc_by_pid = {
         str(bc.get("pack_id") or "").strip(): bc
@@ -1476,6 +1479,9 @@ def _sync_shot_ref_index_block(shot: dict[str, Any], state: dict[str, Any] | Non
     delegates to ``recompile_shot`` so every mutation produces a contradiction-free, exact-indexed prompt
     and fresh ``qc_rubric``.
     """
+    validate_no_dialogue(shot)
+    if (shot.get("dialogue_mode") or (shot.get("shot_spec") or {}).get("dialogue_mode")) == "none" and not shot.get("explicit_ref_audios"):
+        shot["ref_audios"] = []
     deduplicate_superseded_refs(shot, state)
     if isinstance(shot.get("shot_spec"), dict) and not shot.get("custom_prompt_override"):
         recompile_shot(shot, state)
@@ -4670,7 +4676,7 @@ def _init_free_create_plan(
                         existing_auds=voice_upload_auds,
                         speaker_audio_map=shot_speaker_audio_map,
                     )
-                elif (sc_shot or {}).get("native_bgm") is True and not dlg_text_sc and not (r_shot and str(r_shot.get("dialogue_suggestion") or "").strip()):
+                elif shot_dialogue_mode == "none" or ((sc_shot or {}).get("native_bgm") is True and not dlg_text_sc and not (r_shot and str(r_shot.get("dialogue_suggestion") or "").strip())):
                     shot_auds = []
                 else:
                     # No explicit speakers given: only bind audios when no per-shot speaker restriction exists
@@ -6099,7 +6105,8 @@ def _apply_patch_stage_in_memory(
                     sh["prompt"] = re.sub(r"[，,；;。]?\s*无需生成背景音乐与对白[。.]?", "", sh.get("prompt", "")).strip()
                     # Backfill audio strictly for declared speakers (if any), else present characters (unless LLM explicitly passes ref_audios or only enables native_bgm without dialogue)
                     pure_bgm_enable = payload.get("native_bgm") is True and "enable_audio" not in payload and not sh.get("dialogue_text")
-                    if explicit_sr_ref_audios is None and not ("speakers" in payload or sh.get("speakers")) and not pure_bgm_enable:
+                    no_dialogue = (payload.get("dialogue_mode") or sh.get("dialogue_mode")) == "none"
+                    if explicit_sr_ref_audios is None and not ("speakers" in payload or sh.get("speakers")) and not pure_bgm_enable and not no_dialogue:
                         _backfill_shot_audios_from_present_chars(sh, state, all_chars_map)
                 elif en_a is False:
                     sh["ref_audios"] = []
@@ -7599,7 +7606,7 @@ def _apply_patch_stage_in_memory(
                         existing_auds=shot_char_auds,
                         speaker_audio_map=item.get("speaker_audios") if isinstance(item.get("speaker_audios"), dict) else None,
                     )
-                elif item.get("native_bgm") is True and not item_dlg_txt:
+                elif item_dialogue_mode == "none" or (item.get("native_bgm") is True and not item_dlg_txt):
                     vid_auds = []
                 else:
                     vid_auds = [dict(a) for a in shot_char_auds]

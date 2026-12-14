@@ -104,10 +104,25 @@ def needs_source_video(shot: dict[str, Any]) -> bool:
     ))
 
 
+def _no_dialogue(shot: dict[str, Any]) -> bool:
+    spec = shot.get("shot_spec") or {}
+    return str(shot.get("dialogue_mode") or spec.get("dialogue_mode") or "spoken").strip().lower() == "none"
+
+
+def validate_no_dialogue(shot: dict[str, Any]) -> None:
+    spec = shot.get("shot_spec") or {}
+    if _no_dialogue(shot) and any((shot.get("dialogue_text"), shot.get("dialogue_lines"),
+                                 shot.get("speakers"), spec.get("dialogue_lines"), spec.get("dialogue_goal"))):
+        raise ValueError("dialogue_mode=none 表示无对白；请清空台词、说话人和对白情境，或改用对白模式。")
+
+
 def apply_submission_defaults(shot: dict[str, Any], prompt: str, images: list[dict[str, Any]],
                               audio_enabled: bool, state: dict[str, Any] | None = None) -> str:
     """Compose against the director's inputs, never the compiler's own text or the project topic."""
+    validate_no_dialogue(shot)
     cues = []
+    if audio_enabled and _no_dialogue(shot):
+        cues.append("无对白，不生成台词；仅按本镜声音说明生成配乐或环境音。")
     visual = _authored_visual(shot)
     if shot.get("custom_prompt_override"):
         designs = {d["design_id"]: d for d in (state or {}).get("design_image_stage", [])}
@@ -897,6 +912,7 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
     or has ``custom_prompt_override=True``, still deduplicates superseded refs and keeps the
     ``【当前实绑参考索引】`` header synced without clobbering manual director prose.
     """
+    validate_no_dialogue(shot)
     designs_by_id = {
         d["design_id"]: d
         for d in ((state or {}).get("design_image_stage") or [])
@@ -1190,7 +1206,9 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
     # Dialogue & Audio block (ONLY when audio_enabled — prefers LLM-authored voice_direction verbatim when provided!)
     if audio_enabled:
         voice_dir = str(shot.get("voice_direction") or "").strip()
-        if voice_dir:
+        if _no_dialogue(shot):
+            dlg_parts = [voice_dir] if voice_dir else []
+        elif voice_dir:
             dlg_parts = [voice_dir]
         else:
             dialogue_mode = str(shot.get("dialogue_mode") or spec.get("dialogue_mode") or "spoken").strip().lower()
@@ -1264,7 +1282,7 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
                 dlg_parts.append(
                     f"对白情境（按角色口吻说简短自然口语对白，严禁将画面或运镜说明当台词朗读）：{_short_desc(spec['dialogue_goal'], 240)}"
                 )
-        dialogue = missing_dialogue("\n".join(sections), str(shot.get("dialogue_text") or "").strip(), voice_dir)
+        dialogue = "" if _no_dialogue(shot) else missing_dialogue("\n".join(sections), str(shot.get("dialogue_text") or "").strip(), voice_dir)
         if dialogue:
             dlg_parts.append(f"台词：{dialogue}")
         if dlg_parts:

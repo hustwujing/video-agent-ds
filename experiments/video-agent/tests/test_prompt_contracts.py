@@ -158,23 +158,38 @@ class PromptContracts(unittest.TestCase):
 
     def test_pure_bgm_shot_enables_audio_without_backfilling_character_speech(self):
         st = self.plan(
-            {"prompt": "雨中散步，钢琴独奏。", "native_bgm": True},
+            {"prompt": "雨中散步，钢琴独奏。", "native_bgm": True, "dialogue_mode": "none"},
             {"prompt": "窗外落叶。"},
             slots={"主角": "char_doubao"},
         )
         self.assertTrue(st["video_shots"][0]["adapter_routes"]["primary"]["params"]["sound"])
         self.assertEqual(st["video_shots"][0]["ref_audios"], [])
         self.assertIn("按本镜要求配乐。", self.wire(st, 0))
-        st = plans.patch_run_stage(st["run_id"], "shot_refs", {"shot_id": "shot_02", "native_bgm": True})
+        self.assertIn("无对白，不生成台词", self.wire(st, 0))
+        st = plans.patch_run_stage(st["run_id"], "shot_refs", {"shot_id": "shot_02", "native_bgm": True, "dialogue_mode": "none"})
         self.assertTrue(st["video_shots"][1]["adapter_routes"]["primary"]["params"]["sound"])
         self.assertEqual(st["video_shots"][1]["ref_audios"], [])
         self.assertIn("按本镜要求配乐。", self.wire(st, 1))
         st = plans.patch_run_stage(st["run_id"], "add_shots", {
-            "shots": [{"prompt": "夕阳慢走，轻音乐。", "native_bgm": True}],
+            "shots": [{"prompt": "夕阳慢走，轻音乐。", "native_bgm": True, "dialogue_mode": "none"}],
         })
         self.assertTrue(st["video_shots"][2]["adapter_routes"]["primary"]["params"]["sound"])
         self.assertEqual(st["video_shots"][2]["ref_audios"], [])
         self.assertIn("按本镜要求配乐。", self.wire(st, 2))
+        ambient = self.plan({'visual_action': '窗外落雨。', 'dialogue_mode': 'none',
+                             'enable_audio': True, 'voice_direction': '只有雨声。'},
+                            slots={'主角': 'char_doubao'})
+        self.assertEqual(ambient['video_shots'][0]['ref_audios'], [])
+        self.assertIn('只有雨声', self.wire(ambient))
+        self.assertIn('无对白，不生成台词', self.wire(ambient))
+        self.assertNotIn('口型精准同步', self.wire(ambient))
+        before = plans.load_run_state(st['run_id'])
+        with self.assertRaisesRegex(ValueError, '无对白'):
+            plans.patch_run_stage(st['run_id'], 'script', {'items': [
+                {'shot_id': 'shot_01', 'new_dialogue': '不能偷偷丢弃这句台词。'}]})
+        self.assertEqual(plans.load_run_state(st['run_id']), before)
+        with self.assertRaisesRegex(ValueError, '无对白'):
+            self.plan({'prompt': '抬头。', 'dialogue_mode': 'none', 'dialogue': '早上好。'})
 
     def test_source_video_policy_and_legacy_prompts(self):
         for text in ("本镜沿用原片运镜", "动作参考原片起手", "按原片节奏推近", "镜头复刻原片开场"):
