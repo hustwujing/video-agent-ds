@@ -453,7 +453,7 @@ def build():
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
             evidence_scope='real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,373,434):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,375,436):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     if len({case['id'] for case in cases}) != len(cases):raise RuntimeError('Duplicate real-machine case IDs')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 

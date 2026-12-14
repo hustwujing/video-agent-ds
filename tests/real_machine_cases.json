@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 373,
-  "total_cases": 434,
+  "new_cases": 375,
+  "total_cases": 436,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -9867,6 +9867,52 @@
     },
     {
       "id": "RM-V4-MIGRATION-012",
+      "title": "restored protocol reader is bound to empty target not source database",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_restored_protocol_reader_is_bound_to_empty_target_not_source_database",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-013",
+      "title": "runtime dml account reads actual triggers without ddl privileges",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_runtime_dml_account_reads_actual_triggers_without_ddl_privileges",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-014",
       "title": "unknown trigger is rejected without overwriting",
       "origin": "new",
       "source": "V4Migration",
@@ -9889,7 +9935,7 @@
       "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
     },
     {
-      "id": "RM-V4-MIGRATION-013",
+      "id": "RM-V4-MIGRATION-015",
       "title": "unsupported plan stops without overwriting original",
       "origin": "new",
       "source": "V4Migration",

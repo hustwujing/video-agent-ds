@@ -21,6 +21,65 @@ class V4Migration(unittest.TestCase):
     cleanup = queue_cases.DiscoveryQueue.cleanup
     job = queue_cases.DiscoveryQueue.job
 
+    def test_runtime_dml_account_reads_actual_triggers_without_ddl_privileges(self):
+        import pymysql
+        username = 'v4_reader_' + db.ident()[:10]
+        password = db.ident()
+        with self.admin.cursor() as cur:
+            cur.execute('CREATE USER %s@\'%%\' IDENTIFIED BY %s', (username, password))
+            cur.execute('GRANT SELECT,INSERT,UPDATE,DELETE ON `' + self.name + '`.* TO %s@\'%%\'', (username,))
+        try:
+            os.environ.update(XIAOBAI_DB_USER=username, XIAOBAI_DB_PASSWORD=password)
+            with self.assertRaisesRegex(RuntimeError, 'trigger migration'):
+                v4_schema.require_ready()
+            os.environ.update(XIAOBAI_DB_USER='root', XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'])
+            with maintenance.offline(test_database=True):
+                migrate_v4.apply(runtime_account=(username, '%'))
+            os.environ.update(XIAOBAI_DB_USER=username, XIAOBAI_DB_PASSWORD=password)
+            v4_schema.require_ready()
+            with db.tx() as cur:
+                cur.execute('SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() LIMIT 7')
+                self.assertFalse(cur.fetchall())
+                self.assertEqual(set(v4_schema.read_media_triggers(cur)), set(v4_schema.ALL_TRIGGERS))
+                with self.assertRaises(pymysql.err.OperationalError):
+                    cur.execute('DROP TRIGGER queue_usage_turns_insert')
+            with self.admin.cursor() as cur:
+                cur.execute('DROP TRIGGER `' + self.name + '`.queue_usage_turns_insert')
+            with self.assertRaisesRegex(RuntimeError, 'trigger migration'):
+                v4_schema.require_ready()
+        finally:
+            os.environ.update(XIAOBAI_DB_USER='root', XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'])
+            with self.admin.cursor() as cur:
+                cur.execute('DROP USER IF EXISTS %s@\'%%\'', (username,))
+
+    def test_restored_protocol_reader_is_bound_to_empty_target_not_source_database(self):
+        with maintenance.offline(test_database=True):
+            migrate_v4.apply()
+        target = 'xiaobai_claim_check_v4_reader_' + db.ident()[:10]
+        with tempfile.TemporaryDirectory(dir=ROOT / '.data/v4', prefix='reader-restore-') as folder:
+            backup = Path(folder) / 'backup'
+            with maintenance.offline(test_database=True):
+                maintenance.snapshot(backup)
+            with self.admin.cursor() as cur:
+                cur.execute('CREATE DATABASE `' + target + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+                cur.execute('DROP TRIGGER `' + self.name + '`.queue_usage_turns_insert')
+            try:
+                os.environ['XIAOBAI_DB_NAME'] = target
+                with maintenance.offline(test_database=True):
+                    maintenance.restore_into_empty(backup)
+                with db.tx() as cur:
+                    cur.execute('CALL runtime_protocol_triggers()')
+                    self.assertEqual({row['TRIGGER_NAME'] for row in cur.fetchall()}, set(v4_schema.ALL_TRIGGERS))
+                    cur.nextset()
+                    cur.execute("SELECT SECURITY_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() "
+                                "AND ROUTINE_NAME='runtime_protocol_triggers' LIMIT 1")
+                    self.assertEqual(cur.fetchone()['SECURITY_TYPE'], 'DEFINER')
+                v4_schema.require_ready()
+            finally:
+                os.environ['XIAOBAI_DB_NAME'] = self.name
+                with self.admin.cursor() as cur:
+                    cur.execute('DROP DATABASE `' + target + '`')
+
     def historical_plan(self, title='历史剧本', *, archived=False, run_id='legacy_run'):
         from shared.settings import BUSINESS
         if str(BUSINESS) not in sys.path: sys.path.insert(0, str(BUSINESS))

@@ -32,7 +32,7 @@ def preflight_triggers(cur, definitions: dict[str, str]) -> None:
             raise RuntimeError('Unknown or missing media trigger; migration refused: ' + name)
 
 
-def install_discovery_structure() -> None:
+def install_discovery_structure(*, runtime_account=None) -> None:
     maintenance.require_offline()
     definitions = v4_schema.trigger_definitions()
     protocol_ddl = next(statement for statement in (ROOT / 'shared/schema.sql').read_text().split(';')
@@ -63,6 +63,7 @@ def install_discovery_structure() -> None:
             maintenance.check_authority()
             cur.execute('DROP TRIGGER IF EXISTS `' + name + '`')
             cur.execute(definition)
+        v4_schema.install_trigger_reader(cur, runtime_account=runtime_account)
         cur.execute("INSERT INTO media_queue_usage(category,running_count,is_deleted) VALUES('discovery',0,0) "
                     "ON DUPLICATE KEY UPDATE is_deleted=0")
         v4_schema.verify(cur, definitions)
@@ -89,10 +90,10 @@ def original_fingerprints():
     return {table: row for table, row in authority_fingerprints().items() if table != 'creative_plans'}
 
 
-def apply(*, store=None) -> dict:
+def apply(*, store=None, runtime_account=None) -> dict:
     maintenance.require_offline()
     before = original_fingerprints()
-    install_discovery_structure()
+    install_discovery_structure(runtime_account=runtime_account)
     from scripts.backfill_v4_scripts import backfill
     creative = backfill(store=store)
     rebuild_admission()
@@ -115,11 +116,13 @@ def apply(*, store=None) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backup-dir', type=Path, required=True)
+    parser.add_argument('--runtime-user', required=True, help='Existing DML account; grants only EXECUTE on the fixed metadata reader')
+    parser.add_argument('--runtime-host', default='%')
     args = parser.parse_args()
     with maintenance.offline():
         manifest = maintenance.snapshot(args.backup_dir)
         before = original_fingerprints()
-        creative = apply()
+        creative = apply(runtime_account=(args.runtime_user, args.runtime_host))
         after = authority_fingerprints(columns={table: row['columns'] for table, row in before.items()},
                                        order_by={table: row['order'] for table, row in before.items()})
         if before != after:

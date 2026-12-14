@@ -12,6 +12,7 @@ CATEGORY_EXPRESSION = (
 MEDIA_TRIGGERS = tuple('queue_usage_media_jobs_' + event for event in ('insert', 'update', 'delete'))
 TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'update', 'delete'))
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
+TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
     'queue_admission_usage': {'id','category','owner_id','active_count','is_deleted','ctime','mtime'},
     'creative_plans': {'id','conversation_id','run_id','plan_version','content_hash','script_doc',
@@ -79,7 +80,35 @@ def read_media_triggers(cur) -> dict:
     cur.execute('SELECT TRIGGER_NAME,ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,ACTION_STATEMENT '
                 'FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() '
                 'AND TRIGGER_NAME IN (' + marks + ') LIMIT 7', ALL_TRIGGERS)
-    return {row['TRIGGER_NAME']: row for row in cur.fetchall()}
+    rows = cur.fetchall()
+    if len(rows) != len(ALL_TRIGGERS):
+        # Runtime accounts intentionally lack TRIGGER (which also grants DDL).
+        # The migration-owned read-only routine exposes only this DB's six names.
+        from pymysql.err import MySQLError
+        try:
+            cur.execute('CALL runtime_protocol_triggers()')
+            rows = cur.fetchall()
+            cur.nextset()
+        except MySQLError as error:
+            if error.args[0] == 1370:
+                raise RuntimeError('V4 trigger migration or metadata reader EXECUTE grant required') from error
+            if error.args[0] != 1305:
+                raise
+    return {row['TRIGGER_NAME']: row for row in rows}
+
+
+def install_trigger_reader(cur, *, runtime_account=None) -> None:
+    from .maintenance import require_offline
+    require_offline()
+    # A stored routine evaluates DATABASE() in its own schema, including calls
+    # qualified from another schema. No arguments or dynamic SQL are exposed.
+    cur.execute('DROP PROCEDURE IF EXISTS runtime_protocol_triggers')
+    cur.execute('CREATE PROCEDURE runtime_protocol_triggers() SQL SECURITY DEFINER READS SQL DATA '
+                'SELECT TRIGGER_NAME,ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,ACTION_STATEMENT '
+                'FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME IN (' +
+                ','.join(['%s'] * len(ALL_TRIGGERS)) + ') LIMIT 7', ALL_TRIGGERS)
+    if runtime_account is not None:
+        cur.execute('GRANT EXECUTE ON PROCEDURE runtime_protocol_triggers TO %s@%s', runtime_account)
 
 
 def trigger_matches(row: dict | None, name: str, definition: str) -> bool:

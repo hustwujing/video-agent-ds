@@ -166,6 +166,14 @@ def snapshot(directory):
     with db.connect(autocommit=True) as connection,connection.cursor() as cur,gzip.open(target,'wt') as out:
         def emit(record):
             line=json.dumps(record,ensure_ascii=True)+'\n';digest.update(line.encode());out.write(line)
+        cur.execute("SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE() LIMIT 65")
+        if cur.fetchone():
+            raise RuntimeError('Snapshot does not support views; preserve source and review restore semantics')
+        cur.execute("SELECT ROUTINE_NAME,ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() LIMIT 65")
+        routines=cur.fetchall()
+        from .v4_schema import TRIGGER_READER
+        if any(row['ROUTINE_NAME']!=TRIGGER_READER or row['ROUTINE_TYPE']!='PROCEDURE' for row in routines):
+            raise RuntimeError('Snapshot does not support unknown routines; preserve source and review restore semantics')
         cur.execute('SHOW FULL TABLES WHERE Table_type=%s',('BASE TABLE',));tables=[next(iter(r.values())) for r in cur.fetchall()]
         for table in tables:
             quoted='`'+table.replace('`','``')+'`'
@@ -188,6 +196,10 @@ def snapshot(directory):
         for trigger in triggers:
             name=trigger['Trigger'];cur.execute('SHOW CREATE TRIGGER `'+name.replace('`','``')+'`')
             row=cur.fetchone();emit({'kind':'trigger','sql':row['SQL Original Statement']})
+        for routine in routines:
+            name=routine['ROUTINE_NAME']
+            cur.execute('SHOW CREATE PROCEDURE `'+name+'`')
+            emit({'kind':'protocol_routine','name':name,'sql':cur.fetchone()['Create Procedure']})
     target.chmod(0o600)
     with target.open('rb') as stream:file_sha256=hashlib.file_digest(stream,'sha256').hexdigest()
     manifest={'created_at':int(time.time()),'database':os.getenv('XIAOBAI_DB_NAME','xiaobai_ds'),
@@ -254,7 +266,17 @@ def restore_into_empty(directory):
         cur.execute('SHOW TABLES')
         if cur.fetchone():raise RuntimeError('Restore target must be empty')
         with gzip.open(target,'rt') as stream:
-            for line in stream:cur.execute(json.loads(line)['sql'])
+            for line in stream:
+                record=json.loads(line)
+                if record.get('kind')=='protocol_routine':
+                    from .v4_schema import TRIGGER_READER
+                    if record.get('name')!=TRIGGER_READER:
+                        raise RuntimeError('Unknown protocol routine in backup')
+                    # SHOW CREATE PROCEDURE uses an unqualified routine name.
+                    # Its DATABASE() resolves the restored routine's own schema.
+                    cur.execute(record['sql'])
+                else:
+                    cur.execute(record['sql'])
         for table,count in manifest['counts'].items():
             cur.execute('SELECT COUNT(*) AS n FROM `'+table.replace('`','``')+'`')
             if cur.fetchone()['n']!=count:raise RuntimeError('Restored row count differs: '+table)
