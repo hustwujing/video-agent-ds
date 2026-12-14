@@ -127,6 +127,7 @@ class ProviderDeletion(unittest.TestCase):
             def receipt():
                 barrier.wait(timeout=10)
                 provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':1,'node_id':'late-node'})
+                provider.remember_partial(job,key,{'credits_charged':2,'node_id':'late-node','refund_credits':0})
             with ThreadPoolExecutor(max_workers=2) as pool:
                 futures=[pool.submit(clean),pool.submit(receipt)]
                 for future in futures:future.result(timeout=20)
@@ -134,7 +135,7 @@ class ProviderDeletion(unittest.TestCase):
             with db.tx() as cur:
                 cur.execute('SELECT state,is_deleted,task_id,receipt FROM provider_attempts WHERE job_id=%s',(job['id'],));row=cur.fetchone()
                 self.assertEqual((row['state'],row['is_deleted'],row['task_id']),('completed',1,item))
-                self.assertEqual(db.decode(row['receipt']),{'credits_charged':9,'node_id':'late-node'})
+                self.assertEqual(db.decode(row['receipt']),{'credits_charged':9,'node_id':'late-node','refund_credits':0})
                 cur.execute('SELECT is_deleted FROM media_jobs WHERE id=%s',(job['id'],));self.assertEqual(cur.fetchone()['is_deleted'],1)
             with self.assertRaises(db.LeaseLost):provider.remember(job,key,state='completed')
 
@@ -159,6 +160,30 @@ class ProviderDeletion(unittest.TestCase):
             self.assertTrue(provider.unresolved_for_conversation(cur,original['conversation_id']))
             cur.execute('SELECT state,task_id,is_deleted FROM provider_attempts WHERE job_id=%s',(original['id'],))
             self.assertEqual(cur.fetchone(),{'state':'accepted','task_id':'original-task','is_deleted':1})
+        # A response without task_id can arrive after another worker took over.
+        # Preserve evidence for the original key without granting state changes.
+        late,_=self.fixture(state=None,running=True);calls=[]
+        def lost_lease(command):
+            calls.append(command)
+            with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',(db.ident(),late['id']))
+            return {'ok':False,'error':{'code':'UPSTREAM_ERROR','data':{'node_id':77,'token':'private'}}}
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':late['id'],'XIAOBAI_MEDIA_JOB_LEASE':late['lease']}):
+            with self.assertRaises(db.LeaseLost):self.submit('forest-shot',lost_lease)
+        self.assertEqual(len(calls),1)
+        key=provider.request_key(late['id'],'video','forest-shot','standard')
+        with db.tx() as cur:
+            cur.execute('SELECT state,task_id,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s',(late['id'],key))
+            row=cur.fetchone();row['receipt']=db.decode(row['receipt'])
+            self.assertEqual(row,{'state':'submitting','task_id':None,'receipt':{'node_id':77}})
+            self.assertTrue(provider.unresolved_for_conversation(cur,late['conversation_id']))
+        provider.remember_partial(late,key,{'node_id':77,'token':'private'})
+        with db.tx() as cur:
+            cur.execute('SELECT state,task_id,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s',(late['id'],key))
+            replay=cur.fetchone();replay['receipt']=db.decode(replay['receipt'])
+            self.assertEqual(replay,row)
+        from shared.errors import OperationError
+        with self.assertRaises(OperationError) as conflict:provider.remember_partial(late,key,{'node_id':88})
+        self.assertEqual(conflict.exception.failure.code,'provider_receipt_conflict')
 
     def test_independent_connections_cannot_exceed_submission_rate(self):
         job,_=self.fixture(state=None,running=True);barrier=Barrier(2);lock=Lock();calls=[]

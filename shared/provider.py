@@ -99,6 +99,26 @@ def attempts(job):
         return [{**row, "receipt": db.decode(row["receipt"]) or {}} for row in cur.fetchall()]
 
 
+def remember_partial(job,key,receipt):
+    """After lease loss, enrich the original receipt without advancing any state."""
+    receipt=receipt_fields(receipt)
+    if not receipt:return
+    with db.tx() as cur:
+        cur.execute('SELECT receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE',
+                    (job['id'],key))
+        row=cur.fetchone()
+        if not row:raise db.LeaseLost()
+        previous=record(db.decode(row['receipt']))
+        if (previous.get('node_id') is not None and receipt.get('node_id') is not None
+                and str(previous['node_id'])!=str(receipt['node_id'])):
+            raise OperationError(Failure('provider_receipt_conflict','生成回执与原请求记录不一致','reconciliation',
+                '核对原请求和上游节点，不能覆盖原记录或重新提交',False,'unknown'))
+        patch={key:val for key,val in receipt.items() if key not in previous}
+        if patch:
+            cur.execute('UPDATE provider_attempts SET receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) '
+                        'WHERE job_id=%s AND request_key=%s',(db.encode(patch),job['id'],key))
+
+
 def pending_attempts(job):
     with db.tx() as cur:
         media.owned(cur, job)
@@ -165,13 +185,17 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 unknown = not code or code in UNKNOWN
                 submission_receipt={**receipt_fields(record(reply.get('data'))),
                                     **receipt_fields(acceptance)}
-                remember(job, key, state="unknown" if unknown else "rejected",
-                         error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
                 obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                           status="unknown" if unknown else "rejected",error_code=code,
                           request_key=key,provider_node_id=submission_receipt.get('node_id'),
                           reason=safe_reason(record(reply.get('error')).get('message')),
                           duration_ms=round((monotonic()-submission_started)*1000))
+                try:
+                    remember(job, key, state="unknown" if unknown else "rejected",
+                             error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
+                except db.LeaseLost:
+                    remember_partial(job,key,submission_receipt)
+                    raise
                 return response("SUBMISSION_UNKNOWN") if unknown else reply
             remember(job, key, task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
             media.progress(job, "provider_accepted", item_id=item_id)
