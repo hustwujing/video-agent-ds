@@ -7,6 +7,7 @@ interrupted run. Each output file is an exclusive, durable invocation journal.
 """
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -203,8 +204,21 @@ class Canary:
             with self.workspace() as (root, manifest):
                 images = {d['design_id']: d for d in read_state(root, self.report['run_id'])['design_image_stage']}
                 assert all(len(d.get('takes') or []) == 1 for d in images.values())
-                assert any(r.get('stage_ref') == 'design:parent' and r.get('uploaded_url') == images['parent']['result_url']
-                           for r in images['child']['ref_images'])
+                reference = next(r for r in images['child']['ref_images'] if r.get('stage_ref') == 'design:parent')
+                assert reference['local_path'] == images['parent']['local_path']
+                # Recovery may upload the original image to a different CDN URL.
+                # Verify actual bytes against the delivered parent, not URL spelling.
+                parent_asset = next(a for a in assets if a['name'].endswith('-' + Path(images['parent']['local_path']).name))
+                parent_file = root / 'verified-parent.png'
+                reference_file = root / 'verified-reference.png'
+                self.store.get(db.decode(parent_asset['object_ref']), parent_file)
+                from shared.transfers import download
+                download(reference['uploaded_url'], reference_file, 20 * 1024 * 1024)
+                with parent_file.open('rb') as stream:
+                    parent_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+                with reference_file.open('rb') as stream:
+                    assert hashlib.file_digest(stream, 'sha256').hexdigest() == parent_hash
+                attempt['reference_content_sha256'] = parent_hash
                 attempt['dependency_verified'] = True
         if len(assets) > 32:
             raise RuntimeError('Unexpected canary asset count')
