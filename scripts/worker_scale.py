@@ -23,11 +23,15 @@ def main():
     args = parser.parse_args()
     validate()
 
+    # Retired installed units must never multiply the four new category pools.
+    for role in ('edit','generation','discovery'):
+        known=run('list-units',f'updream-video-ds-{role}-worker*','--state=active,activating','--no-legend','--no-pager')
+        if known.strip():
+            raise RuntimeError('Retired media services are active; complete the offline topology migration first: '+role)
+
     for role, option in (
         ("dsh", "DSH_WORKER_COUNT"),
-        ("edit", "EDIT_WORKER_COUNT"),
-        ("generation", "GENERATION_WORKER_COUNT"),
-        ("discovery", "DISCOVERY_WORKER_COUNT"),
+        ("media", "MEDIA_WORKER_COUNT"),
     ):
         stem = f"updream-video-ds-{role}-worker"
         count = value(option)

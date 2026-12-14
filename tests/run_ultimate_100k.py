@@ -222,7 +222,7 @@ def execute_canary(conversation,turn,kind,directory):
         # An owned test approval fixture, not client-controlled authorization.
         with db.tx() as cur:
             db.fence(cur,cid,lease)
-            from shared import script_confirmation
+            from shared import script_confirmation, generation_scope
             prepared = script_confirmation.prepare({'run_id':'ultimate', 'plan_version':1,
                 'script_doc':{'title':'压力测试已确认剧本', 'shots_outline':[{'shot_id':shot,'dialogue':''}]}})
             script_confirmation.sync(cur, cid, prepared)
@@ -230,11 +230,15 @@ def execute_canary(conversation,turn,kind,directory):
             # Card authorization is exercised separately through real HTTP/browser cases.
             cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
                         (cid, 'ultimate'))
-            scope={'workspace':db.fingerprint({}),'shot_ids':[shot]}
+            generation={'run_id':'ultimate','plan_version':1,'creative_hash':prepared['content_hash'],
+                        'targets':{'image':{},'video':{},'post':{'post':'0'*64}}}
+            generation['targets'][kind][shot]=db.fingerprint([kind,shot])
+            generation_scope.sync(cur,cid,generation)
+            scope=generation_scope.freeze(generation,kind,phase,[shot])
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) VALUES(%s,%s,'ultimate',%s,%s,'isolated test authorization',%s,'approved')",(aid,cid,phase,aid,db.encode(scope)))
         args={'phase':phase,'approval_id':aid,'shot_ids':[shot]}
         accepted=media.submit(cid,lease,tid,'run_generation','ultimate',args)
-    role='editing' if kind=='sandbox' else 'generation'
+    role={'sandbox':'editing','image':'image_generation','video':'generation'}[kind]
     # Each controlled executor has only its own eligible job of this role while
     # creation/claim is serialized by the owned lab lock (never an app lock).
     job=until(lambda:media.claim(role,admission=True),10,'Media job was not claimable')

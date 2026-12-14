@@ -16,6 +16,7 @@ if str(EXP_ROOT) not in sys.path:
 from core.catalog import LocalCatalogProvider
 from core.executor import run_generation
 from core.loader import load_all_blueprints, load_all_characters
+from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, patch_run_stage, run_dir_of
 from mock_upload import mock_asset_upload
 from shared.errors import OperationError
@@ -152,6 +153,7 @@ class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
                 captured_params.append(json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text(encoding="utf-8")))
             return {"ok": True, "data": {"task_id": "t-t2v-ok", "node_id": 201, "result_urls": []}}
 
+        authorize_run_generation(st["run_id"], "smoke")
         res = run_generation(st["run_id"], phase="smoke", confirmed=True, dry_run=False, runner=fake_runner)
         self.assertTrue(res["ok"])
         self.assertEqual(captured_params[0]["generate_type"], "t2v")
@@ -393,6 +395,7 @@ class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
                 captured.append(json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text(encoding="utf-8")))
             return {"ok": True, "data": {"task_id": "t-dedupe-ok", "node_id": 301, "result_urls": []}}
 
+        authorize_run_generation(legacy["run_id"], "smoke")
         res = run_generation(legacy["run_id"], phase="smoke", confirmed=True, dry_run=False, runner=fake_runner)
         self.assertTrue(res["ok"])
         self.assertEqual(captured[0]["ref_images"], ["https://cdn.example/doubao_three_view_3d.png"])

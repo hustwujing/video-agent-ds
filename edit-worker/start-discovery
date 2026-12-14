@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
-service=discovery-worker
-source "$dir/../shared/configure.sh"
-cd -- "$root"
-export XIAOBAI_MEDIA_WORKER_ROLE=discovery
-exec "$root/.venv/bin/python" "$root/scripts/service_runner.py" "$root/.venv/bin/python" "$dir/main.py" "$@"

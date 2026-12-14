@@ -1,5 +1,5 @@
 [Unit]
-Description=UpDream Xiaobai external generation worker
+Description=UpDream Xiaobai unified media worker
 After=network-online.target docker.service updream-video-ds-objects.service
 Wants=network-online.target
 
@@ -8,7 +8,6 @@ StandardOutput=null
 StandardError=null
 KillMode=mixed
 Type=simple
-Environment=XIAOBAI_MEDIA_WORKER_ROLE=generation
 WorkingDirectory=/data/wujing02/updream-video-agent-ds
 ExecStart=/data/wujing02/updream-video-agent-ds/edit-worker/start
 Restart=on-failure

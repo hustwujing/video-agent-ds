@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from shared import conversation_deletion,db,library_paths,materials,media,turns,workspace_projection,script_confirmation
+from shared import conversation_deletion,db,library_paths,materials,media,turns,workspace_projection,script_confirmation,generation_scope
 from shared.objects import ObjectStore
 from shared.settings import DATA
 from shared.business import run_cli
@@ -72,6 +72,10 @@ def confirm_fixture_script(case,plan,manifest):
     this fixture. Never infer consent from a historical plan or source flag.
     """
     prepared=script_confirmation.prepare(plan)
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
+        source=Path(folder)/'run_state.json'
+        ObjectStore().get(manifest['runs/'+plan['run_id']+'/run_state.json'],source)
+        generation=generation_scope.prepare(json.loads(source.read_text()),manifest)
     with db.tx() as cur:
         cur.execute('SELECT owner_id,workspace FROM conversations WHERE id=%s AND lease=%s '
                     'AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE',(case['cid'],case['lease']))
@@ -83,11 +87,13 @@ def confirm_fixture_script(case,plan,manifest):
         if not account or account['username']!='real-material-'+case['uid'][:12]:
             raise RuntimeError('Creative consent fixture is restricted to its test account')
         script_confirmation.sync(cur,case['cid'],prepared)
+        generation_scope.sync(cur,case['cid'],generation)
         cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s '
                     'AND run_id=%s AND content_hash=%s AND is_deleted=0',
                     (case['cid'],prepared['run_id'],prepared['content_hash']))
         db.event(cur,case['cid'],'test.fixture_script_confirmed',
                  {'run_id':prepared['run_id'],'plan_version':prepared['content_hash']})
+    return generation
 
 
 def submit_when_admitted(case, run_id, args):
@@ -106,10 +112,10 @@ def submit_when_admitted(case, run_id, args):
 
 
 def submit(case,plan,manifest,shot_id='shot_03',*,replay=False):
-    confirm_fixture_script(case,plan,manifest)
+    generation=confirm_fixture_script(case,plan,manifest)
     shot_ids=[shot_id] if isinstance(shot_id,str) else list(shot_id)
     phase='smoke' if len(shot_ids)==1 else 'batch'
-    approval=db.ident();scope={'workspace':db.fingerprint(manifest),'shot_ids':sorted(set(shot_ids))}
+    approval=db.ident();scope=generation_scope.freeze(generation,'video',phase,shot_ids)
     with db.tx() as cur:
         cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
                     "VALUES(%s,%s,%s,%s,%s,'真机素材包拍摄',%s,'approved')",

@@ -124,9 +124,18 @@ class ScriptConfirmation(unittest.TestCase):
         for edits in ({'shots_outline': [{'shot_id': 'foreign', 'dialogue': '坏修改'}]}, {'confirmed': True}, {}):
             with self.assertRaises(ValueError):
                 self.decide(actor, card, action='edit', selected_ids=[], script_edits=edits)
-        self.plan(actor, 2)
+        self.plan(actor, 2, title='实际内容已修改')
         with self.assertRaisesRegex(ValueError, '版本'):
             self.decide(actor, card, action='edit', selected_ids=[], script_edits={'title': '旧版修改'})
+
+    def test_revision_only_change_preserves_creative_consent(self):
+        actor=self.actor();original=self.plan(actor)
+        self.decide(actor,self.card(actor),action='confirm',selected_ids=[])
+        updated=self.plan(actor,2)
+        self.assertEqual(original['content_hash'],updated['content_hash'])
+        with db.tx() as cur:
+            model=scripts.decorate(cur,actor[0],{'run_id':'demo','plan_version':2})
+            self.assertTrue(model['script_confirmed'])
 
 
 if __name__ == '__main__':

@@ -135,7 +135,7 @@ def restarted():
     case=None
     try:
         case,plan,manifest,_=start_case(GESTURE);jid=submit(case,plan,manifest,GESTURE['shot_id']);rows=wait_accepted(jid)
-        subprocess.run(['systemctl','restart','updream-video-ds-generation-worker.service','updream-video-ds-generation-worker@2.service'],check=True,timeout=30)
+        subprocess.run(['systemctl','restart','updream-video-ds-media-worker.service','updream-video-ds-media-worker@2.service'],check=True,timeout=60)
         result=wait_job(jid,PROVIDER_TIMEOUT);final=attempts(jid)
         if result['status']!='completed' or len(final)!=1:raise RuntimeError('Worker restart replayed or lost the provider task')
         videos=probe_assets(case,jid,1)
@@ -200,7 +200,7 @@ def sandbox_case(selector,*,restart=False,update=False):
             if reply['status']!='accepted':raise RuntimeError('Mid-edit update was not accepted')
             revision=reply['revision']
         if restart:
-            subprocess.run(['systemctl','restart','updream-video-ds-edit-worker.service','updream-video-ds-edit-worker@2.service'],check=True,timeout=30)
+            subprocess.run(['systemctl','restart','updream-video-ds-media-worker.service','updream-video-ds-media-worker@2.service'],check=True,timeout=60)
         final=wait_job(jid,PROVIDER_TIMEOUT)
         if final['status']!='completed':raise RuntimeError('Sandbox edit did not recover: '+json.dumps(final['result'],ensure_ascii=False)[:1000])
         wait_sandbox_cleanup(jid)

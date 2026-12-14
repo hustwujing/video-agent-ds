@@ -6,6 +6,21 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_provider_domains_cannot_overbook_global_capacity(self):
+        for suffix in ('INFLIGHT_LIMIT','REQUESTS_PER_MINUTE'):
+            with patch.dict('os.environ', {'XIAOBAI_PROVIDER_'+suffix:'3',
+                    'XIAOBAI_PROVIDER_IMAGE_'+suffix:'2','XIAOBAI_PROVIDER_VIDEO_'+suffix:'2'}):
+                with self.assertRaisesRegex(ValueError,'domain budgets'):validate()
+
+    def test_category_thread_budgets_are_separate(self):
+        with patch.dict('os.environ',{'XIAOBAI_MEDIA_WORKER_COUNT':'2',
+             'XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS':'2',
+             'XIAOBAI_CLUSTER_EDITING_ADMISSION_SLOTS':'6',
+             'XIAOBAI_CLUSTER_IMAGE_GENERATION_ADMISSION_SLOTS':'0',
+             'XIAOBAI_CLUSTER_DISCOVERY_ADMISSION_SLOTS':'4'}):
+            self.assertEqual([media_slots(role)[0] for role in
+                ('generation','editing','image_generation','discovery')],[1,3,0,2])
+
     def test_sse_lease_and_backoff_validation(self):
         with patch.dict('os.environ',{'XIAOBAI_SSE_RESERVATION_GRACE_SECONDS':'0'}):
             with self.assertRaises(ValueError): validate()
@@ -34,9 +49,9 @@ class CapacityConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):validate()
 
     def test_worker_uses_derived_capacity_including_zero(self):
-        with patch.dict("os.environ", {"XIAOBAI_GENERATION_WORKER_COUNT": "3",
-                                      "XIAOBAI_CLUSTER_MEDIA_ADMISSION_SLOTS": "2",
-                                      "XIAOBAI_CLUSTER_MEDIA_POLL_SLOTS": "8"}):
+        with patch.dict("os.environ", {"XIAOBAI_MEDIA_WORKER_COUNT": "3",
+                                      "XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS": "2",
+                                      "XIAOBAI_CLUSTER_GENERATION_POLL_SLOTS": "8"}):
             self.assertEqual(media_slots("generation"), (0, 2))
 
     def test_ingress_render_uses_cluster_share(self):

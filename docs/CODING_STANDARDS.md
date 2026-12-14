@@ -56,7 +56,7 @@
 | --- | --- | --- |
 | `api/` | [API](../api/AGENTS.md) | 鉴权、受理、上传、历史、SSE 与控制通道 |
 | `dsh-worker/` | [导演](../dsh-worker/AGENTS.md) | turn、Harness 生命周期、工具协议与 checkpoint |
-| `edit-worker/` | [生成与剪辑](../edit-worker/AGENTS.md) | 共用媒体入口，按角色区分生成、编辑与素材发现；沙箱和 provider 回执 |
+| `edit-worker/` | [生成与剪辑](../edit-worker/AGENTS.md) | 统一媒体服务，图片／视频／编辑／检索独立队列及线程池；沙箱和 provider 回执 |
 | `material-indexer/` | [Indexer](../material-indexer/AGENTS.md) | leader、不可变候选发布、索引／引用对账 |
 | `model-gateway/` | [模型网关](../model-gateway/AGENTS.md) | 能力范围、模型转发、预算预留与跨修订结算 |
 | `shared/` | [共享协议](../shared/AGENTS.md) | 跨服务事务、租约、计数、引用、缓存和配置 |

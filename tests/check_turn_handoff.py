@@ -29,7 +29,7 @@ def main():
             a,turn_a=turns.claim()
             assert turn_a['id']==first
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,lease,lease_until) VALUES(%s,%s,%s,%s,'run','video_read',%s,'{}','running',%s,NOW(6)+INTERVAL 1 HOUR)",(jid,cid,uid,first,db.fingerprint(jid),lease))
-            cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
             media_queue.enqueue(cur,cur.fetchone())
             turns.finish(a,turn_a,checkpoint={'saved_by':'A'})
             second=db.enqueue(cur,cid,'user:'+second,'user',{})

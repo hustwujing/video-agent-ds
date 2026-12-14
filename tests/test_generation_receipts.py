@@ -14,6 +14,17 @@ from shared.workspace import generation_inputs
 
 
 class ReceiptTests(unittest.TestCase):
+    def test_recovery_flag_alone_cannot_bypass_authorization(self):
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_RECOVERY_ONLY':'1','XIAOBAI_MEDIA_JOB_ID':'','XIAOBAI_MEDIA_JOB_LEASE':''}):
+            with self.assertRaisesRegex(PermissionError,'RECOVERY_IDENTITY_REQUIRED'):
+                executor._validate_generation_auth_and_isolation('run',{},'design',[],[],[],False)
+
+    def authorize_fixture(self, state, phase='batch', targets=None):
+        state.update(run_id='run', plan_version=1)
+        state['generation_auth']={'approved_run_id':'run','scope':phase,
+                                  'approved_plan_version':1,
+                                  'approved_shot_ids':targets or [shot['shot_id'] for shot in state['video_shots']]}
+
     def test_legacy_duplicate_estimate_preserves_active_and_archives_history(self):
         state={'resolution':'720p','credits_spent':13000,'video_shots':[
             {'shot_id':'shot_01','duration_sec':5,'takes':[{'task_id':'a'}]},
@@ -50,6 +61,7 @@ class ReceiptTests(unittest.TestCase):
         state={'resolution':'720p','aspect_ratio':'16:9','phase':'PLAN','updream_project_id':'fixture','credits_spent':0,
                'video_shots':[{'shot_id':sid,'shot_state':'generate','duration_sec':6,'status':'pending','ref_images':[]} for sid in ('a','b')],
                'design_image_stage':[],'summary':{'hero_smoke_shot_id':'a'},'budget':{}}
+        self.authorize_fixture(state)
         round_number=[1];lock=threading.RLock()
         def load(_):return copy.deepcopy(state)
         def save(data):state.clear();state.update(copy.deepcopy(data))
@@ -67,6 +79,7 @@ class ReceiptTests(unittest.TestCase):
             self.assertEqual(state['credits_spent'],900)
             self.assertEqual([len(s['takes']) for s in state['video_shots']],[1,1])
             self.assertEqual(state['video_shots'][0]['generated_local_path'],'a1.mp4')
+            self.authorize_fixture(state, 'repair', ['a'])
             round_number[0]=4;executor.run_generation('run',phase='repair',shot_ids=['a'],runner=lambda _:None)
             self.assertEqual(state['credits_spent'],1350);self.assertEqual(len(state['video_shots'][0]['takes']),2)
 
@@ -74,6 +87,7 @@ class ReceiptTests(unittest.TestCase):
         state={'resolution':'720p','aspect_ratio':'16:9','phase':'PLAN','updream_project_id':'fixture','credits_spent':0,
                'video_shots':[{'shot_id':str(i),'shot_state':'generate','duration_sec':4,'status':'pending','ref_images':[]} for i in range(9)],
                'design_image_stage':[],'summary':{},'budget':{}}
+        self.authorize_fixture(state)
         lock=threading.RLock();calls=[]
         def load(_):return copy.deepcopy(state)
         def save(data):state.clear();state.update(copy.deepcopy(data))

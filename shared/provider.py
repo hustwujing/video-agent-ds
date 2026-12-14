@@ -123,17 +123,12 @@ def submit_and_wait(cmd, item_id, tier, runner):
             if recorded is None:
                 if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
                     return response("GENERATION_NOT_SUBMITTED")
-                cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
-                cur.execute("SELECT resource FROM media_admission WHERE resource='provider' AND is_deleted=0 FOR UPDATE")
-                capacity_limit=value('PROVIDER_INFLIGHT_LIMIT')
-                cur.execute("SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s",(capacity_limit,))
-                capacity_count=len(cur.fetchall())
-                if capacity_count>=capacity_limit:capacity_reason='inflight'
-                else:
-                    capacity_limit=value('PROVIDER_REQUESTS_PER_MINUTE')
-                    cur.execute("SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_created) WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s",(capacity_limit,))
-                    capacity_count=len(cur.fetchall())
-                    if capacity_count>=capacity_limit:capacity_reason='submission_rate'
+                from .generation_scope import require_provider_target
+                require_provider_target(cur,row,kind,item_id)
+                from .provider_capacity import blocked
+                capacity = blocked(cur, kind)
+                if capacity:
+                    capacity_reason, capacity_count, capacity_limit = capacity
                 if not capacity_reason:
                     cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id) VALUES (%s,%s,%s,%s,%s,%s)",(job['id'],key,kind,item_id,project,row['conversation_id']))
         if capacity_reason:

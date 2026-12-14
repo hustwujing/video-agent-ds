@@ -12,6 +12,7 @@ if str(EXP_ROOT) not in sys.path:
     sys.path.insert(0, str(EXP_ROOT))
 
 from core.executor import run_generation
+from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, load_run_state, run_dir_of
 from mock_upload import mock_asset_upload
 
@@ -32,6 +33,7 @@ class TestExecutorFaultHandling(unittest.TestCase):
             slot_args={"Slot_B": "char_genshin_hutao"},
             budget_cap=budget_cap,
         )
+        authorize_run_generation(st["run_id"], "smoke")
         self._created_runs.append(st["run_id"])
         return st
 
@@ -244,6 +246,7 @@ class TestExecutorFaultHandling(unittest.TestCase):
                 return {"ok": True, "data": {"task_id": f"t-inc-{my_num}", "node_id": 500 + my_num, "result_urls": []}}
             return {"ok": True, "data": {"result_urls": []}}
 
+        authorize_run_generation(rid, "batch", target_ids)
         res = run_generation(
             rid,
             phase="batch",

@@ -46,7 +46,7 @@ def check(cur, category, owner):
             (counts["oldest"] or 0) >= max_wait):
         obs.event("admission.rejected",category=category,reason="queue_count_or_age",total=int(counts["total"]),oldest_wait_seconds=counts["oldest"],limit=value("QUEUE_"+category.upper()+"_LIMIT"))
         raise Overloaded()
-    if category == "generation":
+    if category in {"generation", "image_generation"}:
         cur.execute("SELECT state FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s",(value('PROVIDER_INFLIGHT_LIMIT'),))
         pending=len(cur.fetchall())
         if pending>=value("PROVIDER_INFLIGHT_LIMIT"):
@@ -62,10 +62,12 @@ def audit():
     with db.connect() as connection,connection.cursor() as cur:
         cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
-        categories = ('dialogue', 'generation', 'editing', 'discovery')
+        from .media_queue import CATEGORIES
+        categories = ('dialogue', *CATEGORIES)
         for category,table,index,condition in (
             ('dialogue','turns','ix_turn_queue',"source IN ('user','studio','copy','approval','interaction')"),
             ('generation','media_jobs','ix_media_admission_age',"admission_category='generation'"),
+            ('image_generation','media_jobs','ix_media_admission_age',"admission_category='image_generation'"),
             ('editing','media_jobs','ix_media_admission_age',"admission_category='editing'"),
             ('discovery','media_jobs','ix_media_admission_age',"admission_category='discovery'")):
             cur.execute('SELECT /*+ MAX_EXECUTION_TIME(2000) */ owner_id,COUNT(*) AS n FROM '

@@ -112,7 +112,7 @@ SCHEMAS = [
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
     schema("edit_context", "读取可选素材引用及元数据，不传输文件。按 contract 把所选 input_refs 交给 run_sandbox_task；沙箱 Agent 自行编写和执行代码。", RUN),
-    schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。phase=post 只支持整片合成，不传 shot_ids。",
+    schema("request_approval", "图片和视频分别确认，不得混合返修。设计图可在视频剧本确认前单独生成；视频和合片需先确认剧本。shot_ids 使用明确对象编号；phase=post 只支持整片合成，不传 shot_ids。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
            {**GEN, "approval_id": STRING, "dry_run": BOOLEAN}, ["run_id", "phase"]),
@@ -750,8 +750,10 @@ class Tools:
             selected = result.get("run_id") or result.get("view", {}).get("run_id")
             if not selected:
                 raise RuntimeError("Missing compiled run")
-        from shared import script_confirmation
-        creative = script_confirmation.prepare(read_state(self.root, selected))
+        from shared import script_confirmation, generation_scope
+        compiled_state = read_state(self.root, selected)
+        creative = script_confirmation.prepare(compiled_state)
+        generation = generation_scope.prepare(compiled_state, manifest, self.root)
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             current = db.fence(cur, self.cid, self.lease)
@@ -763,17 +765,9 @@ class Tools:
             from shared.workspace_projection import replace as replace_workspace_projection
             replace_workspace_projection(cur,self.cid,manifest)
             script_confirmation.sync(cur,self.cid,creative)
+            generation_scope.sync(cur,self.cid,generation)
             from shared import interactions
             interactions.invalidate(cur,self.cid)
-            approval_limit=configured('APPROVAL_ACTIVE_LIMIT')
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
-                        (self.cid,approval_limit+1));active_approvals=cur.fetchall()
-            if len(active_approvals)>approval_limit:raise RuntimeError('Active approval projection exceeds configured bound')
-            for approval in active_approvals:
-                cur.execute("UPDATE approvals SET status='invalidated' WHERE id=%s AND is_deleted=0", (approval["id"],))
-                from shared.materials import release
-                release(cur,'approval',approval['id'])
-                db.event(cur, self.cid, "approval.invalidated", {"id": approval["id"], "status": "invalidated"})
             cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
             db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
         self.manifest = manifest
@@ -824,8 +818,8 @@ class Tools:
                 approval = cur.fetchone()
                 if not approval or approval["run_id"] != selected or approval["status"] != "pending":
                     raise ValueError("这张确认卡已经失效，请刷新方案")
-                if db.decode(approval["scope"])["workspace"] != db.fingerprint(db.decode(current["workspace"])):
-                    raise ValueError("方案已经更新，请重新获取报价")
+                from shared.generation_scope import require_current
+                require_current(cur,self.cid,selected,db.decode(approval["scope"]))
         if action == "revise_approval":
             updates = args.get("updates", {})
             if not isinstance(updates, dict) or not updates or set(updates) - {
@@ -852,7 +846,7 @@ class Tools:
             self.plan("plan_patch", selected, {"run_id": selected, "stage": "studio_config",
                                                "payload": state_config}, studio=True)
             return self.approval(selected, {"phase": approval["phase"], "summary": approval["summary"],
-                                           "shot_ids": db.decode(approval["scope"])["shot_ids"]})
+                                           "shot_ids": [] if approval["phase"]=="post" else db.decode(approval["scope"])["shot_ids"]})
         if action=='post_assemble' and not args.get('approval_id'):
             return self.approval(selected,{'phase':'post','summary':'确认进入后期合片并生成最终成片','shot_ids':[]})
         if action not in {"plan_patch", "video_read", "post_assemble"}:
@@ -872,7 +866,9 @@ class Tools:
             raw = self.cli(["run-generation", *self.quote_args(selected, args)], copied)
             budget = state["budget"]
             rate = budget.get("rate_per_video_sec", 0)
-            design_rate = budget.get("design_image_credits", 0) // max(budget.get("design_image_pending", 0), 1)
+            design_rate = budget["image_per_task"]
+            if type(design_rate) is not int or design_rate < 0:
+                raise ValueError("图片单次费用配置无效，无法生成报价")
             seconds = {shot["shot_id"]: float(shot["duration_sec"]) for shot in state["video_shots"]}
             items = [{"id": item["shot_id"], "name": "视频镜头", "seconds": seconds[item["shot_id"]],
                       "credits": round(seconds[item["shot_id"]] * rate)}
@@ -887,11 +883,24 @@ class Tools:
             raise ValueError('后期合片只支持整片范围；请移除 shot_ids 后创建确认卡，无需修改方案或重复提交生成任务')
         selected = run_id(selected)
         state=self.cli(["run-get","--run-id",selected],self.root)
-        self.require_filled_script(state,args)
         quote=({'estimated_credits':0,'items':[{'id':'post','name':'后期合片','credits':0}],
                 'phase':'post','resolution':state.get('resolution')} if args['phase']=='post' else self.quote(selected,args))
         if not quote["items"]:
             raise ValueError("当前范围没有待生成任务")
+        from shared import generation_scope
+        prepared=generation_scope.prepare(read_state(self.root,selected),self.manifest,self.root)
+        targets=[item['id'] for item in quote['items']]
+        if args.get('shot_ids') and set(args['shot_ids'])!=set(targets):
+            raise ValueError('请求范围包含未知或未报价的对象，请使用当前明确编号')
+        if args['phase']=='post':domain='post'
+        elif all(item in prepared['targets']['image'] for item in targets):domain='image'
+        elif all(item in prepared['targets']['video'] for item in targets):domain='video'
+        else:raise ValueError('图片与视频必须分别确认，不能混合提交')
+        frozen=generation_scope.freeze(prepared,domain,args['phase'],targets)
+        quote.update(domain=domain,phase=args['phase'],aspect_ratio=state.get('aspect_ratio'),
+                     resolution=state.get('resolution') if domain!='image' else None,
+                     enable_audio=state.get('enable_audio') if domain=='video' else None)
+        if domain!='image':self.require_filled_script(state,args)
         summary = args["summary"][:500].strip()
         if not summary:
             raise ValueError("需要说明这次生成的内容")
@@ -912,13 +921,15 @@ class Tools:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             row = db.fence(cur, self.cid, self.lease)
             from shared.script_confirmation import require_confirmed
-            require_confirmed(cur,self.cid,selected)
+            if domain!='image':require_confirmed(cur,self.cid,selected)
             current_workspace = db.fingerprint(db.decode(row['workspace']))
             if checked_workspace is not None and current_workspace != checked_workspace:
                 raise ValueError('工作区已更新，请重新读取方案并核对后期音频后再请求确认')
-            scope = {"workspace": current_workspace,
-                     "shot_ids": sorted(set(args.get("shot_ids", [])))}
-            dedupe=db.fingerprint([selected,args['phase'],scope])
+            if current_workspace!=db.fingerprint(self.manifest):
+                raise ValueError('报价期间工作区已更新，请重新读取方案')
+            generation_scope.require_current(cur,self.cid,selected,frozen)
+            scope=frozen
+            dedupe=db.fingerprint([self.turn,selected,args['phase'],scope])
             cur.execute("SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 2",(self.cid,dedupe))
             matches=cur.fetchall()
             if len(matches)>1:raise RuntimeError('Approval idempotency projection contains duplicates')
@@ -1068,7 +1079,9 @@ def validate_plan_data(value):
     """Protect paths and upstream project identity from editable plan content."""
     if isinstance(value, dict):
         for key, item in value.items():
-            if key in {"updream_project_id", "project_id", "project_url", "conversation_id", "run_id", "local_path",
+            if key in {"generation_auth", "script_confirmed", "script_confirmed_version", "confirmed_hash",
+                       "consumed_job_id", "approved_run_id", "approved_shot_ids", "approved_design_ids",
+                       "updream_project_id", "project_id", "project_url", "conversation_id", "run_id", "local_path",
                        "source_path", "path", "output_dir", "cloud_asset_id", "uri", "url"}:
                 if key != "run_id" or not isinstance(item, str) or not re.fullmatch(r"[\w.-]{1,100}", item):
                     raise ValueError(f"字段 {key} 由服务管理")

@@ -17,6 +17,7 @@ if str(EXP_ROOT) not in sys.path:
 from core.executor import run_generation
 from core.loader import load_blueprint
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media, probe_media
+from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, load_run_state, patch_run_stage, run_dir_of, save_run_state
 from mock_upload import mock_asset_upload
 
@@ -276,6 +277,7 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
                 return {"ok": True, "data": {"task_id": "t-fb2-ok", "node_id": 707, "result_urls": []}}
             return {"ok": True, "data": {}}
 
+        authorize_run_generation(rid, "smoke", ["shot_01"])
         res = run_generation(rid, phase="smoke", shot_ids=["shot_01"], confirmed=True, dry_run=False, runner=fail_twice_then_ok)
         self.assertTrue(res["ok"])
         self.assertEqual(len(captured_params), 3)
@@ -303,6 +305,7 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
             }
         )
         save_run_state(st_b)
+        authorize_run_generation(rid, "design", ["bad_unbacked_ref"])
         res_halt = run_generation(rid, phase="design", shot_ids=["bad_unbacked_ref"], confirmed=True, dry_run=False, runner=fail_twice_then_ok)
         self.assertFalse(res_halt["ok"])
         self.assertTrue(res_halt["halted"])
@@ -362,6 +365,7 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
         def ok_runner(cmd: list[str]):
             return {"ok": True, "data": {"task_id": "t-ok", "node_id": 909, "result_urls": []}}
 
+        authorize_run_generation(rid, "batch", ["shot_02"])
         res_b = run_generation(rid, phase="batch", shot_ids=["shot_02"], confirmed=True, dry_run=False, runner=ok_runner)
         self.assertTrue(res_b["ok"])
         self.assertEqual(res_b["run_phase_now"], "BATCH")

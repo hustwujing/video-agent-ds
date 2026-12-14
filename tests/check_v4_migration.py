@@ -21,6 +21,34 @@ class V4Migration(unittest.TestCase):
     cleanup = queue_cases.DiscoveryQueue.cleanup
     job = queue_cases.DiscoveryQueue.job
 
+    def test_v4_domain_migration_preserves_originals_and_recovers_partial_ddl(self):
+        jid=self.job('run_generation')
+        with db.tx() as cur:
+            cur.execute("UPDATE media_jobs SET payload=JSON_OBJECT('phase','design') WHERE id=%s",(jid,))
+        with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+            cur.execute('ALTER TABLE media_jobs MODIFY COLUMN admission_category VARCHAR(16) '
+                        'GENERATED ALWAYS AS ('+migrate_v4.V4_CATEGORY_EXPRESSION+') STORED')
+            cur.execute('ALTER TABLE media_jobs DROP COLUMN generation_domain')
+            cur.execute('ALTER TABLE provider_attempts DROP INDEX ix_provider_domain_state, DROP INDEX ix_provider_domain_created')
+            cur.execute("DELETE FROM media_queue_usage WHERE category='image_generation'")
+        before=self.fingerprints()
+        with self.assertRaisesRegex(RuntimeError,'category migration'):
+            v4_schema.require_ready()
+        # Explicit DDL interruption after the additive column, before backfill.
+        with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+            cur.execute("ALTER TABLE media_jobs ADD COLUMN generation_domain VARCHAR(5) NOT NULL DEFAULT 'video'")
+        with maintenance.offline(test_database=True):
+            migrate_v4.apply()
+            migrate_v4.apply()
+        self.assertEqual(self.fingerprints(before),before)
+        with db.tx() as cur:
+            cur.execute('SELECT generation_domain,admission_category FROM media_jobs WHERE id=%s',(jid,))
+            self.assertEqual(cur.fetchone(),{'generation_domain':'image','admission_category':'image_generation'})
+            cur.execute('SELECT category FROM media_job_queue WHERE job_id=%s',(jid,))
+            self.assertEqual(cur.fetchone()['category'],'image_generation')
+        self.assertTrue(admission.audit())
+        v4_schema.require_ready()
+
     def test_runtime_dml_account_reads_actual_triggers_without_ddl_privileges(self):
         import pymysql
         username = 'v4_reader_' + db.ident()[:10]
@@ -117,6 +145,37 @@ class V4Migration(unittest.TestCase):
             self.assertIn('历史剧本', db.decode(row['script_doc'])['title'])
             cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (cid,)); self.assertIsNone(cur.fetchone())
 
+    def test_prior_confirmed_sql_consent_is_preserved(self):
+        self.check_prior_consent_conversion(True)
+
+    def test_prior_unconfirmed_sql_plan_is_not_authorized(self):
+        self.check_prior_consent_conversion(False)
+
+    def check_prior_consent_conversion(self,confirmed):
+        from scripts.backfill_v4_scripts import prepare_file
+        store,cid,ref,source,manifest=self.historical_plan(run_id='legacy_confirmed' if confirmed else 'legacy_unconfirmed')
+        original=source.read_bytes()
+        prepared,_=prepare_file(store,ref,'legacy_confirmed' if confirmed else 'legacy_unconfirmed',
+                                source.parent/'loaded.json',manifest)
+        legacy_hash=db.fingerprint([prepared['run_id'],prepared['plan_version'],prepared['script_doc']])
+        with db.tx() as cur:
+            cur.execute('INSERT INTO creative_plans(conversation_id,run_id,plan_version,content_hash,script_doc,confirmed_hash) '
+                        'VALUES(%s,%s,%s,%s,%s,%s)',(cid,prepared['run_id'],prepared['plan_version'],legacy_hash,
+                                                 db.encode(prepared['script_doc']),legacy_hash if confirmed else None))
+            cur.execute('SELECT ctime,mtime FROM creative_plans WHERE conversation_id=%s',(cid,))
+            timestamps=cur.fetchone()
+        with maintenance.offline(test_database=True):
+            migrate_v4.apply(store=store)
+            migrate_v4.apply(store=store)
+        with db.tx() as cur:
+            cur.execute('SELECT content_hash,confirmed_hash,ctime,mtime FROM creative_plans WHERE conversation_id=%s',(cid,))
+            row=cur.fetchone()
+            self.assertEqual(row['content_hash'],prepared['content_hash'])
+            self.assertEqual(row['confirmed_hash'],prepared['content_hash'] if confirmed else None)
+            self.assertEqual({key:row[key] for key in timestamps},timestamps)
+        self.assertEqual((store.local/store.key(ref)).read_bytes(),original)
+
+
     def test_archived_plan_metadata_and_identity_remain_archived(self):
         self.legacy()
         store, cid, _, _, _ = self.historical_plan(archived=True)
@@ -208,6 +267,7 @@ class V4Migration(unittest.TestCase):
             cur.execute('DROP TABLE interaction_gates')
             cur.execute('DROP TABLE interaction_receipts')
             cur.execute('DROP TABLE creative_plans')
+            cur.execute('DROP TABLE generation_plans')
             cur.execute('ALTER TABLE queue_admission_usage DROP INDEX idx_queue_admission_nonzero')
             for name in definitions:
                 cur.execute('DROP TRIGGER `' + name + '`')

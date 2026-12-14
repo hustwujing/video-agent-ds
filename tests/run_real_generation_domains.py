@@ -1,0 +1,243 @@
+"""Paid deployed Media Worker canaries with exact SQL scope and real artifacts.
+
+Owned artificial director sessions exercise the compiler, confirmation tools,
+queue, workers, provider and object store. They do not certify LLM direction or
+semantic audio quality. Persist identities before submission; never replay an
+interrupted run. Each output file is an exclusive, durable invocation journal.
+"""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from shared import db, generation_scope, library_paths, materials, media, script_confirmation, turns, workspace_projection
+from shared.business import run_cli
+from shared.objects import ObjectStore
+from shared.settings import DATA, ROOT
+from shared.workspace import metadata, read_state
+from run_real_material_shoot import create_case, select_items, require_enabled, wait_job, cleanup, confirm_fixture_script
+
+sys.path.insert(0, str(ROOT / 'dsh-worker'))
+from tools import Tools
+
+CASES = ('image', 'image_then_video', 'video', 'image_repair', 'video_repair', 'duration_audio')
+
+
+class Canary:
+    def __init__(self, name, output):
+        self.name, self.output = name, output
+        self.report = {'case': 'generation_domain_' + name, 'passed': False, 'jobs': [],
+                       'scope': 'real deployed backend and supplier; explicit owned test consent; no director/model simulation'}
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open('x') as stream:
+            json.dump(self.report, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.case = None
+        self.store = ObjectStore()
+
+    def save(self):
+        temporary = self.output.with_suffix('.tmp')
+        with temporary.open('w') as stream:
+            stream.write(json.dumps(self.report, ensure_ascii=False, indent=2) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(self.output)
+        directory = os.open(self.output.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    def start(self):
+        items = select_items((('shared', 'platform'), ('shared', 'shared_assets')))
+        self.case = create_case(items)
+        self.report['fixture'] = self.case
+        self.save()
+
+    @contextmanager
+    def workspace(self):
+        with db.tx() as cur:
+            row = db.fence(cur, self.case['cid'], self.case['lease'])
+            # Renew only this artificial owned fixture between stages. Each
+            # original provider observation is bounded below one hour.
+            if row['owner_id'] != self.case['uid']:
+                raise RuntimeError('Canary owner changed')
+            cur.execute('UPDATE conversations SET lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s AND lease=%s',
+                        (self.case['cid'], self.case['lease']))
+            manifest = db.decode(row['workspace']) or {}
+        with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder, \
+                library_paths.pinned_task('turn', self.case['tid'], self.case['cid']):
+            root = Path(folder) / self.case['cid']
+            root.mkdir()
+            self.store.hydrate(metadata(manifest), root, portable=True)
+            yield root, manifest
+
+    def compile(self):
+        duration = 22 if self.name == 'duration_audio' else 5
+        shot = {'duration_sec': duration, 'prompt': '固定镜头，雨后窗边一只蓝色陶瓷花瓶，柔和自然光。',
+                'enable_audio': self.name == 'duration_audio', 'dialogue': '',
+                'voice_direction': '只有柔和钢琴和窗外雨声，无人声。'}
+        with self.workspace() as (root, previous):
+            plan = run_cli(['plan-init', '--blueprint', 'free_create', '--max-shots', '1',
+                            '--script-shots-json', json.dumps([shot], ensure_ascii=False),
+                            '--enable-audio', 'true' if self.name == 'duration_audio' else 'false'], root)
+            rid = plan['run_id']
+            if self.name in {'image', 'image_then_video', 'image_repair'}:
+                plan = run_cli(['plan-patch', '--run-id', rid, '--stage', 'add_ref_image',
+                    '--payload-json', json.dumps({'title': '蓝色陶瓷花瓶', 'prompt': 'A blue ceramic vase on a plain white table, soft daylight',
+                                                 'bind_to_shots': 'all'})], root)
+            state = read_state(root, rid)
+            manifest = self.store.snapshot(root, portable=True, previous=previous)
+            generation = generation_scope.prepare(state, manifest, root)
+            creative = script_confirmation.prepare(state)
+        with db.tx() as cur:
+            row = db.fence(cur, self.case['cid'], self.case['lease'])
+            if db.fingerprint(db.decode(row['workspace']) or {}) != db.fingerprint(previous):
+                raise RuntimeError('Owned fixture workspace changed while compiling')
+            cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s',
+                        (db.encode(manifest), rid, self.case['cid']))
+            workspace_projection.replace(cur, self.case['cid'], manifest)
+            script_confirmation.sync(cur, self.case['cid'], creative)
+            generation_scope.sync(cur, self.case['cid'], generation)
+        self.report.update(run_id=rid, expected_duration=duration)
+        self.save()
+
+    def generate(self, domain, phase):
+        rid = self.report['run_id']
+        with self.workspace() as (root, manifest):
+            plan = run_cli(['run-get', '--run-id', rid], root)
+            if domain == 'video':
+                confirm_fixture_script(self.case, plan, manifest)
+            else:
+                with db.tx() as cur:
+                    row = script_confirmation.read(cur, self.case['cid'], rid)
+                    if row['script_confirmed']:
+                        raise RuntimeError('Image-only canary unexpectedly has creative consent')
+            state = read_state(root, rid)
+            selected = [state['design_image_stage'][0]['design_id']] if domain == 'image' else ['shot_01']
+            context = Tools({'id': self.case['cid'], 'lease': self.case['lease']},
+                            {'id': self.case['tid']}, root, store=self.store)
+            context.manifest = manifest
+            approval = context.approval(rid, {'phase': phase, 'shot_ids': selected, 'summary': '已授权的隔离真机生成验收'})
+        attempt = {'domain': domain, 'phase': phase, 'approval_id': approval['approval_id'],
+                   'selected': selected, 'quote': approval['quote'], 'state': 'intent_recorded'}
+        self.report['jobs'].append(attempt)
+        self.save()
+        if approval['quote']['domain'] != domain or approval['quote']['estimated_credits'] <= 0:
+            raise RuntimeError('Wrong domain or missing price in the actual confirmation tool')
+        # Explicit paid fixture consent, restricted to this owned session and
+        # the just-created pending approval. No historic/user approval is edited.
+        with db.tx() as cur:
+            db.fence(cur, self.case['cid'], self.case['lease'])
+            cur.execute('SELECT scope,status FROM approvals WHERE id=%s AND conversation_id=%s FOR UPDATE',
+                        (approval['approval_id'], self.case['cid']))
+            row = cur.fetchone()
+            if not row or row['status'] != 'pending':
+                raise RuntimeError('Fixture confirmation is not pending')
+            generation_scope.require_current(cur, self.case['cid'], rid, db.decode(row['scope']))
+            cur.execute("UPDATE approvals SET status='approved' WHERE id=%s", (approval['approval_id'],))
+            db.event(cur, self.case['cid'], 'test.fixture_generation_confirmed',
+                     {'id': approval['approval_id'], 'domain': domain, 'phase': phase, 'targets': selected})
+        from run_real_material_shoot import submit_when_admitted
+        args = {'phase': phase, 'shot_ids': selected, 'approval_id': approval['approval_id']}
+        submitted = submit_when_admitted(self.case, rid, args)
+        attempt.update(job_id=submitted['job_id'], state='submitted')
+        self.save()
+        result = wait_job(submitted['job_id'], min(2400, max(1, int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT', '2400')))))
+        attempt.update(state=result['status'], result=result['result'])
+        self.save()
+        if result['status'] != 'completed':
+            raise RuntimeError('Original paid canary did not complete; retained for reconciliation')
+        with db.tx() as cur:
+            cur.execute('SELECT media_kind,item_id,state,task_id FROM provider_attempts WHERE job_id=%s ORDER BY pk_id LIMIT 5',
+                        (submitted['job_id'],))
+            receipts = cur.fetchall()
+            cur.execute('SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s '
+                        'AND name LIKE %s AND is_deleted=0 ORDER BY pk_id LIMIT 33',
+                        (self.case['cid'], submitted['job_id'][:8] + '-%'))
+            assets = cur.fetchall()
+        if len(receipts) != 1 or receipts[0]['media_kind'] != domain or receipts[0]['item_id'] != selected[0] or receipts[0]['state'] != 'completed':
+            raise RuntimeError('Paid canary escaped its exact one-target domain or produced multiple requests')
+        if len(assets) > 32:
+            raise RuntimeError('Unexpected canary asset count')
+        attempt['provider_receipts'] = receipts
+        media_assets = [row for row in assets if row['media_type'].startswith(domain + '/')]
+        if not media_assets:
+            raise RuntimeError('No delivered media asset')
+        attempt['artifacts'] = self.probe(media_assets, domain)
+        self.save()
+
+    def probe(self, assets, domain):
+        evidence = []
+        with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder:
+            for index, asset in enumerate(assets):
+                path = Path(folder) / str(index)
+                self.store.get(db.decode(asset['object_ref']), path)
+                if domain == 'image':
+                    from PIL import Image
+                    with Image.open(path) as image:
+                        image.load()
+                        assert image.width > 0 and image.height > 0
+                        detail = {'width': image.width, 'height': image.height}
+                else:
+                    run = subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-show_streams',
+                        '-show_format', '-of', 'json', str(path)], check=True, capture_output=True, text=True, timeout=30)
+                    probe = json.loads(run.stdout)
+                    video = next(row for row in probe['streams'] if row['codec_type'] == 'video')
+                    seconds = float(probe['format']['duration'])
+                    assert int(video.get('nb_read_packets') or 0) > 0
+                    assert abs(seconds - self.report['expected_duration']) < 1.0, (seconds, self.report['expected_duration'])
+                    audio = [row for row in probe['streams'] if row['codec_type'] == 'audio']
+                    if self.name == 'duration_audio':
+                        assert audio and all(int(row.get('nb_read_packets') or 0) > 0 for row in audio)
+                    detail = {'duration': seconds, 'audio_streams': len(audio),
+                              'width': video['width'], 'height': video['height'], 'semantic_audio_review': 'not_certified'}
+                evidence.append({'id': asset['id'], 'name': asset['name'], **detail})
+        return evidence
+
+    def finish(self):
+        with db.tx() as cur:
+            turns.assert_running(cur, self.case['cid'], self.case['tid'], self.case['lease'])
+            cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (self.case['tid'],))
+            materials.release(cur, 'turn', self.case['tid'])
+        self.report['cleanup_complete'] = cleanup(self.case)
+        if not self.report['cleanup_complete']:
+            raise RuntimeError('Canary cleanup deferred; reconcile before marking passed')
+        self.report['passed'] = True
+        self.save()
+        print(json.dumps({'case': self.report['case'], 'passed': True}), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--case', choices=CASES, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    require_enabled()
+    flow = Canary(args.case, args.output)
+    try:
+        flow.start()
+        flow.compile()
+        if args.case in {'image', 'image_then_video', 'image_repair'}:
+            flow.generate('image', 'design')
+        if args.case in {'video', 'image_then_video', 'video_repair', 'duration_audio'}:
+            flow.generate('video', 'smoke')
+        if args.case == 'image_repair':
+            flow.generate('image', 'repair')
+        if args.case == 'video_repair':
+            flow.generate('video', 'repair')
+        flow.finish()
+    except Exception as error:
+        flow.report.update(error_type=type(error).__name__, error=str(error)[:2000],
+                           cleanup='retained_for_reconciliation')
+        flow.save()
+        raise
+
+
+if __name__ == '__main__':
+    main()

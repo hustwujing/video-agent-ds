@@ -24,10 +24,14 @@ from .settings import DATA
 _offline = ContextVar('offline_database', default=False)
 _authority = ContextVar('offline_authority_check',default=None)
 WRITER_UNITS = tuple('updream-video-ds-' + role + '.service' for role in (
-    'api', 'dsh-worker', 'dsh-worker@2', 'dsh-worker@3', 'edit-worker',
-    'edit-worker@2', 'generation-worker', 'generation-worker@2',
-    'discovery-worker', 'discovery-worker@2',
+    'api', 'dsh-worker', 'dsh-worker@2', 'dsh-worker@3',
+    'media-worker', 'media-worker@2',
     'material-indexer@1', 'material-indexer@2', 'model-gateway'))
+# Migration must also reject an accidentally active retired writer. These units
+# are never started by the new deployment or included in healthy service counts.
+RETIRED_WRITER_UNITS = tuple('updream-video-ds-' + role + '.service' for role in (
+    'edit-worker', 'edit-worker@2', 'generation-worker', 'generation-worker@2',
+    'discovery-worker', 'discovery-worker@2'))
 
 
 def lock_path():
@@ -74,7 +78,7 @@ def check_authority():
 
 
 def require_stopped():
-    for unit in WRITER_UNITS:
+    for unit in WRITER_UNITS + RETIRED_WRITER_UNITS:
         result=subprocess.run(['systemctl','show',unit,'--property=ActiveState','--value'],
                               capture_output=True,text=True,check=True,timeout=10)
         if result.stdout.strip() not in {'inactive','failed'}:

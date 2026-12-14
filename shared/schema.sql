@@ -53,11 +53,19 @@ CREATE TABLE IF NOT EXISTS conversation_events (
 
 CREATE TABLE IF NOT EXISTS approvals (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,
-  phase VARCHAR(20) NOT NULL, dedupe_key CHAR(64) NOT NULL COMMENT '同一确认请求的幂等业务键', status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,
+  phase VARCHAR(20) NOT NULL, consumed_job_id CHAR(32) COMMENT '一次消费绑定的原媒体任务', dedupe_key CHAR(64) NOT NULL COMMENT '同一确认请求的幂等业务键', status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,
   scope JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_approval_id(id), UNIQUE KEY uk_approval_dedupe(conversation_id,dedupe_key),
   KEY ix_approval_conv (conversation_id,is_deleted,status,id), KEY ix_approval_status (status,is_deleted,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS generation_plans (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,
+  plan_version BIGINT NOT NULL, targets JSON NOT NULL COMMENT '分媒体域的明确对象内容摘要', creative_hash CHAR(64),
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY(id), UNIQUE KEY uk_generation_plan(conversation_id,run_id), KEY idx_generation_plan_page(conversation_id,is_deleted,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='workspace 同事务维护的生成范围权威';
 
 CREATE TABLE IF NOT EXISTS creative_plans (
   id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,
@@ -93,6 +101,7 @@ CREATE TABLE IF NOT EXISTS interaction_receipts (
 CREATE TABLE IF NOT EXISTS media_jobs (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL,
   run_id VARCHAR(80) NOT NULL, kind VARCHAR(24) NOT NULL, dedupe_key CHAR(64) NOT NULL,
+  generation_domain VARCHAR(5) NOT NULL DEFAULT 'video' COMMENT 'run_generation 的固定媒体域 image/video，由已消费审批决定',
   payload JSON NOT NULL, result JSON, status VARCHAR(20) NOT NULL DEFAULT 'queued',
   phase VARCHAR(24) NOT NULL DEFAULT 'queued', sandbox_id VARCHAR(128),
   allocation_deadline BIGINT, execution_deadline BIGINT,
@@ -107,7 +116,7 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   PRIMARY KEY(pk_id), UNIQUE KEY uk_media_id(id),
   UNIQUE KEY uk_media_dedupe (conversation_id, dedupe_key),
   KEY ix_media_claim (status,is_deleted,next_at,id), KEY ix_media_conversation (conversation_id,is_deleted,run_id,status,id), KEY ix_media_cleanup (phase,is_deleted,kind,id),
-  admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' THEN 'generation' WHEN kind IN ('image_search','reference_discover') THEN 'discovery' ELSE 'editing' END) STORED,
+  admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' AND generation_domain='image' THEN 'image_generation' WHEN kind='run_generation' THEN 'generation' WHEN kind IN ('image_search','reference_discover') THEN 'discovery' ELSE 'editing' END) STORED,
   KEY ix_media_admission_age(admission_category,status,is_deleted,created_at,id), KEY ix_media_finished(finished_at,is_deleted,id),
   KEY ix_media_owner_status (owner_id,status,is_deleted,id),
   KEY ix_media_conversation_active(conversation_id,is_deleted,status,created_at,id),
@@ -180,6 +189,7 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
         created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
         ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
         PRIMARY KEY(pk_id), UNIQUE KEY uk_provider_request(job_id,request_key), KEY ix_provider_state (state), KEY ix_provider_created (created_at),
+        KEY ix_provider_domain_state (media_kind,state,pk_id), KEY ix_provider_domain_created (media_kind,created_at,pk_id),
         KEY ix_provider_conversation (conversation_id), KEY ix_provider_conversation_state (conversation_id,state,pk_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -320,7 +330,7 @@ CREATE TABLE IF NOT EXISTS media_queue_usage (
  is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
  PRIMARY KEY(id),UNIQUE KEY uk_media_queue_usage(category)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体分类运行额度投影';
-INSERT IGNORE INTO media_queue_usage(category) VALUES('generation'),('editing'),('discovery');
+INSERT IGNORE INTO media_queue_usage(category) VALUES('image_generation'),('generation'),('editing'),('discovery');
 
 CREATE TABLE IF NOT EXISTS media_resource_usage (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',resource VARCHAR(24) NOT NULL,active_count BIGINT NOT NULL DEFAULT 0,

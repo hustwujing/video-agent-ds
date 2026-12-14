@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS material_task_ref_history (
 
 CREATE TABLE IF NOT EXISTS material_process_cache_status (
   id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', node VARCHAR(192) NOT NULL COMMENT '服务进程观察键',
-  service VARCHAR(24) NOT NULL COMMENT 'api/dsh-worker/editing-worker/generation-worker', pid INT NOT NULL COMMENT '进程 PID', item_id BIGINT NOT NULL COMMENT 'material_items.id',
+  service VARCHAR(24) NOT NULL COMMENT 'api/dsh-worker/media-worker', pid INT NOT NULL COMMENT '进程 PID', item_id BIGINT NOT NULL COMMENT 'material_items.id',
   item_version INT NOT NULL COMMENT '本机包版本', state VARCHAR(24) NOT NULL COMMENT 'absent/downloading/ready/error', last_access_at DATETIME(6) DEFAULT NULL COMMENT '最近读取时间',
   error VARCHAR(500) DEFAULT NULL COMMENT '最近下载错误摘要', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间', mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS material_revocations (
 
 CREATE TABLE IF NOT EXISTS material_sync_status (
   id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', node VARCHAR(192) NOT NULL COMMENT '服务进程观察键', revision BIGINT NOT NULL DEFAULT 0 COMMENT '进程确认可用的 Milvus revision',
-  service VARCHAR(24) NOT NULL COMMENT 'api/dsh-worker/editing-worker/generation-worker', pid INT NOT NULL COMMENT '进程 PID',
+  service VARCHAR(24) NOT NULL COMMENT 'api/dsh-worker/media-worker', pid INT NOT NULL COMMENT '进程 PID',
   state VARCHAR(24) NOT NULL DEFAULT 'starting' COMMENT 'starting/ready/skipped/error/stopped', error VARCHAR(500) DEFAULT NULL COMMENT '最近检查错误摘要',
   checked_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '最近检查时间', synced_at DATETIME(6) DEFAULT NULL COMMENT '最近确认追平时间',
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记', ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',

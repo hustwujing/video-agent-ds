@@ -23,9 +23,6 @@ sys.path.append(str(BUSINESS))
 from aliyun import cleanup, recover_expired_preparation, recover_failed_preparation, retire
 import agent_job
 
-log = logging.getLogger("xiaobai.edit")
-
-
 def file_progress(job,stage,label):
     def report(current,total):
         if current in (1,total) or current%max(1,(total+9)//10)==0:
@@ -124,6 +121,8 @@ def process(job, workspace, store, prior, check=None):
     if kind in {"run_generation", "extract_qc", "media_preprocess"}:
         command += ["--shots", ",".join(args.get("shot_ids", []))]
     if kind == "run_generation":
+        from shared.generation_scope import stage_execution
+        stage_execution(job,workspace,prior)
         command += ["--phase", args["phase"], "--confirmed", "--max-concurrency",
                     str(configured("GENERATION_CONCURRENCY"))]
         project = provider.recorded_project(job)
@@ -254,6 +253,9 @@ def execute_pinned_job(job):
                 progress = file_progress(job, "publishing", "正在整理保存结果文件")
             else:
                 progress = None
+            if job['kind']=='run_generation':
+                from shared.generation_scope import clear_execution
+                clear_execution(workspace,job['run_id'])
             manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress)
             if job["kind"] == "run_generation":
                 pending = generation_pending
@@ -297,8 +299,15 @@ def execute_pinned_job(job):
             if job["kind"] == "run_generation":
                 result["provider_attempts"] = provider.attempts(job)
             obs.capture("job", "output", result)
+            plan_metadata=None
+            if job['run_id'] and (workspace/'runs'/job['run_id']/'run_state.json').is_file():
+                from shared import script_confirmation, generation_scope
+                from shared.workspace import read_state
+                final_state=read_state(workspace,job['run_id'])
+                plan_metadata=(script_confirmation.prepare(final_state) if final_state.get('script_doc') else None,
+                               generation_scope.prepare(final_state,manifest,workspace))
             status = media.finish(job, result=result, manifest=manifest, outputs=outputs, failed=bool(failure),
-                                  revision=value.get("revision"))
+                                  revision=value.get("revision"),plan_metadata=plan_metadata)
             if status == "revision_pending":
                 media.pause(job, 0)
                 return
@@ -364,69 +373,40 @@ def execute_pinned_job(job):
                       error_phase=failure.phase, error_type=type(error).__name__)
 
 
-def reap(active):
-    for task in tuple(active):
-        if not task.done():
-            continue
-        active.remove(task)
-        try:
-            task.result()
-        except Exception:
-            log.exception("Background worker attempt failed")
-
-
 def main():
     from shared.priority_schema import require_ready
     from shared.storage_budget import require_shared_object_store
     require_shared_object_store()
     require_ready()
     from shared.material_sync import Synchronizer
-    from shared.media_ready import Waiter
+    from shared.media_queue import CATEGORIES
+    from scheduler import reap, run_category
     library_sync=Synchronizer().start()
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     validate()
-    role = os.getenv("XIAOBAI_MEDIA_WORKER_ROLE", "editing")
-    if role not in {"generation", "editing", "discovery"}:
-        raise ValueError("Invalid media worker role")
-    from shared.runtime_config import media_slots
-    admission_slots, poll_slots = media_slots(role)
     stopping = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopping.set())
-    obs.event("media.worker.ready", role=role, admission_slots=admission_slots, poll_slots=poll_slots)
-    with (ThreadPoolExecutor(max_workers=max(1, admission_slots)) as admission,
-          ThreadPoolExecutor(max_workers=max(1, poll_slots)) as poll,
+    obs.event("media.worker.ready", categories=list(CATEGORIES))
+    with (ThreadPoolExecutor(max_workers=len(CATEGORIES), thread_name_prefix='media-scheduler') as schedulers,
           ThreadPoolExecutor(max_workers=1) as cleaner):
-        starting, observing, cleaning = set(), set(), set()
-        wakeups = Waiter()
+        categories = {role: schedulers.submit(run_category, role, stopping, execute) for role in CATEGORIES}
+        cleaning = set()
         next_cleanup = 0.0
         try:
             while not stopping.is_set():
-                reap(starting)
-                reap(observing)
                 reap(cleaning)
-                if role == "editing" and not cleaning and time.monotonic() >= next_cleanup:
+                for role, future in categories.items():
+                    if future.done():
+                        future.result()
+                        raise RuntimeError('Media category scheduler exited unexpectedly: ' + role)
+                if not cleaning and time.monotonic() >= next_cleanup:
                     cleaning.add(cleaner.submit(cleanup))
                     next_cleanup = time.monotonic() + configured("SANDBOX_CLEANUP_POLL_SECONDS")
-                claimed = False
-                try:
-                    for pool, active, limit, is_admission in (
-                        (poll, observing, poll_slots, False), (admission, starting, admission_slots, True)
-                    ):
-                        while len(active) < limit and not stopping.is_set():
-                            job = media.claim(role, admission=is_admission)
-                            if not job:
-                                break
-                            claimed = True
-                            active.add(pool.submit(execute, job))
-                except Exception as error:
-                    log.warning("Media queue unavailable: %s", type(error).__name__)
-                if not claimed:
-                    notified=wakeups.wait()
-                    if notified and role == 'editing':next_cleanup=0.0
+                stopping.wait(0.5)
         finally:
-            wakeups.close()
+            stopping.set()
 
 if __name__ == "__main__":
     main()

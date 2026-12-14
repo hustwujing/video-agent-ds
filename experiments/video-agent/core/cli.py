@@ -28,12 +28,13 @@ from core.executor import check_updream_auth, create_updream_project, rename_upd
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media
 from core.orchestrator import (
     DEFAULT_VIDEO_RESOLUTION,
-    _is_concrete_ref,
     authorize_run_generation,
     build_ui_view,
     build_working_memory,
     collect_available_voices,
     format_shot_ref_audios,
+    format_shot_ref_images,
+    format_shot_ref_videos,
     init_run_plan,
     list_runs,
     load_run_state,
@@ -69,9 +70,12 @@ class JSONArgumentParser(argparse.ArgumentParser):
 
 
 def _emit_plan(state: dict[str, Any]) -> None:
-    bindings = {
-        sh["shot_id"]: [r.get("owner_name") or r.get("label") or r.get("role_tag") or "参考图"
-                        for r in sh.get("ref_images", []) if _is_concrete_ref(r)]
+    image_bindings = {
+        sh["shot_id"]: format_shot_ref_images(sh)
+        for sh in state["video_shots"]
+    }
+    video_bindings = {
+        sh["shot_id"]: format_shot_ref_videos(sh)
         for sh in state["video_shots"]
     }
     audio_bindings = {
@@ -81,7 +85,8 @@ def _emit_plan(state: dict[str, Any]) -> None:
     _emit({
         **state,
         "available_voices": collect_available_voices(state),
-        "shot_ref_images": bindings,
+        "shot_ref_images": image_bindings,
+        "shot_ref_videos": video_bindings,
         "shot_ref_audios": audio_bindings,
     })
 
@@ -218,7 +223,7 @@ def main() -> None:
 
     p_sf = sub.add_parser("extract-style-frame")
     p_sf.add_argument("--run-id", default="")
-    p_sf.add_argument("--source", required=True)
+    p_sf.add_argument("--source", required=True, help="generated:<shot_id> (active Take), original:<shot_id>, shot_id (original first), blueprint:<id>:<shot_id>, upload:<id> or local file")
     p_sf.add_argument("--timestamp-sec", type=float, default=None)
     p_sf.add_argument("--ratio", type=float, default=0.5)
     p_sf.add_argument("--frame-id", default="")

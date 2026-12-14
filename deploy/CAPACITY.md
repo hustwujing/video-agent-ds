@@ -34,8 +34,7 @@ SSE 连接上限使用共享 MySQL 固定期限预留，Redis 缓存淘汰不改
 
 ## 集群总量和实例数
 
-`API_INSTANCE_COUNT`、`INGRESS_INSTANCE_COUNT`、`DSH_WORKER_COUNT`、`GENERATION_WORKER_COUNT`、
-`EDIT_WORKER_COUNT` 都是整个集群相应角色的**进程总数**，不是每台机器的副本数。
+`API_INSTANCE_COUNT`、`INGRESS_INSTANCE_COUNT`、`DSH_WORKER_COUNT`、`MEDIA_WORKER_COUNT` 都是整个集群相应角色的**进程总数**，不是每台机器的副本数。
 所有同类型服务必须使用完全相同的配置，包括总量、部署数及其他控制参数，不配置实例编号。
 现有 `worker_scale.py` 只管理本机 systemd，不能将集群进程数直接用于多台机器的本机扩容。
 

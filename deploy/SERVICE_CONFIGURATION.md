@@ -94,11 +94,10 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 
 ## 生成、剪辑和沙箱模型
 
-建议使用 `.data/edit-worker.env`、`.data/sandbox-agent.env` 及 model-gateway.env。生成和剪辑角色复用同一程序，但同类型实例配置相同。
+建议使用 `.data/media-worker.env`、`.data/sandbox-agent.env` 及 model-gateway.env。统一 Media Worker 的所有实例加载同一份配置，图片、视频、编辑、检索分别设置集群预算并按 MEDIA_WORKER_COUNT 向下均分。迁移时合并原服务配置，冲突项显式审查；停用并禁用旧生成、编辑和检索单元，禁止新旧同时启动。
 
 | 参数／参数族 | 默认值／要求 | 含义 |
 | --- | --- | --- |
-| `XIAOBAI_MEDIA_WORKER_ROLE` | `editing` | `generation` 只领取 run_generation；`editing` 领取非生成媒体任务；由对应服务单元统一设置。 |
 | `UPDREAM_API_KEY` | 实际生成服务需要，保密 | UpDream CLI 的服务凭证；接入真实生成时按服务要求配置。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_TEMPLATE` | 必填 | 阿里云剪辑沙箱的基础模板 ID。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_API_KEY` | 必填，保密 | 沙箱控制面访问密钥。 |

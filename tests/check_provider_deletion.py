@@ -52,6 +52,9 @@ class ProviderDeletion(unittest.TestCase):
             if state is not None:
                 cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,is_deleted) VALUES(%s,%s,'video','historical-shot',%s,%s,%s)",
                             (jid,key,cid,state,int(archived)))
+            else:
+                from generation_fixtures import authorize
+                authorize(cur,jid,['mountain-take','harbor-take','new-take','forest-shot','city-shot'])
         return {'id':jid,'conversation_id':cid,'owner_id':uid,'turn_id':tid,'lease':lease},key
 
     def drain(self):

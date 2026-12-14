@@ -10,7 +10,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   else json={...base,id:u.pathname.endsWith('/items/new')?'new':'old',title:u.pathname.endsWith('/items/new')?'新素材':'旧素材',entity_id:u.pathname.endsWith('/items/new')?'char_new_upload':'char_old',revision:7,file_index:[],sync:{ready:2,reported:3,expected:3,nodes:[
    {node:'api:1',pid:1,service:'api',state:'ready',applied_revision:7,synced:true,checked_at:base.updated_at},
    {node:'dsh:2',pid:2,service:'dsh-worker',state:'ready',applied_revision:7,synced:true,checked_at:base.updated_at},
-   {node:'edit:3',pid:3,service:'edit-worker',state:'error',applied_revision:6,synced:false,error:'同步失败',checked_at:base.updated_at},
+   {node:'edit:3',pid:3,service:'media-worker',state:'error',applied_revision:6,synced:false,error:'同步失败',checked_at:base.updated_at},
   ],pagination:{has_more:false}},upload_history:[{actor_name:'tongxi',action:'upload',revision:1,created_at:base.created_at},{actor_name:'vijay',action:'update',revision:7,created_at:base.updated_at}]};
   await route.fulfill({json});
  });

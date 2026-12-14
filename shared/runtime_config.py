@@ -11,6 +11,8 @@ GROUPS = {
         ("CONVERSATION_WORKSPACE_MAX_FILES", 10000, 1, 100000, "Maximum files in one authoritative conversation workspace"),
         ("CONVERSATION_MATERIAL_REF_LIMIT", 2000, 1, 100000, "Maximum exact material versions retained by one conversation"),
         ("CONVERSATION_DELETE_BATCH_SIZE", 500, 10, 5000, "Rows soft-deleted per conversation cleanup transaction"),
+        ("GENERATION_SCOPE_TARGET_LIMIT", 100, 1, 100, "Maximum image or video targets in a plan and approval"),
+        ("GENERATION_SCOPE_MAX_BYTES", 65536, 4096, 262144, "Maximum encoded generation scope projection bytes"),
         ("APPROVAL_ACTIVE_LIMIT", 64, 1, 1000, "Pending or approved confirmations retained per conversation revision"),
     ),
     "Material library": (
@@ -66,9 +68,7 @@ GROUPS = {
         ("API_DEPLOYMENT_COUNT", 1, 1, 1024, "API service deployment units sharing the cluster process total"),
         ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Legacy ingress deployment count; API admission uses API_INSTANCE_COUNT"),
         ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
-        ("EDIT_WORKER_COUNT", 2, 0, 64, "Editing worker processes"),
-        ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
-        ("DISCOVERY_WORKER_COUNT", 2, 0, 64, "Material discovery worker processes"),
+        ("MEDIA_WORKER_COUNT", 2, 0, 64, "Identical unified media workers; every category budget uses this divisor"),
         ("MATERIAL_INDEXER_COUNT", 2, 2, 64, "Identically configured material indexer processes; one lease leader and hot standbys"),
     ),
     "API and browser": (
@@ -144,8 +144,14 @@ GROUPS = {
         ("DSH_SUPERVISOR_SECONDS", 2, 1, 30, "Shared native process health check interval"),
         ("DSH_RESTART_MAX_SECONDS", 30, 1, 120, "Maximum native restart backoff"),
         ("DSH_SESSION_CLOSE_SECONDS", 15, 1, 120, "Session-only cancel and release timeout"),
-        ("CLUSTER_MEDIA_ADMISSION_SLOTS", 4, 0, 8192, "Admission threads per media role across the cluster"),
-        ("CLUSTER_MEDIA_POLL_SLOTS", 8, 0, 8192, "Observation threads per media role across the cluster"),
+        ("CLUSTER_GENERATION_ADMISSION_SLOTS", 4, 0, 8192, "Video generation admission threads across unified media workers"),
+        ("CLUSTER_EDITING_ADMISSION_SLOTS", 4, 0, 8192, "Editing admission threads across unified media workers"),
+        ("CLUSTER_GENERATION_POLL_SLOTS", 8, 0, 8192, "Video generation continuation threads across unified media workers"),
+        ("CLUSTER_EDITING_POLL_SLOTS", 8, 0, 8192, "Editing continuation threads across unified media workers"),
+        ("CLUSTER_IMAGE_GENERATION_ADMISSION_SLOTS", 4, 0, 1024, "Image generation admission threads across unified media workers"),
+        ("CLUSTER_IMAGE_GENERATION_POLL_SLOTS", 4, 0, 1024, "Image generation continuation threads across unified media workers"),
+        ("CLUSTER_IMAGE_GENERATION_CONCURRENCY", 6, 0, 1024, "Global running image generation jobs; zero suspends new execution"),
+        ("CLUSTER_GENERATION_CONCURRENCY", 20, 0, 1024, "Global running video generation jobs; zero suspends new execution"),
         ("CLUSTER_DISCOVERY_ADMISSION_SLOTS", 4, 0, 1024, "Discovery admission threads across the cluster; floor shares"),
         ("CLUSTER_DISCOVERY_POLL_SLOTS", 2, 0, 1024, "Discovery continuation threads across the cluster; floor shares"),
         ("CLUSTER_DISCOVERY_CONCURRENCY", 4, 0, 1024, "Durable global running discovery job limit; zero suspends new execution"),
@@ -153,12 +159,14 @@ GROUPS = {
         ("DIRECTOR_OWNER_CONCURRENCY", 2, 1, 128, "Running director turns per account across conversations; conversation remains serial"),
         ("QUEUE_DIALOGUE_LIMIT", 90, 1, 100000, "Admitted director turns including running work"),
         ("QUEUE_GENERATION_LIMIT", 20, 1, 100000, "Admitted generation jobs"),
+        ("QUEUE_IMAGE_GENERATION_LIMIT", 20, 1, 100000, "Admitted image generation jobs including running work"),
         ("QUEUE_EDITING_LIMIT", 20, 1, 100000, "Admitted editing jobs"),
         ("QUEUE_DISCOVERY_LIMIT", 20, 1, 100000, "Admitted discovery jobs including running work"),
         ("QUEUE_OWNER_LIMIT", 2, 1, 100, "Admitted tasks per account per category"),
         ("QUEUE_RETRY_SECONDS", 30, 5, 300, "Waiting room retry interval"),
         ("QUEUE_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum admitted queue wait"),
         ("QUEUE_GENERATION_MAX_WAIT_SECONDS", 1800, 30, 86400, "Maximum generation queue wait"),
+        ("QUEUE_IMAGE_GENERATION_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum image generation queue wait"),
         ("QUEUE_EDITING_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum editing queue wait"),
         ("DISCOVERY_MODEL_INFLIGHT_LIMIT", 4, 1, 64, "Global unresolved discovery model requests including archived attempts"),
         ("DISCOVERY_MODEL_REQUESTS_PER_MINUTE", 12, 1, 1000, "Global discovery model submissions in the last minute"),
@@ -166,6 +174,10 @@ GROUPS = {
         ("QUEUE_DISCOVERY_MAX_WAIT_SECONDS", 180, 30, 86400, "Maximum material discovery queue wait"),
         ("PROVIDER_INFLIGHT_LIMIT", 30, 1, 10000, "Global pending upstream attempts including unknown submissions"),
         ("PROVIDER_REQUESTS_PER_MINUTE", 20, 1, 10000, "Global upstream submission rate"),
+        ("PROVIDER_IMAGE_INFLIGHT_LIMIT", 6, 0, 10000, "Image pending requests within global provider budget; zero disables new submissions"),
+        ("PROVIDER_VIDEO_INFLIGHT_LIMIT", 24, 0, 10000, "Video pending requests within global provider budget; zero disables new submissions"),
+        ("PROVIDER_IMAGE_REQUESTS_PER_MINUTE", 4, 0, 10000, "Image provider submissions per minute within global rate"),
+        ("PROVIDER_VIDEO_REQUESTS_PER_MINUTE", 16, 0, 10000, "Video provider submissions per minute within global rate"),
         ("PROVIDER_ASSET_RECOVERY_PAGES", 20, 1, 200, "Maximum 500-item UpDream asset pages scanned only when reconciling an interrupted upload"),
         ("MEDIA_ADMISSION_SLOTS", 2, 0, 128, "Legacy local admission cap; cluster allocation also applies"),
         ("MEDIA_POLL_SLOTS", 4, 0, 128, "Legacy local observation cap; cluster allocation also applies"),
@@ -310,14 +322,16 @@ def allocation(total_name, count_name):
 
 
 def media_slots(role):
-    if role == 'discovery':
-        return tuple(allocation(cluster, 'DISCOVERY_WORKER_COUNT') for cluster in (
-            'CLUSTER_DISCOVERY_ADMISSION_SLOTS', 'CLUSTER_DISCOVERY_POLL_SLOTS'))
-    if role not in {'generation', 'editing'}:
+    prefixes = {
+        'image_generation': 'CLUSTER_IMAGE_GENERATION',
+        'generation': 'CLUSTER_GENERATION',
+        'editing': 'CLUSTER_EDITING',
+        'discovery': 'CLUSTER_DISCOVERY',
+    }
+    if role not in prefixes:
         raise ValueError('Invalid media worker role')
-    count = "GENERATION_WORKER_COUNT" if role == "generation" else "EDIT_WORKER_COUNT"
-    return tuple(allocation(cluster, count) for cluster in (
-        "CLUSTER_MEDIA_ADMISSION_SLOTS", "CLUSTER_MEDIA_POLL_SLOTS"))
+    return tuple(allocation(prefixes[role] + suffix, 'MEDIA_WORKER_COUNT')
+                 for suffix in ('_ADMISSION_SLOTS', '_POLL_SLOTS'))
 
 
 def api_capacity():
@@ -337,6 +351,9 @@ def validate():
         raise ValueError('User priority cache TTL must cover refresh interval and bounded passes')
     for name in OPTIONS:
         value(name)
+    for suffix in ('INFLIGHT_LIMIT','REQUESTS_PER_MINUTE'):
+        if value('PROVIDER_IMAGE_'+suffix)+value('PROVIDER_VIDEO_'+suffix)>value('PROVIDER_'+suffix):
+            raise ValueError('Provider domain budgets must fit within the global '+suffix)
     lease_settings("media_jobs")
     lease_settings("conversations")
     if value("CLUSTER_API_REQUEST_LIMIT") and value("CLUSTER_API_RESERVED_REQUESTS") >= value("CLUSTER_API_REQUEST_LIMIT"):

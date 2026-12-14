@@ -12,6 +12,8 @@ CONVERSATION_COPY_MAX_ASSETS|复制对话时允许的附件总数上限，默认
 CONVERSATION_WORKSPACE_MAX_FILES|单个对话权威 workspace 允许的文件条目上限，默认 10000；每次变更同步更新分页投影，超过时拒绝整次写入，禁止静默截断。
 CONVERSATION_MATERIAL_REF_LIMIT|单个对话或任务可固定的精确素材版本上限，默认 2000；复制、继承和接力均先检查，防止异常引用把事务与内存放大。
 CONVERSATION_DELETE_BATCH_SIZE|后台软删除一个对话时每个短事务处理的子记录数，默认 500；删除作业按主键游标续跑，不在 API 请求中锁住整段历史。
+GENERATION_SCOPE_TARGET_LIMIT|单个计划内每个生成域及单张审批的最大对象数；所有目标必须明确展开，不能用空列表动态授权全部。
+GENERATION_SCOPE_MAX_BYTES|单个计划的生成范围 SQL 摘要字节上限；超限拒绝整次修改，不截断目标。
 APPROVAL_ACTIVE_LIMIT|单个对话当前方案最多保留的待确认或已确认卡片数，默认 64；达到上限时要求先修改方案使旧确认失效，避免一次方案提交无界遍历历史确认。
 VISION_STREAM_ENABLED|图片与视频识别是否请求流式返回，默认 1；根据实际推理／结果片段切换阶段。0 时仅显示识别处理中直到完整结果返回；不把等待响应称为系统排队，不采集或推断外部队列。
 VISION_MAX_OUTPUT_TOKENS|单次图片识别的输出额度，默认 2048 token；部分模型把推理消耗也算入该额度。达到上限且结果未完成会明确失败，不自动重复调用，也不把残缺答案当成功。
@@ -116,11 +118,19 @@ BROWSER_SSE_RETRY_MAX_MS|SSE 异常退避基准的最大毫秒数；抖动后实
 BROWSER_SSE_RECONNECT_MS|正常连接到期轮换时的短重连基准毫秒数；与异常退避区分，避免正常轮换丢失长时间进度。
 INGRESS_INSTANCE_COUNT|兼容旧入口配置保留；不参与 API 限速、并发或 SSE 连接份额计算。
 DSH_WORKER_COUNT|集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。
-EDIT_WORKER_COUNT|集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。
-GENERATION_WORKER_COUNT|集群生成 Worker 总数；用于计算每进程领取和观察线程数。
-DISCOVERY_WORKER_COUNT|集群素材发现 Worker 总数；独立均分搜索领取和续办线程，0 表示部署侧停用该角色。
-CLUSTER_DISCOVERY_ADMISSION_SLOTS|集群素材发现新任务执行线程总预算；按发现 Worker 数向下均分，零份额待机。
-CLUSTER_DISCOVERY_POLL_SLOTS|集群素材发现续办线程总预算；与生成、剪辑线程池分离，按发现 Worker 数向下均分。
+MEDIA_WORKER_COUNT|统一媒体 Worker 集群部署数；图片、视频、编辑、检索的独立线程预算均按此数向下均分；0 表示部署侧停用服务。
+CLUSTER_IMAGE_GENERATION_ADMISSION_SLOTS|图片生成新执行线程的集群预算，独立于视频、编辑和检索；零份额待机。
+CLUSTER_IMAGE_GENERATION_POLL_SLOTS|图片生成续办线程的集群预算，独立于新执行线程。
+CLUSTER_GENERATION_ADMISSION_SLOTS|视频生成新执行线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。
+CLUSTER_GENERATION_POLL_SLOTS|视频生成续办线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。
+CLUSTER_EDITING_ADMISSION_SLOTS|编辑新执行线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。
+CLUSTER_EDITING_POLL_SLOTS|编辑续办线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。
+CLUSTER_IMAGE_GENERATION_CONCURRENCY|MySQL 原子限制的图片生成任务全局运行数；等待仍占用，0 暂停新执行。
+CLUSTER_GENERATION_CONCURRENCY|MySQL 原子限制的视频生成任务全局运行数；等待仍占用，0 暂停新执行。
+QUEUE_IMAGE_GENERATION_LIMIT|集群已受理图片生成任务总上限，包含排队与运行。
+QUEUE_IMAGE_GENERATION_MAX_WAIT_SECONDS|图片生成排队期限秒数；到期明确失败并释放准入。
+CLUSTER_DISCOVERY_ADMISSION_SLOTS|集群素材发现新任务执行线程总预算；按统一媒体 Worker 数向下均分，零份额待机。
+CLUSTER_DISCOVERY_POLL_SLOTS|集群素材发现续办线程总预算；与生成、剪辑线程池分离，按统一媒体 Worker 数向下均分。
 CLUSTER_DISCOVERY_CONCURRENCY|MySQL 原子限制的发现任务全局运行数；等待外部结果仍占用，接管不重复占位，0 暂停新任务执行。
 QUEUE_DISCOVERY_LIMIT|集群已受理素材发现任务总上限，包含排队和运行，与剪辑队列分离。
 DISCOVERY_MODEL_INFLIGHT_LIMIT|集群素材发现模型未决请求总数，started/unknown 及归档请求继续计入；完成回执释放在途，不因任务失败或租约接管清零。
@@ -156,8 +166,6 @@ DSH_TOOL_TIMEOUT_SECONDS|导演工具执行及桥接等待秒数；须覆盖文�
 DSH_TOOL_CORRECTION_RETRIES|同一导演轮次内，同一工具因无副作用的输入参数校验失败后允许改参重试的次数，默认 5；相同参数立即拒绝，权限、素材绑定、授权和未知副作用错误不适用。
 DSH_TOOL_TRANSIENT_RETRIES|同一导演轮次内，同一工具遇到已知无副作用临时错误时允许原参数重试的次数，默认 5；queue_busy、用户授权错误和未知副作用不适用。
 DSH_SCRIPT_PATCH_BATCH_SIZE|导演一次原子剧本补丁允许包含的最大镜头数，默认 6；多镜剧本按此大小分批，每批一次提交，最后一批可少于上限。
-CLUSTER_MEDIA_ADMISSION_SLOTS|每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。
-CLUSTER_MEDIA_POLL_SLOTS|每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。
 CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。
 DIRECTOR_OWNER_CONCURRENCY|同账号跨不同对话的导演轮次并发上限，默认 2，由 MySQL 账号锁复核；同一对话仍串行，且仍受集群导演总并发限制。1 可恢复旧的跨对话串行行为。
 QUEUE_DIALOGUE_LIMIT|集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。
@@ -170,9 +178,13 @@ QUEUE_GENERATION_MAX_WAIT_SECONDS|生成队列最大等待秒数；不限制已�
 QUEUE_EDITING_MAX_WAIT_SECONDS|剪辑队列最大等待秒数；不限制已运行任务的执行时长。
 PROVIDER_INFLIGHT_LIMIT|集群上游在途请求上限；已受理、正在提交和受理未知均占位；完成或明确拒绝后释放。
 PROVIDER_REQUESTS_PER_MINUTE|集群滚动一分钟内允许的新生成提交数，由 MySQL 提交意图记录统一计数；查询原任务不算新提交。
+PROVIDER_IMAGE_INFLIGHT_LIMIT|图片供应商未决请求上限；归档、unknown/submitting/accepted 仍占用；与视频之和不得超过全局上限，0 暂停图片新提交。
+PROVIDER_VIDEO_INFLIGHT_LIMIT|视频供应商未决请求上限；与图片之和不得超过全局上限，0 暂停视频新提交；原请求查询不受此门禁限制。
+PROVIDER_IMAGE_REQUESTS_PER_MINUTE|图片供应商每分钟新提交上限；与视频之和不得超过全局速率，归档不释放额度；0 暂停新提交。
+PROVIDER_VIDEO_REQUESTS_PER_MINUTE|视频供应商每分钟新提交上限；与图片之和不得超过全局速率；0 暂停新提交。
 PROVIDER_ASSET_RECOVERY_PAGES|上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。
-MEDIA_ADMISSION_SLOTS|旧版兼容参数；当前线程数由 CLUSTER_MEDIA_ADMISSION_SLOTS 计算，此值不再用于线程分配。
-MEDIA_POLL_SLOTS|旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。
+MEDIA_ADMISSION_SLOTS|旧版兼容参数；当前线程数由各域 CLUSTER_*_ADMISSION_SLOTS 计算，此值不再用于线程分配。
+MEDIA_POLL_SLOTS|旧版兼容参数；当前线程数由各域 CLUSTER_*_POLL_SLOTS 计算，此值不再用于线程分配。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。
 MEDIA_CLAIM_SCAN_LIMIT|一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。
 GENERATION_CONCURRENCY|单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。

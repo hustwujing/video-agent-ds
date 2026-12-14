@@ -2,13 +2,17 @@
 
 from .runtime_config import value
 
-CATEGORIES = ('generation', 'editing', 'discovery')
+CATEGORIES = ('image_generation', 'generation', 'editing', 'discovery')
 DISCOVERY_KINDS = frozenset({'image_search', 'reference_discover'})
 
 
-def category(kind):
+def category(kind, generation_domain='video'):
     if kind in DISCOVERY_KINDS:
         return 'discovery'
+    if kind == 'run_generation' and generation_domain == 'image':
+        return 'image_generation'
+    if kind == 'run_generation' and generation_domain != 'video':
+        raise ValueError('Invalid generation domain')
     return 'generation' if kind == 'run_generation' else 'editing'
 
 
@@ -66,7 +70,7 @@ def enqueue(cur, job):
         if job.get('phase')=='cleanup' and resource(job['kind']):
             cur.execute('UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND is_deleted=0',(resource(job['kind']),))
         return
-    category_ = category(job['kind']); phase_class = 'admission' if job['status'] == 'queued' else 'continuation'
+    category_ = category(job['kind'], job['generation_domain']); phase_class = 'admission' if job['status'] == 'queued' else 'continuation'
     owner,usage_owner = _lock_owner(cur,category_,job['owner_id'],ensure=True)
     cur.execute('INSERT INTO media_job_queue(job_id,category,owner_id,state,phase_class,resource,next_at,deadline) '
                 'VALUES(%s,%s,%s,\'ready\',%s,%s,%s,%s)',
@@ -140,7 +144,7 @@ def recover_expired(cur):
 
 
 def start(cur, job, lease, lease_until):
-    category_ = category(job['kind']); expected_phase = 'admission' if job['status'] == 'queued' else 'continuation'
+    category_ = category(job['kind'], job['generation_domain']); expected_phase = 'admission' if job['status'] == 'queued' else 'continuation'
     owner,usage_owner = _lock_owner(cur,category_,job['owner_id'])
     cur.execute('SELECT * FROM media_job_queue WHERE job_id=%s AND state=\'ready\' AND phase_class=%s '
                 'AND is_deleted=0 AND next_at<=NOW(6) FOR UPDATE', (job['id'], expected_phase))
@@ -153,8 +157,13 @@ def start(cur, job, lease, lease_until):
     cur.execute('SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE', (category_,));usage=cur.fetchone()
     if usage is None:
         raise RuntimeError('Missing media category usage projection')
-    if (expected_phase == 'admission' and category_ == 'discovery'
-            and usage['running_count'] >= value('CLUSTER_DISCOVERY_CONCURRENCY')):
+    execution_limits = {
+        'discovery': 'CLUSTER_DISCOVERY_CONCURRENCY',
+        'image_generation': 'CLUSTER_IMAGE_GENERATION_CONCURRENCY',
+        'generation': 'CLUSTER_GENERATION_CONCURRENCY',
+    }
+    if (expected_phase == 'admission' and category_ in execution_limits
+            and usage['running_count'] >= value(execution_limits[category_])):
         return False
     resource_name = queue['resource']
     resource_row = None
@@ -175,7 +184,7 @@ def start(cur, job, lease, lease_until):
 
 
 def pause(cur, job, next_at, phase):
-    category_ = category(job['kind']); owner,usage_owner = _lock_owner(cur,category_,job['owner_id'])
+    category_ = category(job['kind'], job['generation_domain']); owner,usage_owner = _lock_owner(cur,category_,job['owner_id'])
     cur.execute('SELECT id,state FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE', (job['id'],));queue=cur.fetchone()
     if not queue or queue['state'] != 'leased':return False
     cur.execute("UPDATE media_job_queue SET state='ready',phase_class='continuation',next_at=%s,lease_token=NULL,lease_until=NULL WHERE id=%s",
@@ -185,7 +194,7 @@ def pause(cur, job, next_at, phase):
 
 
 def finish(cur, job, *, cleanup=False):
-    category_ = category(job['kind']); owner,usage_owner = _lock_owner(cur,category_,job['owner_id'])
+    category_ = category(job['kind'], job['generation_domain']); owner,usage_owner = _lock_owner(cur,category_,job['owner_id'])
     cur.execute('SELECT id,state,phase_class,resource FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE', (job['id'],));queue=cur.fetchone()
     if not queue:return
     cur.execute('SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE', (category_,));usage=cur.fetchone()
@@ -208,7 +217,7 @@ def finish(cur, job, *, cleanup=False):
 
 
 def cancel_queued(cur, job):
-    category_ = category(job['kind']);owner,usage_owner=_lock_owner(cur,category_,job['owner_id'])
+    category_ = category(job['kind'], job['generation_domain']);owner,usage_owner=_lock_owner(cur,category_,job['owner_id'])
     cur.execute("SELECT id,phase_class,state FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE",(job['id'],));queue=cur.fetchone()
     if not queue:return
     if queue['state']=='ready':

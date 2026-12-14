@@ -1035,6 +1035,25 @@ function renderGateCardHtml(req, tab) {
   const view = tab.view;
   const target = gm.target_phase || "SMOKE";
 
+  if (req.quote?.domain) {
+    const quote=req.quote, image=quote.domain==='image', post=quote.domain==='post';
+    const title=post ? '后期合片确认' : image ? '图片生成确认' : '视频生成确认';
+    const action=post ? '确认合片' : image ? '确认生成图片' : quote.phase==='repair' ? '确认视频返修' : '确认生成视频';
+    const specs=[quote.aspect_ratio,quote.resolution,
+      quote.domain==='video' ? (quote.enable_audio ? '生成声音' : '不生成声音') : null].filter(Boolean).join(' · ');
+    const draft=ensureGateDraft(req,view);
+    return `<article class="gate-card" id="gate-${esc(req.id)}" data-media-domain="${esc(quote.domain)}">
+      <div class="card-head"><span class="eyebrow">${esc(title)}</span><h2>${esc(req.message || title)}</h2></div>
+      <p class="lead">${esc(specs)}${specs ? ' · ' : ''}本次 ${quote.items.length} ${image ? '张图片' : post ? '部成片' : '个镜头'}</p>
+      <ul class="gate-items">${quote.items.map(item=>`<li><b>${esc(item.name || item.id)}</b> <small>${esc(item.id)}${item.duration_sec ? ` · ${esc(item.duration_sec)} 秒` : ''} · ${esc(item.credits)} 积分</small></li>`).join('')}</ul>
+      <p>预计 ${esc(quote.estimated_credits)} 积分</p>
+      <p class="micro">${image ? '本次仅生成以上图片，视频需要另行确认。' : post ? '按当前镜头和后期设置合成成片。' : '本次仅生成以上视频镜头。'}</p>
+      <div class="decision-row">
+        ${B('confirmGate',draft.submitting ? '正在提交…' : action,'primary shoot-button',req.id,'',draft.submitting ? 'disabled' : '')}
+        ${B('rejectGate','暂缓并修改','decision-edit',req.id,'',draft.submitting ? 'disabled' : '')}
+      </div></article>`;
+  }
+
   if (req.method === "select") {
     const opts = (req.options || []).map((o) => B("resolveSelect", esc(o), "chip", `${req.id}|${o}`)).join("");
     return `<article class="gate-card" id="gate-${esc(req.id)}">
@@ -3363,6 +3382,12 @@ async function confirmGateWithSchemeA(gateId) {
   draft.submitting = true;
   renderChatStream();
   try {
+    if (req.quote?.domain) {
+      const submission=startGenerationSubmission(tab,req,'正在发送确认…');
+      submission.fromClick=true;
+      await BackendAdapter.respondUi({id:req.id,confirmed:true},tab.id);
+      return;
+    }
     if (!draft.isTemplateMultiShot && draft.targetShotCount !== draft.origShotCount) {
       await BackendAdapter.respondUi({id: req.id, confirmed: false}, tab.id);
       await BackendAdapter.sendPrompt(tab.id, "请把当前方案重排为 " + draft.targetShotCount + " 镜，画幅 " +

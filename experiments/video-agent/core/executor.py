@@ -43,13 +43,16 @@ from .orchestrator import (
     _is_concrete_ref,
     _sync_shot_ref_index_block,
     _collect_shot_design_deps,
+    _duration_bounds,
     _recompute_summary,
     _run_state_lock,
+    get_domain_generation_auth,
+    is_generation_auth_valid,
     load_run_state,
     run_dir_of,
     save_run_state,
 )
-from .shot_compiler import deduplicate_superseded_refs
+from .shot_compiler import deduplicate_superseded_refs, missing_dialogue
 
 CommandRunner = Callable[[list[str]], dict[str, Any]]
 
@@ -1033,7 +1036,19 @@ def _submission_prompt(
     header_match = _BINDING_HEADER.match(raw_prompt)
     header_text = header_match.group(0) if header_match else ""
     original = [r for r in shot.get("ref_images", []) if _is_concrete_ref(r)]
-    body = _align_named_image_tags(_BINDING_HEADER.sub("", raw_prompt), original)
+    body = _BINDING_HEADER.sub("", raw_prompt)
+    # Compose against the untouched manual prompt on each submission, before validating
+    # references. Repairs can replace the structured fields without accumulating old cues.
+    route_sound = shot.get("adapter_routes", {}).get("primary", {}).get("params", {}).get("sound")
+    audio_enabled = (shot.get("shot_spec") or {}).get("audio_enabled", route_sound)
+    if shot.get("custom_prompt_override") and audio_enabled:
+        direction = str(shot.get("voice_direction") or "").strip()
+        if direction and direction not in body:
+            body += f"\n声音指导：{direction}"
+        dialogue = missing_dialogue(body, str(shot.get("dialogue_text") or "").strip(), direction)
+        if dialogue:
+            body += f"\n台词：{dialogue}"
+    body = _align_named_image_tags(body, original)
     by_url = {_resolve_ref_https_url(r): i for i, r in enumerate(images, 1) if _resolve_ref_https_url(r)}
     by_stage = {str(r["stage_ref"]): i for i, r in enumerate(images, 1) if r.get("stage_ref")}
     by_upload = {str(r["upload_id"]): i for i, r in enumerate(images, 1) if r.get("upload_id")}
@@ -1220,21 +1235,7 @@ def _execute_single_video_shot(
 
     ver = _next_take_version(shot.get("takes"), run_dir / "generated" / f"{sid}.mp4")
 
-    if dry_run:
-        rc = routes[tier_order[0]]
-        return {
-            "shot_id": sid,
-            "status": "completed",
-            "dry_run": True,
-            "route_used": tier_order[0],
-            "model": rc["model"],
-            "params": rc["params"],
-            "local_path": shot.get("source_clip_local"),
-            "version": ver,
-            "attempts": [{"route": tier_order[0], "model": rc["model"], "status": "dry_run_ok"}],
-        }
-
-    if not is_repair and shot.get("active_task_id"):
+    if not dry_run and not is_repair and shot.get("active_task_id"):
         recovered = _try_recover_inflight_task(run_id, run_dir, "video", shot, project_id, runner)
         if recovered is not None:
             return recovered
@@ -1257,6 +1258,7 @@ def _execute_single_video_shot(
     # canvas_sync_policy: qc_repair_attempt reuses existing shot node_id
     reuse_node_id = str(shot["node_id"]) if (is_repair and shot.get("node_id")) else None
 
+    target_duration = round(float(shot.get("duration_sec") or 0))
     attempts: list[dict[str, Any]] = []
     for tier in tier_order:
         if cancel_event is not None and cancel_event.is_set():
@@ -1266,6 +1268,30 @@ def _execute_single_video_shot(
             continue
         model = rc["model"]
         params = dict(rc["params"])
+        wire_duration = params.get("duration")
+        explicit = shot.get("duration_explicit")
+        if explicit and wire_duration == -1:
+            # Some automatic-duration routes also accept the explicit duration mode
+            # used to avoid reserving excess credits.
+            fixed = policy.get("low_credit_explicit_duration", {})
+            fixed_bounds = _duration_bounds(fixed.get("fallback_duration_mode", ""))
+            if model in fixed.get("applies_to_models", []) and fixed_bounds and fixed_bounds[0] <= target_duration <= fixed_bounds[1]:
+                wire_duration = params["duration"] = target_duration
+        # Older plans may already carry a clamped fallback. Preserve the planned runtime
+        # when retrying them, while keeping automatic source-clip timing available.
+        shorter_fallback = tier != "primary" and wire_duration is not None and 0 < wire_duration < target_duration
+        if (explicit and wire_duration != target_duration) or shorter_fallback:
+            attempts.append({
+                "route": tier, "model": model, "status": "skipped",
+                "error": {"code": "UNSUPPORTED_DURATION", "message": f"本路由无法按镜头计划提交 {target_duration} 秒"},
+            })
+            continue
+        if dry_run:
+            return {
+                "shot_id": sid, "status": "completed", "dry_run": True, "route_used": tier,
+                "model": model, "params": params, "local_path": shot.get("source_clip_local"),
+                "version": ver, "attempts": [*attempts, {"route": tier, "model": model, "status": "dry_run_ok"}],
+            }
         gen_type = str(params.get("generate_type") or "ref2v")
         eff_videos = [clip_url] if clip_url else []
 
@@ -1598,6 +1624,156 @@ def _execute_single_video_shot(
     return {"shot_id": sid, "status": "failed", "attempts": attempts}
 
 
+def _resolve_generation_targets(
+    state: dict[str, Any],
+    phase: str,
+    shot_ids: list[str] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Resolve (target_designs, target_shots, pending_dep_designs) strictly separating image vs video phases."""
+    if phase not in ("design", "smoke", "batch", "repair"):
+        raise ValueError(f"Unsupported generation phase: {phase!r} (expected one of design/smoke/batch/repair)")
+    all_gen_shots = [s for s in state["video_shots"] if s["shot_state"] == "generate"]
+    all_designs = list(state.get("design_image_stage", []))
+    designs_map = {d["design_id"]: d for d in all_designs if d.get("design_id")}
+
+    def _pending_deps_for(shots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        dep_order: list[str] = []
+        for s in shots:
+            for did in _collect_shot_design_deps(s, state):
+                if did not in dep_order:
+                    dep_order.append(did)
+        return [
+            designs_map[did]
+            for did in dep_order
+            if did in designs_map and designs_map[did].get("status") != "completed"
+        ]
+
+    if phase == "design":
+        target_shots: list[dict[str, Any]] = []
+        if shot_ids:
+            req_dids = set(shot_ids)
+            target_designs = [d for d in all_designs if d["design_id"] in req_dids]
+        else:
+            target_designs = [
+                d
+                for d in all_designs
+                if d.get("status") != "completed" and (not d.get("optional") or d.get("enabled", True))
+            ]
+        return target_designs, target_shots, []
+
+    if phase == "smoke":
+        hero_id = state["summary"].get("hero_smoke_shot_id")
+        if shot_ids:
+            target_shots = [s for s in all_gen_shots if s["shot_id"] in set(shot_ids)]
+        else:
+            hero = next((s for s in all_gen_shots if s["shot_id"] == hero_id), all_gen_shots[0] if all_gen_shots else None)
+            target_shots = [hero] if hero else []
+        return [], target_shots, _pending_deps_for(target_shots)
+
+    if phase == "repair":
+        if shot_ids:
+            req_set = set(shot_ids)
+            target_designs = [d for d in all_designs if d["design_id"] in req_set]
+            target_shots = [s for s in state["video_shots"] if s["shot_id"] in req_set and s.get("shot_state") == "generate"]
+        else:
+            target_designs = [d for d in all_designs if d.get("status") == "pending_repair"]
+            target_shots = [s for s in state["video_shots"] if s.get("status") == "pending_repair" and s.get("shot_state") == "generate"]
+        return target_designs, target_shots, _pending_deps_for(target_shots)
+
+    # batch
+    if shot_ids:
+        target_shots = [s for s in all_gen_shots if s["shot_id"] in set(shot_ids)]
+    else:
+        target_shots = [s for s in all_gen_shots if s.get("status") != "completed"]
+    return [], target_shots, _pending_deps_for(target_shots)
+
+
+def _validate_generation_auth_and_isolation(
+    run_id: str,
+    state: dict[str, Any],
+    phase: str,
+    target_designs: list[dict[str, Any]],
+    target_shots: list[dict[str, Any]],
+    pending_dep_designs: list[dict[str, Any]],
+    dry_run: bool,
+) -> None:
+    if dry_run:
+        return
+    if os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY'):
+        if not os.getenv('XIAOBAI_MEDIA_JOB_ID') or not os.getenv('XIAOBAI_MEDIA_JOB_LEASE'):
+            raise PermissionError('RECOVERY_IDENTITY_REQUIRED: 恢复查询必须携带原媒体任务和租约身份')
+        # Worker-only query mode: the SQL provider hook rejects every request
+        # without an original receipt, regardless of JSON authorization flags.
+        return
+    if target_designs and target_shots:
+        raise PermissionError(
+            "MIXED_MEDIA_GENERATION_FORBIDDEN: 图片生成与视频生成已解耦，禁止在同一次调用中混跑参考图与视频镜头；请先单独完成参考图生成/返修并验收，再执行视频镜头。"
+        )
+    if target_shots and pending_dep_designs:
+        dep_labels = "、".join(f"{d.get('design_id')}({d.get('title') or '参考图'})" for d in pending_dep_designs)
+        raise PermissionError(
+            f"PENDING_DESIGN_IMAGES: 目标视频镜头依赖的前置参考图尚未生成完成（{dep_labels}）。"
+            "图片生成与视频生成确认门已解耦，严禁在视频任务中夹带生图；请先通过图片生成确认门单独执行 phase='design' 并验收后，再启动视频生成。"
+        )
+    auth = state.get("generation_auth")
+    if not isinstance(auth, dict):
+        auth = {}
+    cur_ver = int(state.get("plan_version") or 1)
+    if auth.get("approved_run_id") and auth["approved_run_id"] != run_id:
+        raise PermissionError(f"AUTHORIZATION_RUN_MISMATCH: 授权记录属于 {auth['approved_run_id']}，禁止对 {run_id} 扣费")
+
+    if target_designs:
+        img_auth = get_domain_generation_auth(state, "image")
+        if not img_auth:
+            raise PermissionError(
+                "IMAGE_AUTH_REQUIRED: 生成参考图需先通过 request_approval 为准确图片编号请求确认，视频授权不可替代生图授权。"
+            )
+        if not is_generation_auth_valid(state, "image"):
+            reason = f"（变更项：{img_auth.get('stale_reason')}）" if img_auth.get("stale_reason") else ""
+            raise PermissionError(
+                f"PLAN_VERSION_STALE: 图片生成范围已更新至 v{cur_ver}{reason}（上次生图授权为 v{img_auth.get('approved_plan_version')}），请重新通过图片生成确认门后再生成。"
+            )
+        approved_dids = {str(x) for x in (img_auth.get("approved_design_ids") or []) if str(x)}
+        unapproved = [d["design_id"] for d in target_designs if d["design_id"] not in approved_dids]
+        if unapproved:
+            raise PermissionError(
+                f"IMAGE_SCOPE_EXCEEDED: 参考图 {', '.join(unapproved)} 不在已确认的图片生成范围内，请先通过图片生成确认门授权。"
+            )
+        return
+
+    if target_shots:
+        vid_auth = get_domain_generation_auth(state, "video")
+        if not vid_auth:
+            raise PermissionError(
+                "VIDEO_AUTH_REQUIRED: 生成视频需先通过 request_approval 为准确镜头编号请求确认，图片授权不可替代视频授权。"
+            )
+        if not is_generation_auth_valid(state, "video"):
+            reason = f"（变更项：{vid_auth.get('stale_reason')}）" if vid_auth.get("stale_reason") else ""
+            raise PermissionError(
+                f"PLAN_VERSION_STALE: 视频生成范围/成本已更新至 v{cur_ver}{reason}（上次授权为 v{vid_auth.get('approved_plan_version')}），请重新通过视频确认门后再开拍。"
+            )
+        if phase == "batch" and not is_generation_auth_valid(state, "batch"):
+            raise PermissionError(
+                "VIDEO_BATCH_AUTH_REQUIRED: 当前仅授权首镜试拍（smoke），批量续拍需先经视频批量确认门授权。"
+            )
+        if phase == "smoke" and (len(target_shots) != 1 or not is_generation_auth_valid(state, "smoke")):
+            raise PermissionError("VIDEO_SCOPE_EXCEEDED: 试拍只允许一个已确认的镜头。")
+        approved = set(vid_auth.get("approved_shot_ids") or [])
+        unapproved = [sh["shot_id"] for sh in target_shots if sh["shot_id"] not in approved]
+        if unapproved:
+            raise PermissionError(
+                f"VIDEO_SCOPE_EXCEEDED: 镜头 {', '.join(unapproved)} 不在已确认的视频生成范围内，请先通过视频生成确认门授权。"
+            )
+        return
+
+    # 0-item no-op: still reject stale active authorization
+    if not is_generation_auth_valid(state):
+        reason = f"（变更项：{auth.get('stale_reason')}）" if auth.get("stale_reason") else ""
+        raise PermissionError(
+            f"PLAN_VERSION_STALE: 方案的付费范围/成本已更新至 v{cur_ver}{reason}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
+        )
+
+
 def run_generation(
     run_id: str,
     phase: str = "smoke",
@@ -1609,54 +1785,21 @@ def run_generation(
     runner: CommandRunner = default_updream_runner,
     auto_create_project: bool | None = None,
 ) -> dict[str, Any]:
-    """Execute design images and/or video shots with auto fallback, takes archiving & locked merges.
-
-    Demo-stage policy: budget_cap / credit pre-estimation blocking is disabled so the end-to-end
-    workflow never stalls on heuristic credit ceilings; workflow confirmation gates live at the
-    phase transition level.
+    """Execute design images OR video shots with strict media decoupling, fallback, takes & locked merges.
 
     phase:
-      - ``design``: run pending non-optional design_image_stage tasks
-      - ``smoke``: run hero smoke shot (and its dependent design image if needed)
-      - ``batch``: run remaining pending video shots concurrently
-      - ``repair``: re-run specified shot_ids (or pending_repair shots)
+      - ``design``: run pending non-optional design_image_stage tasks (requires image auth)
+      - ``smoke``: run hero smoke video shot only (requires video auth + completed design deps)
+      - ``batch``: run remaining pending video shots concurrently (requires batch video auth + completed design deps)
+      - ``repair``: re-run specified design_ids OR shot_ids separately (never mixed in one call)
     """
     if not dry_run and not confirmed:
         raise PermissionError(
             "CONFIRMATION_REQUIRED: 未经用户确认门放行，底层拒绝执行付费云端生成。"
         )
-    state = load_run_state(run_id)
-    policy = load_adapter_policy()
-    if not dry_run:
-        with _run_state_lock(run_id):
-            state=load_run_state(run_id)
-            old_basis=state.get('credits_spent_basis')
-            reconciliation=reconcile_receipts(state,policy)
-            if reconciliation['duplicate_receipts'] or old_basis!='local_estimate':save_run_state(state)
-    if not dry_run and isinstance(state.get("generation_auth"), dict):
-        auth = state["generation_auth"]
-        cur_ver = int(state.get("plan_version") or 1)
-        cur_scope_ver = int(state.get("billing_scope_version") or 1)
-        if auth.get("approved_run_id") and auth["approved_run_id"] != run_id:
-            raise PermissionError(f"AUTHORIZATION_RUN_MISMATCH: 授权记录属于 {auth['approved_run_id']}，禁止对 {run_id} 扣费")
-        if auth.get("stale"):
-            reason = f"（变更项：{auth.get('stale_reason')}）" if auth.get("stale_reason") else ""
-            raise PermissionError(
-                f"PLAN_VERSION_STALE: 方案的付费范围/成本已更新至 v{cur_ver}{reason}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
-            )
-        if "approved_scope_version" in auth and auth.get("approved_scope_version") is not None:
-            if int(auth.get("approved_scope_version") or -1) != cur_scope_ver:
-                raise PermissionError(
-                    f"PLAN_VERSION_STALE: 方案的付费范围已变更至 v{cur_ver}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
-                )
-        elif int(auth.get("approved_plan_version") or -1) != cur_ver:
-            raise PermissionError(
-                f"PLAN_VERSION_STALE: 方案已变更至 v{cur_ver}（上次授权为 v{auth.get('approved_plan_version')}），请重新确认后再开拍。"
-            )
     with _acquire_generation_lock(run_id):
         return _run_generation_locked(
             run_id=run_id,
-            state=state,
             phase=phase,
             shot_ids=shot_ids,
             dry_run=dry_run,
@@ -1669,7 +1812,6 @@ def run_generation(
 
 def _run_generation_locked(
     run_id: str,
-    state: dict[str, Any],
     phase: str,
     shot_ids: list[str] | None,
     dry_run: bool,
@@ -1678,7 +1820,29 @@ def _run_generation_locked(
     runner: CommandRunner,
     auto_create_project: bool | None,
 ) -> dict[str, Any]:
+    def checked_targets(snapshot: dict[str, Any]):
+        designs, shots, deps = _resolve_generation_targets(snapshot, phase, shot_ids)
+        _validate_generation_auth_and_isolation(run_id, snapshot, phase, designs, shots, deps, dry_run)
+        return designs, shots
+
+    # Read after acquiring the generation lock and reject unauthorized work before any cloud calls.
+    state = load_run_state(run_id)
+    target_designs, target_shots = checked_targets(state)
+    if not target_designs and not target_shots:
+        return {
+            "ok": True, "halted": False, "dry_run": dry_run, "phase": phase, "run_phase_now": state["phase"],
+            "updream_project_id": state.get("updream_project_id"), "updream_project_url": state.get("updream_project_url"),
+            "preprocess": {}, "design_results": [], "video_results": [], "budget": state["budget"],
+        }
     policy = load_adapter_policy()
+    if not dry_run:
+        with _run_state_lock(run_id):
+            state=load_run_state(run_id)
+            old_basis=state.get('credits_spent_basis')
+            reconciliation=reconcile_receipts(state,policy)
+            if reconciliation['duplicate_receipts'] or old_basis!='local_estimate':
+                save_run_state(state)
+        target_designs, target_shots = checked_targets(state)
     rdir = run_dir_of(run_id)
 
     # Resolve isolated UpDream project for this conversation/run (never silently pile onto global default project!)
@@ -1692,7 +1856,7 @@ def _run_generation_locked(
         auto_create_project is True
         or (auto_create_project is None and runner is default_updream_runner)
     )
-    if not dry_run and not effective_project_id and should_auto_create:
+    if not dry_run and not effective_project_id and should_auto_create and not os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY'):
         base_title=state.get("blueprint_title") or state.get("topic") or 'VideoAgent'
         proj_title=f'{base_title}-{run_id[-8:]}'
         _emit_progress("project_init", f"正在为本次对话初始化独立 UpDream 项目（{proj_title}）…", phase=phase)
@@ -1718,65 +1882,6 @@ def _run_generation_locked(
             save_run_state(live)
             state = live
 
-    if phase not in ("design", "smoke", "batch", "repair"):
-        raise ValueError(f"Unsupported generation phase: {phase!r} (expected one of design/smoke/batch/repair)")
-    # Select target video shots & required design/ref image tasks
-    all_gen_shots = [s for s in state["video_shots"] if s["shot_state"] == "generate"]
-    all_designs = list(state.get("design_image_stage", []))
-    if phase == "design":
-        target_shots = []
-        if shot_ids:
-            req_dids = set(shot_ids)
-            target_designs = [d for d in all_designs if d["design_id"] in req_dids]
-        else:
-            target_designs = [d for d in all_designs if d.get("status") != "completed" and (not d.get("optional") or d.get("enabled"))]
-    elif phase == "smoke":
-        hero_id = state["summary"].get("hero_smoke_shot_id")
-        if shot_ids:
-            target_shots = [s for s in all_gen_shots if s["shot_id"] in set(shot_ids)]
-        else:
-            hero = next((s for s in all_gen_shots if s["shot_id"] == hero_id), all_gen_shots[0] if all_gen_shots else None)
-            target_shots = [hero] if hero else []
-        dep_order: list[str] = []
-        for s in target_shots:
-            for did in _collect_shot_design_deps(s, state):
-                if did not in dep_order:
-                    dep_order.append(did)
-        designs_map = {d["design_id"]: d for d in all_designs}
-        target_designs = [designs_map[did] for did in dep_order if did in designs_map and designs_map[did].get("status") != "completed"]
-    elif phase == "repair":
-        if shot_ids:
-            req_set = set(shot_ids)
-            target_designs = [d for d in all_designs if d["design_id"] in req_set]
-            target_shots = [s for s in state["video_shots"] if s["shot_id"] in req_set and s.get("shot_state") == "generate"]
-        else:
-            target_designs = [d for d in all_designs if d.get("status") == "pending_repair"]
-            target_shots = [s for s in state["video_shots"] if s.get("status") == "pending_repair" and s.get("shot_state") == "generate"]
-        # Also run any pending/pending_repair designs depended upon transitively by the repaired video shots
-        dep_order_rep: list[str] = []
-        for s in target_shots:
-            for did in _collect_shot_design_deps(s, state):
-                if did not in dep_order_rep:
-                    dep_order_rep.append(did)
-        designs_map = {d["design_id"]: d for d in all_designs}
-        seen_td = {d["design_id"] for d in target_designs}
-        ordered_extra = [designs_map[did] for did in dep_order_rep if did in designs_map and did not in seen_td and designs_map[did].get("status") != "completed"]
-        target_designs = [*ordered_extra, *target_designs]
-    else:  # batch
-        if shot_ids:
-            target_shots = [s for s in all_gen_shots if s["shot_id"] in set(shot_ids)]
-        else:
-            target_shots = [s for s in all_gen_shots if s.get("status") != "completed"]
-        dep_order_b: list[str] = []
-        for s in target_shots:
-            for did in _collect_shot_design_deps(s, state):
-                if did not in dep_order_b:
-                    dep_order_b.append(did)
-        designs_map = {d["design_id"]: d for d in all_designs}
-        ordered_b = [designs_map[did] for did in dep_order_b if did in designs_map and designs_map[did].get("status") != "completed"]
-        seen_b = {d["design_id"] for d in ordered_b}
-        target_designs = [*ordered_b, *[d for d in all_designs if d["design_id"] not in seen_b and not d.get("optional") and d.get("status") != "completed"]]
-
     # Informational cost rates only (never blocks execution)
     ce = policy.get("credit_estimates", {})
     rate = int(ce.get("video_per_sec_by_resolution", {}).get(state["resolution"], 75))
@@ -1789,7 +1894,7 @@ def _run_generation_locked(
         phase=phase,
         shots=[s["shot_id"] for s in target_shots],
     )
-    prep_report = preprocess_run_media(
+    prep_report = {} if os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY') else preprocess_run_media(
         run_id,
         shot_ids=[s["shot_id"] for s in target_shots] if target_shots else None,
         upload=not dry_run,
@@ -1801,7 +1906,10 @@ def _run_generation_locked(
         f"参考素材预处理完成（已就绪 {len(prep_report.get('images', []))} 图 / {len(prep_report.get('videos', []))} 视频）",
         phase=phase,
     )
-    state = load_run_state(run_id)  # reload preprocessed URLs
+    # Preprocessing may overlap plan edits. Execute only the validated snapshot, never
+    # substitute live shot parameters after checking its authorization.
+    state = load_run_state(run_id)
+    target_designs, target_shots = checked_targets(state)
 
     # Guard against placeholder-only原片视觉换角 runs missing required source video before hitting paid API.
     if not dry_run and prep_report.get("missing_local_assets"):
@@ -1832,7 +1940,12 @@ def _run_generation_locked(
     design_results: list[dict[str, Any]] = []
     if target_designs:
         for d in target_designs:
-            d_live_snap = next((x for x in load_run_state(run_id).get("design_image_stage", []) if x["design_id"] == d["design_id"]), d)
+            # Prior images can supply URLs to later ones. Recheck each refreshed task.
+            state = load_run_state(run_id)
+            d_live_snap = next((x for x in state["design_image_stage"] if x["design_id"] == d["design_id"]), None)
+            if d_live_snap is None:
+                raise PermissionError("PLAN_VERSION_STALE: 待生成的参考图已移除。")
+            _validate_generation_auth_and_isolation(run_id, state, phase, [d_live_snap], [], [], dry_run)
             dres = _execute_single_design_image(
                 run_id,
                 rdir,
@@ -1914,10 +2027,7 @@ def _run_generation_locked(
     # 2. Run video shots concurrently and merge each completed shot under exclusive lock
     video_results: list[dict[str, Any]] = []
     if target_shots:
-        state = load_run_state(run_id)
-        s_map = {s["shot_id"]: s for s in state["video_shots"]}
-        live_targets = [s_map[s["shot_id"]] for s in target_shots if s["shot_id"] in s_map]
-        total_targets = len(live_targets)
+        total_targets = len(target_shots)
         workers = 1 if total_targets == 1 else max(1, min(max_concurrency, total_targets))
         done_so_far = 0
         failed_so_far = 0
@@ -1927,7 +2037,7 @@ def _run_generation_locked(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futs = {
                 pool.submit(_execute_single_video_shot, run_id, rdir, sh, policy, effective_project_id, dry_run, runner, phase == "repair", state, cancel_event): sh["shot_id"]
-                for sh in live_targets
+                for sh in target_shots
             }
             for fut in as_completed(futs):
                 if fut.cancelled():

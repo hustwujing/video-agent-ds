@@ -25,6 +25,8 @@ def runner(argv):
 
 
 def main():
+    if not environ.get('XIAOBAI_DB_NAME', '').startswith('xiaobai_claim_check_'):
+        raise RuntimeError('Control fault tests require a disposable database')
     client = TestClient(app)
     cid, tid, jid, lease = (db.ident() for _ in range(4))
     account = {"username": "control-" + cid[:12], "password": db.ident()}
@@ -38,7 +40,9 @@ def main():
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,"
                         "status,phase,lease,lease_until) VALUES (%s,%s,%s,%s,'run','run_generation',%s,'{}',"
                         "'running','executing',%s,NOW(6)+INTERVAL 1 MINUTE)", (jid,cid,uid,tid,db.fingerprint(jid),lease))
-            cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+            from generation_fixtures import authorize
+            authorize(cur, jid, ['shot_01', 'failed-shot', 'shot_02'], run_id='run')
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
             media_queue.enqueue(cur,cur.fetchone())
         assert client.post("/api/login",json=account).status_code == 200
         stop = client.post(f"/api/conversations/{cid}/turns/{tid}/cancel")

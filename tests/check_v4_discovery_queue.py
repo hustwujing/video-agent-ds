@@ -199,9 +199,9 @@ class DiscoveryQueue(unittest.TestCase):
             self.assertEqual(cur.fetchone()['active_count'], 0)
 
     def test_discovery_slots_are_independent_and_floor_to_zero(self):
-        os.environ.update(XIAOBAI_DISCOVERY_WORKER_COUNT='3', XIAOBAI_CLUSTER_DISCOVERY_ADMISSION_SLOTS='2',
-                          XIAOBAI_CLUSTER_DISCOVERY_POLL_SLOTS='8', XIAOBAI_CLUSTER_MEDIA_ADMISSION_SLOTS='12',
-                          XIAOBAI_CLUSTER_MEDIA_POLL_SLOTS='12')
+        os.environ.update(XIAOBAI_MEDIA_WORKER_COUNT='3', XIAOBAI_CLUSTER_DISCOVERY_ADMISSION_SLOTS='2',
+                          XIAOBAI_CLUSTER_DISCOVERY_POLL_SLOTS='8', XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS='12',
+                          XIAOBAI_CLUSTER_GENERATION_POLL_SLOTS='12')
         self.assertEqual(media_slots('discovery'), (0, 2))
 
 

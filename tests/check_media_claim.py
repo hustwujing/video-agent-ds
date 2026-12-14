@@ -77,7 +77,7 @@ class MediaClaim(unittest.TestCase):
             if expired:cur.execute('UPDATE media_jobs SET created_at=NOW(6)-INTERVAL 2 DAY,queue_deadline=NOW(6)-INTERVAL 1 DAY WHERE id=%s',(jid,))
             if future:cur.execute('UPDATE media_jobs SET next_at=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(jid,))
             if held:cur.execute('UPDATE media_jobs SET lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(db.ident(),jid))
-            cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
         return jid
 
     def complete(self,jid):
@@ -139,14 +139,14 @@ class MediaClaim(unittest.TestCase):
 
     def test_generation_submit_uses_conversation_owner(self):
         owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
-        scope={'workspace':db.fingerprint({}),'shot_ids':['shot_01']}
+        from shared import generation_scope
+        prepared=generation_scope.prepare({'run_id':'run','plan_version':1,
+            'design_image_stage':[{'design_id':'image_01','prompt':'owned image'}]}, {})
+        scope=generation_scope.freeze(prepared,'image','design',['image_01'])
         with db.tx() as cur:
-            from shared import script_confirmation
-            script_confirmation.sync(cur,cid,script_confirmation.prepare({
-                'run_id':'run','plan_version':1,'script_doc':{'title':'Owned queue fixture','shots_outline':[]}}))
-            cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',(cid,'run'))
+            generation_scope.sync(cur,cid,prepared)
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'run','design',%s,'approved','approved',%s)",(aid,cid,db.fingerprint(scope),db.encode(scope)))
-        result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['shot_01']})
+        result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['image_01']})
         with db.tx() as cur:
             cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(result['job_id'],))
             self.assertEqual(cur.fetchone()['owner_id'],owner)

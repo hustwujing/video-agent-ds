@@ -15,7 +15,8 @@ class LibraryThreadContext(unittest.TestCase):
         with patch.dict('os.environ',{'XIAOBAI_LIBRARY_SYNC_ENABLED':'1'}),tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);workspace=root/'workspace';workspace.mkdir();material=root/'material';material.mkdir()
             tools=Tools({'id':'conversation','lease':'lease'},{'id':'turn'},workspace,store=object(),library_root=material)
-            def check(_self,name,args):
+            def check(_self,name,args,*,user_script_edit=False):
+                self.assertFalse(user_script_edit)
                 self.assertEqual(library_paths.current(),material);return {'bound':True}
             with patch.object(Tools,'_call',check):
                 with ThreadPoolExecutor(max_workers=1) as pool:self.assertEqual(pool.submit(tools.call,'test',{}).result(),{'bound':True})

@@ -67,7 +67,6 @@ class Synchronizer:
     def __init__(self):
         self.stop=Event();self.ready=Event();self.thread=Thread(target=self.run,name='material-library-sync',daemon=True);self.failure=None;self.next_cleanup=0
         self.service=os.getenv('XIAOBAI_SERVICE','api')
-        if self.service=='edit-worker' and os.getenv('XIAOBAI_MEDIA_WORKER_ROLE')=='generation':self.service='generation-worker'
         self.node=uuid.uuid4().hex
 
     def start(self):

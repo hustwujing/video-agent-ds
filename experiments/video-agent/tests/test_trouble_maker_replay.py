@@ -18,6 +18,7 @@ sys.path.insert(0, str(EXP_ROOT))
 
 from core.executor import run_generation
 from core.loader import TEMPLATES_ROOT
+from core.orchestrator import authorize_run_generation
 from core.orchestrator import build_ui_view, init_run_plan, load_run_state, patch_run_stage, save_run_state
 from core.video_read import VIDEO_ENGINE,read_video
 
@@ -74,6 +75,7 @@ class TroubleMakerReplayTests(unittest.TestCase):
             return {"ok": True, "data": {"result_urls": [Path(shots[sid]["source_clip_local"]).as_uri()]}}
 
         with patch("core.executor.preprocess_run_media", return_value={}):
+            authorize_run_generation(self.rid, "repair", ids)
             run_generation(self.rid, phase="repair", shot_ids=ids, runner=capture, max_concurrency=1)
         self.assertEqual(set(requests), set(ids))
         differences = {}

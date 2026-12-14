@@ -515,6 +515,31 @@ def release(cur,ref_type,task_id):
     _increment_usage(cur,[(row['item_id'],row['item_version']) for row in rows],active=-1)
 
 
+def release_approvals(cur,cid,approval_ids):
+    """Caller holds the conversation lock; batch only its invalidated approvals.
+
+    Range probes use the task business key. Aggregate by the conversation's
+    bounded exact versions, then lock references before sorted usage counters.
+    """
+    if not approval_ids or not value('LIBRARY_SYNC_ENABLED'):return
+    if len(approval_ids)>value('APPROVAL_ACTIVE_LIMIT'):raise ValueError('Approval release batch exceeds bound')
+    marks=','.join(['%s']*len(approval_ids))
+    limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
+    where="ref_type='approval' AND task_id IN ("+marks+") AND conversation_id=%s AND active=1 AND is_deleted=0"
+    args=(*sorted(approval_ids),cid)
+    cur.execute('SELECT item_id,item_version,COUNT(*) AS n FROM material_task_refs FORCE INDEX(uk_material_task_ref) '
+                'WHERE '+where+' GROUP BY item_id,item_version ORDER BY item_id,item_version LIMIT %s',(*args,limit+1))
+    rows=cur.fetchall()
+    if len(rows)>limit:raise RuntimeError('Approval material versions exceed conversation bound')
+    changed=cur.execute('UPDATE material_task_refs SET active=0,released_at=NOW(),mtime=NOW() WHERE '+where,args)
+    if changed!=sum(row['n'] for row in rows):raise RuntimeError('Approval material release changed outside conversation fence')
+    if rows:
+        changed=cur.executemany('UPDATE material_version_usage SET active_count=active_count-%s,mtime=NOW(6) '
+                                'WHERE item_id=%s AND item_version=%s AND active_count>=%s',
+                                [(row['n'],row['item_id'],row['item_version'],row['n']) for row in rows])
+        if changed!=len(rows):raise RuntimeError('Material usage projection missing or underflow')
+
+
 def _pin_item(cur,cid,ref_type,task_id,item):
     cur.execute('SELECT item_version FROM conversation_material_refs WHERE conversation_id=%s AND item_id=%s AND is_deleted=0 ORDER BY id LIMIT 1 FOR UPDATE',(cid,item['id']));bound=cur.fetchone()
     version=bound['item_version'] if bound else item['current_version']

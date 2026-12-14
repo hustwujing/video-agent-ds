@@ -8,6 +8,8 @@ from shared.settings import ROOT
 from scripts.migrate_final_protocol import authority_fingerprints, rebuild_projections
 
 
+V4_CATEGORY_EXPRESSION = ("CASE WHEN kind='run_generation' THEN 'generation' "
+                          "WHEN kind IN ('image_search','reference_discover') THEN 'discovery' ELSE 'editing' END")
 V3_CATEGORY_EXPRESSION = "CASE WHEN kind='run_generation' THEN 'generation' ELSE 'editing' END"
 
 
@@ -41,7 +43,7 @@ def install_discovery_structure(*, runtime_account=None) -> None:
         cur.execute('SET SESSION lock_wait_timeout=5')
         current = v4_schema.normalized_expression(v4_schema.category_expression(cur))
         accepted = {v4_schema.normalized_expression(expression)
-                    for expression in (V3_CATEGORY_EXPRESSION, v4_schema.CATEGORY_EXPRESSION)}
+                    for expression in (V3_CATEGORY_EXPRESSION, V4_CATEGORY_EXPRESSION, v4_schema.CATEGORY_EXPRESSION)}
         if current not in accepted:
             raise RuntimeError('Unknown media category expression; migration refused')
         preflight_triggers(cur, definitions)
@@ -50,8 +52,10 @@ def install_discovery_structure(*, runtime_account=None) -> None:
                     "ON DUPLICATE KEY UPDATE state='migrating',is_deleted=0")
         for statement in (ROOT / 'shared/schema.sql').read_text().split(';'):
             if any(statement.strip().startswith('CREATE TABLE IF NOT EXISTS ' + table) for table in
-                   ('discovery_model_attempts','interaction_gates','interaction_receipts','creative_plans')):
+                   ('discovery_model_attempts','interaction_gates','interaction_receipts','creative_plans','generation_plans')):
                 cur.execute(statement)
+        from scripts.migrate_media_domains import install
+        install(cur)
         if current != v4_schema.normalized_expression(v4_schema.CATEGORY_EXPRESSION):
             cur.execute('ALTER TABLE media_jobs MODIFY COLUMN admission_category VARCHAR(16) '
                         'GENERATED ALWAYS AS (' + v4_schema.CATEGORY_EXPRESSION + ') STORED')
@@ -75,7 +79,7 @@ def rebuild_admission() -> None:
     # identities and audit fields; only the derived counts/categories change.
     with db.tx() as cur:
         cur.execute("UPDATE queue_admission_usage SET active_count=0 "
-                    "WHERE category IN ('generation','editing','discovery')")
+                    "WHERE category IN ('image_generation','generation','editing','discovery')")
         for owner in ('owner_id', "''"):
             cur.execute('INSERT INTO queue_admission_usage(category,owner_id,active_count) '
                         'SELECT admission_category,' + owner + ',COUNT(*) FROM media_jobs '
@@ -85,9 +89,13 @@ def rebuild_admission() -> None:
 
 
 def original_fingerprints():
-    # V4 creative metadata is additive. Backfill individually verifies existing
-    # rows and never updates them; every original V3 table remains byte-exact.
-    return {table: row for table, row in authority_fingerprints().items() if table != 'creative_plans'}
+    # Domain is additive migration metadata. Exclude it from the original-data
+    # digest so recovery after ADD COLUMN but before backfill remains possible.
+    original = {table: row for table, row in authority_fingerprints().items() if table not in {'creative_plans','generation_plans'}}
+    added={'media_jobs':{'generation_domain'},'approvals':{'consumed_job_id'}}
+    columns={table: [name for name in row['columns'] if name not in added.get(table,set())]
+             for table,row in original.items()}
+    return authority_fingerprints(columns=columns,order_by={table:row['order'] for table,row in original.items()})
 
 
 def apply(*, store=None, runtime_account=None) -> dict:

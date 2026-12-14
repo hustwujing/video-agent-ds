@@ -87,8 +87,8 @@ def audit():
         cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
         usage=cur.fetchone()
         if not usage or usage['running_count']!=sum(running.values()):issue('global_queue_count_mismatch')
-        for job in pages(cur,'media_jobs','id,owner_id,conversation_id,kind',"is_deleted=0 AND status IN ('queued','running')",key='id'):
-            category=media_queue.category(job['kind'])
+        for job in pages(cur,'media_jobs','id,owner_id,conversation_id,kind,generation_domain',"is_deleted=0 AND status IN ('queued','running')",key='id'):
+            category=media_queue.category(job['kind'], job['generation_domain'])
             admission_counts[(category,'')]+=1;admission_counts[(category,job['owner_id'])]+=1
             # CHAR(32) key uses the same stable lexical cursor, not OFFSET.
             if job['conversation_id'] not in conversations:

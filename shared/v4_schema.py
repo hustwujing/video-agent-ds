@@ -6,7 +6,8 @@ from .settings import ROOT
 
 
 CATEGORY_EXPRESSION = (
-    "CASE WHEN kind='run_generation' THEN 'generation' "
+    "CASE WHEN kind='run_generation' AND generation_domain='image' THEN 'image_generation' "
+    "WHEN kind='run_generation' THEN 'generation' "
     "WHEN kind IN ('image_search','reference_discover') THEN 'discovery' ELSE 'editing' END"
 )
 MEDIA_TRIGGERS = tuple('queue_usage_media_jobs_' + event for event in ('insert', 'update', 'delete'))
@@ -14,6 +15,10 @@ TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'upda
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
 TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
+    'approvals': {'id','conversation_id','run_id','scope','status','consumed_job_id'},
+    'generation_plans': {'id','conversation_id','run_id','plan_version','targets','creative_hash','is_deleted','ctime','mtime'},
+    'media_jobs': {'generation_domain', 'admission_category'},
+    'provider_attempts': {'media_kind', 'state', 'created_at', 'pk_id'},
     'queue_admission_usage': {'id','category','owner_id','active_count','is_deleted','ctime','mtime'},
     'creative_plans': {'id','conversation_id','run_id','plan_version','content_hash','script_doc',
                        'confirmed_hash','confirmation_gate_id','is_deleted','ctime','mtime'},
@@ -26,6 +31,14 @@ TABLE_COLUMNS = {
                                'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime'},
 }
 TABLE_INDEXES = {
+    'approvals': {},
+    'generation_plans': {'uk_generation_plan': ('conversation_id','run_id'),
+                         'idx_generation_plan_page': ('conversation_id','is_deleted','id')},
+    'media_jobs': {},
+    'provider_attempts': {
+        'ix_provider_domain_state': ('media_kind','state','pk_id'),
+        'ix_provider_domain_created': ('media_kind','created_at','pk_id'),
+    },
     'queue_admission_usage': {'idx_queue_admission_nonzero': ('active_count','category','owner_id')},
     'creative_plans': {'uk_creative_plan': ('conversation_id','run_id'),
                        'idx_creative_plan_page': ('conversation_id','is_deleted','id')},
@@ -127,9 +140,9 @@ def verify(cur, definitions: dict[str, str]) -> None:
     for name, definition in definitions.items():
         if not trigger_matches(rows.get(name), name, definition):
             raise RuntimeError('V4 media trigger migration required: ' + name)
-    cur.execute("SELECT category FROM media_queue_usage WHERE category IN ('generation','editing','discovery') "
-                "AND is_deleted=0 ORDER BY category LIMIT 4")
-    if {row['category'] for row in cur.fetchall()} != {'generation', 'editing', 'discovery'}:
+    cur.execute("SELECT category FROM media_queue_usage WHERE category IN ('image_generation','generation','editing','discovery') "
+                "AND is_deleted=0 ORDER BY category LIMIT 5")
+    if {row['category'] for row in cur.fetchall()} != {'image_generation', 'generation', 'editing', 'discovery'}:
         raise RuntimeError('V4 media usage categories are incomplete')
     for table, columns in TABLE_COLUMNS.items():
         cur.execute('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() '

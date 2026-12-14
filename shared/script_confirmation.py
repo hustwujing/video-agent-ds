@@ -16,7 +16,7 @@ def prepare(state):
                           for row in doc.get('cast_list', [])]
     if len(db.encode(clean).encode()) > 49152 or len(clean.get('shots_outline', [])) > 100 or len(clean['cast_list']) > 24:
         raise ValueError('剧本内容超过确认卡片上限')
-    fingerprint = db.fingerprint([run_id, version, clean])
+    fingerprint = db.fingerprint([run_id, clean])
     return {'run_id': run_id, 'plan_version': version, 'content_hash': fingerprint, 'script_doc': clean}
 
 
@@ -26,6 +26,8 @@ def sync(cur, cid, prepared):
                 (cid, prepared['run_id']))
     old = cur.fetchone()
     if old and old['content_hash'] == prepared['content_hash']:
+        cur.execute('UPDATE creative_plans SET plan_version=%s WHERE conversation_id=%s AND run_id=%s AND is_deleted=0',
+                    (prepared['plan_version'],cid,prepared['run_id']))
         return
     cur.execute('INSERT INTO creative_plans(conversation_id,run_id,plan_version,content_hash,script_doc) VALUES(%s,%s,%s,%s,%s) '
                 'ON DUPLICATE KEY UPDATE plan_version=VALUES(plan_version),content_hash=VALUES(content_hash),script_doc=VALUES(script_doc),'
@@ -71,5 +73,6 @@ def decorate(cur, cid, model):
     current = read(cur, cid, model.get('run_id'))
     if model.get('plan_version') != current['version_number']:
         raise ValueError('方案已更新，请重新读取最新剧本')
+    model={key:value for key,value in model.items() if key not in {'generation_auth','script_confirmed_version'}}
     return {**model, 'script_doc': current['script_doc'], 'script_confirmed': current['script_confirmed'],
             'script_confirmation_version': current['plan_version']}

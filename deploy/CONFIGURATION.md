@@ -16,6 +16,8 @@
 | `CONVERSATION_WORKSPACE_MAX_FILES` | 10000 | 1～100000 | 单任务／单进程调度 | 单个对话权威 workspace 允许的文件条目上限，默认 10000；每次变更同步更新分页投影，超过时拒绝整次写入，禁止静默截断。 |
 | `CONVERSATION_MATERIAL_REF_LIMIT` | 2000 | 1～100000 | 单任务／单进程调度 | 单个对话或任务可固定的精确素材版本上限，默认 2000；复制、继承和接力均先检查，防止异常引用把事务与内存放大。 |
 | `CONVERSATION_DELETE_BATCH_SIZE` | 500 | 10～5000 | 单任务／单进程调度 | 后台软删除一个对话时每个短事务处理的子记录数，默认 500；删除作业按主键游标续跑，不在 API 请求中锁住整段历史。 |
+| `GENERATION_SCOPE_TARGET_LIMIT` | 100 | 1～100 | 单任务／单进程调度 | 单个计划内每个生成域及单张审批的最大对象数；所有目标必须明确展开，不能用空列表动态授权全部。 |
+| `GENERATION_SCOPE_MAX_BYTES` | 65536 | 4096～262144 | 单任务／单进程调度 | 单个计划的生成范围 SQL 摘要字节上限；超限拒绝整次修改，不截断目标。 |
 | `APPROVAL_ACTIVE_LIMIT` | 64 | 1～1000 | 单任务／单进程调度 | 单个对话当前方案最多保留的待确认或已确认卡片数，默认 64；达到上限时要求先修改方案使旧确认失效，避免一次方案提交无界遍历历史确认。 |
 
 ## 集中素材库
@@ -77,9 +79,7 @@
 | `API_DEPLOYMENT_COUNT` | 1 | 1～1024 | 集群配置／按部署数计算 | 集群 API 服务部署单元数；每个单元内部启动 floor(API_INSTANCE_COUNT / API_DEPLOYMENT_COUNT) 个完全相同的 Uvicorn Worker，余数不分配。当前单机双 API 使用总进程 2、部署数 1；两台机器各一进程时使用总进程 2、部署数 2。 |
 | `INGRESS_INSTANCE_COUNT` | 1 | 1～1024 | 兼容解析，不再限流 | 兼容旧入口配置保留；不参与 API 限速、并发或 SSE 连接份额计算。 |
 | `DSH_WORKER_COUNT` | 3 | 0～64 | 集群配置／按部署数计算 | 集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。 |
-| `EDIT_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。 |
-| `GENERATION_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 集群生成 Worker 总数；用于计算每进程领取和观察线程数。 |
-| `DISCOVERY_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 集群素材发现 Worker 总数；独立均分搜索领取和续办线程，0 表示部署侧停用该角色。 |
+| `MEDIA_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 统一媒体 Worker 集群部署数；图片、视频、编辑、检索的独立线程预算均按此数向下均分；0 表示部署侧停用服务。 |
 | `MATERIAL_INDEXER_COUNT` | 2 | 2～64 | 集群配置／按部署数计算 | 集群 material-indexer 部署进程数，默认且最少 2；所有实例配置完全相同，一个持租约写索引，其余热备，不按编号分额度。 |
 
 ## API 与浏览器
@@ -161,21 +161,29 @@
 | `DSH_SUPERVISOR_SECONDS` | 2 | 1～30 | 每个原生 Harness | 每个原生 Harness 进程的退出检测间隔秒数；也清理 SDK 未被会话订阅消费的生命周期通知。 |
 | `DSH_RESTART_MAX_SECONDS` | 30 | 1～120 | 每个原生 Harness | 原生进程连续启动失败时的最大退避秒数；不是对话执行超时。 |
 | `DSH_SESSION_CLOSE_SECONDS` | 15 | 1～120 | 单会话控制 RPC | 单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。 |
-| `CLUSTER_MEDIA_ADMISSION_SLOTS` | 4 | 0～8192 | 集群配置／按部署数计算 | 每个媒体角色在集群内的新任务处理线程预算；生成、剪辑分别拥有一份，再按各自进程数均分。 |
-| `CLUSTER_MEDIA_POLL_SLOTS` | 8 | 0～8192 | 集群配置／按部署数计算 | 每个媒体角色在集群内查询和回收在途任务的线程预算；生成、剪辑分别均分；不是远端任务数量。 |
-| `CLUSTER_DISCOVERY_ADMISSION_SLOTS` | 4 | 0～1024 | 集群配置／按部署数计算 | 集群素材发现新任务执行线程总预算；按发现 Worker 数向下均分，零份额待机。 |
-| `CLUSTER_DISCOVERY_POLL_SLOTS` | 2 | 0～1024 | 集群配置／按部署数计算 | 集群素材发现续办线程总预算；与生成、剪辑线程池分离，按发现 Worker 数向下均分。 |
+| `CLUSTER_GENERATION_ADMISSION_SLOTS` | 4 | 0～8192 | 集群配置／按部署数计算 | 视频生成新执行线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。 |
+| `CLUSTER_EDITING_ADMISSION_SLOTS` | 4 | 0～8192 | 集群配置／按部署数计算 | 编辑新执行线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。 |
+| `CLUSTER_GENERATION_POLL_SLOTS` | 8 | 0～8192 | 集群配置／按部署数计算 | 视频生成续办线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。 |
+| `CLUSTER_EDITING_POLL_SLOTS` | 8 | 0～8192 | 集群配置／按部署数计算 | 编辑续办线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。 |
+| `CLUSTER_IMAGE_GENERATION_ADMISSION_SLOTS` | 4 | 0～1024 | 集群配置／按部署数计算 | 图片生成新执行线程的集群预算，独立于视频、编辑和检索；零份额待机。 |
+| `CLUSTER_IMAGE_GENERATION_POLL_SLOTS` | 4 | 0～1024 | 集群配置／按部署数计算 | 图片生成续办线程的集群预算，独立于新执行线程。 |
+| `CLUSTER_IMAGE_GENERATION_CONCURRENCY` | 6 | 0～1024 | 集群配置／按部署数计算 | MySQL 原子限制的图片生成任务全局运行数；等待仍占用，0 暂停新执行。 |
+| `CLUSTER_GENERATION_CONCURRENCY` | 20 | 0～1024 | 集群配置／按部署数计算 | MySQL 原子限制的视频生成任务全局运行数；等待仍占用，0 暂停新执行。 |
+| `CLUSTER_DISCOVERY_ADMISSION_SLOTS` | 4 | 0～1024 | 集群配置／按部署数计算 | 集群素材发现新任务执行线程总预算；按统一媒体 Worker 数向下均分，零份额待机。 |
+| `CLUSTER_DISCOVERY_POLL_SLOTS` | 2 | 0～1024 | 集群配置／按部署数计算 | 集群素材发现续办线程总预算；与生成、剪辑线程池分离，按统一媒体 Worker 数向下均分。 |
 | `CLUSTER_DISCOVERY_CONCURRENCY` | 4 | 0～1024 | 集群共享硬限制 | MySQL 原子限制的发现任务全局运行数；等待外部结果仍占用，接管不重复占位，0 暂停新任务执行。 |
 | `CLUSTER_DIRECTOR_CONCURRENCY` | 3 | 1～1024 | 集群配置／按部署数计算 | 集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。 |
 | `DIRECTOR_OWNER_CONCURRENCY` | 2 | 1～128 | 单任务／单进程调度 | 同账号跨不同对话的导演轮次并发上限，默认 2，由 MySQL 账号锁复核；同一对话仍串行，且仍受集群导演总并发限制。1 可恢复旧的跨对话串行行为。 |
 | `QUEUE_DIALOGUE_LIMIT` | 90 | 1～100000 | 集群共享硬限制 | 集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。 |
 | `QUEUE_GENERATION_LIMIT` | 20 | 1～100000 | 集群共享硬限制 | 集群已受理的生成任务总上限，包含排队和运行。 |
+| `QUEUE_IMAGE_GENERATION_LIMIT` | 20 | 1～100000 | 队列等待与重试 | 集群已受理图片生成任务总上限，包含排队与运行。 |
 | `QUEUE_EDITING_LIMIT` | 20 | 1～100000 | 集群共享硬限制 | 集群已受理的剪辑与视频分析媒体任务总上限，包含排队和运行。 |
 | `QUEUE_DISCOVERY_LIMIT` | 20 | 1～100000 | 集群共享硬限制 | 集群已受理素材发现任务总上限，包含排队和运行，与剪辑队列分离。 |
 | `QUEUE_OWNER_LIMIT` | 2 | 1～100 | 跨实例账号额度 | 同账号、同队列类别的已受理额度，包含排队和运行；对话、生成、剪辑分别计数。 |
 | `QUEUE_RETRY_SECONDS` | 30 | 5～300 | 队列等待与重试 | 过载响应 Retry-After 秒数；浏览器等待此值的 1–2 倍；后台生成遇本地容量限制也按此延后。 |
 | `QUEUE_MAX_WAIT_SECONDS` | 900 | 30～86400 | 队列等待与重试 | 导演队列最大等待秒数；取任务时超时标失败；最老排队项达到该值时暂停该类新准入。 |
 | `QUEUE_GENERATION_MAX_WAIT_SECONDS` | 1800 | 30～86400 | 队列等待与重试 | 生成队列最大等待秒数；不限制已经运行的远端生成时长。 |
+| `QUEUE_IMAGE_GENERATION_MAX_WAIT_SECONDS` | 900 | 30～86400 | 队列等待与重试 | 图片生成排队期限秒数；到期明确失败并释放准入。 |
 | `QUEUE_EDITING_MAX_WAIT_SECONDS` | 900 | 30～86400 | 队列等待与重试 | 剪辑队列最大等待秒数；不限制已运行任务的执行时长。 |
 | `DISCOVERY_MODEL_INFLIGHT_LIMIT` | 4 | 1～64 | 集群共享硬限制 | 集群素材发现模型未决请求总数，started/unknown 及归档请求继续计入；完成回执释放在途，不因任务失败或租约接管清零。 |
 | `DISCOVERY_MODEL_REQUESTS_PER_MINUTE` | 12 | 1～1000 | 集群共享硬限制 | 集群最近一分钟素材发现模型提交上限，由 MySQL 互斥记录和实际请求账本约束；归档不返还速率额度。 |
@@ -183,9 +191,13 @@
 | `QUEUE_DISCOVERY_MAX_WAIT_SECONDS` | 180 | 30～86400 | 队列等待与重试 | 素材发现任务排队期限秒数；到期明确失败并释放准入计数。 |
 | `PROVIDER_INFLIGHT_LIMIT` | 30 | 1～10000 | 集群共享硬限制 | 集群上游在途请求上限；已受理、正在提交和受理未知均占位；完成或明确拒绝后释放。 |
 | `PROVIDER_REQUESTS_PER_MINUTE` | 20 | 1～10000 | 集群共享硬限制 | 集群滚动一分钟内允许的新生成提交数，由 MySQL 提交意图记录统一计数；查询原任务不算新提交。 |
+| `PROVIDER_IMAGE_INFLIGHT_LIMIT` | 6 | 0～10000 | 单任务／单进程调度 | 图片供应商未决请求上限；归档、unknown/submitting/accepted 仍占用；与视频之和不得超过全局上限，0 暂停图片新提交。 |
+| `PROVIDER_VIDEO_INFLIGHT_LIMIT` | 24 | 0～10000 | 单任务／单进程调度 | 视频供应商未决请求上限；与图片之和不得超过全局上限，0 暂停视频新提交；原请求查询不受此门禁限制。 |
+| `PROVIDER_IMAGE_REQUESTS_PER_MINUTE` | 4 | 0～10000 | 单任务／单进程调度 | 图片供应商每分钟新提交上限；与视频之和不得超过全局速率，归档不释放额度；0 暂停新提交。 |
+| `PROVIDER_VIDEO_REQUESTS_PER_MINUTE` | 16 | 0～10000 | 单任务／单进程调度 | 视频供应商每分钟新提交上限；与图片之和不得超过全局速率；0 暂停新提交。 |
 | `PROVIDER_ASSET_RECOVERY_PAGES` | 20 | 1～200 | 单任务／单进程调度 | 上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。 |
-| `MEDIA_ADMISSION_SLOTS` | 2 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_ADMISSION_SLOTS 计算，此值不再用于线程分配。 |
-| `MEDIA_POLL_SLOTS` | 4 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由 CLUSTER_MEDIA_POLL_SLOTS 计算，此值不再用于线程分配。 |
+| `MEDIA_ADMISSION_SLOTS` | 2 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由各域 CLUSTER_*_ADMISSION_SLOTS 计算，此值不再用于线程分配。 |
+| `MEDIA_POLL_SLOTS` | 4 | 0～128 | 兼容解析，已不分配额度 | 旧版兼容参数；当前线程数由各域 CLUSTER_*_POLL_SLOTS 计算，此值不再用于线程分配。 |
 | `MEDIA_OWNER_CONCURRENCY` | 1 | 1～128 | 跨实例账号额度 | 同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。 |
 | `MEDIA_CLAIM_SCAN_LIMIT` | 8 | 1～64 | 单任务／单进程调度 | 一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。 |
 | `GENERATION_CONCURRENCY` | 2 | 1～64 | 单个生成任务内部 | 单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。 |

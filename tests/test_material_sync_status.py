@@ -11,10 +11,10 @@ class MaterialSyncStatus(unittest.TestCase):
         nodes=[
             {'node':'api:1','service':'api','pid':1,'state':'ready','revision':8,'checked_at':datetime(2026,1,1),'error':None},
             {'node':'dsh:2','service':'dsh-worker','pid':2,'state':'ready','revision':7,'checked_at':datetime(2026,1,1),'error':None},
-            {'node':'edit:3','service':'edit-worker','pid':3,'state':'error','revision':6,'checked_at':datetime(2026,1,1),'error':'failed'},
+            {'node':'edit:3','service':'media-worker','pid':3,'state':'error','revision':6,'checked_at':datetime(2026,1,1),'error':'failed'},
         ]
         values={'XIAOBAI_API_INSTANCE_COUNT':'1','XIAOBAI_DSH_WORKER_COUNT':'1',
-                'XIAOBAI_EDIT_WORKER_COUNT':'1','XIAOBAI_GENERATION_WORKER_COUNT':'1'}
+                'XIAOBAI_MEDIA_WORKER_COUNT':'2'}
         with patch.dict(os.environ,values):result=item_sync(7,nodes,details=True)
         self.assertEqual((result['ready'],result['reported'],result['expected'],result['errors']),(2,3,4,1))
         self.assertEqual([row['synced'] for row in result['nodes']],[True,True,False])

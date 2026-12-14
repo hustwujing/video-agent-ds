@@ -197,7 +197,9 @@ class AudioRedrawAndVoicelessFixesTest(unittest.TestCase):
         with mock.patch.object(media_ops, "upload_asset_cached", side_effect=fake_upload_cached), mock.patch.object(
             executor, "_download_url", side_effect=fake_download
         ):
+            orchestrator.authorize_run_generation(rid, "design")
             executor.run_generation(rid, phase="design", runner=fake_runner, auto_create_project=False)
+            orchestrator.authorize_run_generation(rid, "smoke")
             executor.run_generation(rid, phase="smoke", runner=fake_runner, auto_create_project=False)
 
         self.assertEqual(len(submitted_video_params), 1)

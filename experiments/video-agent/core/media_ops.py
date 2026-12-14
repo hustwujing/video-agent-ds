@@ -21,7 +21,7 @@ from shared import telemetry as obs
 from shared.errors import Failure,OperationError,provider_failure,record
 
 from .loader import LIBRARY_ROOT, TEMPLATES_ROOT, allowed_local_media_path,load_blueprint, load_json
-from .orchestrator import RUNS_ROOT, _run_state_lock, load_run_state, run_dir_of, save_run_state
+from .orchestrator import RUNS_ROOT, _active_take, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
 
 
@@ -233,19 +233,31 @@ def extract_video_frame(
 
 
 def _resolve_video_source_for_frame(state: dict[str, Any], source: str) -> tuple[Path, str]:
-    """Resolve a shot_id, 'blueprint:<bp_id>:<shot_id>', 'upload:<id>', or local video path."""
+    """Resolve an original clip, active Take, library clip, upload or local video."""
     src_s = (source or "").strip()
     if not src_s:
-        raise ValueError("source is required (shot_id, 'blueprint:<bp_id>:<shot_id>', 'upload:<id>', or local video path)")
+        raise ValueError("A video source is required")
 
-    # 1. Run's own video_shots (prefer original clean source clip, else generated clip)
+    # Explicit shot sources never substitute a different clip. Bare IDs retain original-first lookup.
+    explicit = src_s.startswith(("original:", "generated:"))
+    shot_id = src_s.partition(":")[2] if explicit else src_s
     for sh in state.get("video_shots", []):
-        if sh.get("shot_id") == src_s:
-            for key in ("source_clip_local", "generated_local_path"):
-                lp = sh.get(key)
-                if lp and Path(str(lp)).exists():
-                    return Path(str(lp)), f"{sh.get('title') or src_s}"
-            raise FileNotFoundError(f"Shot '{src_s}' has no local source or generated video file yet")
+        if sh.get("shot_id") != shot_id:
+            continue
+        if src_s.startswith("generated:"):
+            # Runs predating Take history only store generated_local_path.
+            selected = _active_take(sh).get("local_path") if sh.get("takes") else sh.get("generated_local_path")
+            paths = [selected]
+        elif src_s.startswith("original:"):
+            paths = [sh.get("source_clip_local")]
+        else:
+            paths = [sh.get("source_clip_local"), sh.get("generated_local_path")]
+        for lp in paths:
+            if lp and Path(lp).is_file():
+                return Path(lp), sh.get("title") or shot_id
+        raise FileNotFoundError(f"No local video available for '{src_s}'")
+    if explicit:
+        raise FileNotFoundError(f"Shot '{shot_id}' not found in this run")
 
     # 2. User uploaded video
     if src_s.startswith("upload:"):

@@ -1,0 +1,293 @@
+"""Actual SQL scope publication and consent fencing, without cloud submissions."""
+from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import tempfile
+from threading import Barrier
+import unittest
+from unittest.mock import patch
+
+import check_v4_discovery_queue as fixtures
+from shared import db
+
+
+class GenerationScope(unittest.TestCase):
+    setUp = fixtures.DiscoveryQueue.setUp
+    cleanup = fixtures.DiscoveryQueue.cleanup
+    job = fixtures.DiscoveryQueue.job
+
+    def state(self):
+        return {'run_id':'scope_run','plan_version':1,'aspect_ratio':'16:9','resolution':'720p',
+                'design_image_stage':[{'design_id':'image_a','prompt':'blue room'},
+                                      {'design_id':'image_b','prompt':'red room'}],
+                'video_shots':[{'shot_id':'shot_01','shot_state':'generate','duration_sec':6,
+                                'prompt':'walk','ref_images':[{'stage_ref':'design:image_a'}]}],
+                'post_assembly':{},'script_doc':{'title':'walk','shots_outline':[]}}
+
+    def context(self):
+        jid=self.job('run_generation')
+        with db.tx() as cur:
+            cur.execute('SELECT conversation_id FROM media_jobs WHERE id=%s',(jid,))
+            return cur.fetchone()['conversation_id']
+
+    def test_unrelated_domain_edits_preserve_scope_but_dependencies_invalidate(self):
+        from shared import generation_scope as scope
+        original=self.state()
+        first=scope.prepare(original,{})
+        frozen=scope.freeze(first,'video','smoke',['shot_01'])
+        updated=deepcopy(original);updated['design_image_stage'][1]['prompt']='green room';updated['plan_version']=2
+        second=scope.prepare(updated,{})
+        self.assertTrue(scope.matches(second,frozen))
+        updated['design_image_stage'][0]['prompt']='green room'
+        self.assertFalse(scope.matches(scope.prepare(updated,{}),frozen))
+        image=scope.freeze(first,'image','design',['image_a'])
+        updated=deepcopy(original);updated['video_shots'][0]['duration_sec']=9
+        self.assertTrue(scope.matches(scope.prepare(updated,{}),image))
+
+    def test_empty_unknown_mixed_targets_and_cycles_fail_before_authorization(self):
+        from shared import generation_scope as scope
+        prepared=scope.prepare(self.state(),{})
+        for domain,phase,ids in [('image','design',[]),('image','design',['missing']),
+                                 ('video','smoke',['image_a']),('image','repair',['image_a','shot_01'])]:
+            with self.subTest(ids=ids),self.assertRaises(ValueError):scope.freeze(prepared,domain,phase,ids)
+        cyclic=self.state()
+        cyclic['design_image_stage'][0]['ref_images']=[{'stage_ref':'design:image_b'}]
+        cyclic['design_image_stage'][1]['ref_images']=[{'stage_ref':'design:image_a'}]
+        with self.assertRaisesRegex(ValueError,'循环'):scope.prepare(cyclic,{})
+
+    def test_same_batch_image_dependency_output_preserves_consent_but_external_change_does_not(self):
+        from shared import generation_scope as scope
+        state=self.state()
+        state['design_image_stage'][1]['ref_images']=[{'stage_ref':'design:image_a'}]
+        prepared=scope.prepare(state,{})
+        batch=scope.freeze(prepared,'image','design',['image_a','image_b'])
+        dependent=scope.freeze(prepared,'image','design',['image_b'])
+        state['design_image_stage'][0].update(status='completed',result_url='https://example.org/a.png')
+        self.assertTrue(scope.matches(scope.prepare(state,{}),batch))
+        self.assertFalse(scope.matches(scope.prepare(state,{}),dependent))
+        state['design_image_stage'][0]['prompt']='unapproved new input'
+        self.assertFalse(scope.matches(scope.prepare(state,{}),batch))
+
+    def test_explicit_dependency_ids_are_authoritative_even_without_reference_image(self):
+        from shared import generation_scope as scope
+        state=self.state();state['video_shots'][0]['ref_images']=[]
+        state['video_shots'][0]['depends_on_design_ids']=['image_b']
+        frozen=scope.freeze(scope.prepare(state,{}),'video','smoke',['shot_01'])
+        state['design_image_stage'][1]['prompt']='changed explicit dependency'
+        self.assertFalse(scope.matches(scope.prepare(state,{}),frozen))
+        state['video_shots'][0]['depends_on_design_ids']=['missing']
+        with self.assertRaisesRegex(ValueError,'缺少'):scope.prepare(state,{})
+
+    def test_per_target_invalidation_preserves_original_approval_history(self):
+        from shared import generation_scope as scope
+        cid=self.context();first=scope.prepare(self.state(),{})
+        frozen=scope.freeze(first,'image','design',['image_b'])
+        aid=db.ident()
+        with db.tx() as cur:
+            scope.sync(cur,cid,first)
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) "
+                        "VALUES(%s,%s,'scope_run','design',%s,'owned scope',%s)",(aid,cid,aid,db.encode(frozen)))
+        updated=self.state();updated['design_image_stage'][0]['prompt']='other input'
+        with db.tx() as cur:
+            scope.sync(cur,cid,scope.prepare(updated,{}))
+            self.assertTrue(scope.require_current(cur,cid,'scope_run',frozen))
+            cur.execute('SELECT status FROM approvals WHERE id=%s',(aid,));self.assertEqual(cur.fetchone()['status'],'pending')
+        from fastapi.testclient import TestClient
+        from api.main import app
+        from api.auth import COOKIE
+        from shared.accounts import create_session
+        token=db.ident()
+        with db.tx() as cur:
+            cur.execute('SELECT owner_id FROM conversations WHERE id=%s',(cid,))
+            create_session(cur,cur.fetchone()['owner_id'],token)
+        client=TestClient(app);client.cookies.set(COOKIE,token)
+        def post(url):
+            import time
+            deadline=time.monotonic()+5
+            while True:
+                response=client.post(url)
+                if response.status_code!=503 or time.monotonic()>=deadline:return response
+                time.sleep(.25)
+        url=f'/api/conversations/{cid}/approvals/{aid}/approved'
+        self.assertEqual(post(url).status_code,200)
+        self.assertEqual(post(url).status_code,200)
+        with db.tx() as cur:
+            cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND source='approval' ORDER BY sequence_id LIMIT 3",(cid,))
+            self.assertEqual(len(cur.fetchall()),1)
+        updated['design_image_stage'][1]['prompt']='actual changed input'
+        with db.tx() as cur:
+            scope.sync(cur,cid,scope.prepare(updated,{}))
+            cur.execute('SELECT status,scope,is_deleted FROM approvals WHERE id=%s',(aid,));row=cur.fetchone()
+            self.assertEqual((row['status'],row['is_deleted']),('invalidated',0))
+            self.assertEqual(db.decode(row['scope']),frozen)
+            with self.assertRaises(ValueError):scope.require_current(cur,cid,'scope_run',frozen)
+        self.assertEqual(post(url).status_code,409)
+        # Even an injected stale pending card must not bypass the HTTP scope gate.
+        with db.tx() as cur:
+            cur.execute("UPDATE approvals SET status='pending' WHERE id=%s",(aid,))
+        response=post(url)
+        self.assertEqual(response.status_code,409)
+        self.assertIn('方案已变化',response.text)
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM approvals WHERE id=%s',(aid,))
+            self.assertEqual(cur.fetchone()['status'],'pending')
+
+    def test_progress_and_revision_do_not_change_target_content_identity(self):
+        from shared import generation_scope as scope
+        first=self.state();frozen=scope.freeze(scope.prepare(first,{}),'image','design',['image_a'])
+        changed=deepcopy(first);changed['plan_version']=8
+        changed['design_image_stage'][0].update(status='completed',result_url='https://example.org/done.png',
+                                               takes=[{'version':1,'task_id':'original'}],active_task_id='original')
+        self.assertTrue(scope.matches(scope.prepare(changed,{}),frozen))
+        video=scope.freeze(scope.prepare(first,{}),'video','smoke',['shot_01'])
+        self.assertFalse(scope.matches(scope.prepare(changed,{}),video))
+
+    def approval_context(self,domain='image'):
+        import check_v4_interactions
+        from shared import media_queue, generation_scope
+        actor=check_v4_interactions.Interactions.actor(self)
+        cid,_,tid,lease=actor
+        phase='design' if domain=='image' else 'smoke'
+        names=['image_a'] if domain=='image' else ['shot_01']
+        prepared=generation_scope.prepare(self.state(),{})
+        frozen=generation_scope.freeze(prepared,domain,phase,names)
+        aid=db.ident()
+        with db.tx() as cur:
+            cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1',(cid,))
+            old=cur.fetchone();media_queue.cancel_queued(cur,old)
+            cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(old['id'],))
+            generation_scope.sync(cur,cid,prepared)
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
+                        "VALUES(%s,%s,'scope_run',%s,%s,'explicit fixture consent',%s,'approved')",
+                        (aid,cid,phase,aid,db.encode(frozen)))
+        args={'phase':phase,'shot_ids':names,'approval_id':aid}
+        return actor,args
+
+    def submit(self,actor,args):
+        from shared import media
+        return media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args)
+
+    def test_image_before_script_consent_and_duplicate_concurrent_submit_consumes_once(self):
+        actor,args=self.approval_context();barrier=Barrier(2)
+        def submit():barrier.wait(timeout=10);return self.submit(actor,args)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures=[pool.submit(submit) for _ in range(2)]
+            rows=[future.result(timeout=20) for future in futures]
+        self.assertEqual(rows[0],rows[1])
+        with db.tx() as cur:
+            cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(args['approval_id'],))
+            self.assertEqual(cur.fetchone(),{'status':'consumed','consumed_job_id':rows[0]['job_id']})
+            cur.execute('SELECT admission_category FROM media_jobs WHERE id=%s',(rows[0]['job_id'],))
+            self.assertEqual(cur.fetchone()['admission_category'],'image_generation')
+
+    def test_video_requires_script_consent_and_bad_scope_never_consumes(self):
+        actor,args=self.approval_context('video')
+        for bad in ({**args,'shot_ids':['image_a']},args):
+            with self.assertRaises(ValueError):self.submit(actor,bad)
+        with db.tx() as cur:
+            cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(args['approval_id'],))
+            self.assertEqual(cur.fetchone(),{'status':'approved','consumed_job_id':None})
+
+    def test_full_image_queue_rolls_back_consumption_then_accepts_after_release(self):
+        from shared import admission, media, media_queue
+        first,first_args=self.approval_context();second,args=self.approval_context()
+        with patch.dict(os.environ,{'XIAOBAI_QUEUE_IMAGE_GENERATION_LIMIT':'1'}):
+            original=self.submit(first,first_args)
+            with self.assertRaises(admission.Overloaded):self.submit(second,args)
+            with db.tx() as cur:
+                cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(args['approval_id'],))
+                self.assertEqual(cur.fetchone(),{'status':'approved','consumed_job_id':None})
+                cur.execute('SELECT * FROM media_jobs WHERE id=%s',(original['job_id'],))
+                media_queue.cancel_queued(cur,cur.fetchone())
+                cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(original['job_id'],))
+            self.assertEqual(self.submit(second,args)['status'],'queued')
+
+    def test_private_execution_projection_ignores_forged_json_and_survives_progress(self):
+        from shared import generation_scope as scope, media
+        actor,args=self.approval_context();submitted=self.submit(actor,args)
+        job=media.claim('image_generation',admission=True)
+        self.assertEqual(job['id'],submitted['job_id'])
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);target=root/'runs'/'scope_run'/'run_state.json'
+            target.parent.mkdir(parents=True)
+            state=self.state();state['generation_auth']={'scope':'batch','approved_shot_ids':['foreign']}
+            target.write_text(json.dumps(state))
+            scope.stage_execution(job,root,{})
+            staged=json.loads(target.read_text())
+            self.assertEqual(staged['generation_auth']['scopes']['image']['approved_design_ids'],['image_a'])
+            self.assertNotIn('video',staged['generation_auth']['scopes'])
+            staged['design_image_stage'][0].update(status='running',active_task_model='provider-model',node_id='original')
+            target.write_text(json.dumps(staged));scope.stage_execution(job,root,{})
+            scope.clear_execution(root,'scope_run')
+            self.assertNotIn('generation_auth',json.loads(target.read_text()))
+            staged['design_image_stage'][0]['prompt']='new unapproved input'
+            target.write_text(json.dumps(staged))
+            with self.assertRaises(ValueError):scope.stage_execution(job,root,{})
+
+    def test_batch_material_release_is_scoped_idempotent_and_transactional(self):
+        from shared import materials
+        from check_material_refs import descriptor
+        cid=self.context();other=self.context();a,b,c=(db.ident() for _ in range(3))
+        with patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'1'}):
+            with db.tx() as cur:
+                cur.execute('SELECT owner_id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                owner=cur.fetchone()['owner_id']
+                revision=materials.lock_state(cur)+1
+                created=materials.publish_item(descriptor('scope_'+db.ident(),'scope fixture'),owner,cur=cur,revision=revision)
+                materials.record_release(cur,revision)
+                cur.execute('SELECT id FROM material_items WHERE item_key=%s',(created['id'],))
+                item=cur.fetchone()['id']
+                for conversation,approval in ((cid,a),(cid,b),(other,c)):
+                    materials.pin_current(cur,conversation,'approval',approval,item)
+            with self.assertRaisesRegex(RuntimeError,'owned rollback'),db.tx() as cur:
+                cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                materials.release_approvals(cur,cid,[a,b,c])
+                raise RuntimeError('owned rollback')
+            with db.tx() as cur:
+                cur.execute('SELECT active_count,retained_count FROM material_version_usage WHERE item_id=%s',(item,))
+                self.assertEqual(cur.fetchone(),{'active_count':3,'retained_count':2})
+                cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                materials.release_approvals(cur,cid,[a,b,c])
+                materials.release_approvals(cur,cid,[a,b,c])
+                cur.execute('SELECT active_count,retained_count FROM material_version_usage WHERE item_id=%s',(item,))
+                self.assertEqual(cur.fetchone(),{'active_count':1,'retained_count':2})
+                cur.execute('SELECT task_id,active,is_deleted FROM material_task_refs WHERE item_id=%s ORDER BY task_id',(item,))
+                rows={row['task_id']:(row['active'],row['is_deleted']) for row in cur.fetchall()}
+                self.assertEqual(rows,{a:(0,0),b:(0,0),c:(1,0)})
+
+    def test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target(self):
+        from shared import generation_scope as scope, media, provider
+        actor,args=self.approval_context();self.submit(actor,args)
+        job=media.claim('image_generation',admission=True)
+        key=provider.request_key(job['id'],'image','image_a','primary')
+        with db.tx() as cur:
+            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
+                        "VALUES(%s,%s,'image','image_a',%s,'accepted','original-paid-task')",(job['id'],key,actor[0]))
+            state=self.state();state['design_image_stage'][0]['prompt']='changed input'
+            scope.sync(cur,actor[0],scope.prepare(state,{}))
+        calls=[]
+        def query(cmd):
+            calls.append(cmd)
+            self.assertEqual(cmd[-3:],['task','get','original-paid-task'])
+            return {'ok':True,'data':{'status':'running','task_id':'original-paid-task'}}
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
+            self.assertEqual(provider.poll_existing('image_a','primary','image',query)['error']['code'],'PROVIDER_PENDING')
+            with self.assertRaises(ValueError):
+                provider.submit_and_wait(['updream','generate','image','--wait','--idempotency-key','unused'],'image_b','primary',query)
+        self.assertEqual(len(calls),1)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);target=root/'runs'/'scope_run'/'run_state.json'
+            target.parent.mkdir(parents=True);target.write_text(json.dumps(state))
+            scope.stage_execution(job,root,{})
+            self.assertTrue(job['recovery_only'])
+            with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
+                                       'XIAOBAI_MEDIA_RECOVERY_ONLY':'1'}):
+                refused=provider.submit_and_wait(['updream','generate','image','--wait','--idempotency-key','unused'],
+                                                'image_b','primary',query)
+                self.assertEqual(refused['error']['code'],'GENERATION_NOT_SUBMITTED')
+            self.assertEqual(len(calls),1)
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

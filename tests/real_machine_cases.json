@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 383,
-  "total_cases": 444,
+  "new_cases": 423,
+  "total_cases": 484,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -10157,7 +10157,7 @@
       "id": "RM-FAULT-014",
       "title": "provider global budget 8 baseline",
       "origin": "new",
-      "source": "multiprocess TCP/HTTP provider admission with owned MySQL",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_provider_global_budget_8_baseline",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
@@ -10165,9 +10165,12 @@
         "mysql",
         "multiprocess",
         "provider",
-        "capacity"
+        "redis",
+        "storage",
+        "maintenance"
       ],
       "asserts": [
+        "user_visible",
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
@@ -10177,7 +10180,7 @@
       "id": "RM-FAULT-015",
       "title": "provider global budget 30 and release",
       "origin": "new",
-      "source": "multiprocess TCP/HTTP provider admission with owned MySQL",
+      "source": "multiprocess TCP/signal/HTTP fault lab",
       "selector": "test_provider_global_budget_30_and_release",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_distributed_faults.py",
@@ -10185,9 +10188,12 @@
         "mysql",
         "multiprocess",
         "provider",
-        "capacity"
+        "redis",
+        "storage",
+        "maintenance"
       ],
       "asserts": [
+        "user_visible",
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
@@ -10312,7 +10318,7 @@
     },
     {
       "id": "RM-V4-SUMMARY-001",
-      "title": "script summary field contract supports safe correction and actual compilation",
+      "title": "declared script summary fields compile after specific correction",
       "origin": "new",
       "source": "ScriptTools",
       "selector": "test_declared_script_summary_fields_compile_after_specific_correction",
@@ -10333,6 +10339,1032 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-011",
+      "title": "revision only change preserves creative consent",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_revision_only_change_preserves_creative_consent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-016",
+      "title": "prior confirmed sql consent is preserved",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_prior_confirmed_sql_consent_is_preserved",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-017",
+      "title": "prior unconfirmed sql plan is not authorized",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_prior_unconfirmed_sql_plan_is_not_authorized",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-018",
+      "title": "v4 domain migration preserves originals and recovers partial ddl",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_v4_domain_migration_preserves_originals_and_recovers_partial_ddl",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-001",
+      "title": "per target invalidation preserves original approval history",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_per_target_invalidation_preserves_original_approval_history",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-002",
+      "title": "image before script consent and duplicate concurrent submit consumes once",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_image_before_script_consent_and_duplicate_concurrent_submit_consumes_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-003",
+      "title": "video requires script consent and bad scope never consumes",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_video_requires_script_consent_and_bad_scope_never_consumes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-004",
+      "title": "full image queue rolls back consumption then accepts after release",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_full_image_queue_rolls_back_consumption_then_accepts_after_release",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-005",
+      "title": "private execution projection ignores forged json and survives progress",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_private_execution_projection_ignores_forged_json_and_survives_progress",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-006",
+      "title": "batch material release is scoped idempotent and transactional",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_batch_material_release_is_scoped_idempotent_and_transactional",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCOPE-007",
+      "title": "provider original receipt survives scope change and forbids new paid target",
+      "origin": "new",
+      "source": "GenerationScope",
+      "selector": "test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_scope.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-QUEUE-001",
+      "title": "domain cancel and rollback preserve both projections",
+      "origin": "new",
+      "source": "GenerationDomains",
+      "selector": "test_domain_cancel_and_rollback_preserve_both_projections",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-QUEUE-002",
+      "title": "domain recovery keeps original job and fences old lease",
+      "origin": "new",
+      "source": "GenerationDomains",
+      "selector": "test_domain_recovery_keeps_original_job_and_fences_old_lease",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-QUEUE-003",
+      "title": "image thread shares are independent and can be zero",
+      "origin": "new",
+      "source": "GenerationDomains",
+      "selector": "test_image_thread_shares_are_independent_and_can_be_zero",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-QUEUE-004",
+      "title": "independent processes claim only their domain with global caps",
+      "origin": "new",
+      "source": "GenerationDomains",
+      "selector": "test_independent_processes_claim_only_their_domain_with_global_caps",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-PROVIDER-001",
+      "title": "archived unknown holds domain budget but not other domain",
+      "origin": "new",
+      "source": "ProviderDomains",
+      "selector": "test_archived_unknown_holds_domain_budget_but_not_other_domain",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-PROVIDER-002",
+      "title": "multiprocess global and domain caps are atomic",
+      "origin": "new",
+      "source": "ProviderDomains",
+      "selector": "test_multiprocess_global_and_domain_caps_are_atomic",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-PROVIDER-003",
+      "title": "rate archiving zero share and rollback",
+      "origin": "new",
+      "source": "ProviderDomains",
+      "selector": "test_rate_archiving_zero_share_and_rollback",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCHEDULER-001",
+      "title": "blocked image keeps video editing and discovery moving",
+      "origin": "new",
+      "source": "MediaSchedulerSQL",
+      "selector": "test_blocked_image_keeps_video_editing_and_discovery_moving",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_media_scheduler_sql.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCHEDULER-002",
+      "title": "cancelled queued image is never executed by either scheduler",
+      "origin": "new",
+      "source": "MediaSchedulerSQL",
+      "selector": "test_cancelled_queued_image_is_never_executed_by_either_scheduler",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_media_scheduler_sql.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCHEDULER-003",
+      "title": "two identical schedulers bound claims then release next batch",
+      "origin": "new",
+      "source": "MediaSchedulerSQL",
+      "selector": "test_two_identical_schedulers_bound_claims_then_release_next_batch",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_media_scheduler_sql.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-SCHEDULER-004",
+      "title": "waiting original image recovers without new admission slot",
+      "origin": "new",
+      "source": "MediaSchedulerSQL",
+      "selector": "test_waiting_original_image_recovers_without_new_admission_slot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_media_scheduler_sql.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-FRAME-001",
+      "title": "selected take and original never silently substitute",
+      "origin": "new",
+      "source": "SelectedTakeFrame",
+      "selector": "test_selected_take_and_original_never_silently_substitute",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_selected_take_frame.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-QUOTE-001",
+      "title": "completed image repair is priced as a new image",
+      "origin": "new",
+      "source": "GenerationQuote",
+      "selector": "test_completed_image_repair_is_priced_as_a_new_image",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_generation_quote.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-DURATION-001",
+      "title": "create and patch keep duration in plan timeline and request",
+      "origin": "new",
+      "source": "PlannedDurationTests",
+      "selector": "test_create_and_patch_keep_duration_in_plan_timeline_and_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_planned_duration.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-DURATION-002",
+      "title": "existing plan can refresh dialogue and use fixed duration on auto route",
+      "origin": "new",
+      "source": "PlannedDurationTests",
+      "selector": "test_existing_plan_can_refresh_dialogue_and_use_fixed_duration_on_auto_route",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_planned_duration.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-DURATION-003",
+      "title": "route specific durations and failed patch leave plan consistent",
+      "origin": "new",
+      "source": "PlannedDurationTests",
+      "selector": "test_route_specific_durations_and_failed_patch_leave_plan_consistent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_planned_duration.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-AUDIO-001",
+      "title": "audio disabled and reference validation at submit",
+      "origin": "new",
+      "source": "SubmissionAudioTests",
+      "selector": "test_audio_disabled_and_reference_validation_at_submit",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_submission_audio.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-AUDIO-002",
+      "title": "compiled music only and on screen lyrics",
+      "origin": "new",
+      "source": "SubmissionAudioTests",
+      "selector": "test_compiled_music_only_and_on_screen_lyrics",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_submission_audio.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-AUDIO-003",
+      "title": "custom prompt with structured audio on create edit and repair",
+      "origin": "new",
+      "source": "SubmissionAudioTests",
+      "selector": "test_custom_prompt_with_structured_audio_on_create_edit_and_repair",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_submission_audio.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-AUDIO-004",
+      "title": "edit embedded speech without rewriting the same text on screen",
+      "origin": "new",
+      "source": "SubmissionAudioTests",
+      "selector": "test_edit_embedded_speech_without_rewriting_the_same_text_on_screen",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_submission_audio.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-AUDIO-005",
+      "title": "inline voice direction does not repeat a scripted line",
+      "origin": "new",
+      "source": "SubmissionAudioTests",
+      "selector": "test_inline_voice_direction_does_not_repeat_a_scripted_line",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_submission_audio.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-AUDIO-006",
+      "title": "subtitle hook does not become dialogue",
+      "origin": "new",
+      "source": "SubmissionAudioTests",
+      "selector": "test_subtitle_hook_does_not_become_dialogue",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "experiments/video-agent/tests/test_submission_audio.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-NEXT-BROWSER-001",
+      "title": "image video post exact scope double submit and stale confirmation",
+      "origin": "new",
+      "source": "Chromium scoped confirmation cards",
+      "selector": "image_video_post_exact_scope_double_submit_and_stale_confirmation",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_media_scope_client.cjs",
+      "impacts": [
+        "next_generation",
+        "browser",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual Chromium, intercepted HTTP fixtures; backend verified separately"
+    },
+    {
+      "id": "RM-NEXT-PAID-001",
+      "title": "generation domain image",
+      "origin": "new",
+      "source": "owned session, deployed Media Worker, real supplier and object store",
+      "selector": "generation_domain_image",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "provider",
+        "approval",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "image",
+        "--output",
+        ".data/real-machine-results/next-generation-image.json"
+      ],
+      "evidence_scope": "actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality"
+    },
+    {
+      "id": "RM-NEXT-PAID-002",
+      "title": "generation domain image then video",
+      "origin": "new",
+      "source": "owned session, deployed Media Worker, real supplier and object store",
+      "selector": "generation_domain_image_then_video",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "provider",
+        "approval",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "image_then_video",
+        "--output",
+        ".data/real-machine-results/next-generation-image_then_video.json"
+      ],
+      "evidence_scope": "actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality"
+    },
+    {
+      "id": "RM-NEXT-PAID-003",
+      "title": "generation domain video",
+      "origin": "new",
+      "source": "owned session, deployed Media Worker, real supplier and object store",
+      "selector": "generation_domain_video",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "provider",
+        "approval",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "video",
+        "--output",
+        ".data/real-machine-results/next-generation-video.json"
+      ],
+      "evidence_scope": "actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality"
+    },
+    {
+      "id": "RM-NEXT-PAID-004",
+      "title": "generation domain image repair",
+      "origin": "new",
+      "source": "owned session, deployed Media Worker, real supplier and object store",
+      "selector": "generation_domain_image_repair",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "provider",
+        "approval",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "image_repair",
+        "--output",
+        ".data/real-machine-results/next-generation-image_repair.json"
+      ],
+      "evidence_scope": "actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality"
+    },
+    {
+      "id": "RM-NEXT-PAID-005",
+      "title": "generation domain video repair",
+      "origin": "new",
+      "source": "owned session, deployed Media Worker, real supplier and object store",
+      "selector": "generation_domain_video_repair",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "provider",
+        "approval",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "video_repair",
+        "--output",
+        ".data/real-machine-results/next-generation-video_repair.json"
+      ],
+      "evidence_scope": "actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality"
+    },
+    {
+      "id": "RM-NEXT-PAID-006",
+      "title": "generation domain duration audio",
+      "origin": "new",
+      "source": "owned session, deployed Media Worker, real supplier and object store",
+      "selector": "generation_domain_duration_audio",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_generation_domains.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "provider",
+        "approval",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "duration_audio",
+        "--output",
+        ".data/real-machine-results/next-generation-duration_audio.json"
+      ],
+      "evidence_scope": "actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality"
     }
   ]
 }

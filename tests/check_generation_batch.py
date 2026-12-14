@@ -25,6 +25,8 @@ class GenerationBatch(unittest.TestCase):
 
     def exercise_unresolved(self,kind,capacity=False):
         job,_=self.fixture(state=None,running=True)
+        from generation_fixtures import authorize
+        with db.tx() as cur:authorize(cur,job['id'],['one'],domain=kind,phase='design' if kind=='image' else 'smoke')
         if capacity:self.fixture(state='unknown')
         calls=[]
         def upstream(command):
@@ -73,6 +75,8 @@ class GenerationBatch(unittest.TestCase):
         names = ('harbor', 'garden', 'snowfield', 'station', 'orchard', 'island', 'forest')
         job, _ = self.fixture(state=None, running=True)
         with db.tx() as cur:
+            from generation_fixtures import authorize
+            authorize(cur,job['id'],list(names))
             for name in names if preaccepted else ():
                 cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
                             "VALUES(%s,%s,'video',%s,%s,%s,%s)",
@@ -119,6 +123,7 @@ class GenerationBatch(unittest.TestCase):
                                      'adapter_routes': {'primary': {'model': 'fixture', 'params': {}}}}
                                     for name in names], 'summary': {}, 'budget': {}}
             executor.save_run_state(state)
+            orchestrator.authorize_run_generation('isolated-batch','batch',list(names))
             with patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': job['id'], 'XIAOBAI_MEDIA_JOB_LEASE': job['lease']}):
                 for workers in (1, 2):
                     calls.clear()

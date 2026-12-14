@@ -16,6 +16,7 @@ from core.catalog import LocalCatalogProvider
 from core.executor import run_generation
 from core.loader import TEMPLATES_ROOT
 from core.media_ops import _safe_remote_asset_name, sha256_file
+from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, patch_run_stage, run_dir_of
 from core.uploads import delete_upload, register_upload_file
 from mock_upload import mock_asset_upload
@@ -120,6 +121,7 @@ class TestV2PolicyAndUploads(unittest.TestCase):
                 "data": {"task_id": "t_happywan_ok", "node_id": "998877", "result_urls": []},
             }
 
+        authorize_run_generation(rid, "repair", ["shot_07"])
         res = run_generation(rid, phase="repair", shot_ids=["shot_07"], confirmed=True, dry_run=False, runner=fake_runner)
         self.assertTrue(res["ok"])
         # Must reuse existing node_id via --node 998877 on qc_repair

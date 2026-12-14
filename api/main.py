@@ -534,7 +534,7 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
         raise HTTPException(400, "确认选项无效")
     with db.tx() as cur:
         conversation(cur, cid, uid, lock=True)
-        cur.execute("SELECT status FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE", (approval_id, cid))
+        cur.execute("SELECT status,run_id,scope FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE", (approval_id, cid))
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "确认单不存在")
@@ -542,6 +542,12 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
             return {"status": decision}
         if row["status"] != "pending":
             raise HTTPException(409, "确认单已处理")
+        if decision=='approved':
+            from shared.generation_scope import require_current
+            try:
+                require_current(cur,cid,row['run_id'],db.decode(row['scope']))
+            except ValueError:
+                raise HTTPException(409, '方案已变化，请确认最新生成范围') from None
         cur.execute("UPDATE approvals SET status=%s WHERE id=%s AND is_deleted=0", (decision, approval_id))
         context=workflow.approval_context(cur,cid,approval_id)
         db.event(cur,cid,"approval.decided",{"id":approval_id,"status":decision,**context})

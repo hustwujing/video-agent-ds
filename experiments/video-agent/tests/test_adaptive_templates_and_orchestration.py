@@ -18,6 +18,7 @@ from core.catalog import LocalCatalogProvider
 from core.executor import _classify_error, run_generation
 from core.loader import TEMPLATES_ROOT, load_adapter_policy, load_blueprint
 from core.media_ops import extract_run_style_frame
+from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, load_run_state, patch_run_stage, run_dir_of, save_run_state
 from core.post_assemble import post_assemble
 from core.shot_compiler import estimate_dialogue_timing
@@ -260,6 +261,7 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
                 return {"ok": True, "data": {"task_id": "t-ok", "url": ""}}
             return {"ok": True, "data": {}}
 
+        authorize_run_generation(rid, "repair", ["shot_05"])
         res = run_generation(rid, phase="repair", shot_ids=["shot_05"], dry_run=False, runner=mock_runner)
         self.assertTrue(res["ok"])
         # Should try fallback_1 FIRST instead of blindly retrying primary (sed2-5) that failed CONTENT_POLICY!

@@ -20,6 +20,30 @@ def methods(path,class_name=None):
 def title(name):return name.removeprefix('test_').replace('_',' ')
 
 
+def preserve_case_ids(cases):
+    """A new alphabetically sorted test must never renumber historical evidence."""
+    previous=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
+    def identity(case):return (case['suite_command'],case['selector'],tuple(case.get('suite_args') or []))
+    old={identity(case):case for case in previous}
+    current={identity(case):case for case in cases}
+    if len(old)!=len(previous) or len(current)!=len(cases):raise RuntimeError('Duplicate case execution identity')
+    missing=set(old)-set(current)
+    if missing:raise RuntimeError('Historical cases need an explicit replacement, not silent removal: '+repr(sorted(missing)))
+    used={case['id'] for case in previous}
+    merged=[]
+    for prior in previous:
+        updated=current[identity(prior)]
+        merged.append({**updated,'id':prior['id'],'origin':prior['origin']})
+    for case in cases:
+        if identity(case) in old:continue
+        prefix=case['id'].rsplit('-',1)[0]
+        number=1
+        while f'{prefix}-{number:03d}' in used:number+=1
+        case={**case,'id':f'{prefix}-{number:03d}','origin':'new'}
+        used.add(case['id']);merged.append(case)
+    return merged
+
+
 def add(cases,prefix,names,command,source,impacts,origin):
     start=sum(1 for case in cases if case['id'].startswith(prefix))+1
     for offset,name in enumerate(names):
@@ -452,8 +476,46 @@ def build():
             suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
             evidence_scope='real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval')
+    next_suites=(
+        ('SCOPE','tests/check_generation_scope.py','GenerationScope',
+         ['test_per_target_invalidation_preserves_original_approval_history',
+          'test_image_before_script_consent_and_duplicate_concurrent_submit_consumes_once',
+          'test_video_requires_script_consent_and_bad_scope_never_consumes',
+          'test_full_image_queue_rolls_back_consumption_then_accepts_after_release',
+          'test_private_execution_projection_ignores_forged_json_and_survives_progress',
+          'test_batch_material_release_is_scoped_idempotent_and_transactional',
+          'test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target']),
+        ('QUEUE','tests/check_generation_domains.py','GenerationDomains',None),
+        ('PROVIDER','tests/check_provider_domains.py','ProviderDomains',None),
+        ('SCHEDULER','tests/check_media_scheduler_sql.py','MediaSchedulerSQL',None),
+        ('FRAME','tests/test_selected_take_frame.py','SelectedTakeFrame',None),
+        ('QUOTE','tests/test_generation_quote.py','GenerationQuote',None),
+        ('DURATION','experiments/video-agent/tests/test_planned_duration.py','PlannedDurationTests',None),
+        ('AUDIO','experiments/video-agent/tests/test_submission_audio.py','SubmissionAudioTests',None),
+    )
+    for prefix,command,klass,selected in next_suites:
+        names=selected or methods(command,klass)
+        add(cases,'RM-NEXT-'+prefix,names,command,klass,
+            ['next_generation','media_scheduler','approval','provider','plan','storage'],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                evidence_scope='owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim')
+    add(cases,'RM-NEXT-BROWSER',['image_video_post_exact_scope_double_submit_and_stale_confirmation'],
+        'tests/check_media_scope_client.cjs','Chromium scoped confirmation cards',
+        ['next_generation','browser','approval','user_visible'],'new')
+    cases[-1].update(fidelity='browser_contract',evidence_scope='actual Chromium, intercepted HTTP fixtures; backend verified separately')
+    for name in ('image','image_then_video','video','image_repair','video_repair','duration_audio'):
+        add(cases,'RM-NEXT-PAID',['generation_domain_'+name],'tests/run_real_generation_domains.py',
+            'owned session, deployed Media Worker, real supplier and object store',
+            ['next_generation','media_scheduler','provider','approval','storage'],'new')
+        cases[-1].update(fidelity='end_to_end_no_mock',execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
+            requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},
+            suite_args=['--case',name,'--output','.data/real-machine-results/next-generation-'+name+'.json'],
+            evidence_scope='actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality')
+    cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,375,436):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if original!=61:raise RuntimeError('Original case identities changed')
     if len({case['id'] for case in cases}) != len(cases):raise RuntimeError('Duplicate real-machine case IDs')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 

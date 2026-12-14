@@ -100,6 +100,63 @@ def _strip_multiline_speaker_prefixes(raw: str) -> str:
     return "\n".join(out_lines)
 
 
+def _spoken_cue(line: str, *, sound_only: bool = False) -> re.Pattern[str]:
+    """Match a scripted utterance without confusing an onscreen quotation with speech."""
+    spoken = _strip_multiline_speaker_prefixes(line)
+    cue = r"台词|对白|旁白|(?:说|问|答|念|唱)(?:道|出)?|回答|\b(?:says?|asks?|sings?|replies|dialogue)"
+    if line != spoken:
+        speaker = re.split(r"[:：]", line, maxsplit=1)[0].strip()
+        cue += "|" + re.escape(speaker)
+    opening_quote = """[“‘「『"']"""
+    closing_quote = """[”’」』"']"""
+    prefix = rf"(?:(?:{cue})\s*[：:,，]?\s*{opening_quote}?|^\s*)"
+    if sound_only:
+        # The voice direction can quote the line without a reporting verb.
+        prefix = rf"(?:{prefix}|{opening_quote})"
+    return re.compile(
+        rf"{prefix}(?P<text>{re.escape(spoken)})(?={closing_quote}|[。！？；，,.!?\n]|$)",
+        re.MULTILINE | re.IGNORECASE,
+    )
+
+
+def missing_dialogue(prompt: str, dialogue: str, voice_direction: str = "") -> str:
+    """Account for repeated scripted lines when filling speech cues absent from the request."""
+    visual = prompt.replace(voice_direction, "", 1) if voice_direction else prompt
+    directions = voice_direction
+    missing = []
+    for line in dialogue.splitlines():
+        if not line.strip():
+            continue
+        match = _spoken_cue(line, sound_only=True).search(directions)
+        if match:
+            directions = directions[:match.start()] + "\n" + directions[match.end():]
+            continue
+        match = _spoken_cue(line).search(visual)
+        if match:
+            visual = visual[:match.start()] + "\n" + visual[match.end():]
+        else:
+            missing.append(line)
+    return "\n".join(missing)
+
+
+def replace_dialogue_cues(text: str, old: str, new: str, *, sound_only: bool) -> str:
+    """Update identifiable inline speech when a structured edit changes its script."""
+    new_lines = new.splitlines()
+    cursor = 0
+    parts = []
+    for index, line in enumerate(old.splitlines()):
+        if not line.strip():
+            continue
+        match = _spoken_cue(line, sound_only=sound_only).search(text, cursor)
+        if match:
+            parts.append(text[cursor:match.start("text")])
+            if index < len(new_lines):
+                parts.append(_strip_multiline_speaker_prefixes(new_lines[index]))
+            cursor = match.end("text")
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
 def estimate_dialogue_timing(
     dialogue_text: str,
     current_duration_sec: float,
@@ -111,7 +168,7 @@ def estimate_dialogue_timing(
     en_wps = float(cfg.get("en_words_per_sec", 2.4))
     buffer_sec = float(cfg.get("breathing_buffer_sec", 0.9))
     min_dur = float(cfg.get("min_shot_duration_sec", 3.0))
-    max_dur = float(cfg.get("max_shot_duration_sec", 12.0))
+    max_dur = float(cfg.get("max_shot_duration_sec", math.inf))
 
     raw = str(dialogue_text or "").strip()
     if not raw:
@@ -144,7 +201,7 @@ def estimate_dialogue_timing(
     if needs_split:
         warning = (
             f"本镜台词预计需 {est:.1f}s（{cjk_chars}字），已超出单镜上限 {max_dur:.0f}s，"
-            "建议拆分为两个连续镜头或精简台词至 40 字以内。"
+            "建议拆镜或精简台词。"
         )
     elif overflow:
         warning = (
@@ -715,7 +772,7 @@ def build_qc_rubric(
     if fixed_prop_refs:
         must_keep.append("固定核心道具外形、颜色与结构严格对齐参考图，不得变形为无关物件")
 
-    forbid_leaks: list[str] = ["串脸/变回原片人物", "多手多脚/肢体穿模/角色克隆分身", "画面字幕/乱码文字/水印"]
+    forbid_leaks: list[str] = ["串脸/变回原片人物", "多手多脚/肢体穿模/角色克隆分身", "未要求的画面文字、乱码或水印"]
     for fg in fg_overlays:
         if not isinstance(fg, dict):
             continue
@@ -739,9 +796,7 @@ def build_qc_rubric(
         cs_s = str(cs_dir).strip()
         if cs_s and cs_s not in forbid_leaks:
             forbid_leaks.append(cs_s)
-    if not audio_enabled:
-        pass
-    else:
+    if audio_enabled and (shot.get("dialogue_text") or spec.get("dialogue_goal")):
         forbid_leaks.append("有声对白镜头静音或漏说核心台词")
 
     rubric: dict[str, Any] = {
@@ -858,12 +913,12 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
                 f"对[参考视频1]执行精准人物替换：严格保留原片动作轨迹、走位、运镜与{default_env}，仅替换指定角色。"
             )
     else:
-        if concrete_refs and audio_enabled:
-            sections.append("基于全能参考多图与角色干声重拍本镜，画面连贯自然、口型清晰同步：")
+        if concrete_refs and auds and audio_enabled:
+            sections.append("基于全能参考图与绑定的音频拍摄本镜：")
         elif concrete_refs:
             sections.append("基于全能参考图直接生成本镜，保持角色外观与画面风格高度统一：")
         elif audio_enabled:
-            sections.append("直接生成本镜有声表演画面，角色口型自然同步、整体画风统一：")
+            sections.append("直接生成本镜有声画面：")
         else:
             sections.append("直接生成本镜流畅视频画面，保持角色外观与画面风格统一：")
 
@@ -1059,10 +1114,6 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
         voice_dir = str(shot.get("voice_direction") or "").strip()
         if voice_dir:
             dlg_parts = [voice_dir]
-            dlg_txt = str(shot.get("dialogue_text") or "").strip()
-            if dlg_txt and dlg_txt not in voice_dir:
-                dlg_parts.append(f"台词：{dlg_txt}")
-            sections.append("【台词与声音】\n" + "；".join(p.strip("。；; ") for p in dlg_parts if p.strip()) + "。")
         else:
             dialogue_mode = str(shot.get("dialogue_mode") or spec.get("dialogue_mode") or "spoken").strip().lower()
             dlg_parts = []
@@ -1131,14 +1182,15 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
                 if silent_costars:
                     dlg_parts.append(f"同框未开口角色（{'、'.join(silent_costars)}）全程保持闭嘴倾听并给出自然眼神与肢体接戏反应，严禁抢嘴或串音")
 
-            if shot.get("dialogue_text"):
-                dlg_parts.append(f"台词：{shot['dialogue_text']}")
-            elif spec.get("dialogue_goal"):
+            if not shot.get("dialogue_text") and spec.get("dialogue_goal"):
                 dlg_parts.append(
                     f"对白情境（按角色口吻说简短自然口语对白，严禁将画面或运镜说明当台词朗读）：{_short_desc(spec['dialogue_goal'], 240)}"
                 )
-            dlg_parts.append("纯清晰人声输出")
-            sections.append("【台词与声音】\n" + "；".join(dlg_parts) + "。")
+        dialogue = missing_dialogue("\n".join(sections), str(shot.get("dialogue_text") or "").strip(), voice_dir)
+        if dialogue:
+            dlg_parts.append(f"台词：{dialogue}")
+        if dlg_parts:
+            sections.append("【台词与声音】\n" + "；".join(dlg_parts))
 
     # Style & Anti-Leak Guard block
     style_parts: list[str] = []
@@ -1189,10 +1241,7 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
         cs_s = str(cs_dir).strip()
         if cs_s:
             style_parts.append(cs_s)
-    if not audio_enabled:
-        style_parts.append("无字幕水印乱码，无需生成音乐与人声")
-    else:
-        style_parts.append("无画面字幕水印乱码")
+    style_parts.append("仅呈现本镜要求的画面文字，避免乱码和多余水印")
 
     if style_parts:
         sections.append("【画风与禁忌】\n" + "；".join(p.strip("。；; ") for p in style_parts if p.strip()) + "。")

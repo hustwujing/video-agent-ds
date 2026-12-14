@@ -208,32 +208,41 @@ def submit(cid, lease, turn, kind, selected, args):
             return {"job_id": existing["id"], "status": existing["status"]}
         if active_media(cur, cid):
             raise ValueError("当前对话已有媒体任务在运行")
+        generation_domain='video'
+        jid=db.ident()
         if kind in {"run_generation","post_assemble"}:
-            from .script_confirmation import require_confirmed
-            require_confirmed(cur,cid,selected)
             approval_phase=args["phase"] if kind=="run_generation" else "post"
             cur.execute("SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 "
                         "FOR UPDATE", (args.get("approval_id"), cid, selected, approval_phase))
-            approval = cur.fetchone()
-            scope = {"workspace": db.fingerprint(db.decode(row["workspace"])),
-                     "shot_ids": sorted(set(args.get("shot_ids", [])))}
-            if not approval or approval["status"] != "approved" or db.decode(approval["scope"]) != scope:
-                raise ValueError("当前步骤需要用户确认最新方案和范围")
-            cur.execute("UPDATE approvals SET status='consumed' WHERE id=%s AND is_deleted=0", (approval["id"],))
+            approval=cur.fetchone()
+            if not approval or approval['status']!='approved':
+                raise ValueError('当前步骤需要用户确认最新方案和范围')
+            scope=db.decode(approval['scope'])
+            from .generation_scope import require_current
+            require_current(cur,cid,selected,scope)
+            if kind=='run_generation':
+                generation_domain=scope['domain']
+                if generation_domain not in {'image','video'} or sorted(set(args.get('shot_ids',[])))!=scope['shot_ids']:
+                    raise ValueError('生成对象与本次明确确认范围不一致')
+            elif scope['domain']!='post':raise ValueError('后期合片需要独立确认')
+            if scope['domain']!='image':
+                from .script_confirmation import require_confirmed
+                require_confirmed(cur,cid,selected)
+            cur.execute("UPDATE approvals SET status='consumed',consumed_job_id=%s WHERE id=%s AND is_deleted=0",(jid,approval['id']))
             from .materials import release
             release(cur,'approval',approval['id'])
         from .admission import check
-        check(cur, media_queue.category(kind), row["owner_id"])
-        jid = db.ident();context=workflow.link(cur,cid,turn)
+        check(cur, media_queue.category(kind,generation_domain), row["owner_id"])
+        context=workflow.link(cur,cid,turn)
         if kind == 'agent_edit':
             from .task_sources import capture
             args['user_request'] = capture(cur, cid, context['root_turn_id'])
-        wait_seconds=configured('QUEUE_' + media_queue.category(kind).upper() + '_MAX_WAIT_SECONDS')
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
-                    (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
+        wait_seconds=configured('QUEUE_' + media_queue.category(kind,generation_domain).upper() + '_MAX_WAIT_SECONDS')
+        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,generation_domain,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
+                    (jid, cid, row["owner_id"], turn, selected or "", kind, generation_domain, key, db.encode(args), row["workspace"],
                      obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at'],wait_seconds))
-        cur.execute('SELECT id,owner_id,kind,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
+        cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         if candidate:
             cur.execute("UPDATE reference_candidates SET state='analyzing',analysis_job_id=%s,mtime=NOW(6) WHERE pk_id=%s",(jid,candidate['pk_id']))
         if kind == "agent_edit":
@@ -443,7 +452,7 @@ def publish(cur, job, outcome, result, assets, *, script_diagnostic=None):
 
 
 def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False, revision=None,
-           script_diagnostic=None):
+           script_diagnostic=None, plan_metadata=None):
     cid, jid = job["conversation_id"], job["id"]
     outcome = "failed" if failed else "completed"
     if script_diagnostic:
@@ -499,6 +508,11 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             cur.execute("UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0", (db.encode(manifest), cid))
             from .workspace_projection import replace as replace_workspace_projection
             replace_workspace_projection(cur,cid,manifest)
+            if plan_metadata is not None:
+                from . import script_confirmation, generation_scope
+                creative,generation=plan_metadata
+                if creative:script_confirmation.sync(cur,cid,creative)
+                generation_scope.sync(cur,cid,generation)
         assets = []
         for name, media_type, ref in outputs:
             asset_id = db.ident()

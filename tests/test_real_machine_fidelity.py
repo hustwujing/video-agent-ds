@@ -18,11 +18,20 @@ class RealMachineFidelity(unittest.TestCase):
     def test_end_to_end_release_gates_do_not_import_mocking(self):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
         cases=[case for case in manifest['cases'] if case['fidelity']=='end_to_end_no_mock']
-        self.assertEqual(len(cases),42)
+        self.assertEqual(len(cases),48)
         files={case['suite_command'] for case in cases}|{'tests/run_real_material_shoot.py'}
         forbidden=re.compile(r'from unittest\.mock|import unittest\.mock|\b(?:patch|Mock|MagicMock)\s*\(')
         for name in sorted(files):
             with self.subTest(file=name):self.assertIsNone(forbidden.search((ROOT/name).read_text()),name)
+
+    def test_new_alphabetical_case_cannot_renumber_historical_results(self):
+        from scripts.build_real_machine_manifest import preserve_case_ids
+        cases=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
+        inserted={**cases[0],'selector':'test_aaa_future_insertion'}
+        rebuilt=preserve_case_ids([inserted,*cases])
+        self.assertEqual([case['id'] for case in rebuilt[:-1]],[case['id'] for case in cases])
+        self.assertNotIn(rebuilt[-1]['id'],{case['id'] for case in cases})
+        self.assertEqual(rebuilt[-1]['selector'],'test_aaa_future_insertion')
 
     def test_paid_and_heavy_cases_are_exclusive_and_cleanup_preserves_accepted_tasks(self):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
