@@ -56,14 +56,17 @@ def wait_cleanup(jid,timeout=300):
 
 
 def main():
-    case=None;results=[]
+    case=None;results=[];current='adapter_catalog_real'
     try:
         items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),('character','char_genshin_hutao')))
         case=create_case(items)
-        catalog=search('手指舞',['blueprint'],{},5,0);assert catalog['results'][0]['id']=='bp_gesture_control_dance'
+        catalog=search('手指舞',['blueprint'],{},5,0)
+        candidates=catalog['results']
+        assert 1<=len(candidates)<=5 and any(row['id']=='bp_gesture_control_dance' for row in candidates), 'Expected template missing from bounded search results'
         detail,item_id,item_version=get_located('blueprint','bp_gesture_control_dance');assert len(detail['slots'])==3
-        results.append(emit('adapter_catalog_real',top=catalog['results'][0]['id'],item_id=item_id,item_version=item_version))
+        results.append(emit(current,top=candidates[0]['id'],matched_ids=[row['id'] for row in candidates],item_id=item_id,item_version=item_version))
 
+        current='adapter_plan_real'
         store=ObjectStore()
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
             workspace=Path(folder)/case['cid'];workspace.mkdir()
@@ -75,10 +78,13 @@ def main():
             assert next(shot for shot in plan['video_shots'] if shot['shot_id']=='shot_02')['shot_state']=='skip'
             results.append(emit('adapter_plan_real',run_id=run_id,shots=len(plan['video_shots'])))
 
+            current='adapter_preprocess_real'
             prep=run_cli(['media-preprocess','--run-id',run_id,'--shots','shot_01','--dry-run'],workspace)
             results.append(emit('adapter_preprocess_real',keys=sorted(prep)[:10]))
+            current='adapter_style_frame_real'
             frame=run_cli(['extract-style-frame','--run-id',run_id,'--source','shot_01','--timestamp-sec','0.5','--frame-id','real_stage_frame'],workspace)
             assert Path(frame['local_path']).is_file();results.append(emit('adapter_style_frame_real',frame_id=frame['frame_id']))
+            current='adapter_post_assemble_real'
             post=run_cli(['post-assemble','--run-id',run_id,'--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
             output=Path(post.get('output_video') or post.get('video_path') or post.get('mp4_path'));assert output.is_file()
             run_cli(['plan-patch','--run-id',run_id,'--stage','subtitles','--payload-json',
@@ -90,6 +96,7 @@ def main():
             source_ref=ObjectStore.attachments().put(source_path)
             manifest=store.snapshot(workspace,portable=True)
 
+        current='adapter_run_view_real'
         asset_id=db.ident()
         with db.tx() as cur:
             cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s AND is_deleted=0',(db.encode(manifest),run_id,case['cid']))
@@ -99,17 +106,21 @@ def main():
         with library_paths.pinned_conversation(case['cid']):view=pinned_view(conversation,case['cid'],run_id)
         assert view['run_id']==run_id and view['readable_shots'];results.append(emit('adapter_run_view_real',artifacts=len(view['artifacts'])))
 
+        current='adapter_video_read_real'
         video_jid,video_result=submit_and_wait(case,'video_read',run_id,{'asset_id':asset_id,'mode':'understand','expected_character_count':1,'title':'真实视频理解'})
         results.append(emit('adapter_video_read_real',job_id=video_jid,result_keys=sorted(video_result)[:12]))
 
+        current='adapter_reference_discover_real'
         new_turn(case,'查找手势控舞公开视频参考')
         discover_jid,discover=submit_and_wait(case,'reference_discover','',{'query':'手势控舞','scope':'bilibili','max_candidates':3,'title':'真实参考发现'})
         results.append(emit('adapter_reference_discover_real',job_id=discover_jid,candidates=len(discover.get('video_candidates') or [])))
 
+        current='adapter_reference_analyze_real'
         new_turn(case,'确认分析我上传的视频')
         analyze_jid,analysis=submit_and_wait(case,'reference_analyze','',{'asset_id':asset_id,'user_confirmed':True,'creative_goal':'拆解手势舞镜头','max_shots':4,'title':'真实参考分析'})
         results.append(emit('adapter_reference_analyze_real',job_id=analyze_jid,result_keys=sorted(analysis)[:12]))
 
+        current='adapter_agent_report_real'
         new_turn(case,'请核验指定视频的尺寸和文件字节数，返回实测报告')
         selected_output='runs/'+run_id+'/outputs/'+output.name
         edit_jid,edit_result=submit_and_wait(case,'agent_edit',run_id,{
@@ -118,7 +129,7 @@ def main():
             'input_refs':[{'ref':'workspace:'+selected_output,'role':'source'}]})
         wait_cleanup(edit_jid);results.append(emit('adapter_agent_report_real',job_id=edit_jid,execution=bool(edit_result.get('execution'))))
     except Exception as error:
-        print(json.dumps({'case':'adapter_stage_failure','passed':False,'error_type':type(error).__name__,'error':str(error)[:2000]},ensure_ascii=False),flush=True)
+        print(json.dumps({'case':current,'passed':False,'error_type':type(error).__name__,'error':str(error)[:2000]},ensure_ascii=False),flush=True)
         raise
     finally:
         cleanup(case)

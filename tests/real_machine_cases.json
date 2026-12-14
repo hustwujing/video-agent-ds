@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 382,
-  "total_cases": 443,
+  "new_cases": 383,
+  "total_cases": 444,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -10301,6 +10301,30 @@
         "api",
         "media_preview",
         "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SUMMARY-001",
+      "title": "script summary field contract supports safe correction and actual compilation",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_declared_script_summary_fields_compile_after_specific_correction",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
       ],
       "asserts": [
         "user_visible",

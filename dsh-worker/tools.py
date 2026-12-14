@@ -12,6 +12,7 @@ from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, from_exception
 from shared.documents import DOCUMENT_TYPES, parse
 from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
+from shared.script_contract import SUMMARY_SCHEMA
 from shared.objects import ObjectStore, public
 from shared.settings import MAX_INPUT_FILES
 from shared.vision import recognize
@@ -52,7 +53,7 @@ TRANSIENT_TOOL_ERRORS={"catalog_busy","catalog_unavailable","database_unavailabl
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
-        "script_shots": {"type":"array"}, "script_doc": OBJECT, "hero_smoke_shot": STRING, "research_ref_id": STRING}
+        "script_shots": {"type":"array"}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}

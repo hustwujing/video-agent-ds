@@ -3,6 +3,21 @@ from . import db
 
 
 MAX_SHOTS = 100
+SUMMARY_SCHEMA = {
+    'type': 'object', 'minProperties': 1, 'additionalProperties': False,
+    'description': '仅创作概要。画幅、时长使用计划参数；实际分镜使用 script_shots。',
+    'properties': {
+        'title': {'type': 'string', 'maxLength': 160},
+        'concept_direction': {'type': 'string', 'maxLength': 1000},
+        'tone': {'type': 'string', 'maxLength': 200},
+        'highlights': {'type': 'array', 'maxItems': 5,
+                       'items': {'type': 'string', 'maxLength': 300}},
+        'video_specs': {'type': 'object', 'additionalProperties': False,
+                        'description': '仅文字展示说明，不填写分辨率、画幅、时长或确认状态。',
+                        'properties': {field: {'type': 'string', 'maxLength': 200}
+                                       for field in ('task_type', 'style_name', 'tone')}},
+    },
+}
 
 
 def require_current_takes(state):
@@ -26,12 +41,12 @@ def validate_edits(value):
     if 'highlights' in value:
         rows = value['highlights']
         if not isinstance(rows, list) or len(rows) > 5 or any(not isinstance(item, str) or len(item) > 300 for item in rows):
-            raise ValueError('剧本亮点最多五条，每条最多三百字')
+            raise ValueError('highlights 须为字符串数组，最多五条，每条最多三百字')
     if 'video_specs' in value:
         specs = value['video_specs']
         if not isinstance(specs, dict) or set(specs) - {'task_type', 'style_name', 'tone'} or any(
                 not isinstance(item, str) or len(item) > 200 for item in specs.values()):
-            raise ValueError('剧本展示说明无效；画幅、时长由实际方案决定')
+            raise ValueError('video_specs 仅允许 task_type、style_name、tone 字符串，每项最多二百字；画幅、时长由实际方案决定')
     if 'shots_outline' in value:
         rows = value['shots_outline']
         if not isinstance(rows, list) or len(rows) > MAX_SHOTS:

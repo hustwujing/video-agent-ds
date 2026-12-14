@@ -88,3 +88,5 @@
 实现锚点：`shared/errors.py`、`api/main.py` 的异常处理器、`shared/business.py`、`frontend/backend.js`。
 
 - 选择卡选项的工具 schema 必须完整声明 id/label/ref_token 等字段、必填项及长度边界，与实际验证使用同一字段白名单。非剧本卡 1–12 项，图片/视频必填实际 ref_token；错误说明具体 options 索引及可修正字段名，不回显输入值。缺失令牌在查询、文件读取和写卡前以 invalid_input/none 拒绝；不能放宽授权或用网址替代已验证素材。
+
+- plan_init.script_doc 必须公开完整嵌套结构：highlights 为最多五条字符串数组，video_specs 仅 task_type/style_name/tone 三项文字。错误保留对应字段名，画幅/时长由实际计划参数决定，禁止通过展示说明伪造确认或执行参数。

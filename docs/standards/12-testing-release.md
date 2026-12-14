@@ -15,7 +15,7 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 443 条，区分原有 61 条和新增 382 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 42 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径、1 条任意类型直传附件→真实沙箱处理→下载字节验收、2 条 V4 部署后真实导演/搜图/卡片/剧本确认。任意附件用例同时逐像素核验去除低对比杂点、原色/不透明度保持和四边精确留白，不能只检查四角透明。这些用例覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和沙箱 Agent 自定义处理接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 444 条，区分原有 61 条和新增 383 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 42 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径、1 条任意类型直传附件→真实沙箱处理→下载字节验收、2 条 V4 部署后真实导演/搜图/卡片/剧本确认。任意附件用例同时逐像素核验去除低对比杂点、原色/不透明度保持和四边精确留白，不能只检查四角透明。这些用例覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和沙箱 Agent 自定义处理接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
@@ -152,3 +152,5 @@
 V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 条实际登录、Nginx、API、Redis、Chromium 和编译器贯通的浏览器工作流（含六条交互路径）。这些 Case 使用受控导演、HTTP 对象服务或故障注入，标记为 `real_dependency_with_fault_injection`，不能当作真实云模型／付费供应商可用性证明。目录登记不等于通过；发布证据必须保留实际执行结果及未执行项。
 
 真机阶段夹具遇到明确准入拒绝时，最多等待 300 秒，每 5 秒使用原 approval、原 turn 和相同参数申请一次；只处理 `Overloaded`，其任务插入与授权消费事务已回滚，未知提交结果禁止重放。多 Case suite 提前失败时，没有 selector 执行证据的后续 Case 标为 `not_run`，不得算作已执行失败或通过。
+
+- 线上素材目录可新增同题材模板，阶段测试检查指定模板仍在有界候选中并核对精确版本，不要求其永久排名第一。共享阶段套件失败须输出当前 manifest selector，不能用未登记的总失败名称隐藏实际失败；后续未执行阶段仍记 not_run。

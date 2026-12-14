@@ -124,6 +124,44 @@ print('{}')
                     self.assertEqual(view['script_doc']['concept_direction'], '创作方向' * 100)
                     self.assertFalse(view['script_confirmed'])
 
+    def test_declared_script_summary_fields_compile_after_specific_correction(self):
+        from tools import BY_NAME
+        from shared.settings import ROOT
+        from shared.errors import OperationError
+        schema = BY_NAME['plan_init']['properties']['script_doc']
+        self.assertFalse(schema['additionalProperties'])
+        fields = schema['properties']
+        self.assertEqual(fields['highlights']['items']['type'], 'string')
+        self.assertEqual(set(fields['video_specs']['properties']), {'task_type', 'style_name', 'tone'})
+        self.assertFalse(fields['video_specs']['additionalProperties'])
+        (self.folder / 'templates/platform/model_adapter_policy.json').write_bytes(
+            (ROOT / 'templates/platform/model_adapter_policy.json').read_bytes())
+        tool = self.tool('summary-correction')
+        before = self.workspace()
+        args = {'blueprint': 'free_create', 'topic': '雨后街道', 'max_shots': 1}
+        with library_paths.bound(self.folder / 'templates'):
+            for doc, field in (({'highlights': '应为数组'}, 'highlights'),
+                               ({'video_specs': {'duration': 6}}, 'video_specs')):
+                with self.assertRaises(OperationError) as caught:
+                    tool.call('plan_init', {**args, 'script_doc': doc})
+                self.assertEqual(caught.exception.failure.code, 'invalid_input')
+                self.assertEqual(caught.exception.failure.side_effect_state, 'none')
+                self.assertIn(field, caught.exception.failure.message)
+                self.assertEqual(self.workspace(), before)
+            summary = {'title': '雨后', 'concept_direction': '行人走过街角', 'highlights': ['自然光'],
+                       'tone': '平静', 'video_specs': {'task_type': '短片', 'style_name': '写实', 'tone': '温暖'}}
+            result = tool.call('plan_init', {**args, 'script_doc': summary})
+            rid = result.get('run_id') or result['view']['run_id']
+            view = tool.call('run_get', {'run_id': rid})
+        self.assertEqual(view['script_doc']['highlights'], summary['highlights'])
+        self.assertEqual(view['script_doc']['video_specs']['style_name'], '写实')
+        self.assertFalse(view['script_confirmed'])
+        with db.tx() as cur:
+            cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
+            self.assertIsNone(cur.fetchone())
+            cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
+            self.assertIsNone(cur.fetchone())
+
     def test_compiled_dialogue_subtitles_and_original_paid_take_survive(self):
         from check_non_character_slots import legacy_shot
         shot = legacy_shot()
