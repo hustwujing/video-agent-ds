@@ -192,10 +192,12 @@ assert 'render_text_png(' in prompt and 'width: int' in prompt and 'primary_hex'
 assert evidence['helper_api']['sha256'] in prompt
 assert evidence['capabilities']['source']=='current_sandbox'
 assert 'probe_status' in prompt and 'package_status' in prompt
+assert 'python_distributions' in prompt and 'command_status' in prompt and 'task_tools' in prompt
+assert 'pdfplumber' in prompt and 'openpyxl' in prompt and 'tesseract' in prompt
 print(json.dumps({'api':True,'environment':True,'size':len(prompt.encode())}))
 ''')
         self.assertTrue(result['api'] and result['environment'])
-        self.assertLess(result['size'], 32768)
+        self.assertLess(result['size'], 98304)
 
     def test_missing_programs_are_reported_and_old_runner_cannot_execute(self):
         result = self.child('''import remote_worker,subprocess,sys,json

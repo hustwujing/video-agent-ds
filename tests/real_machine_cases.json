@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 254,
-  "total_cases": 315,
+  "new_cases": 259,
+  "total_cases": 320,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -6174,6 +6174,116 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-SANDBOX-INVENTORY-001",
+      "title": "actual inventory covers general tools and installed versions",
+      "origin": "new",
+      "source": "actual local interpreter inventory and owned subprocess fault fixtures",
+      "selector": "test_actual_inventory_covers_general_tools_and_installed_versions",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_environment.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "current_environment",
+        "honest_availability",
+        "bounded_output",
+        "process_cleanup"
+      ],
+      "evidence_scope": "real local processes and owned dependency/failure fixtures; no cloud or model execution"
+    },
+    {
+      "id": "RM-SANDBOX-INVENTORY-002",
+      "title": "deadline kills descendants and cannot restart expired probes",
+      "origin": "new",
+      "source": "actual local interpreter inventory and owned subprocess fault fixtures",
+      "selector": "test_deadline_kills_descendants_and_cannot_restart_expired_probes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_environment.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "current_environment",
+        "honest_availability",
+        "bounded_output",
+        "process_cleanup"
+      ],
+      "evidence_scope": "real local processes and owned dependency/failure fixtures; no cloud or model execution"
+    },
+    {
+      "id": "RM-SANDBOX-INVENTORY-003",
+      "title": "inventory truncation and invalid metadata remain explicit",
+      "origin": "new",
+      "source": "actual local interpreter inventory and owned subprocess fault fixtures",
+      "selector": "test_inventory_truncation_and_invalid_metadata_remain_explicit",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_environment.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "current_environment",
+        "honest_availability",
+        "bounded_output",
+        "process_cleanup"
+      ],
+      "evidence_scope": "real local processes and owned dependency/failure fixtures; no cloud or model execution"
+    },
+    {
+      "id": "RM-SANDBOX-INVENTORY-004",
+      "title": "probe stops excess output and discards failed output",
+      "origin": "new",
+      "source": "actual local interpreter inventory and owned subprocess fault fixtures",
+      "selector": "test_probe_stops_excess_output_and_discards_failed_output",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_environment.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "current_environment",
+        "honest_availability",
+        "bounded_output",
+        "process_cleanup"
+      ],
+      "evidence_scope": "real local processes and owned dependency/failure fixtures; no cloud or model execution"
+    },
+    {
+      "id": "RM-SANDBOX-INVENTORY-005",
+      "title": "refresh discovers new tools without executing or importing them",
+      "origin": "new",
+      "source": "actual local interpreter inventory and owned subprocess fault fixtures",
+      "selector": "test_refresh_discovers_new_tools_without_executing_or_importing_them",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_environment.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "current_environment",
+        "honest_availability",
+        "bounded_output",
+        "process_cleanup"
+      ],
+      "evidence_scope": "real local processes and owned dependency/failure fixtures; no cloud or model execution"
     },
     {
       "id": "RM-POST-AUDIO-AVAILABILITY-001",

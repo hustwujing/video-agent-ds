@@ -4,10 +4,13 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
+import selectors
+import shutil
+import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -15,6 +18,94 @@ WORK_DIR = Path("/workspace/edit")
 KIT_DIR = Path(__file__).resolve().parent
 MAX_OUTPUT_BYTES = 512 * 1024 * 1024
 MAX_ARTIFACTS = 32
+PROBE_BYTES = 65536
+PACKAGE_LIMIT = 256
+
+# Candidates describe uses, not a promise that any dependency is installed.
+TASK_TOOLS = {
+    "image_vector": {"python": ["PIL", "cv2", "imageio", "cairosvg", "psd_tools", "rembg"],
+                     "commands": ["magick", "convert", "identify", "inkscape", "rsvg-convert"]},
+    "video_audio": {"python": ["av", "moviepy", "pydub", "librosa", "soundfile", "faster_whisper"],
+                    "commands": ["ffmpeg", "ffprobe"]},
+    "pdf": {"python": ["pypdf", "fitz", "pdfplumber", "pdf2image", "reportlab"],
+            "commands": ["pdftotext", "pdftoppm", "qpdf", "mutool", "gs"]},
+    "office": {"python": ["docx", "pptx", "openpyxl", "xlsxwriter", "odf"],
+               "commands": ["libreoffice", "soffice", "pandoc"]},
+    "data_science": {"python": ["numpy", "pandas", "polars", "pyarrow", "scipy", "sklearn", "sympy", "duckdb"],
+                     "commands": ["sqlite3"]},
+    "charts_animation": {"python": ["matplotlib", "seaborn", "manim", "plotly"],
+                         "commands": ["manim", "dot", "latex", "dvisvgm"]},
+    "ocr": {"python": ["pytesseract"], "commands": ["tesseract"]},
+    "web_markup": {"python": ["playwright", "bs4", "lxml", "yaml", "jinja2"],
+                   "commands": ["node", "npm", "chromium", "chromium-browser", "google-chrome"]},
+    "archives_files": {"python": [], "commands": ["file", "zip", "unzip", "tar", "gzip", "7z", "jq"]},
+}
+
+
+def probe_command(args, deadline):
+    """Read at most 64 KiB, kill the probe group on failure, and never use a shell."""
+    stop = min(deadline, time.monotonic() + 5)
+    if stop <= time.monotonic():
+        return "timeout", ""
+    try:
+        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   start_new_session=True)
+    except FileNotFoundError:
+        return "missing", ""
+    except OSError:
+        return "unverified", ""
+    try:
+        raw = bytearray()
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            while True:
+                remaining = stop - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    return "timeout", ""
+                part = os.read(process.stdout.fileno(), min(8192, PROBE_BYTES + 1 - len(raw)))
+                raw.extend(part)
+                if len(raw) > PROBE_BYTES:
+                    return "output_limit", ""
+                if not part:
+                    break
+        status = process.wait(timeout=max(0.001, stop - time.monotonic()))
+        return ("available", raw.decode(errors="replace")) if status == 0 else ("unverified", "")
+    except subprocess.TimeoutExpired:
+        return "timeout", ""
+    except OSError:
+        return "unverified", ""
+    finally:
+        # Descendants must not outlive a timed out/version probe or keep its pipe open.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.stdout.close()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def installed_distributions(probe):
+    """Inventory the image interpreter without network checks or workspace imports."""
+    raw = probe("python_distributions", [sys.executable, "-I", "-m", "pip", "--isolated",
+                "--disable-pip-version-check", "list", "--format=json"])
+    try:
+        rows = json.loads(raw)
+        if not isinstance(rows, list):
+            raise ValueError("Invalid package inventory")
+        result = []
+        for row in rows[:PACKAGE_LIMIT]:
+            name, version = row.get("name"), row.get("version")
+            if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name)
+                    or not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9_.+!-]{1,40}", version)):
+                raise ValueError("Invalid package metadata")
+            result.append({"name": name, "version": version})
+        return {"status": "truncated" if len(rows) > PACKAGE_LIMIT else "complete", "items": result,
+                "scope": "isolated Python interpreter; custom PYTHONPATH packages may not appear"}
+    except (ValueError, TypeError, AttributeError):
+        return {"status": "unverified", "items": []}
 
 
 def capabilities():
@@ -23,25 +114,9 @@ def capabilities():
     probes = {}
 
     def probe(name, args):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            probes[name] = "timeout"
-            return ""
-        try:
-            with tempfile.TemporaryFile() as output:
-                result = subprocess.run(args, stdout=output, stderr=subprocess.DEVNULL,
-                                        timeout=min(5, remaining))
-                output.seek(0)
-                raw = output.read(65537)
-            probes[name] = "available" if result.returncode == 0 and len(raw) <= 65536 else "unverified"
-            return raw.decode(errors="replace") if probes[name] == "available" else ""
-        except FileNotFoundError:
-            probes[name] = "missing"
-        except subprocess.TimeoutExpired:
-            probes[name] = "timeout"
-        except OSError:
-            probes[name] = "unverified"
-        return ""
+        status, text = probe_command(args, deadline)
+        probes[name] = status
+        return text
 
     version = probe("ffmpeg", ["ffmpeg", "-version"]).splitlines()
     filters = probe("filters", ["ffmpeg", "-hide_banner", "-filters"])
@@ -50,11 +125,19 @@ def capabilities():
     cjk_font = (font[1] if len(font) == 3 and Path(font[0]).is_file()
                 and any(lang.startswith("zh") for lang in font[2].split("|")) else None)
     packages = {}
-    for name in ("PIL", "numpy", "cv2", "moviepy", "av", "pydub", "pypdf", "docx", "openpyxl"):
+    for name in sorted({name for group in TASK_TOOLS.values() for name in group["python"]}):
+        if time.monotonic() >= deadline:
+            packages[name] = "unverified"
+            continue
         try:
             packages[name] = "installed" if importlib.util.find_spec(name) else "missing"
         except (ImportError, ValueError, AttributeError):
             packages[name] = "unverified"
+    commands = {}
+    for name in sorted({name for group in TASK_TOOLS.values() for name in group["commands"]}):
+        commands[name] = ("unverified" if time.monotonic() >= deadline
+                          else "discovered" if shutil.which(name) else "missing")
+    distributions = installed_distributions(probe)
     return {"source": "current_sandbox", "probe_status": probes,
             "ffmpeg": version[0].split()[2] if version and len(version[0].split()) > 2 else None,
             "filters": [name for name in ("drawtext", "subtitles", "amix", "overlay", "loudnorm", "sidechaincompress", "zoompan", "xfade")
@@ -66,7 +149,12 @@ def capabilities():
             "python": sys.version.split()[0], "platform": sys.platform,
             "python_packages": [name for name, status in packages.items() if status == "installed"],
             "package_status": packages,
-            "package_note": "installed only verifies module discovery; import and operation must be checked before use"}
+            "package_note": "installed only verifies module discovery; import and operation must be checked before use",
+            "command_status": commands, "python_distributions": distributions, "task_tools": TASK_TOOLS,
+            "inventory_note": "Task tools are candidates, not verified workflows. Check status, then a small real operation. "
+                              "An installed browser/OCR/ASR library does not prove browser binaries, language data or model weights exist. "
+                              "Missing or unlisted tools do not restrict input file types; inspect other local tools within task scope. "
+                              "This inventory grants no network, installation, payment or external upload permission."}
 
 
 def inspect_output(output: Path) -> dict:

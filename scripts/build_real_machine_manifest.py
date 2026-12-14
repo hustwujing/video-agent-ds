@@ -299,6 +299,13 @@ def build():
     add(cases,'RM-AGENT-ENV',methods('tests/check_agent_only_sandbox.py','AgentEnvironment'),
         'tests/check_agent_only_sandbox.py','actual shipped helper, environment probes and local rendering subprocesses',
         ['sandbox','input_contract','diagnostics'],'new')
+    add(cases,'RM-SANDBOX-INVENTORY',methods('tests/check_sandbox_environment.py','SandboxEnvironment'),
+        'tests/check_sandbox_environment.py','actual local interpreter inventory and owned subprocess fault fixtures',
+        ['sandbox','input_contract','diagnostics','bounded_resources'],'new')
+    for case in cases[-5:]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['current_environment','honest_availability','bounded_output','process_cleanup'],
+                    evidence_scope='real local processes and owned dependency/failure fixtures; no cloud or model execution')
     for case in cases:
         if case['selector'] in {'test_missing_optional_media_tools_does_not_block_agent_preparation',
                                 'test_context_keeps_remote_inputs_without_host_hydration'}:
@@ -359,7 +366,7 @@ def build():
                     asserts=['nginx_api_policy_equal','trusted_image_load','untrusted_origin_blocked'],
                     evidence_scope='actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,254,315):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,259,320):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

@@ -15,7 +15,7 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 315 条，区分原有 61 条和新增 254 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 40 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径、1 条任意类型直传附件→真实沙箱处理→下载字节验收。任意附件用例同时逐像素核验去除低对比杂点、原色/不透明度保持和四边精确留白，不能只检查四角透明。这些用例覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和沙箱 Agent 自定义处理接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 320 条，区分原有 61 条和新增 259 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 40 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径、1 条任意类型直传附件→真实沙箱处理→下载字节验收。任意附件用例同时逐像素核验去除低对比杂点、原色/不透明度保持和四边精确留白，不能只检查四角透明。这些用例覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和沙箱 Agent 自定义处理接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
@@ -63,6 +63,8 @@
 图片策略使用 `tests/check_preview_csp.py` 在真实 Nginx 与 Chromium 验证：默认／自定义 BOSS origin、同源/data/blob/CDN 图片、无关与伪装域名拦截，以及 CDN 脚本/fetch 仍被拒绝；同时比较 API 和各静态入口响应头。图片与 API 响应为受控 fixture，必须标为 browser_contract；线上只读检查实际图片加载另行记录，不重提用户任务。
 
 自定义处理统一沙箱 Agent，使用 `tests/check_agent_only_sandbox.py` 验证旧工具/未知媒体任务在入队前拒绝、旧 checkpoint 刷新、重复请求、失租约、任意类型附件、真实运行工具包签名、实际渲染示例及缺依赖提示；`tests/check_edit_kit_bundle.py` 继续验证真实 helper 子进程与像素/音轨；`tests/check_edit_failure_diagnostics.py` 仅保留历史诊断兼容，不能称为当前直接执行链路。环境探测和示例只证明实际探测及工具契约，不冒充真实云模型正确率。
+
+通用环境清单使用 `tests/check_sandbox_environment.py` 验证真实解释器包版本、命令发现、每次刷新、工作区同名模块不执行，以及过量输出、共享 deadline、子进程组回收、截断/畸形元数据。受控缺依赖和失败 fixture 标记为 fault injection；当前主机运行探测不等于真实云镜像或模型执行验收。
 
 活跃会话追加使用 `tests/check_director_inbox.py`、`tests/check_director_inbox_native.py`、`tests/check_director_inbox_flow.py` 的 25 条用例：隔离 MySQL、实际固定版本 DS 原生进程、工具桥和 loopback 模型，明确标记受控依赖与故障注入。覆盖阻塞模型／工具时投递、seal、重复身份、取消／失租／进程死亡、时钟／引用／配额、100 条消息边界和无损迁移恢复；旧队列、优先标记心跳、共享进程和同负载十万 HTTP 到达另外回归。不把 loopback 模型视作真实云端可用性。
 
