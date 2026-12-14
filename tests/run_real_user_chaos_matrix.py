@@ -23,7 +23,7 @@ INTERNAL_MARKERS=('Traceback','KeyError','/data/','Landlock','run-view','cli_exe
 class Client:
     def __init__(self):
         self.cookies=CookieJar();self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
-        self.uid=None;self.cid=None
+        self.uid=None;self.cid=None;self.last_turn_id=None
 
     def call(self,method,path,value=None,*,raw=None,expected=(200,201,202)):
         headers={}
@@ -54,8 +54,10 @@ class Client:
         _,created=self.call('POST','/api/conversations',{'title':title});self.cid=created['id'];return self
 
     def message(self,text,request_id,assets=(),expected=(202,)):
-        return self.call('POST',f'/api/conversations/{self.cid}/messages',
+        result=self.call('POST',f'/api/conversations/{self.cid}/messages',
                          {'text':text,'request_id':request_id,'asset_ids':list(assets)},expected=expected)
+        if result[0]==202:self.last_turn_id=result[1]['turn_id']
+        return result
 
     def upload(self,name,content):
         _,intent=self.call('POST',f'/api/conversations/{self.cid}/assets/uploads',{'name':name,'size':len(content)},expected=(201,))
@@ -74,7 +76,12 @@ class Client:
         deadline=time.monotonic()+timeout;seen=False;quiet=0
         while time.monotonic()<deadline:
             state=self.activity();seen=seen or state['running'] or state['queued']
-            if seen and not state['running'] and not state['queued']:
+            terminal=False
+            if not state['running'] and not state['queued'] and self.last_turn_id:
+                turn=self.call('GET',f'/api/conversations/{self.cid}/turns/{self.last_turn_id}')[1]
+                terminal=turn['status'] in {'completed','failed','cancelled','interrupted'}
+            settled=terminal if self.last_turn_id else seen
+            if settled and not state['running'] and not state['queued']:
                 quiet+=1
                 if quiet>=2:return state
             else:quiet=0
