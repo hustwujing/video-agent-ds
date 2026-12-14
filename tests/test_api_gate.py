@@ -35,20 +35,36 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.gate.inflight,0)
         self.now = 100
         self.assertTrue(self.gate.acquire('POST','/api/conversations/c/messages')[0])
-        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/messages')[0], 'idle time accumulated a burst')
+        diagnostic = {}
+        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/messages',rejection=diagnostic)[0], 'idle time accumulated a burst')
+        self.assertEqual(diagnostic,{'category':'submit','reason':'rate'})
+        self.now = 101
+        self.assertTrue(self.gate.acquire('POST','/api/conversations/c/messages',rejection=diagnostic)[0])
+        self.assertEqual(diagnostic,{})
+        self.gate.rates['register'] = 0
+        self.assertFalse(self.gate.acquire('POST','/api/register',rejection=diagnostic)[0])
+        self.assertEqual(diagnostic,{'category':'register','reason':'rate_disabled'})
 
     def test_slow_requests_preserve_reserved_slots(self):
         for _ in range(20): self.assertTrue(self.gate.acquire('GET','/api/conversations')[0])
-        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/messages')[0])
+        diagnostic = {}
+        self.assertFalse(self.gate.acquire('POST','/api/conversations/c/messages',rejection=diagnostic)[0])
+        self.assertEqual(diagnostic,{'category':'submit','reason':'ordinary_capacity'})
         for _ in range(16): self.assertTrue(self.gate.acquire('POST','/api/conversations/c/jobs/j/cancel')[0])
-        self.assertFalse(self.gate.acquire('GET','/api/conversations/c/turns/t')[0])
+        self.assertFalse(self.gate.acquire('GET','/api/conversations/c/turns/t',rejection=diagnostic)[0])
+        self.assertEqual(diagnostic,{'category':'control','reason':'request_capacity'})
         self.gate.release('GET','/api/conversations')
         self.assertTrue(self.gate.acquire('POST','/api/conversations/c/messages')[0], 'capacity rejection consumed rate token')
 
     def test_concurrent_acquisition_is_atomic(self):
+        def acquire(_):
+            diagnostic = {}
+            accepted,_ = self.gate.acquire('POST','/api/conversations/c/messages',rejection=diagnostic)
+            return accepted,diagnostic
         with ThreadPoolExecutor(max_workers=16) as pool:
-            results=list(pool.map(lambda _:self.gate.acquire('POST','/api/conversations/c/messages')[0],range(100)))
-        self.assertEqual(sum(results),1)
+            results=list(pool.map(acquire,range(100)))
+        self.assertEqual(sum(ok for ok,_ in results),1)
+        self.assertTrue(all(diagnostic==({} if ok else {'category':'submit','reason':'rate'}) for ok,diagnostic in results))
 
     def test_independent_classes_and_shared_submission_budget(self):
         for path in ('/api/conversations','/api/login','/api/register'):
@@ -96,7 +112,11 @@ class GateTests(unittest.TestCase):
                     self.assertEqual((await client.get('/api/conversations')).status_code,503)
                     self.assertEqual((await client.post('/api/conversations/c/jobs/j/cancel')).status_code,401)
                     connect.assert_not_called()
-        asyncio.run(run())
+        with patch('api.observability.obs.event') as events,patch('api.observability.value',return_value=0):
+            asyncio.run(run())
+        rejected=[call.kwargs for call in events.call_args_list if call.args==('http.admission.rejected',)]
+        self.assertEqual([r['rejection_counts'] for r in rejected],[{'submit.rate':1},{'read.ordinary_capacity':1}])
+        self.assertTrue(all(r['status_counts']=={503:1} for r in rejected))
 
 
 if __name__=='__main__':unittest.main()

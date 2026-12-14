@@ -19,6 +19,7 @@ class ResourceLimit:
             accepted=self.active<self.limit
             if accepted:self.active+=1
         if not accepted:
+            scope['xiaobai_rejection'] = {'category':'resource','reason':'resource_connections'}
             return await JSONResponse({'detail':'文件读取较多，请稍后重试','waiting':True},status_code=503,
                 headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})(scope,receive,send)
         try:

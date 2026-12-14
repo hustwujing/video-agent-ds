@@ -15,6 +15,7 @@ class TraceMiddleware:
     def __init__(self, app):
         self.app = app
         self.rejected = {}
+        self.rejection_reasons = {}
         self.rejected_at = perf_counter()
 
     async def __call__(self, scope, receive, send):
@@ -112,7 +113,19 @@ class TraceMiddleware:
                                   duration_ms=round((perf_counter()-clock)*1000),timing_scope="http_response",response_complete=response_complete,response_bytes=response_bytes,client_disconnected=client_disconnected,**identifiers)
                     else:
                         self.rejected[status] = self.rejected.get(status,0)+1
+                        diagnostic = scope.get('xiaobai_rejection') or {}
+                        category = diagnostic.get('category')
+                        reason = diagnostic.get('reason')
+                        if category not in ('read','resource','control','write','submit','login','register','sse'):
+                            category = 'unknown'
+                        if reason not in ('upload_capacity','control_reserve','request_capacity','ordinary_capacity',
+                                          'rate_disabled','rate','resource_connections'):
+                            reason = 'unknown'
+                        # Fixed vocabulary: at most 9 categories x 8 reasons, never URL/account labels.
+                        label = category + '.' + reason
+                        self.rejection_reasons[label] = self.rejection_reasons.get(label,0)+1
                         if perf_counter()-self.rejected_at >= value('API_REJECTION_LOG_SECONDS'):
                             obs.event('http.admission.rejected',status_counts=dict(self.rejected),
+                                      rejection_counts=dict(self.rejection_reasons),
                                       window_seconds=round(perf_counter()-self.rejected_at,3))
-                            self.rejected.clear();self.rejected_at=perf_counter()
+                            self.rejected.clear();self.rejection_reasons.clear();self.rejected_at=perf_counter()

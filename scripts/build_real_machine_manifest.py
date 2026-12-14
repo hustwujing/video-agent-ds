@@ -214,7 +214,7 @@ def build():
         'execution_class':'exclusive',
         'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible'],
         'load_users':100000,'completed_task_target':3,'next_waiting_user_minimum':1,
-        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry']})
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry','bounded_admission_rejection_reasons']})
     add(cases,'RM-PRIORITY',methods('tests/check_priority_dispatch.py','PriorityDispatch'),
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')

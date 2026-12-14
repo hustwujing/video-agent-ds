@@ -43,7 +43,9 @@ class Bounds(unittest.TestCase):
     def test_images_cannot_take_control_reserve(self):
         gate=Gate()
         for _ in range(32):self.assertTrue(gate.acquire('GET','/api/conversations/c/files/file')[0])
-        self.assertFalse(gate.acquire('GET','/api/conversations/c/files/file')[0])
+        diagnostic = {}
+        self.assertFalse(gate.acquire('GET','/api/conversations/c/files/file',rejection=diagnostic)[0])
+        self.assertEqual(diagnostic,{'category':'resource','reason':'control_reserve'})
         for _ in range(4):self.assertTrue(gate.acquire('POST','/api/conversations/c/jobs/j/cancel')[0])
         self.assertFalse(gate.acquire('POST','/api/conversations/c/jobs/j/cancel')[0])
         self.assertEqual(gate.inflight,36)
@@ -52,7 +54,9 @@ class Bounds(unittest.TestCase):
         now=0.;gate=Gate(clock=lambda:now)
         self.assertTrue(gate.acquire('POST','/api/library/uploads')[0]);now=1
         self.assertTrue(gate.acquire('POST','/api/library/uploads')[0]);now=2
-        self.assertFalse(gate.acquire('POST','/api/library/uploads')[0])
+        diagnostic = {}
+        self.assertFalse(gate.acquire('POST','/api/library/uploads',rejection=diagnostic)[0])
+        self.assertEqual(diagnostic,{'category':'submit','reason':'upload_capacity'})
         gate.release('POST','/api/library/uploads')
         self.assertTrue(gate.acquire('POST','/api/library/uploads')[0])
         self.assertFalse(gate.acquire('POST','/api/conversations/c/approvals/a/approved')[0])
@@ -130,24 +134,34 @@ class Bounds(unittest.TestCase):
 
     def test_resource_slot_lasts_until_stream_disconnect(self):
         from api.resource_limit import ResourceLimit
+        from api.observability import TraceMiddleware
         async def check():
             started=asyncio.Event();finish=asyncio.Event()
             async def streaming(scope,receive,send):
                 await send({'type':'http.response.start','status':200,'headers':[]})
                 started.set();await finish.wait()
             with patch.dict('os.environ',{'XIAOBAI_CLUSTER_RESOURCE_CONNECTION_LIMIT':'1'}):limit=ResourceLimit(streaming)
-            scope={'type':'http','method':'GET','path':'/api/conversations/c/files/f'}
+            trace=TraceMiddleware(limit)
+            scope={'type':'http','method':'GET','path':'/api/conversations/c/files/f','headers':[]}
             messages=[]
             async def send(message):messages.append(message)
             async def receive():return {'type':'http.disconnect'}
             first=asyncio.create_task(limit(scope,receive,send));await started.wait()
             self.assertEqual(limit.active,1)
-            await limit(scope,receive,send)
+            await trace(dict(scope),receive,send)
             self.assertEqual([m['status'] for m in messages if m['type']=='http.response.start'],[200,503])
+            self.assertEqual(trace.rejection_reasons,{'resource.resource_connections':1})
+            self.assertEqual(trace.rejected,{503:1})
+            # A storm of distinct paths does not create one diagnostic label per URL.
+            for index in range(1000):
+                rejected_scope={**scope,'path':f'/api/conversations/private-{index}/files/private-file-{index}'}
+                await trace(rejected_scope,receive,send)
+            self.assertEqual(trace.rejection_reasons,{'resource.resource_connections':1001})
+            self.assertEqual(len(trace.rejection_reasons),1)
             first.cancel()
             with self.assertRaises(asyncio.CancelledError):await first
             self.assertEqual(limit.active,0)
-        asyncio.run(check())
+        with patch('api.observability.value',return_value=3600):asyncio.run(check())
 
     def test_transport_connection_flood_stops_before_asgi_and_samples_logs(self):
         import os

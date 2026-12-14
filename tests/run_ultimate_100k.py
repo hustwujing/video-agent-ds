@@ -623,6 +623,29 @@ def run(preflight=False):
         assert all(not redis_client.eval(priority_cache.READ_ACTIVITY,1,key) for key in active_indexes),'Active task flags leaked after cleanup'
         report['active_task_flags_after_cleanup']=0
         report['cleanup']={'active_turns':0,'queue_and_resource_counters':0,'assets':3,'scope':'owned test resources only'}
+        admission_events=0;admission_counts={}
+        for number in api_ports:
+            with (work/f'api-{number}.log').open('rb') as log:
+                raw=log.read(2*1024*1024+1)
+            assert len(raw)<=2*1024*1024,'API diagnostic log exceeded test read budget'
+            for line in raw.decode(errors='replace').splitlines():
+                try:record=json.loads(line)
+                except ValueError:continue
+                if record.get('event')!='http.admission.rejected':continue
+                admission_events+=1
+                reasons=record.get('rejection_counts')
+                assert isinstance(reasons,dict) and 0<len(reasons)<=72,'Missing/bloated admission reasons'
+                for label,count in reasons.items():
+                    category,reason=label.split('.')
+                    assert category in ('read','resource','control','write','submit','login','register','sse')
+                    assert reason in ('upload_capacity','control_reserve','request_capacity','ordinary_capacity',
+                                      'rate_disabled','rate','resource_connections')
+                    assert isinstance(count,int) and count>0
+                    admission_counts[label]=admission_counts.get(label,0)+count
+        assert 0<admission_events<100,'Admission diagnostic sampling missing or amplified'
+        assert sum(admission_counts.values())>0
+        report['admission_diagnostics']={'events':admission_events,'rejection_counts':admission_counts,
+                                         'max_labels':72,'max_read_bytes_per_api':2*1024*1024}
         monitor.close()
         report['telemetry']=monitor.summary()
         monitor=None

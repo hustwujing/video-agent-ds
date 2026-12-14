@@ -62,30 +62,38 @@ class Gate:
         return ('/cancel' in path or '/turns/' in path or '/events' in path
                 or (method in {'GET', 'HEAD'} and any(part in path for part in ('/assets/', '/files', '/runs/'))))
 
-    def acquire(self, method, path):
+    def acquire(self, method, path, *, rejection=None):
         """Return (accepted, retry_seconds); rejected requests consume no slot/token."""
+        if rejection is not None:
+            rejection.clear()
         category = self.category(method, path)
         priority = self.priority(method, path)
         control = self.control(method, path)
         upload = method == 'POST' and path == '/api/library/uploads'
+        def deny(reason, retry):
+            if rejection is not None:
+                rejection.update(category=category, reason=reason)
+            return False, retry
         with self.lock:
             if upload and self.uploads >= self.upload_limit:
-                return False, value('QUEUE_RETRY_SECONDS')
+                return deny('upload_capacity', value('QUEUE_RETRY_SECONDS'))
             if not control and self.noncontrol >= self.capacity - self.control_reserved:
-                return False, value('QUEUE_RETRY_SECONDS')
-            if self.inflight >= self.capacity or (not priority and self.ordinary >= self.ordinary_limit):
-                return False, value('QUEUE_RETRY_SECONDS')
+                return deny('control_reserve', value('QUEUE_RETRY_SECONDS'))
+            if self.inflight >= self.capacity:
+                return deny('request_capacity', value('QUEUE_RETRY_SECONDS'))
+            if not priority and self.ordinary >= self.ordinary_limit:
+                return deny('ordinary_capacity', value('QUEUE_RETRY_SECONDS'))
             if category:
                 rate = self.rates[category]
                 if rate == 0:
-                    return False, value('QUEUE_RETRY_SECONDS')
+                    return deny('rate_disabled', value('QUEUE_RETRY_SECONDS'))
                 now = self.clock()
                 burst = self.read_burst if category in {"read","resource","control"} else self.burst
                 bucket = self.buckets.setdefault(category, Bucket(burst, now))
                 bucket.tokens = min(burst, bucket.tokens + max(0, now - bucket.updated) * rate)
                 bucket.updated = now
                 if bucket.tokens + 1e-9 < 1:
-                    return False, max(1, ceil((1 - bucket.tokens) / rate))
+                    return deny('rate', max(1, ceil((1 - bucket.tokens) / rate)))
                 bucket.tokens = max(0, bucket.tokens - 1)
             self.inflight += 1
             self.ordinary += int(not priority)

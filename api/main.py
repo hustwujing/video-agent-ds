@@ -76,8 +76,10 @@ async def request_capacity(request, call_next):
     # /healthz performs SQL and therefore retains the ordinary request budget.
     if not path.startswith('/api/') and path != '/healthz':
         return await call_next(request)
-    accepted, retry = request_gate.acquire(request.method, path)
+    rejection = {}
+    accepted, retry = request_gate.acquire(request.method, path, rejection=rejection)
     if not accepted:
+        request.scope['xiaobai_rejection'] = rejection
         return JSONResponse({"detail": "访问较多，请稍后重试", "waiting": True}, status_code=503,
                             headers={"Retry-After": str(retry)})
     request.scope["xiaobai_admitted"] = True

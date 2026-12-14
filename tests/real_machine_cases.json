@@ -4107,7 +4107,8 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace",
-        "cpu_memory_db_redis_telemetry"
+        "cpu_memory_db_redis_telemetry",
+        "bounded_admission_rejection_reasons"
       ]
     },
     {
