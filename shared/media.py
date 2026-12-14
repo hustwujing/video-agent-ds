@@ -127,12 +127,15 @@ def artifact_names(names):
 def submit(cid, lease, turn, kind, selected, args):
     if kind not in MEDIA | {"agent_edit"}:
         raise ValueError("该任务入口已移除；自定义处理请用 run_sandbox_task 交给沙箱 Agent")
+    if kind in media_queue.DISCOVERY_KINDS:
+        from .discovery_contract import validate_options
+        args = validate_options(args, images=kind == 'image_search')
     for key in ("shot_ids", "upload_ids"):
         for value in args.get(key, []):
             checked_id(value)
     if args.get("target_shot_id"):
         checked_id(args["target_shot_id"])
-    if kind not in {"agent_edit", "video_read", "reference_discover", "reference_analyze"} and not selected:
+    if kind not in {"agent_edit", "video_read", "reference_discover", "reference_analyze", "image_search"} and not selected:
         raise ValueError("请先编译计划")
     if kind == "post_assemble" and args.get("editing_preset"):
         checked_id(args["editing_preset"])
@@ -152,7 +155,7 @@ def submit(cid, lease, turn, kind, selected, args):
     if kind == "video_read" and sum(bool(args.get(field)) for field in ("asset_id", "path", "source")) != 1:
         raise ValueError("请指定一个视频素材 ID、工作区路径或镜头")
     if kind=='reference_analyze' and not args.get('user_confirmed'):
-        raise ValueError('只有用户在后续消息中明确确认候选后才能解析参考视频')
+        raise ValueError('只有用户在后续消息或参考选择卡片中明确确认后才能解析参考视频')
     key = db.fingerprint([turn, kind, selected, args])
     with db.tx() as cur:
         turns.assert_running(cur, cid, turn, lease)
@@ -170,15 +173,19 @@ def submit(cid, lease, turn, kind, selected, args):
                 cur.execute('SELECT media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',(asset_id,cid));asset=cur.fetchone()
                 if not asset or not asset['media_type'].startswith('video/'):raise ValueError('参考分析附件必须是当前对话的视频')
             elif not re.fullmatch(r'[A-Za-z0-9:_-]{1,100}',ref_id):raise ValueError('参考候选编号无效')
-            cur.execute('SELECT source,origin_turn_id,created_at FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(turn,cid));source_turn=cur.fetchone()
+            cur.execute('SELECT source,origin_turn_id,created_at,dedupe_key,payload FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(turn,cid));source_turn=cur.fetchone()
+            from .interactions import selection_allows_reference
+            selected_reference = selection_allows_reference(cur, cid, turn, source_turn, ref_id=ref_id, asset_id=asset_id)
             if asset_id:
-                if not source_turn or source_turn['source']!='user':raise ValueError('只有用户消息可以授权分析上传的视频')
+                if not selected_reference and (not source_turn or source_turn['source']!='user'):
+                    raise ValueError('只有用户消息或参考选择卡片可以授权分析上传的视频')
             else:
                 cur.execute('SELECT pk_id,ctime,state,direct_confirmed,discovery_turn_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 FOR UPDATE',(cid,ref_id));candidate=cur.fetchone()
                 if not candidate:raise ValueError('当前对话没有这个参考候选，请先重新查找')
                 later_user=bool(source_turn and source_turn['source']=='user' and source_turn['created_at']>candidate['ctime'])
                 direct_followup=bool(source_turn and source_turn['source']=='media' and candidate['direct_confirmed'] and source_turn['origin_turn_id']==candidate['discovery_turn_id'])
-                if not (later_user or direct_followup):raise ValueError('请先把候选展示给用户，并在用户后续消息明确确认后再分析')
+                if not (later_user or direct_followup or selected_reference):
+                    raise ValueError('请先把候选展示给用户，获得后续消息或参考选择卡片的明确确认再分析')
                 if candidate['state']=='analyzing':raise ValueError('这个参考候选已经在分析中')
         manifest = db.decode(row["workspace"]) or {}
         if kind == "agent_edit":
@@ -202,6 +209,8 @@ def submit(cid, lease, turn, kind, selected, args):
         if active_media(cur, cid):
             raise ValueError("当前对话已有媒体任务在运行")
         if kind in {"run_generation","post_assemble"}:
+            from .script_confirmation import require_confirmed
+            require_confirmed(cur,cid,selected)
             approval_phase=args["phase"] if kind=="run_generation" else "post"
             cur.execute("SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 "
                         "FOR UPDATE", (args.get("approval_id"), cid, selected, approval_phase))
@@ -214,12 +223,12 @@ def submit(cid, lease, turn, kind, selected, args):
             from .materials import release
             release(cur,'approval',approval['id'])
         from .admission import check
-        check(cur, "generation" if kind == "run_generation" else "editing", row["owner_id"])
+        check(cur, media_queue.category(kind), row["owner_id"])
         jid = db.ident();context=workflow.link(cur,cid,turn)
         if kind == 'agent_edit':
             from .task_sources import capture
             args['user_request'] = capture(cur, cid, context['root_turn_id'])
-        wait_seconds=configured('QUEUE_GENERATION_MAX_WAIT_SECONDS' if kind=='run_generation' else 'QUEUE_EDITING_MAX_WAIT_SECONDS')
+        wait_seconds=configured('QUEUE_' + media_queue.category(kind).upper() + '_MAX_WAIT_SECONDS')
         cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
                     (jid, cid, row["owner_id"], turn, selected or "", kind, key, db.encode(args), row["workspace"],
@@ -232,6 +241,9 @@ def submit(cid, lease, turn, kind, selected, args):
                         (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
         from .materials import inherit
         inherit(cur,'turn',turn,'media',jid,cid)
+        if kind in {'image_search', 'reference_discover'}:
+            from .interactions import bind_refresh_job
+            bind_refresh_job(cur, cid, turn, jid)
         db.wake_media_after_commit(cur,jid)
         metadata=workflow.timing(cur,"media_jobs",jid)
         obs.event("job.enqueued",conversation_id=cid,turn_id=turn,job_id=jid,kind=kind,queued_at=metadata.get("queued_at"),**context)
@@ -241,7 +253,7 @@ def submit(cid, lease, turn, kind, selected, args):
 
 
 def claim(role=None, *, admission=None):
-    if role not in {None, "generation", "editing"}:
+    if role is not None and role not in media_queue.CATEGORIES:
         raise ValueError("Invalid media worker role")
     with db.tx() as cur:
         media_queue.recover_expired(cur)
@@ -421,8 +433,13 @@ def publish(cur, job, outcome, result, assets, *, script_diagnostic=None):
     continuation = {**payload, "origin_turn_id": job["turn_id"]}
     if job['kind'] == 'edit_script' and outcome == 'failed' and script_diagnostic:
         continuation['script_diagnostic'] = script_diagnostic
-    db.enqueue(cur, cid, "media:" + jid, "media", continuation,
-               trace_id=job.get("trace_id") or jid)
+    from .interactions import refresh_result, transfer_refresh
+    refresh = refresh_result(cur, cid, jid, outcome)
+    if refresh:
+        continuation['interaction_refresh'] = refresh
+    tid = db.enqueue(cur, cid, "media:" + jid, "media", continuation,
+                     trace_id=job.get("trace_id") or jid)
+    transfer_refresh(cur, cid, jid, tid, refresh)
 
 
 def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False, revision=None,

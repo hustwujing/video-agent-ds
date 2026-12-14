@@ -39,6 +39,17 @@ def referenced():
                 stream.execute(statement)
                 for row in stream:
                     for value in row.values():refs.update(reference_keys(db.decode(value)))
+        # Frozen previews may exist only in a historical card. Include archived
+        # rows as with the original inventory; this report never authorizes GC.
+        for table, fields in (('interaction_gates','content,response'), ('interaction_receipts','result')):
+            after = 0
+            while True:
+                cur.execute('SELECT id,' + fields + ' FROM ' + table + ' WHERE id>%s ORDER BY id LIMIT 64', (after,))
+                rows = cur.fetchall()
+                if not rows: break
+                for row in rows:
+                    after = row.pop('id')
+                    for value in row.values(): refs.update(reference_keys(db.decode(value)))
     return refs
 
 

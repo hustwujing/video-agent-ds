@@ -28,6 +28,8 @@ UPLOADS_DIR = RUNS_ROOT / "uploads"
 INDEX_PATH = UPLOADS_DIR / "index.json"
 INDEX_LOCK_PATH = UPLOADS_DIR / ".index.lock"
 _THREAD_LOCK = threading.RLock()
+MAX_INDEX_BYTES = 4 * 1024 * 1024
+MAX_INDEX_ITEMS = 2048
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp", ".gif"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
@@ -141,24 +143,65 @@ def _load_index() -> dict[str, Any]:
     if not INDEX_PATH.exists():
         return {"items": []}
     try:
-        data = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
-            raise ValueError("Invalid uploads index structure")
+        with INDEX_PATH.open("rb") as stream:
+            raw = stream.read(MAX_INDEX_BYTES + 1)
+        if len(raw) > MAX_INDEX_BYTES:
+            raise ValueError("Uploads index exceeds byte limit")
+        data = json.loads(raw)
+        _validate_index(data)
         return data
-    except Exception as exc:
-        backup = INDEX_PATH.with_name(f"index.corrupt.{int(time.time())}.{uuid.uuid4().hex[:6]}.json")
-        try:
-            shutil.copy2(INDEX_PATH, backup)
-        except Exception:
-            pass
-        raise RuntimeError(f"Uploads index is corrupted (backed up to {backup.name}): {exc}") from exc
+    except (ValueError, UnicodeError, OSError) as exc:
+        # A read must never mutate authoritative metadata or make unbounded backups.
+        raise RuntimeError("Uploads index cannot be read; original preserved") from exc
+
+
+def _validate_index(data: dict[str, Any]) -> None:
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise ValueError("Invalid uploads index structure")
+    if len(data["items"]) > MAX_INDEX_ITEMS:
+        raise ValueError("Uploads index exceeds item limit")
+    seen = set()
+    for item in data["items"]:
+        if not isinstance(item, dict) or not isinstance(item.get("upload_id"), str) or not item["upload_id"]:
+            raise ValueError("Invalid upload identity")
+        if item["upload_id"] in seen:
+            raise ValueError("Duplicate upload identity")
+        seen.add(item["upload_id"])
+        if not isinstance(item.get("local_path"), str) or not item["local_path"]:
+            raise ValueError("Invalid upload path")
+        scopes = item.get("conversation_ids", [])
+        if not isinstance(scopes, list) or any(not isinstance(cid, str) for cid in scopes):
+            raise ValueError("Invalid upload conversation scope")
 
 
 def _save_index(data: dict[str, Any]) -> None:
+    _validate_index(data)
+    raw = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(raw) > MAX_INDEX_BYTES:
+        raise ValueError("Uploads index exceeds byte limit")
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     tmp = INDEX_PATH.with_name(f".index.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(INDEX_PATH)
+    try:
+        tmp.write_bytes(raw)
+        tmp.replace(INDEX_PATH)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _ensure_cached(src: Path, dst: Path, digest: str) -> None:
+    dst.relative_to(UPLOADS_DIR.resolve())
+    if dst.exists():
+        if not dst.is_file() or _sha256(dst) != digest:
+            raise ValueError("Upload cache digest mismatch; original preserved")
+        return
+    tmp = UPLOADS_DIR / f".upload.{uuid.uuid4().hex}.tmp"
+    try:
+        shutil.copyfile(src, tmp)
+        if _sha256(tmp) != digest:
+            raise ValueError("Upload source changed during registration")
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def register_upload_file(
@@ -187,7 +230,10 @@ def register_upload_file(
         # Deduplicate strictly within the same conversation scope so sessions never overwrite each other's metadata
         idx = _load_index()
         for existing in idx["items"]:
-            if existing.get("upload_id") == upload_id and Path(existing["local_path"]).exists():
+            if existing.get("upload_id") == upload_id:
+                if existing.get("sha256") != digest or str(existing.get("conversation_id") or "") != conv_id:
+                    raise ValueError("Upload identity collision; original preserved")
+                _ensure_cached(src, Path(existing["local_path"]).resolve(), digest)
                 if filename:
                     existing["filename"] = safe_name
                 if role_tag and role_tag != "参考素材":
@@ -205,11 +251,12 @@ def register_upload_file(
                 _save_index(idx)
                 return existing
 
+        if len(idx["items"]) >= MAX_INDEX_ITEMS:
+            raise ValueError("Uploads index exceeds item limit")
         # Store on disk with short content-addressed name (<= 24 chars) so downstream upload --name never overflows 100 chars
         ext = Path(safe_name).suffix.lower() or src.suffix.lower() or ".bin"
         dst = (UPLOADS_DIR / f"upl_{digest[:10]}{ext}").resolve()
-        if src != dst and not dst.exists():
-            shutil.copy2(src, dst)
+        _ensure_cached(src, dst, digest)
         kind = _detect_kind(dst, mime_hint=mime_hint)
         meta = _probe_meta(dst)
         entry: dict[str, Any] = {
@@ -234,20 +281,18 @@ def register_upload_file(
 def list_uploads(conversation_id: str | None = None) -> list[dict[str, Any]]:
     with _uploads_index_lock():
         idx = _load_index()
-        alive = [it for it in idx.get("items", []) if it.get("local_path") and Path(it["local_path"]).exists()]
-        if len(alive) != len(idx.get("items", [])):
-            _save_index({"items": alive})
+        items = idx["items"]
     if conversation_id is not None and str(conversation_id).strip():
         target = str(conversation_id).strip()
         filtered: list[dict[str, Any]] = []
-        for it in alive:
+        for it in items:
             cids = set(it.get("conversation_ids") or [])
             if it.get("conversation_id"):
                 cids.add(str(it["conversation_id"]))
             if target in cids:
                 filtered.append(it)
         return filtered
-    return alive
+    return items
 
 
 def get_upload(upload_id: str, conversation_id: str | None = None) -> dict[str, Any]:

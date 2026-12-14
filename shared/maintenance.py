@@ -26,6 +26,7 @@ _authority = ContextVar('offline_authority_check',default=None)
 WRITER_UNITS = tuple('updream-video-ds-' + role + '.service' for role in (
     'api', 'dsh-worker', 'dsh-worker@2', 'dsh-worker@3', 'edit-worker',
     'edit-worker@2', 'generation-worker', 'generation-worker@2',
+    'discovery-worker', 'discovery-worker@2',
     'material-indexer@1', 'material-indexer@2', 'model-gateway'))
 
 
@@ -75,7 +76,7 @@ def check_authority():
 def require_stopped():
     for unit in WRITER_UNITS:
         result=subprocess.run(['systemctl','show',unit,'--property=ActiveState','--value'],
-                              capture_output=True,text=True,check=True)
+                              capture_output=True,text=True,check=True,timeout=10)
         if result.stdout.strip() not in {'inactive','failed'}:
             raise RuntimeError('Stop database writers before migration: '+unit)
 

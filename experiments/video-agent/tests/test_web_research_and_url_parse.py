@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 EXP_ROOT = Path(__file__).resolve().parents[1]
 if str(EXP_ROOT) not in sys.path:
@@ -62,6 +63,30 @@ def _make_tiny_jpg(path: Path) -> Path:
 
 class TestWebResearchAndUrlParse(unittest.TestCase):
     def setUp(self) -> None:
+        # Tests bind owned real packages; deleted repository demos are not runtime fixtures.
+        from core import loader
+        data_root = EXP_ROOT.parents[1] / '.data/tmp'; data_root.mkdir(parents=True, exist_ok=True)
+        folder = self.enterContext(tempfile.TemporaryDirectory(dir=data_root, prefix='research-catalog-'))
+        templates = Path(folder) / 'templates'; templates.mkdir()
+        shutil.copytree(EXP_ROOT.parents[1] / 'templates/shared_assets', templates / 'shared_assets')
+        shutil.copytree(EXP_ROOT.parents[1] / 'templates/platform', templates / 'platform')
+        character = templates / 'characters/char_doubao'; character.mkdir(parents=True)
+        _make_tiny_jpg(character / 'art.jpg')
+        self.preview_bytes = (character / 'art.jpg').read_bytes()
+        (character / 'manifest.json').write_text(json.dumps({
+            'schema_version':'template.character/v2', 'pack_id':'char_doubao', 'canonical_name':'豆包',
+            'entry_type':'单角色', 'visual_domain':'二维动漫', 'asset_readiness':'ready',
+            'visual_anchors':{'appearance_features':'测试蓝衣角色','absolute_proportions':'正常比例'},
+            'views':[{'role_tag':'正面','path':'art.jpg'}]}))
+        blueprint = templates / 'blueprints/bp_feifan_zhi_ai'; blueprint.mkdir(parents=True)
+        (blueprint / 'manifest.json').write_text(json.dumps({
+            'schema_version':'template.blueprint/v3', 'blueprint_id':'bp_feifan_zhi_ai', 'title':'非凡之爱',
+            'aliases':['非凡之爱','No Ordinary Love'], 'template_category':'剧情', 'source_video_mode':'无原片',
+            'sound_mode':'纯音乐', 'base_visual_style':'二维动漫', 'default_aspect_ratio':'16:9',
+            'slots':[], 'variants':{}, 'files':{}, 'asset_readiness':'ready'}))
+        self.enterContext(patch.multiple(loader, TEMPLATES_ROOT=templates, EXACT_MATERIAL_VIEW=True))
+        loader._character_directory_index.cache_clear()
+        self.addCleanup(loader._character_directory_index.cache_clear)
         self._cleanup_refs: list[str] = []
         self._cleanup_runs: list[str] = []
         self._cleanup_uploads: list[str] = []
@@ -294,6 +319,8 @@ class TestWebResearchAndUrlParse(unittest.TestCase):
                     },
                 }
                 return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url
+            if url == 'https://i1.hdslb.com/test.jpg':
+                return 200, {'content-type':'image/jpeg'}, self.preview_bytes, url
             raise AssertionError(f"Stage 1 must NOT fetch media stream/videoshot: {url}")
 
         bili = discover_reference(url="https://b23.tv/abc123", http_fetcher=mock_bili_http)
@@ -640,6 +667,8 @@ class TestWebResearchAndUrlParse(unittest.TestCase):
                 return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url
             if "bvid=BV1000000000" in url:
                 return 200, {"content-type": "application/json"}, json.dumps({"code": -400, "message": "请求错误"}).encode("utf-8"), url
+            if url == 'https://i1.hdslb.com/p.jpg':
+                return 200, {'content-type':'image/jpeg'}, self.preview_bytes, url
             raise AssertionError(f"Unexpected URL: {url}")
 
         res_p2 = discover_reference(url="https://www.bilibili.com/video/BV1MULTI0001/?p=2", http_fetcher=mock_bili)
@@ -793,11 +822,18 @@ class TestWebResearchAndUrlParse(unittest.TestCase):
                 ]
             }
 
+        def empty_image_search(url, *args):
+            if 'cn.bing.com/images/async' in url:
+                return 200, {}, b'<html></html>', url
+            if 'image.so.com/j?' in url:
+                return 200, {}, b'{"list":[]}', url
+            raise AssertionError(f'Unexpected fallback image URL: {url}')
+
         res = discover_reference(
             query="两个小孩飞踢 流行视频",
             scope="bilibili",
             responses_invoker=mock_responses,
-            http_fetcher=lambda *a: (_ for _ in ()).throw(AssertionError("No HTTP expected")),
+            http_fetcher=empty_image_search,
         )
         self.assertEqual(len(calls), 2, "Should fall back exactly once from bilibili to web")
         self.assertIn("site:bilibili.com", calls[0]["instructions"])

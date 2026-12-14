@@ -44,6 +44,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from shared.discovery_diagnostics import record
+from shared.http_read import decode_body, read_body
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -157,20 +159,6 @@ _IMG_NOISE_PATTERNS = (
     "spacer",
     "doubleclick",
     "googlesyndication",
-)
-
-_LOW_QUALITY_IMAGE_HOSTS = (
-    "vswp.app",
-    "genderswapai.com",
-    "kavel.ai",
-    "page.sm.cn",
-    "meme.app",
-    "creatorset.com",
-    "7xz.com",
-    "geng8.com",
-    "ssmys.com",
-    "oraclip.com",
-    "oshev.com",
 )
 
 _WBI_CACHE_LOCK = threading.Lock()
@@ -438,23 +426,8 @@ def http_get_bytes(
             final_url = resp.geturl()
             if url_validator is not None and not (allow_trusted_cdn and is_trusted_media_cdn(final_url)):
                 url_validator(final_url)
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                buf = resp.read(65536)
-                if not buf:
-                    break
-                total += len(buf)
-                if total > max_bytes:
-                    raise ValueError(f"响应体积超出上限 ({max_bytes // (1024 * 1024)}MB)")
-                chunks.append(buf)
-            raw = b"".join(chunks)
+            raw = decode_body(read_body(resp, max_bytes, timeout), max_bytes)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-            if resp_headers.get("content-encoding", "").lower() == "gzip" and raw[:2] == b"\x1f\x8b":
-                try:
-                    raw = gzip.decompress(raw)
-                except Exception:
-                    pass
             return int(resp.status), resp_headers, raw, final_url
     except urllib.error.HTTPError as exc:
         resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
@@ -485,12 +458,7 @@ def http_post_form(
 
 
 def _maybe_gunzip(raw: bytes) -> bytes:
-    if raw[:2] == b"\x1f\x8b":
-        try:
-            return gzip.decompress(raw)
-        except Exception:
-            return raw
-    return raw
+    return decode_body(raw, 4 * 1024 * 1024)
 
 
 # ---------------------------------------------------------------------------
@@ -594,9 +562,14 @@ def search_bilibili_videos(
     keyword: str,
     *,
     limit: int = 6,
+    page: int = 1,
     http_fetcher: HttpFetcher | None = None,
 ) -> list[dict[str, Any]]:
     """Server-side pure-HTTP Bilibili video search via WBI API (returns real BVs + covers)."""
+    from shared.discovery_contract import integer, MAX_PAGE
+    limit = integer(limit, 'limit', 1, 16)
+    page = integer(page, 'page', 1, MAX_PAGE)
+
     kw = str(keyword or "").strip()
     if not kw:
         return []
@@ -605,7 +578,7 @@ def search_bilibili_videos(
     if not img_key or not sub_key:
         return []
     qs = sign_bilibili_wbi(
-        {"search_type": "video", "keyword": kw, "page": 1, "page_size": max(3, min(12, limit))},
+        {"search_type": "video", "keyword": kw, "page": max(1, int(page)), "page_size": max(3, min(12, limit))},
         img_key,
         sub_key,
     )
@@ -672,9 +645,14 @@ def search_bilibili_articles(
     keyword: str,
     *,
     limit: int = 5,
+    page: int = 1,
     http_fetcher: HttpFetcher | None = None,
 ) -> list[dict[str, Any]]:
     """Search Bilibili articles/opus posts (often containing clean 1024x1024 character art sheets)."""
+    from shared.discovery_contract import integer, MAX_PAGE
+    limit = integer(limit, 'limit', 1, 16)
+    page = integer(page, 'page', 1, MAX_PAGE)
+
     kw = str(keyword or "").strip()
     if not kw:
         return []
@@ -683,7 +661,7 @@ def search_bilibili_articles(
     if not img_key or not sub_key:
         return []
     qs = sign_bilibili_wbi(
-        {"search_type": "article", "keyword": kw, "page": 1, "page_size": max(3, min(10, limit))},
+        {"search_type": "article", "keyword": kw, "page": max(1, int(page)), "page_size": max(3, min(10, limit))},
         img_key,
         sub_key,
     )
@@ -1794,31 +1772,132 @@ def download_external_video_stream(
 # ---------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=1)
+def load_search_site_profiles() -> dict[str, Any]:
+    path = Path(__file__).resolve().parents[1] / "overlays" / "search_site_profiles.json"
+    profiles = json.loads(path.read_text(encoding="utf-8"))
+    if profiles.get("schema_version") != "video_agent.search_site_profiles/v1":
+        raise ValueError(f"Unsupported search site profiles: {path}")
+    return profiles
+
+
+def is_watermark_or_blocked_image_url(url: str, profiles: dict[str, Any] | None = None) -> bool:
+    profiles = profiles or load_search_site_profiles()
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return True
+    return any(
+        host == domain or host.endswith("." + domain)
+        for key in ("watermark_blocklist", "blocked_image_domains")
+        for domain in profiles.get(key, [])
+    )
+
+
 def _is_low_quality_image_url(url: str) -> bool:
     u_low = str(url or "").lower()
-    if any(pat in u_low for pat in _IMG_NOISE_PATTERNS):
-        return True
-    if u_low.endswith((".svg", ".ico")):
-        return True
+    return (
+        any(pat in u_low for pat in _IMG_NOISE_PATTERNS)
+        or u_low.endswith((".svg", ".ico"))
+        or is_watermark_or_blocked_image_url(u_low)
+    )
+
+
+def extract_bwiki_slug_from_url(url: str) -> str:
     try:
-        host = (urllib.parse.urlparse(u_low).hostname or "").lower()
-    except Exception:
-        return True
-    return any(host == d or host.endswith("." + d) for d in _LOW_QUALITY_IMAGE_HOSTS)
+        parsed = urllib.parse.urlsplit(url if "://" in url or url.startswith("//") else "//" + url)
+        if parsed.hostname == "wiki.biligame.com":
+            slug = parsed.path.strip("/").split("/", 1)[0]
+            if re.fullmatch(r"[a-zA-Z0-9_-]+", slug):
+                return slug
+    except ValueError:
+        pass
+    return ""
+
+
+def search_bwiki_images(
+    wiki_slug: str,
+    query: str,
+    *,
+    limit: int = 6,
+    http_fetcher: HttpFetcher | None = None,
+) -> list[dict[str, Any]]:
+    """Search BWIKI's File namespace for original artwork with known dimensions."""
+    from shared.discovery_contract import integer, MAX_PAGE
+    limit = integer(limit, 'limit', 1, 16)
+
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", wiki_slug) or not query.strip() or limit < 1:
+        return []
+    base = f"https://wiki.biligame.com/{wiki_slug}/"
+    params = urllib.parse.urlencode({
+        "action": "query", "generator": "search", "gsrnamespace": 6, "gsrsearch": query.strip(),
+        "gsrlimit": limit * 2, "prop": "imageinfo", "iiprop": "url|size", "format": "json",
+    }, quote_via=urllib.parse.quote)
+    try:
+        status, _, raw, _ = (http_fetcher or http_get_bytes)(
+            base + "api.php?" + params, {"Referer": base}, 5, 2 * 1024 * 1024
+        )
+        if status != 200:
+            record('discovery_source_unavailable', 'bwiki', ValueError(f'HTTP {status}'))
+            return []
+        pages = json.loads(_maybe_gunzip(raw)).get("query", {}).get("pages", {})
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'bwiki_images', error)
+        return []
+    out = []
+    seen = set()
+    for item in (pages.values() if isinstance(pages, dict) else pages or []):
+        if not isinstance(item, dict) or not item.get("imageinfo"):
+            continue
+        info = item["imageinfo"][0]
+        title = str(item.get("title") or "")
+        url = normalize_http_url(info.get("url") or "")
+        name = (title + " " + urllib.parse.unquote(url.split("?")[0].rsplit("/", 1)[-1])).lower().replace("_", " ")
+        w, h = _parse_count(info.get("width")), _parse_count(info.get("height"))
+        if min(w, h) < 200 or not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        if _is_low_quality_image_url(url) or any(
+            word in name for word in ("icon", "bg.png", "btn", "frame", "border", "list-bg", "skill bg")
+        ):
+            continue
+        seen.add(url)
+        out.append({
+            "image_url": url, "fallback_url": "", "source_url": info.get("descriptionurl") or base + urllib.parse.quote(title),
+            "title": title, "width": w, "height": h, "source_kind": "bwiki_art", "engine": "bwiki",
+            "domain": urllib.parse.urlsplit(url).hostname,
+        })
+        if len(out) >= limit:
+            break
+    return out
 
 
 def search_bing_images(
     query: str,
     *,
     limit: int = 8,
+    page: int = 1,
+    aspect_hint: str = "any",
+    style_hint: str = "any",
+    min_size: str = "large",
     http_fetcher: HttpFetcher | None = None,
 ) -> list[dict[str, Any]]:
     """Server-side pure-HTTP Bing CN image search (returns original murl + fast Bing turl fallback)."""
+    from shared.discovery_contract import integer, MAX_PAGE
+    limit = integer(limit, 'limit', 1, 16)
+    page = integer(page, 'page', 1, MAX_PAGE)
+
     q = str(query or "").strip()
     if not q:
         return []
     fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m))
-    url = f"https://cn.bing.com/images/async?q={urllib.parse.quote(q)}&first=1&count={max(6, min(20, limit * 2))}&mmasync=1"
+    filters = load_search_site_profiles()["bing_qft"]
+    qft = (filters["min_size"].get(min_size, "") + filters["aspect_hint"].get(aspect_hint, "")
+           + filters["style_hint"].get(style_hint, ""))
+    count = max(6, limit * 2)
+    params = {"q": q, "first": max(1, (page - 1) * count + 1), "count": count, "mmasync": 1}
+    if qft:
+        params["qft"] = qft
+    url = "https://cn.bing.com/images/async?" + urllib.parse.urlencode(params)
     try:
         st, _h, raw, _u = fetch(
             url,
@@ -1831,9 +1910,11 @@ def search_bing_images(
             2 * 1024 * 1024,
         )
         if st != 200 or not raw:
+            record('discovery_source_unavailable', 'bing_images', ValueError(f'HTTP {st}; empty={not raw}'))
             return []
         txt = _maybe_gunzip(raw).decode("utf-8", errors="ignore")
-    except Exception:
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'bing_images', error)
         return []
 
     out: list[dict[str, Any]] = []
@@ -1851,7 +1932,7 @@ def search_bing_images(
         title = _strip_html_tags(obj.get("t") or "")[:90]
         if not murl.startswith(("http://", "https://")):
             continue
-        if murl in seen or _is_low_quality_image_url(murl):
+        if murl in seen or _is_low_quality_image_url(murl) or is_watermark_or_blocked_image_url(purl):
             continue
         seen.add(murl)
         out.append(
@@ -1862,6 +1943,8 @@ def search_bing_images(
                 "title": title or q,
                 "source_kind": "web_image",
                 "engine": "bing",
+                "width": _parse_count(obj.get("w") or obj.get("width")),
+                "height": _parse_count(obj.get("h") or obj.get("height")),
             }
         )
         if len(out) >= limit:
@@ -1873,14 +1956,20 @@ def search_360_images(
     query: str,
     *,
     limit: int = 8,
+    page: int = 1,
     http_fetcher: HttpFetcher | None = None,
 ) -> list[dict[str, Any]]:
     """Server-side pure-HTTP 360 image search fallback."""
+    from shared.discovery_contract import integer, MAX_PAGE
+    limit = integer(limit, 'limit', 1, 16)
+    page = integer(page, 'page', 1, MAX_PAGE)
+
     q = str(query or "").strip()
     if not q:
         return []
     fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m))
-    url = f"https://image.so.com/j?q={urllib.parse.quote(q)}&sn=0&pn={max(6, min(16, limit * 2))}"
+    count = max(6, limit * 2)
+    url = f"https://image.so.com/j?q={urllib.parse.quote(q)}&sn={max(0, (page - 1) * count)}&pn={count}"
     try:
         st, _h, raw, _u = fetch(
             url,
@@ -1889,10 +1978,12 @@ def search_360_images(
             2 * 1024 * 1024,
         )
         if st != 200 or not raw:
+            record('discovery_source_unavailable', '360_images', ValueError(f'HTTP {st}; empty={not raw}'))
             return []
         j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
         items = j.get("list") or []
-    except Exception:
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', '360_images', error)
         return []
 
     out: list[dict[str, Any]] = []
@@ -1903,6 +1994,8 @@ def search_360_images(
         img_u = normalize_http_url(str(it.get("img") or it.get("thumb_bak") or ""))
         thumb_u = normalize_http_url(str(it.get("thumb") or ""))
         if not img_u.startswith(("http://", "https://")) or img_u in seen or _is_low_quality_image_url(img_u):
+            continue
+        if is_watermark_or_blocked_image_url(str(it.get("link") or "")):
             continue
         seen.add(img_u)
         out.append(

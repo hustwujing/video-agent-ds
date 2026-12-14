@@ -116,6 +116,30 @@ const BackendAdapter = {
                      {method: "POST", body: "{}"});
   },
 
+  async respondInteraction(cid, gateId, body, shouldContinue) {
+    for (;;) {
+      if (!shouldContinue()) return null;
+      if (document.hidden || navigator.onLine === false) {
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        continue;
+      }
+      try {
+        const response = await request('./api/' + this.conversation(cid) + '/interactions/' + encodeURIComponent(gateId) + '/responses', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+          signal: AbortSignal.timeout(S.browser.request_timeout_ms || 30000), cache: 'no-store',
+        });
+        if (!response.ok) throw await responseError(response);
+        if (response.status !== 202) throw new Error('选择尚未确认受理，内容已保留，请核对后继续');
+        const result = await response.json();
+        if (typeof connectLiveSse === 'function') setTimeout(connectLiveSse, 0);
+        return result;
+      } catch (error) {
+        if (![429, 503].includes(error.status)) throw error;
+        await new Promise(resolve => setTimeout(resolve, Math.max(5, error.retryAfter || 30) * 1000 * (1 + Math.random())));
+      }
+    }
+  },
+
   async action(cid, action, args) {
     const base = this.conversation(cid);
     const requestId=uid();

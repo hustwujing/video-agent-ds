@@ -55,7 +55,7 @@ def main():
     if not 30<=args.recent_seconds<=3600:raise ValueError('recent-seconds must be 30..3600')
     if not 10<=args.events_per_conversation<=200:raise ValueError('events-per-conversation must be 10..200')
     turn_limit=value('QUEUE_DIALOGUE_LIMIT')+value('CLUSTER_DIRECTOR_CONCURRENCY')+1
-    media_limit=value('QUEUE_GENERATION_LIMIT')+value('QUEUE_EDITING_LIMIT')+value('MEDIA_ADMISSION_SLOTS')+1
+    media_limit=sum(value('QUEUE_'+category+'_LIMIT') for category in ('GENERATION','EDITING','DISCOVERY'))+value('MEDIA_ADMISSION_SLOTS')+1
     recent_limit=max(100,media_limit);state_path=args.state or (args.output.parent/'cursor.json' if args.output else None)
     cursor=None;state={}
     if state_path and state_path.is_file():
@@ -131,8 +131,15 @@ def main():
             if failures:item['signals'].append({'code':'recent_terminal_failure','count':len(failures)})
             issues=[row for row in events if row['kind']=='job.issue']
             if issues:item['signals'].append({'code':'intermediate_execution_issue','count':len(issues)})
+        model_limit = value('DISCOVERY_MODEL_INFLIGHT_LIMIT')
+        cur.execute("SELECT job_id,request_key,kind,state,is_deleted,ctime,mtime "
+                    "FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) "
+                    "WHERE state IN ('started','unknown') ORDER BY state,id LIMIT %s", (model_limit + 1,))
+        pending_models = cur.fetchall()
+        model_overflow = len(pending_models) > model_limit
         connection.rollback()
     report={'observed_at':datetime.now(timezone.utc).isoformat(),'active_turns':len(turns),'active_media':len(media),
+        'pending_discovery_models': pending_models, 'discovery_model_capacity_exceeded': model_overflow,
         'new_terminal_media':len(recent),'new_failed_media':sum(row['status']=='failed' for row in recent),
         'new_terminal_turns':len(recent_turns),'new_failed_turns':sum(row['status'] in {'failed','interrupted'} for row in recent_turns),
         'new_archived_unfinished_media':len(archived_media),'new_archived_unfinished_turns':len(archived_turns),

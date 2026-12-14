@@ -51,7 +51,7 @@ TRANSIENT_TOOL_ERRORS={"catalog_busy","catalog_unavailable","database_unavailabl
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
-        "script_shots": {"type":"array"}, "hero_smoke_shot": STRING, "research_ref_id": STRING}
+        "script_shots": {"type":"array"}, "script_doc": OBJECT, "hero_smoke_shot": STRING, "research_ref_id": STRING}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}
@@ -67,22 +67,34 @@ def schema(name, description, properties, required=()):
 
 
 SCHEMAS = [
+    schema('ask_user', '展示一张持久化选择卡片并等待用户。图片/视频仅使用实际 ref_token；目录素材须先 catalog_get 绑定。剧本确认须传 run_id，不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
+           {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice']},
+            'title': STRING, 'description': STRING, 'media_modality': {'enum':['text','image','video','script']},
+            'selection_mode': {'enum':['single','multi','confirm']}, 'options': {'type':'array','items':OBJECT},
+            'allow_custom': BOOLEAN, 'allow_upload': BOOLEAN, 'allow_refresh': BOOLEAN,
+            'run_id': STRING, 'refresh_of': STRING, 'expected_revision': INTEGER}, ['gate_type','title']),
     schema("report_progress", "主动告诉用户你当前正在做什么。长任务开始和阶段切换时调用。",
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
     schema("catalog_search", "检索视频模板、角色、小队和剪辑预设，返回系统 ID。",
            {"query": STRING, "types": IDS, "top_k": INTEGER}, ["query"]),
-    schema("catalog_get", "读取模板、角色或剪辑预设详情，各版本、slot 和素材以返回为准。",
-           {"type": {"enum": ["blueprint", "character", "editing_preset"]}, "id": STRING}, ["type", "id"]),
+    schema("catalog_get", "读取模板、角色、画风或剪辑预设详情，各版本、slot 和素材以返回为准。画风有实际预览时用 style:ID 展示，否则用文本选择卡。",
+           {"type": {"enum": ["blueprint", "character", "style", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
+    schema("image_search", "按用途直接检索图片；适用于角色、场景、道具、风格、照片和梗图。返回后台任务号，完成后用 ask_user 展示实际候选供用户选择。",
+           {"query": STRING, "task_type": {"enum": ["character_art", "scene_env", "prop_weapon", "style_ref", "real_photo", "meme_frame"]},
+            "aspect_hint": {"enum": ["any", "portrait", "landscape", "square"]},
+            "style_hint": {"enum": ["any", "anime", "illustration", "photo", "transparent"]},
+            "preferred_sites": IDS, "page": INTEGER, "exclude_tokens": IDS, "limit": INTEGER,
+            "enable_site_guided": BOOLEAN, "enable_vlm_filter": BOOLEAN}, ["query"]),
     schema("reference_discover", "仅在 catalog_search 未命中合适方案/角色时，联网查找热梗、角色设定或解析公开链接。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
            {"query":STRING,"url":STRING,"scope":{"enum":["auto","bilibili","moegirl","character","web"]},"context_hint":STRING,"max_candidates":INTEGER,
-            "direct_analyze":BOOLEAN}),
-    schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息。",
+            "direct_analyze":BOOLEAN,"task_type":STRING,"preferred_sites":IDS,"page":INTEGER}),
+    schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
-    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的图片、视频或音频附件。",
+    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。",
            PLAN),
-    schema("plan_patch", "给当前计划添加创作内容。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。",
-           {**RUN, "stage": STRING, "payload": OBJECT}, ["run_id", "stage", "payload"]),
+    schema("plan_patch", "给当前计划添加创作内容。stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。",
+           {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
     schema("asset_list", "分页列出本对话素材及下载地址，将返回的 next_cursor 填入 after 继续读取。", {"after": STRING,"limit": INTEGER}),
@@ -92,7 +104,7 @@ SCHEMAS = [
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
     schema("edit_context", "读取可选素材引用及元数据，不传输文件。按 contract 把所选 input_refs 交给 run_sandbox_task；沙箱 Agent 自行编写和执行代码。", RUN),
-    schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。",
+    schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。phase=post 只支持整片合成，不传 shot_ids。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
            {**GEN, "approval_id": STRING, "dry_run": BOOLEAN}, ["run_id", "phase"]),
@@ -174,6 +186,7 @@ class Tools:
         self.activity = Lock()
         self.progress_stage = None
         self.background_job = None
+        self.waiting_interaction = None
         self.request = {}
         self.documents = {}
         self.image_read_count = 0
@@ -225,7 +238,7 @@ class Tools:
                 (self.root / name).unlink(missing_ok=True)
         self.manifest = manifest
 
-    def call(self,name,args):
+    def call(self,name,args,*,user_script_edit=False):
         # A new tool attempt ends the prior correction interval. Only a fresh,
         # retryable side-effect-free failure may open another one.
         self.suppress_assistant=False
@@ -243,9 +256,9 @@ class Tools:
             raise OperationError(Failure('tool_same_input_rejected','相同参数已经校验失败','input_validation',
                 '根据上一条错误修改参数，不能原样重复调用'))
         try:
-            if self.library_root is None:return self._call(name,args)
+            if self.library_root is None:return self._call(name,args,user_script_edit=user_script_edit)
             from shared.library_paths import bound
-            with bound(self.library_root):return self._call(name,args)
+            with bound(self.library_root):return self._call(name,args,user_script_edit=user_script_edit)
         except (OperationError, ValueError) as error:
             failure=from_exception(error)
             if failure.side_effect_state!='none':
@@ -275,8 +288,10 @@ class Tools:
                 self.failed_tool_calls.setdefault(name,set()).add(fingerprint)
             raise
 
-    def _call(self, name, args):
+    def _call(self, name, args, *, user_script_edit=False):
         validate(name, args)
+        if name == "ask_user":
+            return self.ask_user(args)
         if name == "run_sandbox_task":
             name = "agent_edit"
         if (name == "agent_edit" and self.request.get("kind") in {"agent_edit", "edit_script"}
@@ -376,7 +391,7 @@ class Tools:
         if name in {"run_get", "run_list", "plan_init", "plan_patch", "edit_context", "run_generation"}:
             self.restore_metadata(current["workspace"])
         if name in {"plan_init", "plan_patch"}:
-            return self.plan(name, selected, args)
+            return self.plan(name, selected, args, user_script_edit=user_script_edit)
         if name=='catalog_search':
             from shared.catalog_gate import gate,Busy
             from shared.catalog_service import search
@@ -415,6 +430,11 @@ class Tools:
         elif name == "run_generation":
             return self.quote(selected, args)
         result = public(self.cli(command, self.root), self.root)
+        if name == 'run_get':
+            from shared.script_confirmation import decorate
+            with db.tx() as cur:
+                turns.assert_running(cur, self.cid, self.turn, self.lease)
+                result = decorate(cur, self.cid, result)
         if name == "edit_context":
             from shared.task_inputs import describe
             result["capabilities"] = edit_runtime.profile()
@@ -651,7 +671,7 @@ class Tools:
             result[slot]=bound
         return result
 
-    def plan(self, name, selected, args, *, studio=False):
+    def plan(self, name, selected, args, *, studio=False, user_script_edit=False):
         from shared.media import active_media
 
         with db.tx() as cur:
@@ -663,6 +683,10 @@ class Tools:
             receipt = cur.fetchone()
             if receipt:
                 return db.decode(receipt["result"])
+            if args.get('script_version') is not None:
+                from shared.script_confirmation import read
+                if read(cur, self.cid, selected)['plan_version'] != args['script_version']:
+                    raise ValueError('剧本已更新，已保留你的修改；请基于最新版本重新提交')
         self.restore_metadata(current["workspace"])
         validate_plan_data(args)
         self.hydrate_research_assets(args)
@@ -678,11 +702,11 @@ class Tools:
             command = ["plan-init", "--conversation-id", self.cid] + options(
                 plan_args,
                 {key: "--" + key.replace("_", "-") for key in PLAN} |
-                {"slots": "--slots-json", "segments": "--segments-json", "script_shots":"--script-shots-json"})
+                {"slots": "--slots-json", "segments": "--segments-json", "script_shots":"--script-shots-json", "script_doc": "--script-doc-json"})
             if imported:
                 command += ["--custom-refs-json", db.encode(list(imported.values()))]
         else:
-            stages = {"script", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
+            stages = {"script", "script_doc", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
                                      "remove_ref_image", "add_shots", "remove_shots", "reorder_shots",
                                      "editing_preset", "post_audio", "subtitles", "qc_repair", "character_view", "select_take",
                                      "bind_uploads", "world_adapt", "style_transfer", "replace_slot", "batch"}
@@ -692,7 +716,10 @@ class Tools:
                 raise ValueError("计划阶段无效")
             payload = args["payload"]
             state = read_state(self.root, run_id(selected))
-            if args["stage"] == "script":self.require_script_batch(state,payload,self.script_patch_calls,configured('DSH_SCRIPT_PATCH_BATCH_SIZE'))
+            script_items = self.script_patch_items(args['stage'], payload)
+            if script_items and not user_script_edit:
+                self.require_script_batch(state, {'items':script_items}, self.script_patch_calls,
+                                          configured('DSH_SCRIPT_PATCH_BATCH_SIZE'))
             if args["stage"] == "bind_uploads":
                 if set(payload) - {"asset_ids", "shot_ids"}:
                     raise ValueError("绑定附件仅接受 asset_ids 和可选的 shot_ids")
@@ -715,6 +742,8 @@ class Tools:
             selected = result.get("run_id") or result.get("view", {}).get("run_id")
             if not selected:
                 raise RuntimeError("Missing compiled run")
+        from shared import script_confirmation
+        creative = script_confirmation.prepare(read_state(self.root, selected))
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             current = db.fence(cur, self.cid, self.lease)
@@ -725,6 +754,9 @@ class Tools:
                         (db.encode(manifest), selected, revision(),self.cid))
             from shared.workspace_projection import replace as replace_workspace_projection
             replace_workspace_projection(cur,self.cid,manifest)
+            script_confirmation.sync(cur,self.cid,creative)
+            from shared import interactions
+            interactions.invalidate(cur,self.cid)
             approval_limit=configured('APPROVAL_ACTIVE_LIMIT')
             cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
                         (self.cid,approval_limit+1));active_approvals=cur.fetchall()
@@ -737,7 +769,7 @@ class Tools:
             cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
             db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
         self.manifest = manifest
-        if name=='plan_patch' and args.get('stage')=='script':self.script_patch_calls+=1
+        if name=='plan_patch' and script_items and not user_script_edit:self.script_patch_calls+=1
         return result
 
     def hydrate_research_assets(self,args):
@@ -761,6 +793,14 @@ class Tools:
             documents.extend(values[token] for token in tokens if token in values)
         names=set(references(documents,self.root,self.manifest or {}))
         if names:hydrate_named(self.store,self.manifest,self.root,names)
+
+    def interaction_edit(self, request):
+        """Only called for an API-persisted interaction turn, never by the model."""
+        self.call('plan_patch', {'run_id': request['run_id'], 'stage': 'script_doc',
+                          'payload': request['script_edits'], 'script_version': request['script_version']},
+                  user_script_edit=True)
+        return self.ask_user({'gate_type': 'script_confirm', 'title': '请确认修改后的剧本',
+                             'run_id': request['run_id'], 'allow_custom': True})
 
     def studio_action(self, request):
         action, args = request["action"], request["args"]
@@ -835,6 +875,8 @@ class Tools:
                     "phase": args["phase"], "resolution": state.get("resolution")}
 
     def approval(self, selected, args):
+        if args['phase'] == 'post' and args.get('shot_ids'):
+            raise ValueError('后期合片只支持整片范围；请移除 shot_ids 后创建确认卡，无需修改方案或重复提交生成任务')
         selected = run_id(selected)
         state=self.cli(["run-get","--run-id",selected],self.root)
         self.require_filled_script(state,args)
@@ -847,6 +889,8 @@ class Tools:
             raise ValueError("需要说明这次生成的内容")
         checked_workspace = None
         if args['phase'] == 'post':
+            from shared.script_contract import require_current_takes
+            require_current_takes(state)
             from shared.post_audio import input_paths
             checked_workspace = db.fingerprint(self.manifest)
             names = sorted(set(references(input_paths(state), self.root, self.manifest)))
@@ -859,6 +903,8 @@ class Tools:
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             row = db.fence(cur, self.cid, self.lease)
+            from shared.script_confirmation import require_confirmed
+            require_confirmed(cur,self.cid,selected)
             current_workspace = db.fingerprint(db.decode(row['workspace']))
             if checked_workspace is not None and current_workspace != checked_workspace:
                 raise ValueError('工作区已更新，请重新读取方案并核对后期音频后再请求确认')
@@ -906,6 +952,28 @@ class Tools:
             raise ValueError(f'本轮还有多个镜头缺少剧本，请按每批最多 {batch_size} 个镜头提交同一个 script items 列表；最后一批可为单镜：'+', '.join(remaining))
 
     @staticmethod
+    def script_patch_items(stage, payload):
+        operations = ([{'stage':stage, 'payload':payload}] if stage != 'batch' else
+                      payload.get('operations') or payload.get('ops') or [])
+        if not isinstance(operations, list) or not 1 <= len(operations) <= 32:
+            raise ValueError('计划补丁一次最多包含 32 个操作')
+        items = []
+        for operation in operations:
+            if not isinstance(operation, dict) or operation.get('stage') == 'batch':
+                raise ValueError('计划补丁不能嵌套 batch')
+            data = operation.get('payload') or {}
+            if not isinstance(data, dict):raise ValueError('计划补丁 payload 必须是对象')
+            if operation.get('stage') == 'script_doc':
+                from shared.script_contract import validate_edits
+                rows = validate_edits(data).get('shots_outline') or []
+            elif operation.get('stage') == 'script':
+                rows = data.get('items') or data.get('scenes') or data.get('shots') or []
+            else:continue
+            if not isinstance(rows, list):raise ValueError('剧本镜头必须是列表')
+            items.extend(rows)
+        return items
+
+    @staticmethod
     def require_filled_script(state,args):
         if args.get('phase') not in {'smoke','batch'}:return
         summary=state.get('summary') or {}
@@ -927,6 +995,53 @@ class Tools:
             raise ValueError('以下待拍镜头还没有写清具体台词、说话人与动作：'+', '.join(missing)+
                              '。请先用 plan_patch(stage="script") 补全，避免角色念占位文字或朗读分镜说明')
 
+    def ask_user(self, args):
+        from shared import interactions, interaction_media, script_confirmation
+        spec = dict(args)
+        modality = spec.setdefault('media_modality', 'script' if spec['gate_type'] == 'script_confirm' else 'text')
+        # Bound and whitelist all fields before any filesystem or remote work.
+        placeholders = {item.get('id'): {'media': [{'kind': modality}]} for item in spec.get('options', [])
+                        if isinstance(item, dict) and isinstance(item.get('id'), str)}
+        if modality == 'script':
+            placeholders.update(script_doc={'title': 'validation'}, plan_version='0' * 64)
+        interactions.normalize(spec, placeholders)
+        needs_lookup = modality in {'image', 'video'} and any(
+            not str(item.get('ref_token', '')).startswith('asset:') for item in spec['options'])
+        with db.tx() as cur:
+            turns.assert_running(cur, self.cid, self.turn, self.lease)
+            current = db.fence(cur, self.cid, self.lease)
+            workspace = db.decode(current['workspace']) or {}
+            if needs_lookup:
+                from shared.materials import pin_runtime_dependencies
+                pin_runtime_dependencies(cur, self.cid, 'turn', self.turn)
+            if modality == 'script':
+                resolved = script_confirmation.read(cur, self.cid, spec['run_id'])
+            elif modality in {'image', 'video'}:
+                tokens = [item['ref_token'] for item in spec['options'] if str(item.get('ref_token', '')).startswith('asset:')]
+                attachments = interaction_media.assets(cur, self.cid, tokens)
+                resolved = {item['id']: attachments[item['ref_token']] for item in spec['options'] if item.get('ref_token') in attachments}
+            else:
+                resolved = {}
+        if modality in {'image', 'video'}:
+            if needs_lookup and configured('LIBRARY_SYNC_ENABLED'):
+                from shared.library_paths import attach_task_refs, current as current_material_view
+                attach_task_refs(self.library_root or current_material_view(), 'turn', self.turn)
+            self.restore_metadata(current['workspace'])
+            remaining = [item for item in spec['options'] if item['id'] not in resolved]
+            if remaining:
+                lookup = {**spec, 'options': remaining}
+                raw = public(self.cli(['gate-resolve', '--spec-json', db.encode(lookup), '--conversation-id', self.cid], self.root), self.root)
+                resolved.update(interaction_media.freeze(raw, lookup, workspace, self.store))
+            for media in resolved.values():
+                if not any(item['kind'] == modality or modality == 'video' and item['kind'] == 'source' for item in media['media']):
+                    raise ValueError('选项媒体类型与卡片不匹配')
+        with db.tx() as cur:
+            card = interactions.create(cur, self.cid, self.turn, self.lease, spec,
+                                       workspace=db.fingerprint(workspace), resolved=resolved)
+        if card['status'] in {'pending', 'refreshing'}:
+            self.waiting_interaction = card['id']
+        return card
+
     def submit(self, name, selected, args):
         from shared.media import submit
         if self.background_job:
@@ -937,7 +1052,8 @@ class Tools:
         return result
 
     def should_yield(self, input_id=None):
-        return self.for_input(input_id).background_job is not None
+        context = self.for_input(input_id)
+        return context.background_job is not None or context.waiting_interaction is not None
 
 
 def validate_plan_data(value):

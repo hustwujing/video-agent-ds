@@ -33,3 +33,5 @@ def require_ready():
             for name, expected in INDEXES[table].items():
                 if tuple(column for _, column in sorted(found.get(name, []))) != expected:
                     raise RuntimeError('Priority index migration required for '+table+'.'+name)
+    from .v4_schema import require_ready as require_v4_ready
+    require_v4_ready()

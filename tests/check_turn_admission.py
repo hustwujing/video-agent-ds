@@ -9,7 +9,7 @@ from shared import admission,db
 LEGACY=("SELECT COUNT(*) AS total,COALESCE(SUM(c.owner_id=%s),0) AS personal,"
         "MAX(IF(j.status='queued',TIMESTAMPDIFF(SECOND,j.created_at,NOW(6)),0)) AS oldest "
         "FROM turns j JOIN conversations c ON c.id=j.conversation_id "
-        "WHERE j.status IN ('queued','running') AND j.source IN ('user','studio','copy','approval')")
+        "WHERE j.status IN ('queued','running') AND j.source IN ('user','studio','copy','approval','interaction')")
 
 class TurnAdmission(unittest.TestCase):
     @classmethod
@@ -38,7 +38,7 @@ class TurnAdmission(unittest.TestCase):
 
     def test_all_sources_derive_owner_and_replay_is_idempotent(self):
         foreign=self.owner()
-        for source in ('user','studio','copy','approval','media'):
+        for source in ('user','studio','copy','approval','interaction','media'):
             uid=self.owner();cid=self.conversation(uid);key=source+':'+db.ident();payload={'text':'ownership','owner_id':foreign}
             with db.tx() as cur:
                 first=db.enqueue(cur,cid,key,source,payload)
@@ -49,7 +49,7 @@ class TurnAdmission(unittest.TestCase):
     def test_projection_counts_match_authority_and_age_uses_index(self):
         uid=self.owner();cid=self.conversation(uid)
         with db.tx() as cur:
-            for source in ('user','studio','copy','approval','media'):
+            for source in ('user','studio','copy','approval','interaction','media'):
                 for status in ('queued','running','completed','cancelled'):
                     cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,%s,'{}',%s)",(db.ident(),cid,uid,db.ident(),source,status))
             cur.execute(LEGACY,(uid,));expected=cur.fetchone()
@@ -62,7 +62,7 @@ class TurnAdmission(unittest.TestCase):
             cur.execute("SELECT owner_id,active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id IN ('',%s)",(uid,))
             counts={r['owner_id']:r['active_count'] for r in cur.fetchall()}
             self.assertEqual(counts[''],expected['total']);self.assertEqual(counts[uid],expected['personal'])
-            ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),4)
+            ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),5)
             for sql,args in ages:
                 cur.execute('EXPLAIN '+sql,args);plan=cur.fetchone()
                 self.assertTrue(plan['key']=='ix_turn_queue' or 'optimized away' in (plan['Extra'] or ''))

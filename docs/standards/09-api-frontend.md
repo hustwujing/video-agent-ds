@@ -15,6 +15,8 @@
 
 - 路由返回稳定 JSON 形状和机器错误；异步受理返回 202 + turn/job ID。
 - 写接口必须有 request/dedupe ID；同 ID 同内容幂等，同 ID 不同内容 409。
+- V4 选择卡片回复使用原 request_id 和 revision，按 submit 入口计费，202 后再清除草稿。选择卡片不是付费授权；剧本确认绑定实际方案版本。选项预览只能由已验证素材记录生成，冻结对象引用不直接暴露给浏览器；卡片刷新不能让旧 revision 地址读取新选项。
+- 选择卡片的当前内容、已受理选择摘要和状态由 SQL 恢复；不能只重放旧 required 事件。历史页对本页交互 ID 一次有界批读，最近窗口另带最多一张活跃卡片，窗口外等待选择也必须能恢复。浏览器按卡片 ID/选项 ID 保持媒体和输入节点，旧 revision 或旧事件不得覆盖新状态；网络结果未知时保留原请求和附件，202 后存储清理失败不得再次生成请求编号。历史浏览保留预览但关闭操作。
 - 资源查询先校验 owner/对话归属；不得依赖前端隐藏按钮实现权限。
 - 删除对话先校验 owner 和活动任务，再检查未决生成请求。submitting/accepted/unknown 返回 409，明确提示保留对话、通过任务排查编号核对原请求、确认结束后再删除且不要重复提交；失败的媒体终态不代表外部请求已确认结束。
 - Pydantic/服务端同时限制字符串、附件数、文件大小、页大小和枚举。
@@ -78,3 +80,7 @@
 - Nginx 静态页与 API 的 CSP 必须由 `shared/web_policy.py` 同一策略生成。素材库公开参考图允许 `https://*.hdslb.com`，仅加入 `img-src`；BOSS origin、同源、data/blob 图片保持支持。不得为修复预览放开任意 HTTPS 域名或扩大脚本、连接、媒体权限。
 
 实现锚点：`api/main.py`、`api/pagination.py`、`frontend/backend.js`、`frontend/studio.js`、`scripts/publish_frontend.py`。
+
+V4 剧本卡片编辑使用同一幂等回复入口的 `action=edit`，仅接受有界 `script_edits`，绑定当前卡片与创作版本；编辑时禁止误确认旧文本。Worker 编译完成后另发当前剧本确认卡，不能用编辑回执代替创作或费用确认。历史恢复显示原修改回执，网络未知保留原 request_id；本地草稿上限 128 Ki 字符。发布清单必须包含 `interactions.js`，核对不可变目录内所有入口脚本的实际字节。
+
+卡片回复收到 202 后，通过 BackendAdapter 的共享 POST 完成入口唤醒已有 activity/SSE 观察器一次，取消原空闲计时器；卡片组件不得重复唤醒。仍由服务端 running 状态决定是否建立 SSE，queued 使用原排队轮询。不得为此常开空闲连接或增加一套轮询器。

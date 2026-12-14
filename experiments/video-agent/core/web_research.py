@@ -44,6 +44,9 @@ import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
+from shared.discovery_diagnostics import observe, record
+from shared.discovery_contract import MAX_IMAGE_BYTES, MAX_CANDIDATES, MAX_RESULTS, validate_image_dimensions
+from shared.http_read import decode_body, read_body
 
 from .catalog import LocalCatalogProvider, _tokenize
 from .loader import RUNS_ROOT, load_all_characters, load_shared_assets
@@ -60,6 +63,8 @@ from .media_crawler import (
     is_trusted_media_cdn,
     normalize_http_url,
     parse_image_dimensions,
+    load_search_site_profiles,
+    # Preserve the original module-level crawler exports for existing callers.
     search_360_images,
     search_bilibili_articles,
     search_bilibili_videos,
@@ -103,22 +108,6 @@ _AV_RE = re.compile(r"(?:^|[/\s?&=])av(\d{3,12})(?:[/\s?&#]|$)", re.IGNORECASE)
 _URL_RE = re.compile(
     r"https?://(?:[^\s<>'\"（）()】，。]+|\([^\s<>'\"()]*\))+",
     re.IGNORECASE,
-)
-
-# Domains known from empirical benchmarks to pollute Chinese meme retrieval with low-quality SEO / face-swap ads
-_LOW_QUALITY_DOMAINS = (
-    "vswp.app",
-    "genderswapai.com",
-    "kavel.ai",
-    "page.sm.cn",
-    "meme.app",
-    "creatorset.com",
-    "7xz.com",
-    "geng8.com",
-    "ssmys.com",
-    "gengtu.net",
-    "oraclip.com",
-    "oshev.com",
 )
 
 # Terms from external SEO articles that poison lightweight director models into hallucinating unsupported tools
@@ -191,7 +180,7 @@ def _hostname_of(url: str) -> str:
 
 def _is_low_quality_domain(url: str) -> bool:
     host = _hostname_of(url)
-    return any(host == d or host.endswith("." + d) for d in _LOW_QUALITY_DOMAINS)
+    return any(host == d or host.endswith("." + d) for d in load_search_site_profiles()["low_quality_seo_domains"])
 
 
 _OCTAL_OR_INT_IP_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
@@ -349,23 +338,8 @@ def _fetch_trusted_bilibili_media(
             final_u = resp.geturl()
             if not (_is_trusted_bilibili_cdn(final_u) or is_trusted_media_cdn(final_u)):
                 validate_public_http_url(final_u)
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                buf = resp.read(65536)
-                if not buf:
-                    break
-                total += len(buf)
-                if total > max_bytes:
-                    raise ValueError(f"媒体体积超出上限 ({max_bytes // (1024 * 1024)}MB)")
-                chunks.append(buf)
-            raw = b"".join(chunks)
+            raw = decode_body(read_body(resp, max_bytes, timeout), max_bytes)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-            if resp_headers.get("content-encoding", "").lower() == "gzip" and raw[:2] == b"\x1f\x8b":
-                try:
-                    raw = gzip.decompress(raw)
-                except Exception:
-                    pass
             return int(resp.status), resp_headers, raw, final_u
     except urllib.error.HTTPError as exc:
         resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
@@ -386,23 +360,8 @@ def _default_http_fetch(
         with opener.open(req, timeout=timeout) as resp:
             final_url = resp.geturl()
             validate_public_http_url(final_url)
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                buf = resp.read(65536)
-                if not buf:
-                    break
-                total += len(buf)
-                if total > max_bytes:
-                    raise ValueError(f"响应体积超出上限 ({max_bytes // (1024 * 1024)}MB)")
-                chunks.append(buf)
-            raw = b"".join(chunks)
+            raw = decode_body(read_body(resp, max_bytes, timeout), max_bytes)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-            if resp_headers.get("content-encoding", "").lower() == "gzip" and raw[:2] == b"\x1f\x8b":
-                try:
-                    raw = gzip.decompress(raw)
-                except Exception:
-                    pass
             return int(resp.status), resp_headers, raw, final_url
     except urllib.error.HTTPError as exc:
         resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
@@ -411,7 +370,8 @@ def _default_http_fetch(
 
 def _default_responses_call(body: dict[str, Any], timeout: int = 45) -> dict[str, Any]:
     from shared.vision import responses
-    return responses(body,timeout=timeout)
+    from shared.discovery_models import invoke
+    return invoke('responses', body, lambda request_key: responses(body, timeout=timeout, request_id=request_key))
 
 
 def normalize_search_query(query: str) -> str:
@@ -678,7 +638,12 @@ def _parse_responses_output(raw_resp: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _build_stage1_search_payload(clean_query: str, raw_query: str, scope: str, context_hint: str) -> dict[str, Any]:
+def _build_stage1_search_payload(
+    clean_query: str, raw_query: str, scope: str, context_hint: str,
+    task_type: str = "", preferred_sites: list[str] | None = None, page: int = 1,
+) -> dict[str, Any]:
+    from .image_search import targeted_sites
+
     if scope == "bilibili":
         site_rule = (
             "1. 你只能检索 B 站站内信息，所有搜索词必须带 site:bilibili.com，最多执行 2~3 次精准搜索，不要反复发散扩写。\n"
@@ -693,7 +658,7 @@ def _build_stage1_search_payload(clean_query: str, raw_query: str, scope: str, c
         user_input = f"site:zh.moegirl.org.cn {clean_query}"
     elif scope == "character":
         site_rule = (
-            "1. 重点检索该角色的真实外貌设定与社区主流形象参考（优先萌娘百科、B站手书/二创/立绘展示、知乎/主流二次元及科技社区），最多执行 2~3 次精准搜索，严禁采信垃圾营销页。\n"
+            "1. 重点检索该角色的真实外貌设定与社区主流形象参考（最优先 site:zh.moegirl.org.cn，其次 site:wiki.biligame.com），最多执行 2~3 次精准搜索，严禁采信垃圾营销页。\n"
             "2. 务必如实区分：该角色是「有官方统一立绘」还是「社区多版本拟人/二创形象」（如无官方唯一形象，必须明确说明并列出 2~3 种最常见的社区外观方向到 disambiguation_options）。\n"
             "3. 在 appearance_anchors 中列出 3~6 条客观视觉锚点（发色发型、瞳色、代表色/品牌标志、服装配饰、气质/画风），同时尽量附上 1~3 个 B 站相关角色展示/手书视频 BV 号（bvid_hints）以便提取参考封面图供用户确认。"
         )
@@ -705,6 +670,14 @@ def _build_stage1_search_payload(clean_query: str, raw_query: str, scope: str, c
         )
         user_input = clean_query
 
+    if scope not in ("bilibili", "moegirl"):
+        sites = targeted_sites(task_type or ("character_art" if scope == "character" else ""), preferred_sites)
+        if sites:
+            site_rule += "\n按以下站点优先检索，每次选一个站点约束：" + " ".join(f"site:{h}" for h in sites)
+    if scope == "character":
+        site_rule += "\n提取原图直链到 image_url_hints，优先 storage.moegirl.org.cn 与 patchwiki.biligame.com。"
+    if page > 1:
+        user_input += f"\n检索第 {page} 页的其他候选。"
     if context_hint:
         user_input += f"\n（创作背景：{context_hint[:120]}）"
     if raw_query and raw_query != clean_query:
@@ -714,7 +687,7 @@ def _build_stage1_search_payload(clean_query: str, raw_query: str, scope: str, c
         ',"has_official_design":false,"appearance_anchors":["发色/发型","服装/配饰","代表色/标志元素"]'
         ',"image_url_hints":["https://..."]'
         if scope in ("moegirl", "character")
-        else ""
+        else (',"image_url_hints":["https://..."]' if scope == "web" else "")
     )
     instructions = (
         "你是视频创作系统的只读外部信息核验子代理。严格遵守以下要求：\n"
@@ -1608,8 +1581,11 @@ def _run_stage1_search_once(
     max_cand: int,
     resp_fn: ResponsesInvoker,
     fetch_fn: HttpFetcher,
+    task_type: str = "",
+    preferred_sites: list[str] | None = None,
+    page: int = 1,
 ) -> dict[str, Any]:
-    payload = _build_stage1_search_payload(clean_query, raw_query, eff_scope, context_hint)
+    payload = _build_stage1_search_payload(clean_query, raw_query, eff_scope, context_hint, task_type, preferred_sites, page)
 
     # Extract explicit BV IDs mentioned directly in caller query (e.g. "BV1L54y1X7Rn 视频封面")
     explicit_query_bvs: set[str] = set(_BV_RE.findall(raw_query or ""))
@@ -1627,6 +1603,7 @@ def _run_stage1_search_once(
                 search_bilibili_videos,
                 initial_bili_kw,
                 limit=max_cand + 3,
+                page=page,
                 http_fetcher=native_bili_fetcher,
             )
             raw_resp = fut_resp.result()
@@ -1778,14 +1755,26 @@ def _run_stage1_search_once(
     }
 
 
+IMAGE_INDEX_MAX_BYTES = 4 * 1024 * 1024
+IMAGE_INDEX_MAX_RECORDS = 2048
+
+
 def _load_research_images_index() -> dict[str, dict[str, Any]]:
+    from shared.errors import Failure, OperationError
     if not RESEARCH_IMAGES_INDEX.exists():
         return {}
+    with RESEARCH_IMAGES_INDEX.open('rb') as stream:
+        raw = stream.read(IMAGE_INDEX_MAX_BYTES + 1)
     try:
-        data = json.loads(RESEARCH_IMAGES_INDEX.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+        if len(raw) > IMAGE_INDEX_MAX_BYTES:
+            raise ValueError('oversized index')
+        data = json.loads(raw)
+        if not isinstance(data, dict) or len(data) > IMAGE_INDEX_MAX_RECORDS:
+            raise ValueError('invalid index')
+        return data
+    except (ValueError, UnicodeError):
+        raise OperationError(Failure('reference_index_invalid', '历史参考图片索引无法安全读取',
+                                     'reference_research', '原索引已保留，请使用排查编号检查')) from None
 
 
 @contextmanager
@@ -1808,11 +1797,16 @@ def _register_research_image(image_id: str, record: dict[str, Any]) -> None:
         idx = _load_research_images_index()
         idx[image_id] = {**record, "image_id": image_id, "ref_token": f"research_img:{image_id}"}
         tmp = RESEARCH_IMAGES_INDEX.with_name(f".images_index.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
-        tmp.write_text(json.dumps(idx, ensure_ascii=False, indent=2), encoding="utf-8")
+        encoded = json.dumps(idx, ensure_ascii=False, indent=2).encode()
+        if len(idx) > IMAGE_INDEX_MAX_RECORDS or len(encoded) > IMAGE_INDEX_MAX_BYTES:
+            from shared.errors import Failure, OperationError
+            raise OperationError(Failure('reference_index_full', '本对话参考图片数量已达到上限',
+                                         'reference_research', '已有参考仍保留，请使用已有候选或新建对话'))
+        tmp.write_bytes(encoded)
         os.replace(tmp, RESEARCH_IMAGES_INDEX)
 
 
-def resolve_research_image(ref_token_or_id: str) -> dict[str, Any] | None:
+def resolve_research_image(ref_token_or_id: str, *, require_local: bool = True) -> dict[str, Any] | None:
     """Resolve ``research_img:<id>`` (or bare ``<id>``) to a cached local image record."""
     img_id = str(ref_token_or_id or "").strip()
     if img_id.startswith("research_img:"):
@@ -1823,7 +1817,9 @@ def resolve_research_image(ref_token_or_id: str) -> dict[str, Any] | None:
     rec = idx.get(img_id)
     if isinstance(rec, dict):
         lp = str(rec.get("local_path") or "")
-        if lp and Path(lp).exists():
+        if lp and (not require_local or Path(lp).exists()):
+            if not Path(lp).resolve().is_relative_to(RESEARCH_CACHE_DIR.resolve()):
+                raise ValueError('参考图片路径不属于当前对话')
             return dict(rec)
     for ext in (".png", ".jpg", ".jpeg", ".webp"):
         cand = RESEARCH_CACHE_DIR / f"char_preview_{img_id}{ext}"
@@ -1900,6 +1896,9 @@ def download_public_reference_image(
             if not ext:
                 raise ValueError(f"外部参考图格式不受支持（仅支持 PNG/JPG/WEBP）: {candidate_url}")
             w, h = parse_image_dimensions(raw)
+            if len(raw) > MAX_IMAGE_BYTES:
+                raise ValueError('参考图片体积超过上限')
+            validate_image_dimensions(w, h)
             if enforce_min_dim and w > 0 and h > 0:
                 if min(w, h) < 160:
                     raise ValueError(f"外部参考图尺寸过小 ({w}x{h}): {candidate_url}")
@@ -1921,11 +1920,12 @@ def download_public_reference_image(
                 "image_url": _strip_url_query_for_note(final_u),
                 "source_url": source_url or final_u,
                 "local_path": str(dst.resolve()),
+                "content_sha1": hashlib.sha1(raw).hexdigest(),
                 "_content_sha1": content_sha1,
             }
             _register_research_image(img_id, {k: v for k, v in rec.items() if not k.startswith("_")})
             return {k: v for k, v in rec.items() if not k.startswith("_")}
-        except Exception as exc:
+        except (ValueError, OSError, EOFError) as exc:
             last_err = exc
             continue
     raise ValueError(str(last_err or f"外部参考图下载失败: {img_url}"))
@@ -1943,6 +1943,8 @@ def _download_image_candidates(
 
     Each tuple in ``candidates`` is ``(img_url, title, page_url, source_kind, fallback_url)``.
     """
+    if len(candidates) > MAX_CANDIDATES or not 1 <= max_images <= MAX_RESULTS:
+        raise ValueError("参考图片下载候选超过数量上限")
     _ensure_research_dirs()
     out: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
@@ -1972,7 +1974,8 @@ def _download_image_candidates(
                 continue
             seen_hashes.add(h)
             out.append(rec)
-        except Exception:
+        except (OSError, ValueError, EOFError) as error:
+            record('discovery_image_unavailable', 'reference_download', error)
             continue
     return out
 
@@ -2015,466 +2018,115 @@ def _collect_character_visual_references(
     sources: list[dict[str, Any]],
     fetch_fn: HttpFetcher,
     max_images: int = 4,
+    preferred_sites: list[str] | None = None,
+    page: int = 1,
 ) -> list[dict[str, Any]]:
-    """Server-side multi-source visual reference crawler for character lookups (e.g. 'claude娘').
+    from .image_search import search_images
 
-    Strict quality priority (clean artwork BEFORE clickbait video covers):
-      1. Explicit ``image_url_hints``
-      2. Bilibili Article / Opus clean illustrations (often 1024x1024 PNG art sheets on hdslb.com)
-      3. High-signal ``sources`` webpage ``og:image`` / Bilibili Opus images
-      4. Bing CN Image Search (with Bing CDN ``turl`` fallback if original host blocks hotlinking)
-      5. 360 Image Search fallback
-      6. Bilibili video covers (fallback ONLY if clean art sources yielded fewer than ``max_images``)
-    """
-    _ensure_research_dirs()
-    crawler_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
-    is_live = fetch_fn is _default_http_fetch
-    char_label = str(character_name or visual_keyword or "").strip()[:40]
-    out: list[dict[str, Any]] = []
-    seen_urls: set[str] = set()
-    seen_hashes: set[str] = set()
-
-    def _try_add(cands: list[tuple[str, str, str, str, str]], *, enforce_dim: bool) -> None:
-        nonlocal out
-        if len(out) >= max_images:
-            return
-        for img_url, title, page_url, src_kind, fb_url in cands:
-            if len(out) >= max_images:
-                break
-            norm = normalize_http_url(img_url)
-            if not norm.startswith(("http://", "https://")) or norm in seen_urls:
-                continue
-            seen_urls.add(norm)
-            try:
-                rec = download_public_reference_image(
-                    norm,
-                    http_fetcher=fetch_fn,
-                    title=title,
-                    character_name=char_label,
-                    source_url=page_url,
-                    source_kind=src_kind,
-                    min_bytes=512,
-                    fallback_url=fb_url,
-                    enforce_min_dim=enforce_dim,
-                )
-                lp = Path(rec["local_path"])
-                h = hashlib.sha1(lp.read_bytes()).hexdigest()[:16] if lp.exists() else rec["image_id"]
-                if h in seen_hashes:
-                    continue
-                seen_hashes.add(h)
-                out.append(rec)
-            except Exception:
-                continue
-
-    # 1. Explicit image_url_hints FIRST (never enforce min_dim so synthetic unit-test fixtures pass)
-    if image_url_hints:
-        hint_title = char_label or "外部角色参考图"
-        _try_add(
-            [(u, hint_title, u, "web_image", "") for u in image_url_hints],
-            enforce_dim=False,
-        )
-    if len(out) >= max_images:
-        return out
-
-    # 2 & 4. Run Bilibili Article/Opus art search & Bing Image Search in parallel
-    kw = str(visual_keyword or "").strip()
-    art_cands: list[tuple[str, str, str, str, str]] = []
-    bing_cands: list[tuple[str, str, str, str, str]] = []
-    if kw:
-        _emit_progress("reference_images", f"正在抓取「{kw[:20]}」的高清网络参考图…")
-        articles: list[dict[str, Any]] = []
-        bing_imgs: list[dict[str, Any]] = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            fut_art = pool.submit(search_bilibili_articles, kw, limit=4, http_fetcher=crawler_fetcher)
-            fut_bing = pool.submit(search_bing_images, kw, limit=8, http_fetcher=crawler_fetcher)
-            try:
-                articles = fut_art.result() or []
-            except Exception:
-                articles = []
-            try:
-                bing_imgs = fut_bing.result() or []
-            except Exception:
-                bing_imgs = []
-
-        # Filter articles by query token overlap so unrelated articles don't pollute art results
-        kw_tokens = {t for t in _tokenize(kw) if len(t) >= 2}
-        matched_arts: list[dict[str, Any]] = []
-        for art in articles:
-            atitle = str(art.get("title") or "")
-            atok = _tokenize(atitle)
-            if not kw_tokens or (kw_tokens & atok) or (kw.lower() in atitle.lower()):
-                matched_arts.append(art)
-        for art in matched_arts[:3]:
-            for u in art.get("image_urls") or []:
-                art_cands.append((u, str(art.get("title") or kw), str(art.get("url") or u), "bilibili_opus_art", ""))
-        # Also crawl top 1-2 matched Bilibili articles/opus to harvest crisp full-res interior artwork
-        if matched_arts and len(art_cands) < 4:
-            for m_art in matched_arts[:2]:
-                if len(art_cands) >= 6:
-                    break
-                try:
-                    opus = crawl_bilibili_opus(str(m_art.get("url") or ""), http_fetcher=crawler_fetcher)
-                    if opus:
-                        for im in (opus.get("images") or [])[:2]:
-                            if isinstance(im, dict) and im.get("url"):
-                                art_cands.append(
-                                    (
-                                        str(im["url"]),
-                                        str(opus.get("title") or m_art.get("title") or kw),
-                                        str(opus.get("url") or m_art.get("url") or ""),
-                                        "bilibili_opus_art",
-                                        "",
-                                    )
-                                )
-                except Exception:
-                    continue
-
-        for bi in bing_imgs:
-            bing_cands.append(
-                (
-                    str(bi["image_url"]),
-                    str(bi.get("title") or kw),
-                    str(bi.get("source_url") or bi["image_url"]),
-                    "web_image",
-                    str(bi.get("fallback_url") or ""),
-                )
-            )
-
-    _try_add(art_cands, enforce_dim=is_live)
-
-    # 3. Extract clean images from high-signal source pages (Bilibili Opus, Moegirl, Wikipedia, Zhihu)
-    if len(out) < max_images and sources:
-        page_cands: list[tuple[str, str, str, str, str]] = []
-        for src in sources[:3]:
-            if src.get("low_quality"):
-                continue
-            su = str(src.get("url") or "").strip()
-            if not su.startswith(("http://", "https://")) or extract_bvid(su):
-                continue
-            okind, oid = extract_bilibili_opus_or_cv_id(su)
-            if oid:
-                try:
-                    op = crawl_bilibili_opus(su, http_fetcher=crawler_fetcher)
-                    if op:
-                        for im in (op.get("images") or [])[:2]:
-                            if isinstance(im, dict) and im.get("url"):
-                                page_cands.append(
-                                    (str(im["url"]), str(op.get("title") or src.get("title") or kw), su, "bilibili_opus_art", "")
-                                )
-                except Exception:
-                    pass
-                continue
-            try:
-                safe_su = validate_public_http_url(su)
-                st, hdrs, raw, final_su = fetch_fn(safe_su, {}, 8, 2 * 1024 * 1024)
-                ctype = (hdrs.get("content-type") or "").lower()
-                if st == 200 and raw and "html" in ctype:
-                    html_txt = raw.decode("utf-8", errors="ignore")
-                    found = extract_webpage_media(html_txt, final_su, max_images=3)
-                    for im in found.get("images") or []:
-                        page_cands.append(
-                            (str(im["url"]), str(im.get("title") or src.get("title") or kw), final_su, "wiki_image", "")
-                        )
-            except Exception:
-                continue
-        _try_add(page_cands, enforce_dim=is_live)
-
-    # 4. Bing CN image results
-    _try_add(bing_cands, enforce_dim=is_live)
-
-    # 5. 360 Image Search fallback when still short on clean art
-    if len(out) < max_images and kw:
-        try:
-            imgs_360 = search_360_images(kw, limit=6, http_fetcher=crawler_fetcher)
-            kw_tok = {t for t in _tokenize(kw) if len(t) >= 2}
-            cands_360 = [
-                (
-                    str(it["image_url"]),
-                    str(it.get("title") or kw),
-                    str(it.get("source_url") or it["image_url"]),
-                    "web_image",
-                    str(it.get("fallback_url") or ""),
-                )
-                for it in imgs_360
-                if not kw_tok or (kw_tok & _tokenize(str(it.get("title") or "")))
-            ]
-            _try_add(cands_360, enforce_dim=is_live)
-        except Exception:
-            pass
-
-    # 6. Bilibili video covers ONLY as final fallback after clean character art
-    if len(out) < max_images and bili_details:
-        cover_cands = [
-            (
-                str(det.get("pic") or ""),
-                str(det.get("title") or "B站参考封面"),
-                str(det.get("url") or ""),
-                "bilibili_cover",
-                "",
-            )
-            for det in bili_details
-            if det.get("pic")
-        ]
-        _try_add(cover_cands, enforce_dim=False)
-
-    return out
+    _emit_progress("reference_images", f"正在抓取「{visual_keyword[:20]}」的高清网络参考图…")
+    return search_images(
+        visual_keyword, task_type="character_art", character_name=character_name or visual_keyword,
+        preferred_sites=preferred_sites, page=page, limit=max_images,
+        sources=sources, image_url_hints=image_url_hints, bili_details=bili_details,
+        http_fetcher=None if fetch_fn is _default_http_fetch else fetch_fn,
+        enforce_min_dim=(fetch_fn is _default_http_fetch),
+        enable_site_guided=False, build_preview=False,
+    )["images"]
 
 
 def _build_labeled_preview_sheet(
-    preview_images: list[dict[str, Any]],
-    *,
-    heading: str = "",
+    preview_images: list[dict[str, Any]], *, heading: str = "",
 ) -> str | None:
-    """Stitch 1..4 preview images into ONE labeled contact sheet with explicit ``#1..#N`` + ``ref_token`` banners.
-
-    Why this exists:
-      - OpenAI-compatible multimodal adapters move tool-result images into an unlabeled synthetic user
-        message, and context pruning limits total inline images. Sending 1 compact contact sheet per
-        ``reference_discover`` call guarantees every candidate ``#1..#4`` stays visible with its exact
-        index and ``research_img:<id>`` burned directly into the header bar (zero off-by-1 drift).
-    """
-    valid: list[tuple[int, Path, str]] = []
-    for idx, p in enumerate(preview_images[:4], start=1):
-        lp = Path(str((p or {}).get("local_path") or ""))
-        if not lp.is_file():
-            continue
+    """Render at most eight labeled candidates with one bounded FFmpeg process at a time."""
+    if len(preview_images) > MAX_RESULTS:
+        raise ValueError('预览图片数量超过上限')
+    deadline = time.monotonic() + 20
+    valid = []
+    signatures = ['labeled-v2', heading.strip()[:48]]
+    for idx, item in enumerate(preview_images, start=1):
+        path = Path(str(item.get('local_path') or ''))
         try:
-            st = lp.stat()
-            if st.st_size < 64:
-                continue
-        except OSError:
-            continue
-        tok = str((p or {}).get("ref_token") or (f"research_img:{p['image_id']}" if (p or {}).get("image_id") else f"img_{idx}")).strip()
-        valid.append((idx, lp.resolve(), tok))
+            if not path.is_file() or not 64 <= path.stat().st_size <= MAX_IMAGE_BYTES:
+                raise ValueError('预览输入缺失或字节数超限')
+            raw = path.read_bytes()
+            validate_image_dimensions(*parse_image_dimensions(raw))
+            token = str(item.get('ref_token') or ('research_img:' + str(item.get('image_id') or idx)))[:128]
+            valid.append((idx, path.resolve(), token))
+            signatures.append(f'{idx}:{token}:{hashlib.sha256(raw).hexdigest()}')
+        except (OSError, ValueError) as error:
+            record('discovery_image_unavailable', 'preview_input', error)
     if not valid:
         return None
-
     _ensure_research_dirs()
-    sig_parts = [heading.strip()[:48]]
-    for idx, lp, tok in valid:
-        st = lp.stat()
-        sig_parts.append(f"{idx}:{tok}:{lp}:{st.st_size}:{int(st.st_mtime)}")
-    cache_key = hashlib.sha1("|".join(sig_parts).encode("utf-8")).hexdigest()[:16]
-    out_jpg = (RESEARCH_CACHE_DIR / f"preview_sheet_{cache_key}.jpg").resolve()
-    if out_jpg.is_file() and out_jpg.stat().st_size > 512:
-        return str(out_jpg)
+    key = hashlib.sha256('|'.join(signatures).encode()).hexdigest()[:24]
+    target = RESEARCH_CACHE_DIR / f'preview_sheet_{key}.jpg'
+    if target.is_file() and 512 < target.stat().st_size <= MAX_IMAGE_BYTES:
+        return str(target.resolve())
 
+    def render(inputs, output, *, graph=None, vf=None, source=None):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('参考图拼图超过总耗时限制')
+        command = ['ffmpeg', '-nostdin', '-y', '-hide_banner', '-loglevel', 'error',
+                   '-filter_threads', '1', '-filter_complex_threads', '1']
+        if source:
+            command += ['-threads', '1', '-f', 'lavfi', '-i', source]
+        for path in inputs:
+            command += ['-threads', '1', '-i', str(path)]
+        if graph:
+            command += ['-filter_complex', graph]
+        if vf:
+            command += ['-vf', vf]
+        command += ['-frames:v', '1', '-threads', '1', '-q:v', '4', str(output)]
+        result = subprocess.run(command, capture_output=True, timeout=min(10, remaining), cwd=output.parent)
+        if result.returncode or not output.is_file():
+            raise ValueError('参考图拼图执行失败: ' + result.stderr[:2048].decode(errors='replace'))
+
+    width, image_h, bar_h = (560, 380, 52) if len(valid) == 1 else (480, 300, 52)
+    cols = min(2, len(valid))
     try:
-        from .post_assemble import _ensure_swift_text_renderer
-        text_bin = _ensure_swift_text_renderer()
-    except Exception:
-        text_bin = None
-
-    tile_w = 560 if len(valid) == 1 else 480
-    img_h = 380 if len(valid) == 1 else 300
-    bar_h = 52
-    tile_h = img_h + bar_h
-    cols = 1 if len(valid) == 1 else 2
-    sheet_w = tile_w * cols
-    header_h = 54 if heading.strip() else 0
-
-    try:
-        with tempfile.TemporaryDirectory(prefix="va_prev_sheet_") as td:
-            tdir = Path(td)
-            card_specs: list[dict[str, Any]] = []
-            banner_pngs: dict[str, Path] = {}
-            if text_bin:
-                if header_h > 0:
-                    hp = tdir / "header.png"
-                    banner_pngs["header"] = hp
-                    card_specs.append(
-                        {
-                            "output": str(hp),
-                            "width": sheet_w,
-                            "height": 180,
-                            "text": heading.strip()[:42],
-                            "fontSize": 22,
-                            "primaryHex": "#FFFFFF",
-                            "strokeHex": "#000000",
-                            "strokeWidth": 3.0,
-                            "align": "left",
-                            "yPosition": "top",
-                            "boxBgHex": "#161922",
-                        }
-                    )
-                for idx, _lp, tok in valid:
-                    bp = tdir / f"lbl_{idx}.png"
-                    banner_pngs[f"tile_{idx}"] = bp
-                    card_specs.append(
-                        {
-                            "output": str(bp),
-                            "width": tile_w,
-                            "height": 160,
-                            "text": f"#{idx}  {tok}",
-                            "fontSize": 20,
-                            "primaryHex": "#FFE066",
-                            "strokeHex": "#000000",
-                            "strokeWidth": 3.0,
-                            "align": "left",
-                            "yPosition": "top",
-                            "boxBgHex": "#101218",
-                        }
-                    )
-                spec_path = tdir / "labels.json"
-                spec_path.write_text(json.dumps(card_specs, ensure_ascii=False), encoding="utf-8")
-                rr = subprocess.run([str(text_bin), str(spec_path)], capture_output=True, text=True, timeout=15)
-                if rr.returncode != 0:
-                    banner_pngs.clear()
-
-            rendered_tiles: list[Path] = []
-            for idx, lp, _tok in valid:
-                tp = tdir / f"tile_{idx}.png"
-                lbl_png = banner_pngs.get(f"tile_{idx}")
-                base_vf = (
-                    f"scale={tile_w}:{img_h}:force_original_aspect_ratio=decrease,"
-                    f"pad={tile_w}:{tile_h}:(ow-iw)/2:{bar_h}+({img_h}-ih)/2:color=#1C1F26"
-                )
-                if lbl_png and lbl_png.is_file():
-                    cmd = [
-                        "ffmpeg",
-                        "-y",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-i",
-                        str(lp),
-                        "-i",
-                        str(lbl_png),
-                        "-filter_complex",
-                        f"[0:v]{base_vf}[bg];[1:v]crop={tile_w}:{bar_h}:0:0[lb];[bg][lb]overlay=0:0",
-                        "-frames:v",
-                        "1",
-                        str(tp),
-                    ]
-                else:
-                    cmd = [
-                        "ffmpeg",
-                        "-y",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-i",
-                        str(lp),
-                        "-vf",
-                        base_vf,
-                        "-frames:v",
-                        "1",
-                        str(tp),
-                    ]
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                if r.returncode != 0 or not tp.is_file():
-                    return None
-                rendered_tiles.append(tp)
-
-            # Pad 3rd-of-4 empty cell so 2x2 vstack widths match
-            if len(rendered_tiles) == 3:
-                blank = tdir / "tile_blank.png"
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-y",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-f",
-                        "lavfi",
-                        "-i",
-                        f"color=c=#161922:s={tile_w}x{tile_h}:d=1",
-                        "-frames:v",
-                        "1",
-                        str(blank),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                if blank.is_file():
-                    rendered_tiles.append(blank)
-
-            row_paths: list[Path] = []
-            if header_h > 0:
-                hdr_bar = tdir / "hdr_bar.png"
-                hdr_png = banner_pngs.get("header")
-                if hdr_png and hdr_png.is_file():
-                    r_h = subprocess.run(
-                        [
-                            "ffmpeg",
-                            "-y",
-                            "-hide_banner",
-                            "-loglevel",
-                            "error",
-                            "-f",
-                            "lavfi",
-                            "-i",
-                            f"color=c=#161922:s={sheet_w}x{header_h}:d=1",
-                            "-i",
-                            str(hdr_png),
-                            "-filter_complex",
-                            f"[1:v]crop={sheet_w}:{header_h}:0:0[ht];[0:v][ht]overlay=0:0",
-                            "-frames:v",
-                            "1",
-                            str(hdr_bar),
-                        ],
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                    )
-                    if r_h.returncode == 0 and hdr_bar.is_file():
-                        row_paths.append(hdr_bar)
-
-            for r_idx in range(0, len(rendered_tiles), cols):
-                chunk = rendered_tiles[r_idx : r_idx + cols]
+        # Stage under the data cache; unique per call, removed on all normal/error exits.
+        with tempfile.TemporaryDirectory(prefix='.preview_', dir=RESEARCH_CACHE_DIR) as folder:
+            staging = Path(folder)
+            tiles = []
+            for idx, path, token in valid:
+                label = staging / f'label_{idx}.txt'
+                label.write_text(f'#{idx}  {token}', encoding='utf-8')
+                tile = staging / f'tile_{idx}.png'
+                # Only the generated relative filename enters FFmpeg grammar. Text is never an expression.
+                vf = (f'scale={width}:{image_h}:force_original_aspect_ratio=decrease,'
+                      f'pad={width}:{image_h + bar_h}:(ow-iw)/2:{bar_h}+({image_h}-ih)/2:color=0x1C1F26,'
+                      f'drawtext=textfile=label_{idx}.txt:expansion=none:fontsize=17:fontcolor=0xFFE066:x=8:y=12')
+                # FFmpeg resolves textfile relative to cwd, passed explicitly without process-global chdir.
+                render([path], tile, vf=vf)
+                tiles.append(tile)
+            if len(tiles) % cols:
+                blank = staging / 'blank.png'
+                render([], blank, source=f'color=c=0x161922:s={width}x{image_h + bar_h}:d=1')
+                tiles.append(blank)
+            rows = []
+            if heading.strip():
+                (staging / 'heading.txt').write_text(heading.strip()[:48], encoding='utf-8')
+                header = staging / 'header.png'
+                render([], header, source=f'color=c=0x161922:s={width * cols}x54:d=1',
+                       vf='drawtext=textfile=heading.txt:expansion=none:fontsize=20:fontcolor=white:x=8:y=12')
+                rows.append(header)
+            for index in range(0, len(tiles), cols):
+                chunk = tiles[index:index + cols]
                 if len(chunk) == 1:
-                    row_paths.append(chunk[0])
+                    rows.append(chunk[0])
                 else:
-                    rp = tdir / f"row_{r_idx}.png"
-                    cmd_r = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
-                    for ch in chunk:
-                        cmd_r += ["-i", str(ch)]
-                    cmd_r += ["-filter_complex", f"hstack=inputs={len(chunk)}", "-frames:v", "1", str(rp)]
-                    rr_h = subprocess.run(cmd_r, capture_output=True, text=True, timeout=15)
-                    if rr_h.returncode != 0 or not rp.is_file():
-                        return None
-                    row_paths.append(rp)
-
-            tmp_out = RESEARCH_CACHE_DIR / f".preview_sheet_{cache_key}.{os.getpid()}.jpg"
-            try:
-                if len(row_paths) == 1:
-                    cmd_v = [
-                        "ffmpeg",
-                        "-y",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-i",
-                        str(row_paths[0]),
-                        "-frames:v",
-                        "1",
-                        "-q:v",
-                        "4",
-                        str(tmp_out),
-                    ]
-                else:
-                    cmd_v = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
-                    for rp in row_paths:
-                        cmd_v += ["-i", str(rp)]
-                    cmd_v += [
-                        "-filter_complex",
-                        f"vstack=inputs={len(row_paths)}",
-                        "-frames:v",
-                        "1",
-                        "-q:v",
-                        "4",
-                        str(tmp_out),
-                    ]
-                rv = subprocess.run(cmd_v, capture_output=True, text=True, timeout=15)
-                if rv.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size < 512:
-                    return None
-                os.replace(tmp_out, out_jpg)
-                return str(out_jpg)
-            finally:
-                tmp_out.unlink(missing_ok=True)
-    except Exception:
+                    row = staging / f'row_{index}.png'
+                    render(chunk, row, graph='hstack=inputs=2')
+                    rows.append(row)
+            output = staging / 'sheet.jpg'
+            render(rows, output, graph=f'vstack=inputs={len(rows)}' if len(rows) > 1 else None)
+            if not 512 < output.stat().st_size <= MAX_IMAGE_BYTES:
+                raise ValueError('参考图拼图输出字节数无效')
+            os.replace(output, target)
+        return str(target.resolve())
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        record('discovery_preview_unavailable', 'preview_render', error)
         return None
 
 
@@ -2502,6 +2154,7 @@ def _finalize_preview_sheet(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+@observe
 def discover_reference(
     query: str = "",
     url: str = "",
@@ -2509,6 +2162,9 @@ def discover_reference(
     context_hint: str = "",
     max_candidates: int = 3,
     *,
+    task_type: str = "",
+    preferred_sites: list[str] | None = None,
+    page: int = 1,
     responses_invoker: ResponsesInvoker | None = None,
     http_fetcher: HttpFetcher | None = None,
 ) -> dict[str, Any]:
@@ -2519,7 +2175,11 @@ def discover_reference(
     """
     resp_fn = responses_invoker or _default_responses_call
     fetch_fn = http_fetcher or _default_http_fetch
-    max_cand = max(1, min(5, int(max_candidates or 3)))
+    from shared.discovery_contract import validate_options
+    checked = validate_options({'query': query, 'url': url, 'scope': scope, 'context_hint': context_hint,
+                                'max_candidates': max_candidates, 'task_type': task_type,
+                                'preferred_sites': preferred_sites or [], 'page': page}, images=False)
+    max_cand = checked['max_candidates']
 
     raw_url = str(url or "").strip()
     raw_query = str(query or "").strip()
@@ -2538,7 +2198,11 @@ def discover_reference(
 
     req_scope = (scope or "auto").strip().lower()
     eff_scope = infer_search_scope(raw_query, req_scope)
+    if eff_scope == "web" and task_type == "character_art":
+        eff_scope = "character"
+    page = max(1, int(page))
     is_char_query = _is_character_reference_query(raw_query, eff_scope)
+    visual_task = task_type in load_search_site_profiles()["profiles"] and task_type != "video_meme"
     clean_query = normalize_search_query(raw_query)
     _emit_progress(
         "reference_search",
@@ -2546,12 +2210,15 @@ def discover_reference(
         scope=eff_scope,
     )
 
-    run_res = _run_stage1_search_once(clean_query, raw_query, eff_scope, context_hint, max_cand, resp_fn, fetch_fn)
+    run_res = _run_stage1_search_once(
+        clean_query, raw_query, eff_scope, context_hint, max_cand, resp_fn, fetch_fn,
+        task_type=task_type, preferred_sites=preferred_sites, page=page,
+    )
 
     # Automatic local-catalog re-link check (skip blueprint re-link on pure character reference lookups!)
     matched_local = (
         None
-        if is_char_query
+        if is_char_query or (visual_task and eff_scope == "web")
         else _relink_local_catalog(
             [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
         )
@@ -2572,11 +2239,14 @@ def discover_reference(
     if scoped_missed:
         fb_scope = "character" if is_char_query else "web"
         _emit_progress("reference_fallback", "站内未找到高匹配参考，正在全网补充检索…", scope=fb_scope)
-        web_res = _run_stage1_search_once(clean_query, raw_query, fb_scope, context_hint, max_cand, resp_fn, fetch_fn)
+        web_res = _run_stage1_search_once(
+            clean_query, raw_query, fb_scope, context_hint, max_cand, resp_fn, fetch_fn,
+            task_type=task_type, preferred_sites=preferred_sites, page=page,
+        )
         if web_res["summary"] and not any(cue in web_res["summary"] for cue in _MISS_SUMMARY_CUES):
             run_res = web_res
             eff_scope = fb_scope
-            if not is_char_query:
+            if not is_char_query and not visual_task:
                 matched_local = _relink_local_catalog(
                     [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
                 )
@@ -2599,17 +2269,35 @@ def discover_reference(
     cover_by_bvid: dict[str, dict[str, Any]] = {}
     visual_kw = _extract_visual_search_keyword(clean_query, canonical_title)
 
+    image_sources = [*parsed["sources"], *({"url": u} for u in parsed["opened_pages"])]
     if is_char_query:
         preview_images = _collect_character_visual_references(
             visual_keyword=visual_kw,
             character_name=canonical_title or clean_query,
             bili_details=bili_details,
             image_url_hints=image_url_hints,
-            sources=parsed["sources"],
+            sources=image_sources,
             fetch_fn=fetch_fn,
             max_images=4,
+            preferred_sites=preferred_sites,
+            page=page,
         )
-    elif not matched_local:
+    elif not matched_local and eff_scope == "web" and (visual_task or not bili_details):
+        from .image_search import search_images
+
+        # Stage 1 already did the site-guided search. Reuse its hints and pages.
+        result = search_images(
+            visual_kw or clean_query, task_type=task_type if visual_task else "style_ref",
+            preferred_sites=preferred_sites, page=page, limit=4 if visual_task else 2,
+            sources=image_sources,
+            image_url_hints=image_url_hints, http_fetcher=http_fetcher,
+            enforce_min_dim=(fetch_fn is _default_http_fetch),
+            enable_site_guided=False, build_preview=False,
+        )
+        preview_images = result["images"]
+        if visual_task and preview_images:
+            bili_details = []
+    if not matched_local and not is_char_query and not preview_images:
         # Always download covers for discovered video candidates so both director & user can visually inspect them!
         if bili_details:
             _emit_progress("reference_covers", f"正在抓取 {len(bili_details)} 个候选视频的封面图…")
@@ -2632,29 +2320,6 @@ def discover_reference(
                     preview_images.append(rec)
                 except Exception:
                     continue
-        elif visual_kw:
-            # No video candidates: try grabbing up to 2 clean web reference images so visual queries aren't text-only
-            crawler_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
-            try:
-                bing_imgs = search_bing_images(visual_kw, limit=5, http_fetcher=crawler_fetcher)
-                preview_images = _download_image_candidates(
-                    [
-                        (
-                            str(bi["image_url"]),
-                            str(bi.get("title") or visual_kw),
-                            str(bi.get("source_url") or bi["image_url"]),
-                            "web_image",
-                            str(bi.get("fallback_url") or ""),
-                        )
-                        for bi in bing_imgs
-                    ],
-                    fetch_fn=fetch_fn,
-                    max_images=2,
-                    enforce_min_dim=(fetch_fn is _default_http_fetch),
-                )
-            except Exception:
-                preview_images = []
-
     character_reference_brief: dict[str, Any] | None = None
     if is_char_query:
         character_reference_brief = {
@@ -2733,7 +2398,7 @@ def discover_reference(
             "确认用户是否要照其中某一条来拍；只有用户明确确认目标后，才调用 reference_analyze(ref_id=..., user_confirmed=True)。"
             "对外请统一用自然导演口吻表述为「联网找到的参考视频」或「原片」，避免使用任何内部技术术语。"
         )
-    elif summary:
+    elif summary or preview_images:
         status = "knowledge_ready"
         next_rule = (
             "已获取干净的外部设定/事实摘要"

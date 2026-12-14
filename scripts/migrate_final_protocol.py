@@ -14,7 +14,7 @@ from shared.settings import DATA,ROOT
 # values/mtime are expected to change during an idempotent rebuild and are
 # verified against authority by ``verify`` instead of compared byte-for-byte.
 DERIVED_TABLES={
- 'queue_admission_usage','database_maintenance','owner_dispatch',
+ 'queue_admission_usage','database_maintenance','runtime_protocol_state','owner_dispatch',
  'director_owner_queue','director_conversation_queue','director_queue_usage','conversation_activity_state',
  'media_owner_queue','media_owner_usage','media_job_queue','media_queue_usage','media_resource_usage','media_admission',
  'conversation_workspace_files','sse_quota_usage','material_search_documents','material_version_usage',
@@ -125,8 +125,8 @@ def backfill_authority(cur):
                 "t.root_turn_id=COALESCE(t.root_turn_id,NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.root_turn_id')),'null'),t.id),"
                 "t.root_queued_at=COALESCE(t.root_queued_at,JSON_EXTRACT(e.payload,'$.root_queued_at'),JSON_EXTRACT(e.payload,'$.queued_at'),UNIX_TIMESTAMP(t.created_at)*1000),t.mtime=t.mtime")
     cur.execute("UPDATE turns SET root_turn_id=COALESCE(root_turn_id,id),root_queued_at=COALESCE(root_queued_at,UNIX_TIMESTAMP(created_at)*1000),mtime=mtime")
-    cur.execute("UPDATE media_jobs SET queue_deadline=created_at+INTERVAL CASE WHEN kind='run_generation' THEN %s ELSE %s END SECOND,mtime=mtime WHERE queue_deadline IS NULL",
-                (value('QUEUE_GENERATION_MAX_WAIT_SECONDS'),value('QUEUE_EDITING_MAX_WAIT_SECONDS')))
+    cur.execute("UPDATE media_jobs SET queue_deadline=created_at+INTERVAL CASE WHEN admission_category='generation' THEN %s WHEN admission_category='discovery' THEN %s ELSE %s END SECOND,mtime=mtime WHERE queue_deadline IS NULL",
+                (value('QUEUE_GENERATION_MAX_WAIT_SECONDS'),value('QUEUE_DISCOVERY_MAX_WAIT_SECONDS'),value('QUEUE_EDITING_MAX_WAIT_SECONDS')))
 
 
 def rebuild_projections():
@@ -144,7 +144,7 @@ def rebuild_projections():
         cur.execute("UPDATE media_queue_usage SET running_count=0,is_deleted=0,mtime=NOW(6)")
         cur.execute("UPDATE media_resource_usage SET active_count=0,is_deleted=0,mtime=NOW(6)")
         cur.execute("INSERT INTO media_job_queue(job_id,category,owner_id,state,phase_class,resource,next_at,deadline,lease_token,lease_until,is_deleted) "
-                    "SELECT id,IF(kind='run_generation','generation','editing'),owner_id,IF(lease IS NOT NULL AND lease_until IS NOT NULL,'leased','ready'),"
+                    "SELECT id,admission_category,owner_id,IF(lease IS NOT NULL AND lease_until IS NOT NULL,'leased','ready'),"
                     "IF(status='queued','admission','continuation'),IF(kind IN ('agent_edit','edit_script'),'sandbox',NULL),next_at,queue_deadline,lease,lease_until,0 "
                     "FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') "
                     "ON DUPLICATE KEY UPDATE category=VALUES(category),owner_id=VALUES(owner_id),state=VALUES(state),phase_class=VALUES(phase_class),resource=VALUES(resource),"
@@ -152,9 +152,9 @@ def rebuild_projections():
         cur.execute("INSERT INTO media_owner_usage(owner_id,running_count,is_deleted) SELECT owner_id,SUM(status='running'),0 FROM media_jobs "
                     "WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY owner_id ON DUPLICATE KEY UPDATE running_count=VALUES(running_count),is_deleted=0,mtime=NOW(6)")
         cur.execute("INSERT INTO media_owner_queue(category,owner_id,ready_count,admission_ready_count,continuation_ready_count,running_count,is_deleted) "
-                    "SELECT IF(kind='run_generation','generation','editing'),owner_id,SUM(NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),"
+                    "SELECT admission_category,owner_id,SUM(NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),"
                     "SUM(status='queued' AND NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),SUM(status='running' AND NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),"
-                    "SUM(status='running'),0 FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY IF(kind='run_generation','generation','editing'),owner_id "
+                    "SUM(status='running'),0 FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY admission_category,owner_id "
                     "ON DUPLICATE KEY UPDATE ready_count=VALUES(ready_count),admission_ready_count=VALUES(admission_ready_count),continuation_ready_count=VALUES(continuation_ready_count),"
                     "running_count=VALUES(running_count),is_deleted=0,mtime=NOW(6)")
         cur.execute("UPDATE media_owner_queue o SET admission_head_job_id=(SELECT q.job_id FROM media_job_queue q FORCE INDEX(idx_media_job_owner) "
@@ -167,7 +167,7 @@ def rebuild_projections():
                     "AND q.phase_class='continuation' AND q.state='ready' AND q.is_deleted=0 ORDER BY q.next_at,q.id LIMIT 1),"
                     "eligible_admission=(o.admission_ready_count>0 AND COALESCE((SELECT u.running_count FROM media_owner_usage u WHERE u.owner_id=o.owner_id AND u.is_deleted=0),0)<%s),"
                     "eligible_continuation=(o.continuation_ready_count>0),mtime=NOW(6) WHERE o.is_deleted=0",(value('MEDIA_OWNER_CONCURRENCY'),))
-        for category_ in ('generation','editing'):
+        for category_ in ('generation','editing','discovery'):
             cur.execute("UPDATE media_queue_usage SET running_count=(SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND status='running' AND admission_category=%s),is_deleted=0 WHERE category=%s",(category_,category_))
         cur.execute("UPDATE media_resource_usage SET active_count=(SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND kind IN ('agent_edit','edit_script') AND (status='running' OR phase='cleanup')),is_deleted=0 WHERE resource='sandbox'")
         for scope_type,scope_sql in (('shard','CAST(quota_shard AS CHAR)'),('owner','owner_id'),('conversation','conversation_id')):
@@ -245,6 +245,8 @@ def apply():
     from scripts.migrate_priority_dispatch import apply as migrate_priority
     migrate_priority()
     with db.tx() as cur:verify(cur)
+    from scripts.migrate_v4 import apply as migrate_v4
+    migrate_v4()
 
 
 def main():

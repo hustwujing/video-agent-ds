@@ -61,6 +61,8 @@
 
 ## 错误持久化与诊断
 
+- 素材发现的部分来源拒绝、下载/图片校验失败、智能筛选失败不能伪装成正常空结果。结果保留可用候选，携带 `partial_result/warning_count/warnings`；最多 16 组固定来源与错误码及累计数量，不公开异常正文、查询或签名 URL。全部图片不可用且有失败证据时使用 `search_incomplete`；纯无匹配仍为 `no_image_found`。嵌套参考检索继承同一诊断，未知模型副作用、取消和租约丢失继续向上抛出，不能降级或自动重提。筛选失败保留原候选顺序并明确提示。
+
 - `director_append_unknown` 表示追加投递回执未确认；`director_session_interrupted` 表示原生连接中断。均为 `retryable=false/side_effect_state=unknown`，指导先核对已提交任务，不能自动重新发送用户消息或工具。父租约过期的 `turn_interrupted` 同样不构成重试授权。
 - 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
 - 媒体 CLI 的参数解析失败必须输出结构化 cli_arguments_invalid/input_validation/none，保留退出码 2；公开原因只包含错误类别与有界参数名，不回显参数值。不能将解析错误降为“未返回有效结果”。Worker 仅向实际支持方案编号的命令传递 --run-id，参考检索与参考分析不继承此参数。该错误不构成自动重提授权。

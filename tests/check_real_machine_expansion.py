@@ -41,6 +41,16 @@ def execute_schema(cur):
             if statement.strip():cur.execute(statement)
 
 
+def confirmed_script(cur, cid, run_id, state=None):
+    """Explicit creative-consent prerequisite for independent paid-gate tests."""
+    from shared import script_confirmation
+    state = state or {'run_id': run_id, 'plan_version': 1,
+                      'script_doc': {'title': 'Owned test script', 'shots_outline': []}}
+    script_confirmation.sync(cur, cid, script_confirmation.prepare(state))
+    cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
+                (cid, run_id))
+
+
 class RealMySQL(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -405,7 +415,9 @@ class ReferenceWorkflowCases(RealMySQL):
     def test_post_assemble_requires_exact_approved_workspace(self):
         uid,cid,tid,lease=self.conversation(lease=True);self.raw_turn(uid,cid,tid,status='running')
         workspace={};run='run_post'
-        with db.tx() as cur:cur.execute('UPDATE conversations SET active_run=%s WHERE id=%s',(run,cid))
+        with db.tx() as cur:
+            cur.execute('UPDATE conversations SET active_run=%s WHERE id=%s',(run,cid))
+            confirmed_script(cur,cid,run)
         with self.assertRaisesRegex(ValueError,'需要用户确认'):
             media.submit(cid,lease,tid,'post_assemble',run,{'approval_id':db.ident()})
         aid=db.ident();scope={'workspace':db.fingerprint(workspace),'shot_ids':[]}
@@ -492,6 +504,7 @@ class PressureExpansionCases(RealMySQL):
     def test_approval_active_limit_returns_actionable_error(self):
         _,cid,tid,lease=self.conversation(lease=True);self.raw_turn(_,cid,tid,status='running')
         with db.tx() as cur:
+            confirmed_script(cur,cid,'r')
             for index in range(2):cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,f'{index:064x}'))
         from tools import Tools
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:

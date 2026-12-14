@@ -68,6 +68,7 @@ GROUPS = {
         ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
         ("EDIT_WORKER_COUNT", 2, 0, 64, "Editing worker processes"),
         ("GENERATION_WORKER_COUNT", 2, 0, 64, "Generation worker processes"),
+        ("DISCOVERY_WORKER_COUNT", 2, 0, 64, "Material discovery worker processes"),
         ("MATERIAL_INDEXER_COUNT", 2, 2, 64, "Identically configured material indexer processes; one lease leader and hot standbys"),
     ),
     "API and browser": (
@@ -145,16 +146,24 @@ GROUPS = {
         ("DSH_SESSION_CLOSE_SECONDS", 15, 1, 120, "Session-only cancel and release timeout"),
         ("CLUSTER_MEDIA_ADMISSION_SLOTS", 4, 0, 8192, "Admission threads per media role across the cluster"),
         ("CLUSTER_MEDIA_POLL_SLOTS", 8, 0, 8192, "Observation threads per media role across the cluster"),
+        ("CLUSTER_DISCOVERY_ADMISSION_SLOTS", 4, 0, 1024, "Discovery admission threads across the cluster; floor shares"),
+        ("CLUSTER_DISCOVERY_POLL_SLOTS", 2, 0, 1024, "Discovery continuation threads across the cluster; floor shares"),
+        ("CLUSTER_DISCOVERY_CONCURRENCY", 4, 0, 1024, "Durable global running discovery job limit; zero suspends new execution"),
         ("CLUSTER_DIRECTOR_CONCURRENCY", 3, 1, 1024, "Global running director conversations"),
         ("DIRECTOR_OWNER_CONCURRENCY", 2, 1, 128, "Running director turns per account across conversations; conversation remains serial"),
         ("QUEUE_DIALOGUE_LIMIT", 90, 1, 100000, "Admitted director turns including running work"),
         ("QUEUE_GENERATION_LIMIT", 20, 1, 100000, "Admitted generation jobs"),
         ("QUEUE_EDITING_LIMIT", 20, 1, 100000, "Admitted editing jobs"),
+        ("QUEUE_DISCOVERY_LIMIT", 20, 1, 100000, "Admitted discovery jobs including running work"),
         ("QUEUE_OWNER_LIMIT", 2, 1, 100, "Admitted tasks per account per category"),
         ("QUEUE_RETRY_SECONDS", 30, 5, 300, "Waiting room retry interval"),
         ("QUEUE_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum admitted queue wait"),
         ("QUEUE_GENERATION_MAX_WAIT_SECONDS", 1800, 30, 86400, "Maximum generation queue wait"),
         ("QUEUE_EDITING_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum editing queue wait"),
+        ("DISCOVERY_MODEL_INFLIGHT_LIMIT", 4, 1, 64, "Global unresolved discovery model requests including archived attempts"),
+        ("DISCOVERY_MODEL_REQUESTS_PER_MINUTE", 12, 1, 1000, "Global discovery model submissions in the last minute"),
+        ("DISCOVERY_TIMEOUT_SECONDS", 120, 30, 600, "Total wall-clock seconds per discovery job including capacity waits"),
+        ("QUEUE_DISCOVERY_MAX_WAIT_SECONDS", 180, 30, 86400, "Maximum material discovery queue wait"),
         ("PROVIDER_INFLIGHT_LIMIT", 8, 1, 10000, "Global pending upstream attempts including unknown submissions"),
         ("PROVIDER_REQUESTS_PER_MINUTE", 20, 1, 10000, "Global upstream submission rate"),
         ("PROVIDER_ASSET_RECOVERY_PAGES", 20, 1, 200, "Maximum 500-item UpDream asset pages scanned only when reconciling an interrupted upload"),
@@ -301,6 +310,11 @@ def allocation(total_name, count_name):
 
 
 def media_slots(role):
+    if role == 'discovery':
+        return tuple(allocation(cluster, 'DISCOVERY_WORKER_COUNT') for cluster in (
+            'CLUSTER_DISCOVERY_ADMISSION_SLOTS', 'CLUSTER_DISCOVERY_POLL_SLOTS'))
+    if role not in {'generation', 'editing'}:
+        raise ValueError('Invalid media worker role')
     count = "GENERATION_WORKER_COUNT" if role == "generation" else "EDIT_WORKER_COUNT"
     return tuple(allocation(cluster, count) for cluster in (
         "CLUSTER_MEDIA_ADMISSION_SLOTS", "CLUSTER_MEDIA_POLL_SLOTS"))

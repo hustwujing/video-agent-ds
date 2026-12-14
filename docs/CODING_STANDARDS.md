@@ -56,7 +56,7 @@
 | --- | --- | --- |
 | `api/` | [API](../api/AGENTS.md) | 鉴权、受理、上传、历史、SSE 与控制通道 |
 | `dsh-worker/` | [导演](../dsh-worker/AGENTS.md) | turn、Harness 生命周期、工具协议与 checkpoint |
-| `edit-worker/` | [生成与剪辑](../edit-worker/AGENTS.md) | 共用媒体入口，按角色区分生成与编辑；沙箱和 provider 回执 |
+| `edit-worker/` | [生成与剪辑](../edit-worker/AGENTS.md) | 共用媒体入口，按角色区分生成、编辑与素材发现；沙箱和 provider 回执 |
 | `material-indexer/` | [Indexer](../material-indexer/AGENTS.md) | leader、不可变候选发布、索引／引用对账 |
 | `model-gateway/` | [模型网关](../model-gateway/AGENTS.md) | 能力范围、模型转发、预算预留与跨修订结算 |
 | `shared/` | [共享协议](../shared/AGENTS.md) | 跨服务事务、租约、计数、引用、缓存和配置 |
@@ -65,7 +65,7 @@
 | `scripts/` | [脚本](../scripts/AGENTS.md) | 审计、迁移、备份、隔离测试和恢复 |
 | `deploy/` | [部署与基础设施](../deploy/AGENTS.md) | service／配置、外部设施边界和发布验收 |
 
-新增服务或改变职责时同步更新本表与对应补充文件，并运行 `tests/check_coding_standards.py` 检查相对链接和代码锚点。生成服务实际复用 `edit-worker/`，不为文档另建空的实现目录。
+新增服务或改变职责时同步更新本表与对应补充文件，并运行 `tests/check_coding_standards.py` 检查相对链接和代码锚点。生成与素材发现服务实际复用 `edit-worker/`，不为文档另建空的实现目录。
 
 ## 不可绕过的十条红线
 

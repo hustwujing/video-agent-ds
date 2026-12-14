@@ -2,8 +2,13 @@
 
 from .runtime_config import value
 
+CATEGORIES = ('generation', 'editing', 'discovery')
+DISCOVERY_KINDS = frozenset({'image_search', 'reference_discover'})
+
 
 def category(kind):
+    if kind in DISCOVERY_KINDS:
+        return 'discovery'
     return 'generation' if kind == 'run_generation' else 'editing'
 
 
@@ -33,8 +38,10 @@ def _lock_owner(cur, category_, owner_id, *, ensure=False):
                     (category_,owner_id))
     cur.execute('SELECT * FROM media_owner_usage WHERE owner_id=%s AND is_deleted=0 FOR UPDATE',(owner_id,));usage=cur.fetchone()
     if usage is None:raise RuntimeError('Missing media owner usage projection')
-    cur.execute('SELECT * FROM media_owner_queue FORCE INDEX(idx_media_owner_lock) WHERE owner_id=%s AND is_deleted=0 ORDER BY id FOR UPDATE',(owner_id,))
+    cur.execute('SELECT * FROM media_owner_queue FORCE INDEX(idx_media_owner_lock) WHERE owner_id=%s AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE',(owner_id,len(CATEGORIES)+1))
     rows=cur.fetchall()
+    if len(rows) > len(CATEGORIES) or any(row['category'] not in CATEGORIES for row in rows):
+        raise RuntimeError('Invalid media owner categories; offline reconciliation required')
     owner=next((row for row in rows if row['category']==category_),None)
     if owner is None:raise RuntimeError('Missing media owner category projection')
     return owner,usage
@@ -91,7 +98,7 @@ def _owner_candidates(cur, category_, phase_class):
 
 
 def candidate(cur, role, admission):
-    categories = (role,) if role in {'generation', 'editing'} else ('generation', 'editing')
+    categories = (role,) if role in CATEGORIES else CATEGORIES
     phases = ('admission',) if admission is True else ('continuation',) if admission is False else ('continuation', 'admission')
     result=[]
     for category_ in categories:
@@ -103,7 +110,7 @@ def candidate(cur, role, admission):
 
 
 def expired(cur, role):
-    categories = (role,) if role in {'generation', 'editing'} else ('generation', 'editing')
+    categories = (role,) if role in CATEGORIES else CATEGORIES
     result=[]
     for category_ in categories:
         cur.execute('SELECT job_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) '
@@ -144,6 +151,11 @@ def start(cur, job, lease, lease_until):
                     (value('MEDIA_RETRY_SECONDS'), queue['id']))
         return False
     cur.execute('SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE', (category_,));usage=cur.fetchone()
+    if usage is None:
+        raise RuntimeError('Missing media category usage projection')
+    if (expected_phase == 'admission' and category_ == 'discovery'
+            and usage['running_count'] >= value('CLUSTER_DISCOVERY_CONCURRENCY')):
+        return False
     resource_name = queue['resource']
     resource_row = None
     if expected_phase == 'admission' and resource_name:

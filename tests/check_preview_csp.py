@@ -15,12 +15,24 @@ from fastapi.testclient import TestClient
 from api.main import app
 from scripts.publish_frontend import publish
 from scripts.render_ingress import render
+import check_real_machine_expansion as lab
+from distributed_lab import HTTPServices
+from shared.settings import DATA
 
 
-class PreviewCSP(unittest.TestCase):
+class PreviewCSP(lab.RealMySQL):
+    def setUp(self):
+        http = HTTPServices(); self.addCleanup(http.close)
+        storage = patch.dict(os.environ, {'XIAOBAI_LIBRARY_SYNC_ENABLED': '0',
+            'XIAOBAI_S3_BUCKET': 'owned-csp', 'XIAOBAI_S3_ENDPOINT': http.url,
+            'AWS_ACCESS_KEY_ID': 'test', 'AWS_SECRET_ACCESS_KEY': 'test',
+            'AWS_DEFAULT_REGION': 'us-east-1', 'AWS_EC2_METADATA_DISABLED': 'true'})
+        storage.start(); self.addCleanup(storage.stop)
+        (DATA / 'tmp').mkdir(parents=True, exist_ok=True)
+
     def test_preview_policy_in_real_nginx_and_chromium(self):
         for boss in ('https://boss-shjd.biliapi.net', 'https://objects.example.test'):
-            with self.subTest(boss=boss), tempfile.TemporaryDirectory(prefix='preview-csp-') as temp:
+            with self.subTest(boss=boss), tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='preview-csp-') as temp:
                 root = Path(temp)
                 publish(root / 'frontend')
                 with socket.socket() as reserved:
@@ -59,10 +71,11 @@ class PreviewCSP(unittest.TestCase):
                             time.sleep(.05)
                         else:
                             self.fail('Nginx frontend did not start')
-                        for name in ('', 'index.html', 'login.html', 'library.html', 'studio.js'):
+                        for name in ('', 'index.html', 'login.html', 'library.html', 'studio.js', 'interactions.js'):
                             response = client.get(base + name).raise_for_status()
                             self.assertEqual(response.headers['content-security-policy'], api_policy)
                             self.assertEqual(response.headers['cache-control'], 'no-cache')
+                            self.assertEqual(response.content, (root / 'frontend' / (name or 'index.html')).read_bytes())
                     subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
                                    env={**os.environ, 'TEST_BASE': base, 'TEST_BOSS': boss},
                                    check=True, timeout=40)

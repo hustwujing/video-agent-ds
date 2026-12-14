@@ -49,10 +49,13 @@ def staged_asset_path(workspace,kind,row):
     return root/('.asset-'+row['id']+extension),name
 
 
-def stage_workspace(job, args, workspace, store, manifest):
+def stage_workspace(job, args, workspace, store, manifest, check=None):
+    if job['kind'] in {'image_search', 'reference_discover'}:
+        from shared.discovery_staging import stage
+        return stage(job, args, workspace, store, manifest, check=check)
     progress=file_progress(job,'workspace_preparing','正在准备本次需要的素材') if job.get('phase')=='queued' else None
     store.hydrate(metadata(manifest), workspace, portable=True)
-    if job['kind'] in {'reference_discover','reference_analyze'}:
+    if job['kind'] == 'reference_analyze':
         return
     state = read_state(workspace, job["run_id"])
     if job["kind"] == "video_read":
@@ -101,7 +104,7 @@ def process(job, workspace, store, prior, check=None):
         return agent_job.run(job, workspace, store, prior)
     media.progress(job, "workspace_preparing")
     obs.event("workspace.stage.start", file_count=len(prior))
-    stage_workspace(job, args, workspace, store, prior)
+    stage_workspace(job, args, workspace, store, prior, check=check)
     obs.event("workspace.stage.end")
     inputs = {}
     wanted = []
@@ -136,7 +139,11 @@ def process(job, workspace, store, prior, check=None):
             raise ValueError("当前对话不存在该素材")
         command += ["--source", str(source)] + options(args, {"mode": "--mode","expected_character_count":"--expected-character-count"})
     elif kind=='reference_discover':
-        command += options(args,{key:'--'+key.replace('_','-') for key in ('query','url','scope','context_hint','max_candidates')})
+        command += options(args,{key:'--'+key.replace('_','-') for key in ('query','url','scope','context_hint','max_candidates','task_type','preferred_sites','page')})
+    elif kind == 'image_search':
+        command += options(args, {key: '--' + key.replace('_', '-') for key in (
+            'query', 'task_type', 'aspect_hint', 'style_hint', 'preferred_sites', 'page', 'exclude_tokens',
+            'limit', 'enable_site_guided', 'enable_vlm_filter')})
     elif kind=='reference_analyze':
         command += options(args,{key:'--'+key.replace('_','-') for key in ('ref_id','creative_goal','max_shots','start_sec','end_sec')})
         if args.get('asset_id'):
@@ -153,7 +160,11 @@ def process(job, workspace, store, prior, check=None):
             command.append("--fallback-source")
     media.phase(job, "recover_provider" if job.get("recovery_only") else "executing")
     media.progress(job, "processing_inputs")
-    return run_cli(command, workspace, editing=True, job=job, timeout=3600, check=check)
+    timeout = 3600
+    if kind in {'image_search', 'reference_discover'}:
+        from shared.discovery_staging import remaining
+        timeout = remaining(job)
+    return run_cli(command, workspace, editing=True, job=job, timeout=timeout, check=check)
 
 
 def execute(job):
@@ -303,6 +314,15 @@ def execute_pinned_job(job):
             return
         except Exception as error:
             failure = from_exception(error)
+            if (job['kind'] in {'image_search', 'reference_discover'}
+                    and failure.code in {'discovery_model_busy', 'discovery_model_rate_limit'}
+                    and failure.side_effect_state == 'none' and not job.get('cancel_requested')):
+                started = job.get('processing_started_at')
+                elapsed = max(0, time.time() - started / 1000) if started is not None else 0
+                delay = min(15, configured('QUEUE_RETRY_SECONDS'))
+                if elapsed + delay < configured('DISCOVERY_TIMEOUT_SECONDS'):
+                    media.pause(job, delay, 'discovery_wait_model', event_stage='reference_searching')
+                    return
             if job["kind"] == "run_generation" and failure.code == "provider_capacity" and not job.get("cancel_requested"):
                 media.pause(job, configured("QUEUE_RETRY_SECONDS"), "await_provider")
                 return
@@ -367,7 +387,7 @@ def main():
     logging.getLogger("httpx").setLevel(logging.WARNING)
     validate()
     role = os.getenv("XIAOBAI_MEDIA_WORKER_ROLE", "editing")
-    if role not in {"generation", "editing"}:
+    if role not in {"generation", "editing", "discovery"}:
         raise ValueError("Invalid media worker role")
     from shared.runtime_config import media_slots
     admission_slots, poll_slots = media_slots(role)

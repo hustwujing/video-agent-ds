@@ -35,7 +35,7 @@ def active_sync_nodes(cur,cursor,size):
 
 def item_sync(revision,nodes,cache=(),*,details=False,summary=None):
     expected={role:value(option) for role,option in (('api','API_INSTANCE_COUNT'),('dsh-worker','DSH_WORKER_COUNT'),
-                                                     ('edit-worker','EDIT_WORKER_COUNT'),('generation-worker','GENERATION_WORKER_COUNT'))}
+                                                     ('edit-worker','EDIT_WORKER_COUNT'),('generation-worker','GENERATION_WORKER_COUNT'),('discovery-worker','DISCOVERY_WORKER_COUNT'))}
     rows=[];ready=0;errors=0;cached={row['node']:row for row in cache}
     for node in nodes:
         synced=node['state']=='ready' and node['revision']>=revision
@@ -361,7 +361,7 @@ def sync_status(cursor:str|None=None,page_size:int=0,references_cursor:str|None=
     for row in rows:
         for key in ('checked_at','synced_at'):
             if row[key]:row[key]=row[key].isoformat()+'Z'
-    expected={role:value(option) for role,option in (('api','API_INSTANCE_COUNT'),('dsh-worker','DSH_WORKER_COUNT'),('edit-worker','EDIT_WORKER_COUNT'),('generation-worker','GENERATION_WORKER_COUNT'))}
+    expected={role:value(option) for role,option in (('api','API_INSTANCE_COUNT'),('dsh-worker','DSH_WORKER_COUNT'),('edit-worker','EDIT_WORKER_COUNT'),('generation-worker','GENERATION_WORKER_COUNT'),('discovery-worker','DISCOVERY_WORKER_COUNT'))}
     page_result=pack(rows,size);page_items=page_result.pop('items')
     page_result['next_cursor']=encode_cursor(page_items[-1]['service'],page_items[-1]['node'],page_items[-1]['id']) if page_result['has_more'] else None
     for row in page_items:row.pop('id')

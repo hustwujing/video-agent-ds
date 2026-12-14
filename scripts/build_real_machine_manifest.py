@@ -413,8 +413,48 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['declared_subject_types','no_character_pollution','atomic_patch','original_results_preserved'],
                     evidence_scope='real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim')
+    add(cases,'RM-SYNC-EVIDENCE',['test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence'],
+        'tests/test_material_sync_diagnostics.py','owned local listener, actual Milvus SDK and private diagnostic storage',
+        ['observability','material_sync','milvus','storage'],'new')
+    cases[-1].update(title='real Milvus SDK connection failure retains original RPC evidence',
+        fidelity='real_dependency_with_fault_injection',
+        suite_args=['MaterialSyncDiagnostics.test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence'],
+        asserts=['original_exception_chain','bounded_private_evidence','no_production_fault_injection','no_paid_replay'],
+        evidence_scope='actual SDK connection to owned non-gRPC listener; index readiness is a fixture, no production Milvus mutation')
+    v4_suites = (
+        ('DISCOVERY-QUEUE','tests/check_v4_discovery_queue.py','DiscoveryQueue',['admission','mysql','media_scheduler','capacity']),
+        ('DISCOVERY-MODEL','tests/check_v4_discovery_models.py','DiscoveryModels',['provider','mysql','admission','lease','deletion']),
+        ('INTERACTION','tests/check_v4_interactions.py','Interactions',['api','mysql','user_visible','lease','materials']),
+        ('SCRIPT-CONSENT','tests/check_v4_script_confirmation.py','ScriptConfirmation',['plan','mysql','approval','user_visible']),
+        ('SCRIPT-TOOLS','tests/check_v4_script_tools.py','ScriptTools',['plan','mysql','approval','cli','storage']),
+        ('PREVIEW','tests/check_v4_preview_tools.py','PreviewTools',['storage','mysql','api','media_preview','permissions']),
+        ('MIGRATION','tests/check_v4_migration.py','V4Migration',['schema','mysql','maintenance','storage']),
+        ('STAGING','tests/test_v4_discovery_staging.py','DiscoveryStaging',['storage','lease','capacity','cancellation']),
+    )
+    for prefix, command, klass, impacts in v4_suites:
+        names=methods(command,klass)
+        add(cases,'RM-V4-'+prefix,names,command,klass,['v4',*impacts],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                evidence_scope='owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim')
+    add(cases,'RM-V4-BROWSER',['login_preview_refresh_upload_script_confirmation_owner_isolation'],
+        'tests/run_v4_browser_e2e.py','real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and owned HTTP object store',
+        ['v4','browser','api','mysql','sse','plan','storage','permissions'],'new')
+    cases[-1].update(fidelity='real_dependency_with_fault_injection',
+        asserts=['real_login','immutable_preview_bytes','actual_sse','arbitrary_upload','compiled_script_version','persisted_confirmation','owner_isolation','no_paid_submissions'],
+        evidence_scope='one complete browser workflow with six paths; no mocked browser transport, controlled director and HTTP S3 backend')
+    for name in ('discovery', 'script'):
+        add(cases, 'RM-V4-LIVE-' + name.upper(), ['live_v4_' + name],
+            'tests/run_real_v4_workflows.py', 'deployed API, real director/model, discovery and object storage',
+            ['v4', 'api', 'discovery', 'plan', 'storage', 'user_visible'], 'new')
+        cases[-1].update(fidelity='end_to_end_no_mock', execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_REAL_V4'], requires_env_values={'XIAOBAI_RUN_REAL_V4':'1'},
+            suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
+            asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
+            evidence_scope='real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,286,347):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,373,434):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if len({case['id'] for case in cases}) != len(cases):raise RuntimeError('Duplicate real-machine case IDs')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

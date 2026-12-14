@@ -1,5 +1,7 @@
 # 8. 日志、进度与可观测性
 
+素材发现的部分失败必须保留可查原因：每次检索最多 16 组来源失败，首次异常写入私有 `discovery-failures.jsonl`，包含脱敏原因链与栈位置；公开警告只提供业务码、数量和排查编号。私有单条 16 KiB、4 MiB×3 轮换、50 ms 锁等待，写入失败明确 `evidence_saved=false`，不得改变已有结果或授权重试。该约束随 V4 素材发现协议启用。
+
 ## 结构化日志
 
 使用 `shared.telemetry.event()` 输出单行 JSON。事件至少包含时间、service、pid、event；按场景绑定：

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 287,
-  "total_cases": 348,
+  "new_cases": 373,
+  "total_cases": 434,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -8029,9 +8029,6 @@
       "selector": "test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/test_material_sync_diagnostics.py",
-      "suite_args": [
-        "MaterialSyncDiagnostics.test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence"
-      ],
       "impacts": [
         "observability",
         "material_sync",
@@ -8044,7 +8041,2071 @@
         "no_production_fault_injection",
         "no_paid_replay"
       ],
+      "suite_args": [
+        "MaterialSyncDiagnostics.test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence"
+      ],
       "evidence_scope": "actual SDK connection to owned non-gRPC listener; index readiness is a fixture, no production Milvus mutation"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-001",
+      "title": "audit bound exceeded is not reported as reconciled",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_audit_bound_exceeded_is_not_reported_as_reconciled",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-002",
+      "title": "bounded audit ignores retained zero counters and fences drift",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_bounded_audit_ignores_retained_zero_counters_and_fences_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-003",
+      "title": "cancellation and rollback preserve admission counts",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_cancellation_and_rollback_preserve_admission_counts",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-004",
+      "title": "discovery full does not block editing and completion releases",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_discovery_full_does_not_block_editing_and_completion_releases",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-005",
+      "title": "discovery slots are independent and floor to zero",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_discovery_slots_are_independent_and_floor_to_zero",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-006",
+      "title": "expired lease recovers original slot and rejects old writer",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_expired_lease_recovers_original_slot_and_rejects_old_writer",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-007",
+      "title": "independent workers enforce cluster execution cap",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_independent_workers_enforce_cluster_execution_cap",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-QUEUE-008",
+      "title": "sql and scheduler classify search separately",
+      "origin": "new",
+      "source": "DiscoveryQueue",
+      "selector": "test_sql_and_scheduler_classify_search_separately",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_queue.py",
+      "impacts": [
+        "v4",
+        "admission",
+        "mysql",
+        "media_scheduler",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-001",
+      "title": "archived original receipt can settle but cannot reopen terminal",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_archived_original_receipt_can_settle_but_cannot_reopen_terminal",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-002",
+      "title": "cancelled task keeps original request until late receipt",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_cancelled_task_keeps_original_request_until_late_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-003",
+      "title": "completed calls still consume rate and archived unknown consumes capacity",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_completed_calls_still_consume_rate_and_archived_unknown_consumes_capacity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-004",
+      "title": "concurrent jobs obey global inflight budget",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_concurrent_jobs_obey_global_inflight_budget",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-005",
+      "title": "delete waits for original request and late receipt never publishes job",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_delete_waits_for_original_request_and_late_receipt_never_publishes_job",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-006",
+      "title": "expired original execution cannot start another model request",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_expired_original_execution_cannot_start_another_model_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-007",
+      "title": "invoker does not resend completed call or exceed task budget",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_invoker_does_not_resend_completed_call_or_exceed_task_budget",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-008",
+      "title": "receipt reuse survives lease change",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_receipt_reuse_survives_lease_change",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-009",
+      "title": "unknown blocks replay and changed input until late receipt",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_unknown_blocks_replay_and_changed_input_until_late_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-001",
+      "title": "cancel refresh continuation after search does not leave spinner",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_cancel_refresh_continuation_after_search_does_not_leave_spinner",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-002",
+      "title": "concurrent different answers only one wins",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_concurrent_different_answers_only_one_wins",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-003",
+      "title": "custom upload must belong to current conversation",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_custom_upload_must_belong_to_current_conversation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-004",
+      "title": "duplicate click has one continuation and conflict is visible",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_duplicate_click_has_one_continuation_and_conflict_is_visible",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-005",
+      "title": "expired archived conversation does not block later cards",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_expired_archived_conversation_does_not_block_later_cards",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-006",
+      "title": "expired card sweep is bounded and does not reopen",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_expired_card_sweep_is_bounded_and_does_not_reopen",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-007",
+      "title": "expiry before search result rejects late refresh",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_expiry_before_search_result_rejects_late_refresh",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-008",
+      "title": "history restores current card and selected receipt",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_history_restores_current_card_and_selected_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-009",
+      "title": "http response reconnect and duplicate receipt",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_http_response_reconnect_and_duplicate_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-010",
+      "title": "limits and untrusted urls are rejected",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_limits_and_untrusted_urls_are_rejected",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-011",
+      "title": "new card supersedes and old refresh cannot replace it",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_new_card_supersedes_and_old_refresh_cannot_replace_it",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-012",
+      "title": "owner expiry and lease fences",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_owner_expiry_and_lease_fences",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-013",
+      "title": "public card never exposes frozen object reference",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_public_card_never_exposes_frozen_object_reference",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-014",
+      "title": "receipt and queue rollback together",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_receipt_and_queue_rollback_together",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-015",
+      "title": "reference card authorizes only selected video with receipt",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_reference_card_authorizes_only_selected_video_with_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-016",
+      "title": "refresh committed search survives director failure",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_refresh_committed_search_survives_director_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-017",
+      "title": "refresh failure and cancel are terminal without replay",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_refresh_failure_and_cancel_are_terminal_without_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-018",
+      "title": "refresh search handoff survives worker turn and duplicate",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_refresh_search_handoff_survives_worker_turn_and_duplicate",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-INTERACTION-019",
+      "title": "refresh turn ends without card or job is visible failure",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_refresh_turn_ends_without_card_or_job_is_visible_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-001",
+      "title": "edit invalidates and old card cannot confirm new version",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_edit_invalidates_and_old_card_cannot_confirm_new_version",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-002",
+      "title": "edit receipt preserves exact copy without confirming",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_edit_receipt_preserves_exact_copy_without_confirming",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-003",
+      "title": "edit rejects stale foreign shots and authorization fields",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_edit_rejects_stale_foreign_shots_and_authorization_fields",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-004",
+      "title": "identical plan sync keeps user confirmation",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_identical_plan_sync_keeps_user_confirmation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-005",
+      "title": "model can edit copy but cannot write consent or routes",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_model_can_edit_copy_but_cannot_write_consent_or_routes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-006",
+      "title": "original dialogue and cast are preserved in card",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_original_dialogue_and_cast_are_preserved_in_card",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-007",
+      "title": "paid authority does not imply creative confirmation",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_paid_authority_does_not_imply_creative_confirmation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-008",
+      "title": "script confirmation never creates paid approval",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_script_confirmation_never_creates_paid_approval",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-009",
+      "title": "view uses sql consent and rejects stale plan",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_view_uses_sql_consent_and_rejects_stale_plan",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-CONSENT-010",
+      "title": "workspace artifacts do not invalidate same script",
+      "origin": "new",
+      "source": "ScriptConfirmation",
+      "selector": "test_workspace_artifacts_do_not_invalidate_same_script",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_confirmation.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-001",
+      "title": "compiled dialogue subtitles and original paid take survive",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_compiled_dialogue_subtitles_and_original_paid_take_survive",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-002",
+      "title": "manual prompt dialogue is replaced or rejected without partial publish",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_manual_prompt_dialogue_is_replaced_or_rejected_without_partial_publish",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-003",
+      "title": "model cannot bypass script batch through document or batch wrapper",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_model_cannot_bypass_script_batch_through_document_or_batch_wrapper",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-004",
+      "title": "old edit cannot overwrite new compiled plan",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_old_edit_cannot_overwrite_new_compiled_plan",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-005",
+      "title": "paid stage fixture requires owned account lease and current workspace",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_paid_stage_fixture_requires_owned_account_lease_and_current_workspace",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-006",
+      "title": "partial post scope is rejected before creating unusable approval",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_partial_post_scope_is_rejected_before_creating_unusable_approval",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-007",
+      "title": "persisted card edit compiles once then requires new confirmation",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_persisted_card_edit_compiles_once_then_requires_new_confirmation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-008",
+      "title": "persisted user edit is atomic above model batch limit",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_persisted_user_edit_is_atomic_above_model_batch_limit",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-009",
+      "title": "plan init actual cli keeps free and blended script summary",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_plan_init_actual_cli_keeps_free_and_blended_script_summary",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-010",
+      "title": "script doc cannot silently change voice binding",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_script_doc_cannot_silently_change_voice_binding",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-SCRIPT-TOOLS-011",
+      "title": "stale take blocks post approval and actual assembler",
+      "origin": "new",
+      "source": "ScriptTools",
+      "selector": "test_stale_take_blocks_post_approval_and_actual_assembler",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_script_tools.py",
+      "impacts": [
+        "v4",
+        "plan",
+        "mysql",
+        "approval",
+        "cli",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-001",
+      "title": "blueprint demo and cover have real http bytes",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_blueprint_demo_and_cover_have_real_http_bytes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-002",
+      "title": "character frozen preview survives original file change",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_character_frozen_preview_survives_original_file_change",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-003",
+      "title": "current run frame cannot resolve another scratch frame",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_current_run_frame_cannot_resolve_another_scratch_frame",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-004",
+      "title": "inventory keeps frozen previews after card archival",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_inventory_keeps_frozen_previews_after_card_archival",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-005",
+      "title": "missing style preview does not create broken card",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_missing_style_preview_does_not_create_broken_card",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-006",
+      "title": "research image uses immutable workspace object",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_research_image_uses_immutable_workspace_object",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-007",
+      "title": "style cannot escape the selected shared package",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_style_cannot_escape_the_selected_shared_package",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-008",
+      "title": "style preview comes from bound shared assets",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_style_preview_comes_from_bound_shared_assets",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-PREVIEW-009",
+      "title": "upload reference survives metadata only worker restore",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_upload_reference_survives_metadata_only_worker_restore",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-001",
+      "title": "archived plan metadata and identity remain archived",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_archived_plan_metadata_and_identity_remain_archived",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-002",
+      "title": "backup restores exact v3 business data and triggers",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_backup_restores_exact_v3_business_data_and_triggers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-003",
+      "title": "historical plan conversion keeps original objects without consent",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_historical_plan_conversion_keeps_original_objects_without_consent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-004",
+      "title": "migrate preserves history and reclassifies pending jobs",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_migrate_preserves_history_and_reclassifies_pending_jobs",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-005",
+      "title": "missing historical object leaves migration closed",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_missing_historical_object_leaves_migration_closed",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-006",
+      "title": "missing trigger fails startup",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_missing_trigger_fails_startup",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-007",
+      "title": "no maintenance authority cannot migrate",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_no_maintenance_authority_cannot_migrate",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-008",
+      "title": "old schema cannot start new workers",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_old_schema_cannot_start_new_workers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-009",
+      "title": "partial metadata conversion resumes without overwriting existing",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_partial_metadata_conversion_resumes_without_overwriting_existing",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-010",
+      "title": "pre v3 archive keeps bytes and tasks without fabricated version",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_pre_v3_archive_keeps_bytes_and_tasks_without_fabricated_version",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-011",
+      "title": "rerun after partial ddl preserves original identity",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_rerun_after_partial_ddl_preserves_original_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-012",
+      "title": "unknown trigger is rejected without overwriting",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_unknown_trigger_is_rejected_without_overwriting",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-MIGRATION-013",
+      "title": "unsupported plan stops without overwriting original",
+      "origin": "new",
+      "source": "V4Migration",
+      "selector": "test_unsupported_plan_stops_without_overwriting_original",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_migration.py",
+      "impacts": [
+        "v4",
+        "schema",
+        "mysql",
+        "maintenance",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-STAGING-001",
+      "title": "cancel kills stalled staging process",
+      "origin": "new",
+      "source": "DiscoveryStaging",
+      "selector": "test_cancel_kills_stalled_staging_process",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_v4_discovery_staging.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "lease",
+        "capacity",
+        "cancellation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-STAGING-002",
+      "title": "expired job and oversize index fail before storage",
+      "origin": "new",
+      "source": "DiscoveryStaging",
+      "selector": "test_expired_job_and_oversize_index_fail_before_storage",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_v4_discovery_staging.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "lease",
+        "capacity",
+        "cancellation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-STAGING-003",
+      "title": "only index and explicit exclusion are restored by real process",
+      "origin": "new",
+      "source": "DiscoveryStaging",
+      "selector": "test_only_index_and_explicit_exclusion_are_restored_by_real_process",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_v4_discovery_staging.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "lease",
+        "capacity",
+        "cancellation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-STAGING-004",
+      "title": "stalled object request cannot outlive job deadline",
+      "origin": "new",
+      "source": "DiscoveryStaging",
+      "selector": "test_stalled_object_request_cannot_outlive_job_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_v4_discovery_staging.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "lease",
+        "capacity",
+        "cancellation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-BROWSER-001",
+      "title": "login preview refresh upload script confirmation owner isolation",
+      "origin": "new",
+      "source": "real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and owned HTTP object store",
+      "selector": "login_preview_refresh_upload_script_confirmation_owner_isolation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_v4_browser_e2e.py",
+      "impacts": [
+        "v4",
+        "browser",
+        "api",
+        "mysql",
+        "sse",
+        "plan",
+        "storage",
+        "permissions"
+      ],
+      "asserts": [
+        "real_login",
+        "immutable_preview_bytes",
+        "actual_sse",
+        "arbitrary_upload",
+        "compiled_script_version",
+        "persisted_confirmation",
+        "owner_isolation",
+        "no_paid_submissions"
+      ],
+      "evidence_scope": "one complete browser workflow with six paths; no mocked browser transport, controlled director and HTTP S3 backend"
+    },
+    {
+      "id": "RM-V4-LIVE-DISCOVERY-001",
+      "title": "live v4 discovery",
+      "origin": "new",
+      "source": "deployed API, real director/model, discovery and object storage",
+      "selector": "live_v4_discovery",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v4_workflows.py",
+      "impacts": [
+        "v4",
+        "api",
+        "discovery",
+        "plan",
+        "storage",
+        "user_visible"
+      ],
+      "asserts": [
+        "real_director",
+        "persisted_card_receipt",
+        "bounded_dependency_calls",
+        "no_generation_request"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V4"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V4": "1"
+      },
+      "suite_args": [
+        "--case",
+        "discovery",
+        "--output",
+        ".data/real-machine-results/v4-live-discovery.json"
+      ],
+      "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval"
+    },
+    {
+      "id": "RM-V4-LIVE-SCRIPT-001",
+      "title": "live v4 script",
+      "origin": "new",
+      "source": "deployed API, real director/model, discovery and object storage",
+      "selector": "live_v4_script",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v4_workflows.py",
+      "impacts": [
+        "v4",
+        "api",
+        "discovery",
+        "plan",
+        "storage",
+        "user_visible"
+      ],
+      "asserts": [
+        "real_director",
+        "persisted_card_receipt",
+        "bounded_dependency_calls",
+        "no_generation_request"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V4"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V4": "1"
+      },
+      "suite_args": [
+        "--case",
+        "script",
+        "--output",
+        ".data/real-machine-results/v4-live-script.json"
+      ],
+      "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval"
     }
   ]
 }

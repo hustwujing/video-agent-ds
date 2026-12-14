@@ -14,8 +14,8 @@ from .library_paths import pinned,current
 
 IDENTIFIER = r"^[\w.-]{1,100}$"
 MEDIA = {"run_generation", "post_assemble", "extract_qc", "media_preprocess", "video_read",
-         "reference_discover","reference_analyze","extract_style_frame"}
-REMOTE_MEDIA = {"run_generation","video_read","reference_discover","reference_analyze"}
+         "reference_discover","reference_analyze","extract_style_frame","image_search"}
+REMOTE_MEDIA = {"run_generation","video_read","reference_discover","reference_analyze","image_search"}
 
 
 def run_cli(arguments, root, **options):
@@ -77,8 +77,8 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
         env["XIAOBAI_MEDIA_JOB_LEASE"] = job["lease"]
-        if job['kind'] in {'video_read','reference_discover','reference_analyze'}:
-            env.update({key:val for key,val in os.environ.items() if key.startswith(('XIAOBAI_VISION_','XIAOBAI_VIDEO_REVIEW_')) or key=='BILIBILI_LLM_GATEWAY_API_KEY'})
+        if job['kind'] in {'video_read','reference_discover','reference_analyze','image_search'}:
+            env.update({key:val for key,val in os.environ.items() if key.startswith(('XIAOBAI_VISION_','XIAOBAI_VIDEO_REVIEW_','XIAOBAI_DISCOVERY_')) or key=='BILIBILI_LLM_GATEWAY_API_KEY'})
             if not env.get('BILIBILI_LLM_GATEWAY_API_KEY'):
                 path=Path(os.getenv('XIAOBAI_VISION_API_KEY_FILE',str(DATA/'vision-api-key')))
                 if path.is_file():
@@ -112,7 +112,8 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
                                      '使用原任务编号核对结果，避免重复提交生成',False,'unknown')) from error
     except subprocess.TimeoutExpired as error:
         raise OperationError(Failure("cli_timeout", f"{label}执行超时", "execution",
-                                     "使用排查编号确认任务状态")) from error
+                                     "使用排查编号确认任务状态", False,
+                                     'unknown' if job and job['kind'] in {'image_search', 'reference_discover'} else 'none')) from error
     finally:
         obs.event("cli.end", operation=operation, exit_code=completed.returncode if completed else None,
                   duration_ms=round((perf_counter()-clock)*1000),diagnostic_forward_errors=forward_errors)

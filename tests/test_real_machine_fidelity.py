@@ -18,7 +18,7 @@ class RealMachineFidelity(unittest.TestCase):
     def test_end_to_end_release_gates_do_not_import_mocking(self):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
         cases=[case for case in manifest['cases'] if case['fidelity']=='end_to_end_no_mock']
-        self.assertEqual(len(cases),40)
+        self.assertEqual(len(cases),42)
         files={case['suite_command'] for case in cases}|{'tests/run_real_material_shoot.py'}
         forbidden=re.compile(r'from unittest\.mock|import unittest\.mock|\b(?:patch|Mock|MagicMock)\s*\(')
         for name in sorted(files):
@@ -35,8 +35,9 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn("state IN ('submitting','accepted','unknown','collecting')",cleanup)
         self.assertIn('real_case.cleanup_deferred',cleanup)
         ultimate=(ROOT/'tests/run_ultimate_100k.py').read_text()
-        self.assertIn("'XIAOBAI_S3_'",ultimate)
-        self.assertIn("'AWS_'",ultimate)
+        self.assertIn('XIAOBAI_S3_ENDPOINT=storage_http.url',ultimate)
+        self.assertIn("XIAOBAI_S3_BUCKET='ultimate-owned'",ultimate)
+        self.assertNotIn("key.startswith(('XIAOBAI_DB_','XIAOBAI_S3_'",ultimate)
         self.assertNotIn("server.replace('/updream-video-agent-ds/','/')",ultimate)
         self.assertIn("127.0.0.1:{ingress}/updream-video-agent-ds'",ultimate)
         self.assertIn("request(base,'/healthz')",ultimate)

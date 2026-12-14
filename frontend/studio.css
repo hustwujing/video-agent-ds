@@ -5589,3 +5589,23 @@ body {background: #171717}
 .task-activity-recent { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 5px; }
 .task-activity-recent li { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
 .task-activity-recent small, .task-activity-fallback { color: var(--muted, #888); }
+/* V4 selection cards use stable option keys; progress never replaces media. */
+.interaction-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; margin: 16px 0; }
+.interaction-option { min-width: 0; padding: 12px; border: 1px solid #ffffff24; border-radius: 12px; background: #ffffff05; }
+.interaction-option.selected { border-color: #e2bb70; background: #e2bb7010; }
+.interaction-option img, .interaction-option video { width: 100%; max-height: 280px; object-fit: contain; border-radius: 8px; background: #0003; }
+.interaction-pick { display: block; width: 100%; padding: 10px 0; text-align: left; color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
+.interaction-option p, .interaction-card > p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.interaction-option small { display: block; opacity: .7; }
+.interaction-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.interaction-actions button { padding: 10px 16px; }
+.interaction-custom { margin: 16px 0; }
+.interaction-custom label { display: block; margin-bottom: 8px; }
+.interaction-custom textarea { box-sizing: border-box; width: 100%; min-height: 90px; resize: vertical; border: 1px solid #ffffff30; border-radius: 10px; padding: 12px; background: #0002; color: inherit; font: inherit; }
+.interaction-custom .line { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.interaction-error { color: #f2bd94; white-space: pre-wrap; }
+.interaction-script details { margin: 10px 0; padding: 12px; border: 1px solid #ffffff20; border-radius: 10px; }
+.interaction-script summary { cursor: pointer; }
+.interaction-script p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.interaction-card button:disabled { opacity: .5; cursor: default; }
+.interaction-script-field{display:grid;gap:6px;margin:12px 0}.interaction-script-field textarea{width:100%;min-height:64px;padding:10px;border:1px solid var(--border);border-radius:10px;background:transparent;color:inherit;resize:vertical;font:inherit}.interaction-script-editor{padding:12px 0}

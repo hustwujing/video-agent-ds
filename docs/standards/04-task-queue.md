@@ -27,7 +27,7 @@
 
 ## 队列边界
 
-- 对话、生成、剪辑分别有集群数量上限和最大等待时间；所有控制值在 `runtime_config` 中配置。
+- 对话、生成、剪辑、素材发现分别有集群数量上限和最大等待时间；所有控制值在 `runtime_config` 中配置。
 - 准入计数必须由任务状态事务维护或有等价原子投影，禁止每次提交扫描十万活动任务。
 - 过期任务优先退队，不能因账号并发或沙箱容量已满而永远无法进入失败终态。
 - 队列上限不是吞吐承诺。容量按稳定完成速率 × 可接受等待时间制定并经混合负载压测。
@@ -57,7 +57,7 @@
 
 `media_jobs` 持久化 `status`（queued/running/终态）和更细 `phase`。当前重要阶段包括 queued、allocating、executing、await_provider/await_sandbox、recover_provider、cleanup、done。
 
-- 生成与剪辑使用不同 admission pool；观察已提交远端任务使用 poll pool，不能占满新任务提交线程。
+- 生成、剪辑与素材发现使用不同 admission pool；观察已提交远端任务使用 poll pool，不能占满新任务提交线程。
 - 每次 pause 释放租约并设置 `next_at`；恢复者使用原 provider task ID 或 sandbox execution ID。
 - 完成事务同时写结果、assets、conversation event、workspace、引用释放和能力撤销。
 - cleanup 是资源回收状态，不等于业务仍未完成；但未清理沙箱继续计入容量。
@@ -92,3 +92,5 @@
 - `duration_ms` + `timing_scope=worker_attempt`：单次 Worker 尝试，不能冒充全任务耗时。
 
 实现锚点：`shared/admission.py`、`shared/turns.py`、`shared/media.py`、`shared/workflow.py`、`edit-worker/main.py`。
+
+素材发现的 image_search/reference_discover 使用 discovery 类别；reference_analyze 继续使用编辑类别。全局 media_queue_usage 的 discovery 占用在领取事务内检查，恢复租约不重复加计数；原始 started_at 不因模型容量等待、重领或进程退出重置。模型 busy/rate_limit 仅在没有新副作用时延后原任务，未知请求保留原 request_key 和占位。

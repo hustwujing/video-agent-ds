@@ -109,12 +109,32 @@ def main() -> None:
     p_get.add_argument("--type", required=True, choices=["blueprint", "character", "editing_preset", "style"])
     p_get.add_argument("--id", required=True)
 
+    p_gate = sub.add_parser('gate-resolve')
+    p_gate.add_argument('--spec-json', required=True)
+    p_gate.add_argument('--conversation-id', required=True)
+
     p_rdisc = sub.add_parser("reference-discover")
     p_rdisc.add_argument("--query", default="")
     p_rdisc.add_argument("--url", default="")
     p_rdisc.add_argument("--scope", default="auto", choices=["auto", "bilibili", "moegirl", "character", "web"])
     p_rdisc.add_argument("--context-hint", default="")
     p_rdisc.add_argument("--max-candidates", type=int, default=3)
+
+    p_rdisc.add_argument('--task-type', default='')
+    p_rdisc.add_argument('--preferred-sites', default='[]')
+    p_rdisc.add_argument('--page', type=int, default=1)
+
+    p_images = sub.add_parser('image-search')
+    p_images.add_argument('--query', required=True)
+    p_images.add_argument('--task-type', default='character_art')
+    p_images.add_argument('--aspect-hint', default='any')
+    p_images.add_argument('--style-hint', default='any')
+    p_images.add_argument('--preferred-sites', default='[]')
+    p_images.add_argument('--page', type=int, default=1)
+    p_images.add_argument('--exclude-tokens', default='[]')
+    p_images.add_argument('--limit', type=int, default=4)
+    p_images.add_argument('--enable-site-guided', choices=['true', 'false'], default='true')
+    p_images.add_argument('--enable-vlm-filter', choices=['true', 'false'], default='true')
 
     p_rana = sub.add_parser("reference-analyze")
     p_rana.add_argument("--ref-id", default="")
@@ -193,6 +213,7 @@ def main() -> None:
     p_init.add_argument("--conversation-id", default="")
     p_init.add_argument("--research-ref-id", default="")
     p_init.add_argument("--script-shots-json", default="")
+    p_init.add_argument("--script-doc-json", default="")
     p_init.add_argument("--hero-smoke-shot", default="")
 
     p_sf = sub.add_parser("extract-style-frame")
@@ -288,6 +309,9 @@ def main() -> None:
                 from shared.catalog_service import get
                 _emit(get(args.type,args.id))
             else:_emit(LocalCatalogProvider().get(args.type,args.id))
+        elif args.cmd == 'gate-resolve':
+            from .gate_resolver import resolve_assets
+            _emit(resolve_assets(json.loads(args.spec_json), conversation_id=args.conversation_id))
         elif args.cmd == "reference-discover":
             _emit(
                 discover_reference(
@@ -296,8 +320,17 @@ def main() -> None:
                     scope=args.scope,
                     context_hint=args.context_hint,
                     max_candidates=args.max_candidates,
+                    task_type=args.task_type, preferred_sites=_load_json_arg(args.preferred_sites), page=args.page,
                 )
             )
+        elif args.cmd == 'image-search':
+            from core.image_search import search_images
+            _emit(search_images(
+                query=args.query, task_type=args.task_type, aspect_hint=args.aspect_hint, style_hint=args.style_hint,
+                preferred_sites=_load_json_arg(args.preferred_sites), page=args.page,
+                exclude_tokens=_load_json_arg(args.exclude_tokens), limit=args.limit,
+                enable_site_guided=args.enable_site_guided == 'true', enable_vlm_filter=args.enable_vlm_filter == 'true',
+            ))
         elif args.cmd == "reference-analyze":
             ref_id=args.ref_id
             if args.asset_path:
@@ -393,6 +426,7 @@ def main() -> None:
                     conversation_id=args.conversation_id,
                     research_ref_id=args.research_ref_id,
                     script_shots=sc_shots,
+                    script_doc=json.loads(args.script_doc_json) if args.script_doc_json else None,
                     hero_smoke_shot=args.hero_smoke_shot,
                 )
             )

@@ -3,6 +3,8 @@ import fcntl
 import hashlib
 import json
 import os
+from pathlib import Path
+import re
 import stat
 import time
 
@@ -22,6 +24,31 @@ def _text(value,limit):
     return value
 
 
+def exception_chain(error):
+    chain, seen, current = [], set(), error
+    while current is not None and id(current) not in seen and len(chain) < 3:
+        seen.add(id(current))
+        # No source lines, locals, exception arguments or SQL/request bodies.
+        frames, tb, walked = [], current.__traceback__, 0
+        while tb is not None and walked < 64:
+            frames.append({'file':Path(tb.tb_frame.f_code.co_filename).name[:120],
+                           'function':tb.tb_frame.f_code.co_name[:120], 'line':tb.tb_lineno})
+            frames = frames[-8:]
+            tb = tb.tb_next
+            walked += 1
+        message = re.sub(r'''(?i)\b(?:password|secret|api[_-]?key|authorization|cookie|token|credential|access[_-]?key|signature)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)''',
+                         '[REDACTED]', str(current)[:8192])
+        message = obs.scrub(message)
+        message = re.sub(r'(?:https?|mysql|postgres(?:ql)?|redis)://\S+', '[URL omitted]', message)
+        message = re.sub(r'(?i)\b(?:token|credential|access[_-]?key|signature)\s*[:=]\s*[^\s,]+',
+                         '[REDACTED]', message)
+        chain.append({'type':type(current).__name__[:120],
+                      'message':_text(message, 2048), 'frames':frames,
+                      'stack_truncated':tb is not None})
+        current = current.__cause__ or (None if current.__suppress_context__ else current.__context__)
+    return chain
+
+
 def _open(directory, name, flags):
     fd=os.open(name,flags|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,0o600,dir_fd=directory)
     info=os.fstat(fd)
@@ -32,7 +59,7 @@ def _open(directory, name, flags):
 
 
 def _append(raw, *, name=NAME):
-    if name not in {NAME, 'material-sync-failures.jsonl'}:
+    if name not in {NAME, 'material-sync-failures.jsonl', 'discovery-failures.jsonl'}:
         raise ValueError('Unknown private diagnostic sink')
     root=DATA/'diagnostics';root.mkdir(mode=0o700,exist_ok=True)
     directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)

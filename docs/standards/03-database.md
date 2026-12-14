@@ -112,3 +112,9 @@
 - 多线程访问使用短连接/事务和文件锁；不能把 SQLite 当跨实例协调器。
 
 证据入口：[数据库审计](../../deploy/DB_STANDARDIZATION_AUDIT.md)、[JOIN 审计](../../deploy/DB_JOIN_AUDIT.md)、[分页](../../deploy/PAGINATION.md)。
+
+## V4 队列对账边界
+
+在线低频准入对账继续使用同一 REPEATABLE READ 只读快照。每类别先按活动状态索引限制至 100001 条权威记录，再聚合；超过支持的每类 10 万活动任务上限时标记该类别不可准入，不把截断结果当作对账成功。投影只沿 idx_queue_admission_nonzero(active_count,category,owner_id) 读取非零行，上限 400005，不扫描历史零计数；每条 SELECT 最多执行 2 秒。查询超时是对账未完成，不能自动修复或清零。空闲计数与归档数据仍保留，负数/遗漏/额外计数继续按类别 fail closed；这不是十万用户到达的容量认证。
+
+V4 卡片分页固定使用 idx_interaction_page(conversation_id,is_deleted,id)，避免优化器在集中历史数据上选择跨会话主键倒扫；列表保持稳定主键游标与服务端最多 21 行（含翻页探针）。

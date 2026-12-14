@@ -141,6 +141,10 @@ class MediaClaim(unittest.TestCase):
         owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
         scope={'workspace':db.fingerprint({}),'shot_ids':['shot_01']}
         with db.tx() as cur:
+            from shared import script_confirmation
+            script_confirmation.sync(cur,cid,script_confirmation.prepare({
+                'run_id':'run','plan_version':1,'script_doc':{'title':'Owned queue fixture','shots_outline':[]}}))
+            cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',(cid,'run'))
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'run','design',%s,'approved','approved',%s)",(aid,cid,db.fingerprint(scope),db.encode(scope)))
         result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['shot_01']})
         with db.tx() as cur:

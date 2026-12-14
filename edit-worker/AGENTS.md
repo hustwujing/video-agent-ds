@@ -1,10 +1,10 @@
 # 生成与剪辑 Worker 开发约束
 
-本文件适用于 `edit-worker/`，同时覆盖生成角色。先读[根约束](../AGENTS.md)与[统一规范](../docs/CODING_STANDARDS.md)，重点参考[任务状态机](../docs/standards/04-task-queue.md)、[外部副作用](../docs/standards/05-external-effects.md)、[存储](../docs/standards/10-storage-materials.md)。
+本文件适用于 `edit-worker/`，同时覆盖生成与素材发现角色。先读[根约束](../AGENTS.md)与[统一规范](../docs/CODING_STANDARDS.md)，重点参考[任务状态机](../docs/standards/04-task-queue.md)、[外部副作用](../docs/standards/05-external-effects.md)、[存储](../docs/standards/10-storage-materials.md)。
 
 ## 职责与入口
 
-- [main.py](main.py) 共用媒体执行入口；生成服务通过 `XIAOBAI_MEDIA_WORKER_ROLE=generation` 启用角色，见[部署单元](../deploy/updream-video-ds-generation-worker.service)。不另建重复的 generation-worker 实现。
+- [main.py](main.py) 共用媒体执行入口；生成服务通过 `XIAOBAI_MEDIA_WORKER_ROLE=generation` 启用角色，见[部署单元](../deploy/updream-video-ds-generation-worker.service)。素材发现通过 XIAOBAI_MEDIA_WORKER_ROLE=discovery 和 [独立单元](../deploy/updream-video-ds-discovery-worker.service) 启动；三种角色复用引擎，不另建重复实现。
 - [aliyun.py](aliyun.py) 管沙箱分配与回收；[agent_job.py](agent_job.py) 管 Harness 执行；[shared/media.py](../shared/media.py) 是媒体状态协议；[provider.py](../shared/provider.py) 是生成回执与对账入口。
 - 新提交、观察远端任务和清理使用各自池及预算；等待远端的 running 任务仍计入账号占用。
 
@@ -24,3 +24,5 @@
 - 使用[隔离队列回归](../tests/run_mysql_queue_checks.py)、[准备恢复](../tests/test_sandbox_recovery.py)、[生成回执](../tests/test_generation_receipts.py)、[任务契约](../tests/test_task_contract.py)、[专项故障回归](../tests/check_remaining_db_risks.py)。
 - 云沙箱／生成的真实联调有外部副作用；先用 SDK 替身和独立 SQL 验证调用次数、迟到结果、取消与回收，再做受控联调。
 - 排障按 job→phase/lease→attempt/execution→provider receipt→产物串联；卡在 cleanup 与仍在业务执行分开判断，禁止为释放名额盲目重提。
+
+- 素材发现只执行 image_search/reference_discover；独立队列、执行与模型在途预算，搜索等待不能占剪辑线程。准备和 CLI 共用原 started_at 的期限，失租/取消回收子进程组；未决模型账本只接受原请求回执，不自动重放或按超时释放。

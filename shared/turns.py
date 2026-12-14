@@ -20,6 +20,8 @@ def cancel(cur, cid, tid):
         return "cancelling"
     if row["status"] == "queued":
         cur.execute("UPDATE turns SET cancel_requested=NOW(6),status='cancelled' WHERE id=%s AND is_deleted=0", (tid,))
+        from .interactions import finish_refresh_turn
+        finish_refresh_turn(cur, cid, tid, 'cancelled')
         from .materials import release
         release(cur,'turn',tid)
         metadata=workflow.timing(cur,'turns',tid);context=workflow.link(cur,cid,tid)
@@ -59,7 +61,8 @@ def root_turn_id(cur, cid, turn_id):
 
 
 def retire_script_receipts(cur, cid, root):
-    limit=value('QUEUE_GENERATION_LIMIT')+value('QUEUE_EDITING_LIMIT')
+    from .media_queue import CATEGORIES
+    limit = sum(value('QUEUE_' + category.upper() + '_LIMIT') for category in CATEGORIES)
     cur.execute("SELECT id,payload FROM turns WHERE conversation_id=%s AND root_turn_id=%s AND source='media' AND status='queued' AND is_deleted=0 "
                 "ORDER BY sequence_id LIMIT %s",(cid,root,limit+1))
     rows=cur.fetchall()
@@ -131,8 +134,10 @@ def claim(*, priority_first=False):
         cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s AND is_deleted=0",
                     (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
         expired = cur.fetchone()["expired"]
-        if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval"} and expired:
+        if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval", "interaction"} and expired:
             cur.execute("UPDATE turns SET status='failed' WHERE id=%s AND is_deleted=0", (turn["id"],))
+            from .interactions import finish_refresh_turn
+            finish_refresh_turn(cur, cid, turn['id'], 'failed')
             from .materials import release
             release(cur,'turn',turn['id'])
             failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
@@ -147,6 +152,8 @@ def claim(*, priority_first=False):
         if turn["status"] == "running":
             state = "cancelled" if turn["cancel_requested"] else "interrupted"
             cur.execute("UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0", (state, turn["id"]))
+            from .interactions import finish_refresh_turn
+            finish_refresh_turn(cur, cid, turn['id'], state)
             from .materials import release
             release(cur,'turn',turn['id'])
             interrupted = Failure("turn_interrupted", "处理进程中断", "recovery",
@@ -186,6 +193,8 @@ def finish(conversation, turn, *, checkpoint=None, failure=None):
             cur.execute("UPDATE conversations SET checkpoint=%s WHERE id=%s AND is_deleted=0", (encode(checkpoint), cid))
         status = "cancelled" if cancelled else "failed" if failure else "completed"
         cur.execute("UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0", (status, turn["id"]))
+        from .interactions import finish_refresh_turn
+        finish_refresh_turn(cur, cid, turn['id'], status)
         from .materials import release
         release(cur,'turn',turn['id'])
         from .director_inbox import finish_attached
@@ -213,6 +222,7 @@ def input_text(turn, active_task=None):
     from .db import encode
     labels = {
         "approval": "用户已在确认卡片中做出选择，请按工具返回的确认状态继续。",
+        "interaction": "用户已操作选择卡片。按所选内容继续；刷新时使用原卡片 ID 和新 revision 更新卡片。此选择不构成付费授权。",
         "media": "后台剪辑或生成任务已结束。根据结果给用户更新，必要时继续工作。",
         "copy": "这是一个由现有对话复制进度而来的新对话，可用 run_get 查看已复制计划。",
     }

@@ -169,6 +169,8 @@ class PriorityDispatch(unittest.TestCase):
         self.enqueue();conversation,turn = turns.claim()
         aid=db.ident();request_key='a'*64
         with db.tx() as cur:
+            from check_real_machine_expansion import confirmed_script
+            confirmed_script(cur,self.cid,'priority')
             scope={'workspace':db.fingerprint({}),'shot_ids':['shot_01']}
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'priority','smoke',%s,'approved','controlled video',%s)",
                 (aid,self.cid,aid,db.encode(scope)))

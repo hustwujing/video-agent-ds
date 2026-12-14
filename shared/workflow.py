@@ -14,7 +14,7 @@ def approval_context(cur,cid,aid):
 
 
 def origin(cur,cid,source,payload):
-    if source=='media':return payload.get('origin_turn_id')
+    if source in {'media','interaction'}:return payload.get('origin_turn_id')
     if source=='approval' and payload.get('id'):
         cur.execute("SELECT turn_id FROM conversation_events WHERE conversation_id=%s AND ref_type='approval' AND ref_id=%s "
                     "AND kind='approval.required' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,payload['id']))

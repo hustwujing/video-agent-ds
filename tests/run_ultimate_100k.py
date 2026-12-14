@@ -222,6 +222,14 @@ def execute_canary(conversation,turn,kind,directory):
         # An owned test approval fixture, not client-controlled authorization.
         with db.tx() as cur:
             db.fence(cur,cid,lease)
+            from shared import script_confirmation
+            prepared = script_confirmation.prepare({'run_id':'ultimate', 'plan_version':1,
+                'script_doc':{'title':'压力测试已确认剧本', 'shots_outline':[{'shot_id':shot,'dialogue':''}]}})
+            script_confirmation.sync(cur, cid, prepared)
+            # Controlled executors start from explicit approved creative/paid fixtures.
+            # Card authorization is exercised separately through real HTTP/browser cases.
+            cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
+                        (cid, 'ultimate'))
             scope={'workspace':db.fingerprint({}),'shot_ids':[shot]}
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) VALUES(%s,%s,'ultimate',%s,%s,'isolated test authorization',%s,'approved')",(aid,cid,phase,aid,db.encode(scope)))
         args={'phase':phase,'approval_id':aid,'shot_ids':[shot]}
@@ -386,15 +394,20 @@ def run(preflight=False):
     previous=dict(os.environ)
     processes=[]
     provider_http=None
+    storage_http=None
     admin=None
     created=False
     monitor=None
     name='xiaobai_claim_check_ultimate_'+nonce
     try:
         environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'}
-                     or key.startswith(('XIAOBAI_DB_','XIAOBAI_S3_','AWS_'))}
+                     or key.startswith('XIAOBAI_DB_')}
+        from distributed_lab import HTTPServices
+        storage_http = HTTPServices()
         environment.update(PYTHONPATH=str(ROOT),XIAOBAI_DATA=str(work),XIAOBAI_DB_NAME=name,
             XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
+            XIAOBAI_S3_BUCKET='ultimate-owned', XIAOBAI_S3_ENDPOINT=storage_http.url,
+            AWS_ACCESS_KEY_ID='owned-test', AWS_SECRET_ACCESS_KEY='owned-test', AWS_DEFAULT_REGION='us-east-1',
             XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',
             XIAOBAI_REDIS_PREFIX='ultimate:'+nonce+':',XIAOBAI_DSH_WORKER_COUNT='3',
             XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='3',XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='3',XIAOBAI_QUEUE_DIALOGUE_LIMIT='3',
@@ -638,6 +651,8 @@ def run(preflight=False):
                     process.wait()
         if provider_http:
             provider_http.close()
+        if storage_http:
+            storage_http.close()
         if created:
             assert name.startswith('xiaobai_claim_check_ultimate_')
             with admin.cursor() as cur:

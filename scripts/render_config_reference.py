@@ -118,6 +118,15 @@ INGRESS_INSTANCE_COUNT|兼容旧入口配置保留；不参与 API 限速、并�
 DSH_WORKER_COUNT|集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。
 EDIT_WORKER_COUNT|集群剪辑 Worker 总数；用于计算每进程领取和观察线程数。
 GENERATION_WORKER_COUNT|集群生成 Worker 总数；用于计算每进程领取和观察线程数。
+DISCOVERY_WORKER_COUNT|集群素材发现 Worker 总数；独立均分搜索领取和续办线程，0 表示部署侧停用该角色。
+CLUSTER_DISCOVERY_ADMISSION_SLOTS|集群素材发现新任务执行线程总预算；按发现 Worker 数向下均分，零份额待机。
+CLUSTER_DISCOVERY_POLL_SLOTS|集群素材发现续办线程总预算；与生成、剪辑线程池分离，按发现 Worker 数向下均分。
+CLUSTER_DISCOVERY_CONCURRENCY|MySQL 原子限制的发现任务全局运行数；等待外部结果仍占用，接管不重复占位，0 暂停新任务执行。
+QUEUE_DISCOVERY_LIMIT|集群已受理素材发现任务总上限，包含排队和运行，与剪辑队列分离。
+DISCOVERY_MODEL_INFLIGHT_LIMIT|集群素材发现模型未决请求总数，started/unknown 及归档请求继续计入；完成回执释放在途，不因任务失败或租约接管清零。
+DISCOVERY_MODEL_REQUESTS_PER_MINUTE|集群最近一分钟素材发现模型提交上限，由 MySQL 互斥记录和实际请求账本约束；归档不返还速率额度。
+DISCOVERY_TIMEOUT_SECONDS|单个素材发现任务自首次执行起的总墙钟秒数，包含容量等待；超时终止原 CLI 进程组，模型未决调用按原任务对账，不自动重放。
+QUEUE_DISCOVERY_MAX_WAIT_SECONDS|素材发现任务排队期限秒数；到期明确失败并释放准入计数。
 LIVE_CACHE_SECONDS|会话活动状态的 Redis 缓存最长有效秒数；事件提交后立即失效，不等待 TTL。
 LIVE_AUTH_CACHE_SECONDS|轻量状态接口的登录缓存秒数；不超过真实会话有效期；退出登录撤销，数据库外部直接删除存在该时长的延迟。
 LIVE_CACHE_LOCK_SECONDS|冷状态快照的 Redis 分布式锁秒数；并发请求遇锁退避，不同时回查 MySQL。
@@ -153,7 +162,7 @@ CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 My
 DIRECTOR_OWNER_CONCURRENCY|同账号跨不同对话的导演轮次并发上限，默认 2，由 MySQL 账号锁复核；同一对话仍串行，且仍受集群导演总并发限制。1 可恢复旧的跨对话串行行为。
 QUEUE_DIALOGUE_LIMIT|集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。
 QUEUE_GENERATION_LIMIT|集群已受理的生成任务总上限，包含排队和运行。
-QUEUE_EDITING_LIMIT|集群已受理的非生成媒体任务总上限，包含排队和运行。
+QUEUE_EDITING_LIMIT|集群已受理的剪辑与视频分析媒体任务总上限，包含排队和运行。
 QUEUE_OWNER_LIMIT|同账号、同队列类别的已受理额度，包含排队和运行；对话、生成、剪辑分别计数。
 QUEUE_RETRY_SECONDS|过载响应 Retry-After 秒数；浏览器等待此值的 1–2 倍；后台生成遇本地容量限制也按此延后。
 QUEUE_MAX_WAIT_SECONDS|导演队列最大等待秒数；取任务时超时标失败；最老排队项达到该值时暂停该类新准入。
@@ -250,6 +259,9 @@ def scope(name, group):
     if name in {'INGRESS_INSTANCE_COUNT','CLUSTER_ENTRY_RPS','CLUSTER_INGRESS_BURST','INGRESS_IP_RPS','SSE_CONNECT_IP_RPS'}:
         return '兼容解析，不再限流'
     specific={
+        'DISCOVERY_MODEL_INFLIGHT_LIMIT':'集群共享硬限制',
+        'DISCOVERY_MODEL_REQUESTS_PER_MINUTE':'集群共享硬限制',
+        'DISCOVERY_TIMEOUT_SECONDS':'每个发现任务累计期限',
         'SSE_OWNER_CONNECTION_LIMIT':'跨实例账号额度',
         'SSE_CONVERSATION_CONNECTION_LIMIT':'跨实例对话额度',
         'SSE_RESERVATION_GRACE_SECONDS':'每条 SSE 固定 SQL 预留',
@@ -281,7 +293,7 @@ def scope(name, group):
     if name in specific: return specific[name]
     if name.startswith('DSH_PROXY_'): return '单个导演模型 HTTP 请求'
     if name.startswith('REDIS_WAKE_'): return 'Redis 唤醒通道／Worker 通知连接'
-    if name in {'CLUSTER_SSE_CONNECTION_LIMIT','QUEUE_DIALOGUE_LIMIT','QUEUE_GENERATION_LIMIT','QUEUE_EDITING_LIMIT','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','SANDBOX_CAPACITY'}:
+    if name in {'CLUSTER_SSE_CONNECTION_LIMIT','QUEUE_DIALOGUE_LIMIT','QUEUE_GENERATION_LIMIT','QUEUE_EDITING_LIMIT','QUEUE_DISCOVERY_LIMIT','CLUSTER_DISCOVERY_CONCURRENCY','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','SANDBOX_CAPACITY'}:
         return '集群共享硬限制'
     if name in {'QUEUE_OWNER_LIMIT','MEDIA_OWNER_CONCURRENCY'}: return '跨实例账号额度'
     if name.startswith('CLUSTER_') or group=='Deployment': return '集群配置／按部署数计算'

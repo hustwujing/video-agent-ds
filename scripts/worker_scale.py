@@ -8,7 +8,7 @@ from shared.runtime_config import validate, value
 
 
 def run(*args):
-    return subprocess.check_output(["systemctl", *args], text=True)
+    return subprocess.check_output(["systemctl", *args], text=True, timeout=30)
 
 
 def instance_number(unit):
@@ -27,6 +27,7 @@ def main():
         ("dsh", "DSH_WORKER_COUNT"),
         ("edit", "EDIT_WORKER_COUNT"),
         ("generation", "GENERATION_WORKER_COUNT"),
+        ("discovery", "DISCOVERY_WORKER_COUNT"),
     ):
         stem = f"updream-video-ds-{role}-worker"
         count = value(option)
@@ -40,8 +41,8 @@ def main():
         print(f"{role}: {count} configured")
         for unit in sorted(desired | current, key=instance_number):
             if unit in desired:
-                enabled = subprocess.run(["systemctl", "is-enabled", "--quiet", unit], check=False).returncode == 0
-                active = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False).returncode == 0
+                enabled = subprocess.run(["systemctl", "is-enabled", "--quiet", unit], check=False, timeout=10).returncode == 0
+                active = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False, timeout=10).returncode == 0
                 if enabled and active:
                     continue
                 action = "enable"
@@ -49,7 +50,7 @@ def main():
                 action = "disable"
             print(f"  systemctl {action} --now {unit}")
             if args.apply:
-                subprocess.run(["systemctl", action, "--now", unit], check=True)
+                subprocess.run(["systemctl", action, "--now", unit], check=True, timeout=60)
 
 
 if __name__ == "__main__":

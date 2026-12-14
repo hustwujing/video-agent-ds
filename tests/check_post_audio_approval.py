@@ -1,5 +1,6 @@
 """Real owned SQL/object storage/CLI approval publication and fault fencing."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from threading import Barrier
 import unittest
@@ -29,8 +30,18 @@ class PostAudioApproval(lab.RealMySQL):
         self.addCleanup(restore)
         os.environ.update(XIAOBAI_S3_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
         self.store = ObjectStore(); self.store.local = self.folder / 'objects'
+        self.fixture.execute('''
+from core.orchestrator import load_run_state, save_run_state, build_default_script_doc
+state = load_run_state(args['run'])
+state['script_doc'] = build_default_script_doc(state)
+save_run_state(state)
+print('{}')
+''')
         self.manifest = self.store.snapshot(self.fixture.run_root.parent.parent, portable=True)
         self.publish_workspace(self.manifest)
+        state = json.loads((self.fixture.run_root / 'run_state.json').read_text())
+        with db.tx() as cur:
+            lab.confirmed_script(cur, self.cid, self.run, state)
 
     def publish_workspace(self, manifest):
         with db.tx() as cur:

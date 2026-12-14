@@ -93,3 +93,5 @@
 - 前端配置由 API 下发，页面刷新后生效；不得在 JS 再维护另一份默认容量真相。
 
 完整当前参数见 [配置参考](../../deploy/CONFIGURATION.md) 和 [容量设计](../../deploy/CAPACITY.md)。
+
+V4 素材发现使用独立 DISCOVERY_WORKER_COUNT、CLUSTER_DISCOVERY_ADMISSION_SLOTS、CLUSTER_DISCOVERY_POLL_SLOTS 与 SQL 集群执行上限。默认 2 个实例，共 4 个新执行线程、2 个续办线程、4 个执行任务、20 个已受理任务；模型另限 4 个未决请求/每分钟 12 次，每任务至多 3 次请求。份额为零按既有 standby 规则处理；这些是默认预算，不是供应商吞吐承诺。

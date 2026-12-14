@@ -1744,7 +1744,156 @@ def _shot_has_compiled_script(shot: dict[str, Any]) -> bool:
     return any(isinstance(line,dict) and str(line.get('text') or line.get('dialogue') or '').strip() for line in lines)
 
 
+def _script_text(raw: Any) -> str:
+    """Remove generation-only bindings from copy intended for the creator."""
+    text = re.sub(r"\[参考(?:视频|图|音频)\d+\]", "", str(raw or ""))
+    text = re.sub(r"(?:blueprint_id|pack_id)\s*[:=：]?\s*|(?:bp|char)_[\w-]+|\{\{[^}]*\}\}", "", text)
+    return text.strip()
+
+
+def _script_cast_member(char: dict[str, Any], index: int) -> dict[str, Any]:
+    pid = char.get("pack_id") or ""
+    variant = char.get("selected_variant_id")
+    if pid.startswith("user_"):
+        token = "upload:" + pid.removeprefix("user_")
+    elif pid.startswith("research_"):
+        token = "research_img:" + pid.removeprefix("research_")
+    elif not pid or pid.startswith("adhoc_"):
+        token = ""
+    else:
+        token = f"char:{pid}" + (f"#{variant}" if variant and variant != "default" else "")
+    return {
+        "name": _script_text(char.get("canonical_name")) or f"角色 {index}",
+        "role": _script_text(char.get("role")) or ("主角" if index == 1 else "出镜角色"),
+        "ref_token": token,
+        "local_path": char.get("selected_view_local") or char.get("preview_local"),
+        "url": char.get("selected_view_url") or char.get("preview_url"),
+    }
+
+
+def build_default_script_doc(state: dict[str, Any], override: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Keep authored copy, deriving the cast, active shots and timing from the live plan."""
+    override = override or {}
+    specs = override.get("video_specs") or {}
+    cast = [_script_cast_member(c, i) for i, c in enumerate(state.get("bound_characters") or [], 1)]
+    outline = []
+    for shot in state.get("video_shots") or []:
+        if shot.get("shot_state") == "skip":
+            continue
+        row = _build_readable_shot(shot, state, len(outline) + 1)
+        action = row["visual"]
+        if action.startswith("生成 ") or "预装干声" in action:
+            action = row["title"]
+        dialogue = shot.get("dialogue_text", row["dialogue"])
+        outline.append({
+            "shot_id": row["shot_id"], "index": row["index"],
+            "title": _script_text(row["title"]), "duration_sec": row["duration_sec"],
+            "action": _script_text(action),
+            "dialogue": str(dialogue or ""),
+            "speakers": [_script_text(name) for name in row["speakers"]],
+        })
+
+    topic = _script_text(state.get("topic"))
+    raw_title = override.get("title") or topic or state.get("hook_title") or state.get("blueprint_title")
+    title = (str(override['title']).strip() if override.get('title') else
+             _clean_public_title(_script_text(raw_title)).replace("模板", "").strip()) or "视频"
+    if not override.get("title") and not title.endswith("剧本"):
+        title += "剧本"
+    category = state.get("template_category")
+    task_type, highlight = {
+        "纯视觉替换": ("视觉换角", "保留原片动作和节奏，让新角色带来反差。"),
+        "借壳改写": ("剧情改写", "沿用熟悉的剧情节奏，让新的情境带出反转。"),
+        "角色自由演绎": ("对白漫剧", "通过角色的对话和反应推进情节。"),
+        "多段融合方案": ("多段串烧", "用统一画风串起不同场景，让转场形成节奏变化。"),
+    }.get(category, ("片段视频", "用连贯的镜头动作呈现选题。"))
+    if category == "纯视觉替换" and "热舞" in title:
+        task_type = "热舞换角"
+    highlights = override.get("highlights") or []
+    if isinstance(highlights, str):
+        highlights = [highlights]
+    highlights = [h for h in map(_script_text, highlights) if h][:5] or [highlight]
+    style = ((state.get("world_adaptation") or {}).get("target_style_name")
+             or state.get("style_name") or (state.get("world_anchor") or {}).get("base_visual_style")
+             or state.get("style_bridge_desc") or "自然风格")
+    return {
+        "title": title,
+        "concept_direction": (str(override.get("concept_direction") or "").strip() or title.removesuffix("剧本"))[:1000],
+        "highlights": highlights,
+        "video_specs": {
+            "task_type": _script_text(specs.get("task_type")) or task_type,
+            "aspect_ratio": state.get("aspect_ratio") or "16:9",
+            "duration_sec": round(sum(r["duration_sec"] for r in outline), 3),
+            "style_name": _script_text(specs.get("style_name")) or _script_text(style),
+            "tone": _script_text(override.get("tone", specs.get("tone"))),
+        },
+        "cast_list": cast,
+        "shots_outline": outline,
+    }
+
+
+def _sync_script(state: dict[str, Any], edits: dict[str, Any]) -> None:
+    current = state.get("script_doc") or {}
+    merged = {**current, **edits}
+    merged["video_specs"] = {**(current.get("video_specs") or {}), **(edits.get("video_specs") or {})}
+    state["script_doc"] = build_default_script_doc(state, merged)
+
+
+def _edit_script_dialogue(state: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    # Only copy dialogue by shot ID. Ignore changes to routes, timing and references.
+    shots = {sh["shot_id"]: sh for sh in state["video_shots"]}
+    original = {r["shot_id"]: r["dialogue"] for r in (state.get("script_doc") or {}).get("shots_outline", [])}
+    for row in rows:
+        if "dialogue" not in row:
+            continue
+        sid = row.get("shot_id")
+        if sid not in shots:
+            raise ValueError(f"未知剧本镜头 {sid}，请使用当前分镜的 shot_id")
+        dialogue = row["dialogue"]
+        if dialogue == original.get(sid):
+            continue
+        shot = shots[sid]
+        if shot.get('shot_state') != 'generate':
+            raise ValueError('复用或跳过的镜头不能只改台词；请先在对话中调整该镜头的拍摄方式')
+        previous = original.get(sid, '')
+        speakers = list(shot.get('speakers') or _extract_dialogue_speaker_prefixes(previous))
+        requested = _extract_dialogue_speaker_prefixes(dialogue)
+        if (requested and set(requested) != set(speakers)) or (dialogue.strip() and not requested and len(speakers) > 1):
+            raise ValueError('台词编辑不能含糊改变说话人与声音绑定，请在对话中明确调整角色与演绎')
+        lines = []
+        for line in dialogue.splitlines():
+            if not line.strip():continue
+            match = re.match(r'^\s*([^：:\n]+)[：:]\s*(.*)$', line)
+            speaker = match.group(1).strip() if match and match.group(1).strip() in speakers else ''
+            lines.append({'speaker': speaker or (speakers[0] if len(speakers) == 1 else ''),
+                          'text': match.group(2) if speaker else line})
+        # Manual director prose must not retain contradictory old dialogue.
+        # When the old copy is not identifiable, leave the plan untouched and
+        # ask for an explicit rewrite through the existing script tool.
+        if not shot.get('shot_spec') or shot.get('custom_prompt_override'):
+            prompt = shot.get('prompt') or ''
+            if not previous or previous not in prompt:
+                raise ValueError('该镜头的独立演绎提示词无法直接替换台词，请在对话中同步修改台词与演绎')
+            shot['prompt'] = prompt.replace(previous, dialogue)
+        if previous and previous in str(shot.get('voice_direction') or ''):
+            shot['voice_direction'] = shot['voice_direction'].replace(previous, dialogue)
+        shot["dialogue_text"] = dialogue
+        shot['dialogue_lines'] = lines
+        if isinstance(shot.get('shot_spec'), dict):
+            shot['shot_spec']['dialogue_lines'] = lines
+        shot.pop('dialogue_timing', None)
+        for sub in state.get("subtitles") or []:
+            if sub.get("shot_id") == sid and sub.get("text") == original.get(sid):
+                sub["text"] = dialogue
+        if shot.get("shot_spec") and not shot.get("custom_prompt_override"):
+            recompile_shot(shot, state)
+        if shot.get('status') == 'completed' or shot.get('takes'):
+            shot['status'] = 'pending_repair'
+            shot['needs_regen'] = True
+            shot['stale_reason'] = '剧本台词已修改，原成品保留为历史版本，需确认后重拍或明确选择旧版'
+
+
 def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
+    _sync_script(state, {})
     shots = state.get("video_shots", [])
     gen_cnt = sum(1 for s in shots if s["shot_state"] == "generate")
     reuse_cnt = sum(1 for s in shots if s["shot_state"] == "reuse_clean")
@@ -2204,12 +2353,18 @@ def init_run_plan(
     research_ref_id: str = "",
     script_shots: list[dict[str, Any]] | None = None,
     hero_smoke_shot: str = "",
+    script_doc: dict[str, Any] | None = None,
     _world_style_override: dict[str, Any] | None = None,
     _borrow_structure_only: bool = False,
     _locked_views_override: dict[str, str] | None = None,
     _persist: bool = True,
 ) -> dict[str, Any]:
     """Compile a clean, dynamic Stage-1 execution state (single blueprint, free_create, or multi-segment blend)."""
+    if script_doc is not None:
+        from shared.script_contract import validate_edits
+        validate_edits(script_doc)
+        if 'shots_outline' in script_doc:
+            raise ValueError('立项时请用 script_shots 编写实际分镜，script_doc 仅描述创作概要')
     slot_args = dict(slot_args or {})
     custom_ref_ids = [str(x).strip() for x in (custom_refs or []) if str(x).strip()]
     resolved_custom_uploads: list[dict[str, Any]] = []
@@ -2283,7 +2438,9 @@ def init_run_plan(
             policy=policy,
             shared=shared,
             hero_smoke_shot=hero_smoke_shot,
+            _persist=False,
         )
+        _sync_script(st_blend, script_doc or {})
         if eff_project_id:
             st_blend["updream_project_id"] = eff_project_id
         if eff_project_url:
@@ -2292,7 +2449,7 @@ def init_run_plan(
             st_blend["updream_project_name"] = eff_project_name
         if eff_conv_id:
             st_blend["conversation_id"] = eff_conv_id
-        if _persist and (eff_project_id or eff_project_url or eff_project_name or eff_conv_id):
+        if _persist:
             save_run_state(st_blend)
         return st_blend
 
@@ -2328,6 +2485,7 @@ def init_run_plan(
             st_free["updream_project_name"] = eff_project_name
         if eff_conv_id:
             st_free["conversation_id"] = eff_conv_id
+        _sync_script(st_free, script_doc or {})
         if _persist:
             save_run_state(st_free)
         return st_free
@@ -3449,6 +3607,7 @@ def init_run_plan(
         "qc_sheets": [],
         "post_outputs": [],
     }
+    _sync_script(state, script_doc or {})
     _recompute_summary(state)
     if _persist:
         save_run_state(state)
@@ -3550,6 +3709,7 @@ def _init_blended_plan(
     policy: dict[str, Any],
     shared: dict[str, Any],
     hero_smoke_shot: str = "",
+    _persist: bool = True,
 ) -> dict[str, Any]:
     """Compose 2+ heterogeneous blueprints with unified primary world-style & single-variant character locking."""
     # 1. Pre-resolve blueprints to identify the primary world anchor (prefer explicit or first ready blueprint)
@@ -3869,7 +4029,8 @@ def _init_blended_plan(
         "post_outputs": [],
     }
     _recompute_summary(state)
-    save_run_state(state)
+    if _persist:
+        save_run_state(state)
     return state
 
 
@@ -5742,6 +5903,12 @@ def _apply_patch_stage_in_memory(
                 sh["prompt"] = str(payload["prompt"]).strip()
                 sh["custom_prompt_override"] = True
             _sync_shot_ref_index_block(sh, state)
+
+    elif stage == "script_doc":
+        from shared.script_contract import validate_edits
+        edits = validate_edits(payload)
+        _edit_script_dialogue(state, edits.get("shots_outline") or [])
+        _sync_script(state, edits)
 
     elif stage == "script":
         # Backfill LLM-generated script lines/timecodes into video_shots, design_image_stage & subtitles
@@ -8567,6 +8734,8 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
 
     return {
         "run_id": state["run_id"],
+        "script_doc": state.get("script_doc") or build_default_script_doc(state),
+        "plan_version": int(state.get("plan_version") or 1),
         "conversation_id": state.get("conversation_id"),
         "updream_project_id": state.get("updream_project_id"),
         "updream_project_url": state.get("updream_project_url"),

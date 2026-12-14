@@ -1072,6 +1072,15 @@ def extract_v3_adaptability(
     }
 
 
+def _resolve_preview_video(target_dir: Path, demo: dict[str, Any], shots: list[dict[str, Any]]) -> str | None:
+    """Prefer the verified demonstration cut, then an existing source clip."""
+    path = _resolve_local_file(target_dir, demo.get('demo_video_path'))
+    demo['demo_video_local'] = path if path and Path(path).is_file() else None
+    return demo['demo_video_local'] or next(
+        (shot['clean_clip_local'] for shot in shots
+         if shot.get('clean_clip_local') and Path(shot['clean_clip_local']).is_file()), None)
+
+
 def load_blueprint(blueprint_id_or_dir: str) -> dict[str, Any]:
     """Load a strict V3 blueprint from the exact material view.
 
@@ -1493,6 +1502,7 @@ def load_blueprint(blueprint_id_or_dir: str) -> dict[str, Any]:
         "slots": slots_norm,
         "variants": variants,
         "reference_assets": ref_assets,
+        "preview_video_local": _resolve_preview_video(target_dir, prev_demo, shots_norm),
         "shots": shots_norm,
         "beats": beats_norm,
         "world_assets": world_norm,

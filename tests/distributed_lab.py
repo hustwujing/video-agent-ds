@@ -94,6 +94,16 @@ class HTTPServices:
                 key=urlsplit(self.path).path
                 with owner.lock:data=owner.blobs.get(key)
                 if data is None:self.reply(404);return
+                requested = self.headers.get('Range')
+                if requested and self.command == 'GET':
+                    import re
+                    match = re.fullmatch(r'bytes=(\d+)-(\d+)', requested)
+                    if not match:self.reply(416);return
+                    start, stop = map(int, match.groups()); size = len(data)
+                    if not 0 <= start <= stop < size:self.reply(416);return
+                    self.reply(206,data[start:stop+1],ETag='"'+hashlib.md5(data).hexdigest()+'"',
+                               **{'Content-Range':f'bytes {start}-{stop}/{size}'})
+                    return
                 self.reply(200,data,ETag='"'+hashlib.md5(data).hexdigest()+'"',**{'Content-Type':'application/octet-stream','Last-Modified':'Wed, 01 Jan 2025 00:00:00 GMT'})
             def do_POST(self):
                 if self.path!='/submit':self.reply(404);return

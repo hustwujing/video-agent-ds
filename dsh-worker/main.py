@@ -169,6 +169,11 @@ def execute_turn(runtime, bridge, conversation, turn):
                         obs.event("turn.end", status=turns.finish(conversation, turn))
                         return
                     tools.request = db.decode(turn["payload"]) or {}
+                    if turn['source'] == 'interaction' and tools.request.get('action') == 'edit':
+                        phase = 'script_edit'
+                        tools.interaction_edit(tools.request)
+                        obs.event('turn.end', status=turns.finish(conversation, turn))
+                        return
                     phase = "session_restore" if conversation["checkpoint"] else "initialization"
                     report_progress(conversation, turn, phase)
                     session = runtime.session(sid, db.decode(conversation["checkpoint"]), store,
@@ -257,9 +262,17 @@ def main():
             capacity = allocation('CLUSTER_DIRECTOR_CONCURRENCY', 'DSH_WORKER_COUNT')
             executor = ThreadPoolExecutor(max_workers=max(1, capacity))
             active = set()
+            next_interaction_expiry = 0.0
             try:
                 while not stopping.is_set():
                     try:
+                        if time.monotonic() >= next_interaction_expiry:
+                            # Independent of Harness availability; two indexed
+                            # records per second at most per identical worker.
+                            next_interaction_expiry = time.monotonic() + 1.0
+                            from shared.interactions import expire_one
+                            expire_one('pending')
+                            expire_one('refreshing')
                         for future in tuple(active):
                             if future.done():
                                 active.remove(future)

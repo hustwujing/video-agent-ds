@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from .runtime_config import value
 
-EXTERNAL = {'user', 'studio', 'copy', 'approval'}
+EXTERNAL = {'user', 'studio', 'copy', 'approval', 'interaction'}
 MAX_ORPHAN_REPAIRS_PER_CLAIM = 8
 
 

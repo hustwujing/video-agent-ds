@@ -1,0 +1,174 @@
+"""Real login/API/SQL/Redis/nginx/Chromium/CLI; controlled director and S3.
+
+All records, processes and object bytes belong to this disposable test. This
+is not evidence of live model decisions, cloud BOSS or paid generation.
+"""
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import sys
+import time
+
+from run_ultimate_100k import ROOT, atomic, port, request, server_process, until
+from check_v4_preview_tools import PreviewTools
+from check_v4_script_tools import ScriptTools
+from distributed_lab import HTTPServices
+from shared import accounts, db, library_paths, script_confirmation, turns
+from shared.objects import ObjectStore
+from shared.lease import heartbeat
+
+
+def run():
+    work = ROOT / '.data/v4/browser-e2e' / secrets.token_hex(6)
+    work.mkdir(parents=True, mode=0o700)
+    for directory in ('tmp', 'objects'):
+        (work/directory).mkdir(mode=0o700)
+    report = {'status':'running', 'scope':__doc__, 'steps':[]}
+    atomic(work / 'report.json', report)
+    print(json.dumps({'event':'v4.browser.start','output':str(work)}), flush=True)
+    processes = []; storage = None; fixture = None; database = False
+    previous = dict(os.environ)
+    try:
+        PreviewTools.setUpClass(); database = True
+        fixture = PreviewTools(); fixture.setUp()
+        ScriptTools.seed(fixture)
+        storage = HTTPServices()
+        environment = {key:value for key,value in os.environ.items()
+                       if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'} or key.startswith('XIAOBAI_DB_')}
+        redis_port, api_port, ingress_port = port(), port(), port()
+        environment.update(PYTHONPATH=str(ROOT), XIAOBAI_DATA=str(work), XIAOBAI_LIBRARY_SYNC_ENABLED='0',
+            XIAOBAI_S3_BUCKET='v4-browser-owned', XIAOBAI_S3_ENDPOINT=storage.url,
+            AWS_ACCESS_KEY_ID='owned-test', AWS_SECRET_ACCESS_KEY='owned-test', AWS_DEFAULT_REGION='us-east-1',
+            XIAOBAI_REDIS_URL=f'redis://127.0.0.1:{redis_port}/0', XIAOBAI_REDIS_PREFIX='v4-browser:'+work.name+':',
+            XIAOBAI_SECURE_COOKIE='0', XIAOBAI_COOKIE_PATH='/', XIAOBAI_SERVICE='api',
+            XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled', XIAOBAI_SANDBOX_HARNESSES='deepseek',
+            V4_BROWSER_WORK=str(work))
+        environment.setdefault('NODE_PATH', str(ROOT / '.data/browser-test/node_modules'))
+        environment.setdefault('CHROME_PATH', '/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell')
+        os.environ.update(environment)
+        for key in list(os.environ):
+            if key.startswith('XIAOBAI_BOS_'): del os.environ[key]
+        remote = ObjectStore()
+        # Transfer only this fixture's immutable objects, preserving their keys.
+        for path in fixture.store.local.glob('**/*'):
+            if path.is_file(): remote.put(path)
+        fixture.store = remote
+        password, salt = secrets.token_hex(16), secrets.token_bytes(16)
+        username = 'browser-' + fixture.uid
+        with db.tx() as cur:
+            cur.execute('UPDATE accounts SET username=%s,password_hash=%s WHERE id=%s',
+                        (username, salt.hex()+':'+accounts.password_hash(password,salt), fixture.uid))
+        first = fixture.card('char:char_test', allow_refresh=True, allow_custom=True, allow_upload=True)
+        # The seed turn is fixture setup, not a queue claim. Every subsequent
+        # continuation is claimed and finished through the production protocol.
+        with db.tx() as cur:
+            cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (fixture.tid,))
+            cur.execute('UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s', (fixture.cid,))
+        processes.append(server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),
+            '--save','','--appendonly','no','--maxmemory','64mb','--maxmemory-policy','noeviction'], environment, work/'redis.log'))
+        import redis
+        cache = redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'], socket_timeout=1)
+        def redis_ready():
+            try: return cache.ping()
+            except redis.RedisError: return False
+        until(redis_ready, 10, 'Redis startup')
+        processes.append(server_process([sys.executable,'-m','uvicorn','api.main:app','--host','127.0.0.1',
+            '--port',str(api_port),'--no-access-log','--limit-concurrency','64'], environment, work/'api.log'))
+        def ready():
+            try: return json.loads(request(f'http://127.0.0.1:{api_port}','/healthz'))['status']=='ok'
+            except (OSError, ValueError): return False
+        until(ready, 20, 'API startup')
+        nginx = work / 'nginx'; nginx.mkdir()
+        config = nginx / 'nginx.conf'
+        config.write_text(f'''user root;
+worker_processes 1;
+pid {nginx}/nginx.pid;
+error_log {nginx}/error.log warn;
+events {{ worker_connections 128; }}
+http {{ include /etc/nginx/mime.types; access_log off;
+ client_body_temp_path {nginx}/body;
+ server {{ listen 127.0.0.1:{ingress_port}; root {ROOT}/frontend; index index.html;
+  client_max_body_size 8m;
+  location /api/ {{ proxy_pass http://127.0.0.1:{api_port}; proxy_set_header Host $http_host; proxy_buffering off; proxy_read_timeout 60s; }}
+  location / {{ try_files $uri $uri/ =404; }}
+ }}
+}}
+''')
+        processes.append(server_process(['nginx','-p',str(nginx),'-c',str(config),'-g','daemon off;'], environment, work/'nginx.log'))
+        base = f'http://127.0.0.1:{ingress_port}'
+        def static_ready():
+            try: return b'<html' in request(base,'/')
+            except OSError: return False
+        until(static_ready, 10, 'Nginx startup')
+        atomic(work/'fixture.json', {'base':base,'cid':fixture.cid,'username':username,'password':password,
+                                    'first':first, 'image_hex':fixture.art.read_bytes().hex()})
+        browser = server_process(['node',str(ROOT/'tests/check_v4_browser_e2e.cjs')], environment, work/'browser.log')
+        processes.append(browser)
+        for phase in ('refresh','select','custom','edit','confirm'):
+            def submitted():
+                if browser.poll() is not None: raise AssertionError('Browser exited: '+(work/'browser.log').read_text()[-3000:])
+                return (work/('submitted-'+phase+'.json')).is_file()
+            until(submitted, 45, 'browser '+phase)
+            conversation, turn = until(turns.claim, 10, 'claim '+phase)
+            assert conversation['id'] == fixture.cid and turn['source'] == 'interaction'
+            with heartbeat('conversations', fixture.cid, conversation['lease']) as check_lease:
+                atomic(work/('claimed-'+phase+'.json'), {'turn_id':turn['id']})
+                until(lambda:(check_lease() is None and (work/('stream-'+phase+'.json')).exists()), 70, 'SSE subscription '+phase)
+                payload = db.decode(turn['payload'])
+                fixture.tid, fixture.lease = turn['id'], conversation['lease']
+                with library_paths.bound(fixture.templates):
+                    tool = fixture.tool('step-'+phase)
+                    if phase == 'refresh':
+                        # Refresh response increments revision before the new choices.
+                        result = fixture.card('style:style_test', allow_refresh=True, allow_custom=True,
+                                              allow_upload=True, refresh_of=first['id'], expected_revision=2)
+                    elif phase == 'select':
+                        result = tool.ask_user({'gate_type':'clarify_choice','title':'补充任意文件',
+                            'options':[{'id':'a','label':'按现有资料继续'}], 'allow_custom':True,'allow_upload':True})
+                    elif phase == 'custom':
+                        assert payload['attachments'][0]['name'].endswith('configuration.bin'), payload
+                        result = tool.ask_user({'gate_type':'script_confirm','title':'确认剧本','run_id':fixture.run})
+                    elif phase == 'edit':
+                        result = tool.interaction_edit(payload)
+                        assert result['script_doc']['title'] == '雨后重逢'
+                        with db.tx() as cur: assert not script_confirmation.read(cur,fixture.cid,fixture.run)['script_confirmed']
+                    else:
+                        with db.tx() as cur: assert script_confirmation.read(cur,fixture.cid,fixture.run)['script_confirmed']
+                        result = {'confirmed':True}
+                assert turns.finish(conversation,turn) == 'completed'
+            report['steps'].append({'phase':phase,'turn_id':turn['id'],'status':'passed'})
+            atomic(work/('finished-'+phase+'.json'), result)
+        browser.wait(timeout=45)
+        assert browser.returncode == 0, (work/'browser.log').read_text()[-4000:]
+        with db.tx() as cur:
+            cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status IN ('queued','running') LIMIT 1", (fixture.cid,))
+            assert cur.fetchone() is None
+            cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (fixture.cid,))
+            assert cur.fetchone() is None, 'Browser confirmation unexpectedly generated media'
+            cur.execute('SELECT running_count FROM director_queue_usage WHERE scope_key=%s', ('global',))
+            assert cur.fetchone()['running_count'] == 0
+        report.update(status='passed', browser=json.loads((work/'browser-report.json').read_text()),
+                      external_paid_submissions=storage.posts)
+        assert storage.posts == 0
+    except BaseException as error:
+        report.update(status='failed', error_type=type(error).__name__, error=str(error)[-3000:])
+        raise
+    finally:
+        for process in reversed(processes):
+            if process.poll() is None:
+                os.killpg(process.pid,signal.SIGTERM)
+                try: process.wait(timeout=5)
+                except __import__('subprocess').TimeoutExpired:
+                    os.killpg(process.pid,signal.SIGKILL); process.wait(timeout=5)
+        if storage: storage.close()
+        if fixture: fixture.doCleanups()
+        if database: PreviewTools.tearDownClass()
+        os.environ.clear(); os.environ.update(previous)
+        report['owned_processes_stopped'] = all(process.poll() is not None for process in processes)
+        atomic(work/'report.json',report)
+    print(json.dumps({'event':'v4.browser.pass','steps':len(report['steps']),'output':str(work)}),flush=True)
+
+
+if __name__ == '__main__': run()

@@ -145,6 +145,7 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
     ref_type=ref_id=None
     if kind.startswith('job.') and isinstance(payload.get('job_id'),str):ref_type,ref_id='job',payload['job_id']
     elif kind.startswith('approval.') and isinstance(payload.get('id'),str):ref_type,ref_id='approval',payload['id']
+    elif kind.startswith('interaction.') and isinstance(payload.get('id'),str):ref_type,ref_id='interaction',payload['id']
     cur.execute(
         "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) VALUES (%s,%s,%s,%s,%s,%s,%s)",
         (conversation, seq, turn_id, kind, ref_type, ref_id, encode(payload)),
@@ -159,7 +160,7 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
 def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *, queue_class=None, priority_reason="normal"):
     if queue_class is not None and queue_class not in (0,1):
         raise ValueError("Invalid server queue class")
-    external = source in {"user", "studio", "copy", "approval"}
+    external = source in {"user", "studio", "copy", "approval", "interaction"}
     if external:
         cur.execute("SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",
                     (conversation_id, dedupe_key))
@@ -197,6 +198,7 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *,
         from .materials import inherit
         if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id,conversation_id)
         if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id,conversation_id)
+        if source=='interaction' and payload.get('id'):inherit(cur,'interaction',payload['id'],'turn',turn_id,conversation_id)
         queued_at=int(turn['queued_at']) if turn.get('queued_at') is not None else int(time.time()*1000)
         if context.get('root_queued_at') is None:
             context['root_queued_at']=queued_at

@@ -506,6 +506,8 @@ def post_assemble(
 ) -> dict[str, Any]:
     """Assemble final MP4 using the selected v2 editing preset (✦0 credits)."""
     state = load_run_state(run_id)
+    from shared.script_contract import require_current_takes
+    require_current_takes(state)
     post_audio_input_paths(state)
     shared = load_shared_assets()
     preset_id = editing_preset_id or state.get("editing_preset_id") or "edit_mv_beat_sync"

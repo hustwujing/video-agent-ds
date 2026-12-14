@@ -1,6 +1,8 @@
 """Final-schema, migration and bounded-maintenance regressions on disposable MySQL databases."""
 
 import os
+import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
@@ -93,7 +95,17 @@ class FinalProtocol(unittest.TestCase):
     def test_final_migration_preserves_deployed_rows_and_rebuilds_projections(self):
         old=self.create_database();self.use(old);self.load_deployed()
         uid,cid,tid=(db.ident() for _ in range(3));approval,job,token=(db.ident() for _ in range(3))
-        workspace={'runs/a/run_state.json':{'sha256':'a'*64,'size':11},'renders/a.mp4':{'sha256':'b'*64,'size':22}}
+        from shared.objects import ObjectStore
+        from shared.settings import BUSINESS
+        sys.path.insert(0,str(BUSINESS))
+        from core.orchestrator import SHOOTING_RULESET
+        folder=tempfile.TemporaryDirectory(prefix='final-migration-',dir=ROOT/'.data');self.addCleanup(folder.cleanup)
+        store=ObjectStore();store.local=Path(folder.name)/'objects'
+        source=Path(folder.name)/'run_state.json'
+        source.write_text(json.dumps({'schema_version':'video_agent.run_state/v2','shooting_ruleset':SHOOTING_RULESET,
+            'run_id':'a','plan_version':1,'video_shots':[],'bound_characters':[],
+            'script_doc':{'title':'Historical fixture','shots_outline':[]}}))
+        workspace={'runs/a/run_state.json':store.put(source),'renders/a.mp4':{'sha256':'b'*64,'size':22}}
         queued_at=1700000000123
         with db.tx() as cur:
             cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'old-'+uid))
@@ -105,8 +117,9 @@ class FinalProtocol(unittest.TestCase):
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,created_at) "
                         "VALUES(%s,%s,%s,%s,'r','video_read',%s,'{}','queued','queued',NOW(6))",(job,cid,uid,tid,job))
             cur.execute("INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,expires_at) VALUES(%s,'test:',%s,%s,NOW(6)+INTERVAL 1 HOUR)",(token,uid,cid))
-        with maintenance.offline(test_database=True):
-            before=migrate_final_protocol.authority_fingerprints();migrate_final_protocol.apply();migrate_final_protocol.apply()
+        with maintenance.offline(test_database=True),patch('scripts.backfill_v4_scripts.ObjectStore',return_value=store):
+            before=migrate_final_protocol.authority_fingerprints();before.pop('creative_plans',None)
+            migrate_final_protocol.apply();migrate_final_protocol.apply()
             after=migrate_final_protocol.authority_fingerprints(columns={table:row['columns'] for table,row in before.items()},
                                                                order_by={table:row['order'] for table,row in before.items()})
         changed={table:{'before':before[table],'after':after.get(table)} for table in before if after.get(table)!=before[table]}

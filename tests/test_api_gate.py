@@ -56,6 +56,12 @@ class GateTests(unittest.TestCase):
         self.assertFalse(self.gate.acquire('POST','/api/conversations/c/studio-actions')[0])
         self.assertTrue(self.gate.acquire('GET','/api/conversations/c/events')[0])
 
+    def test_interaction_response_shares_message_submission_budget(self):
+        path = '/api/conversations/c/interactions/g/responses'
+        self.assertEqual(Gate.category('POST', path), 'submit')
+        self.assertTrue(self.gate.acquire('POST', '/api/conversations/c/messages')[0])
+        self.assertFalse(self.gate.acquire('POST', path)[0])
+
     def test_cluster_shares_and_override(self):
         with patch.dict('os.environ',{'XIAOBAI_API_INSTANCE_COUNT':'3'}):
             gates=[Gate() for _ in range(3)]

@@ -22,6 +22,12 @@ ROUTES = {"deepseek": {"messages", "messages/count_tokens"},
 BODY_LIMIT = configured("GATEWAY_MAX_REQUEST_BYTES")
 
 
+@app.on_event('startup')
+def startup():
+    from shared.v4_schema import require_ready
+    require_ready()
+
+
 @app.get("/healthz")
 def health():
     return {"status": "ok"}

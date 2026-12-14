@@ -42,7 +42,7 @@ class Gate:
             if path == '/api/login': return 'login'
             if path == '/api/register': return 'register'
             if path == '/api/library/uploads':return 'submit'
-            if '/approvals/' in path: return 'submit'
+            if '/approvals/' in path or '/interactions/' in path and path.endswith('/responses'): return 'submit'
             if path == '/api/conversations' or re.fullmatch(r'/api/conversations/[^/]+/(messages|studio-actions)', path):
                 return 'submit'
         if method == 'GET' and re.fullmatch(r'/api/conversations/[^/]+/events', path):

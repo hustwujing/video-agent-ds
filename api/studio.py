@@ -126,6 +126,12 @@ def pinned_view(row,cid,rid):
         index = workspace / ".workspace-index.json"
         index.write_text(json.dumps(list(manifest)))
         model = run_cli(["run-view", "--run-id", rid, "--workspace-index", str(index)], workspace)
+        from shared.script_confirmation import decorate
+        with db.tx() as cur:
+            try:
+                model = decorate(cur, cid, model)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from None
         return asset_paths(public(model, workspace))
 
 

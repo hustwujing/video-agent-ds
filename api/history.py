@@ -1,6 +1,6 @@
 """Bounded event windows with enough context to render a recent conversation."""
 from fastapi import HTTPException
-from shared import db
+from shared import db, interactions
 from shared.runtime_config import value
 
 
@@ -9,7 +9,8 @@ SELECT = "SELECT e.seq,e.kind,e.payload,e.turn_id FROM conversation_events e "
 
 def decode(row):
     payload=row.get('_payload') or db.decode(row['payload'])
-    return {k:row[k] for k in ('seq','kind','turn_id')}|{'payload':{**payload,'_turn_status':row.get('turn_status'),'_approval_status':row.get('approval_status')}}
+    return {k:row[k] for k in ('seq','kind','turn_id')}|{'payload':{**payload,'_turn_status':row.get('turn_status'),
+            '_approval_status':row.get('approval_status'), **({'_interaction': row['interaction']} if 'interaction' in row else {})}}
 
 
 def hydrate(cur,cid,rows):
@@ -33,6 +34,15 @@ def hydrate(cur,cid,rows):
         approvals={row['id']:row['status'] for row in cur.fetchall()}
     for row in rows:
         row['approval_status']=approvals.get(row['_payload'].get('id'))
+    gate_ids={row['_payload']['id'] for row in rows if row['kind'].startswith('interaction.') and isinstance(row['_payload'].get('id'), str)}
+    if gate_ids:
+        marks=','.join(['%s']*len(gate_ids))
+        cur.execute('SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates '
+                    f'WHERE conversation_id=%s AND is_deleted=0 AND gate_id IN ({marks}) LIMIT %s', (cid,*gate_ids,len(gate_ids)))
+        cards={row['gate_id']:interactions._public(row) for row in cur.fetchall()}
+        for row in rows:
+            if row['kind'].startswith('interaction.'):
+                row['interaction']=cards.get(row['_payload'].get('id'))
 
 
 def window(cid,uid,*,after=0,before=0,tail=False):
@@ -59,6 +69,11 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             cur.execute("SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
             cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
             state={'turns':active_turns,'jobs':jobs,'approvals':approvals}
+            cur.execute("SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates "
+                        "WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY id LIMIT 2", (cid,))
+            active_cards=cur.fetchall()
+            if len(active_cards)>1:raise RuntimeError('Interaction active-card invariant violated')
+            state['interactions']=[interactions._public(row) for row in active_cards]
             for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('job.started','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
                 if values:
                     marks=','.join(['%s']*len(values))

@@ -1,0 +1,97 @@
+{
+  "schema_version": "video_agent.search_site_profiles/v1",
+  "watermark_blocklist": [
+    "51miz.com", "58pic.com", "ibaotu.com", "699pic.com", "vcg.com", "veer.com",
+    "nipic.com", "tukuppt.com", "ooopic.com", "qianku.com", "shutterstock.com",
+    "gettyimages.com", "istockphoto.com", "dreamstime.com", "123rf.com", "alamy.com", "depositphotos.com"
+  ],
+  "blocked_image_domains": [
+    "vswp.app", "genderswapai.com", "kavel.ai", "page.sm.cn", "meme.app", "creatorset.com",
+    "7xz.com", "geng8.com", "ssmys.com", "oraclip.com", "oshev.com"
+  ],
+  "low_quality_seo_domains": [
+    "9game.cn", "18183.com", "3dmgame.com", "ali213.net", "vswp.app", "genderswapai.com",
+    "kavel.ai", "page.sm.cn", "meme.app", "creatorset.com", "7xz.com", "geng8.com",
+    "ssmys.com", "gengtu.net", "oraclip.com", "oshev.com"
+  ],
+  "waf_domains": ["moegirl.org.cn", "artstation.com", "huaban.com"],
+  "domain_weights": {"preferred": 5.5, "tier2": 2.0, "low_quality_seo": -3.5},
+  "bing_qft": {
+    "default_min_size": "large",
+    "min_size": {"large": "+filterui:imagesize-large", "medium": "+filterui:imagesize-medium"},
+    "aspect_hint": {"portrait": "+filterui:aspect-tall", "landscape": "+filterui:aspect-wide", "square": "+filterui:aspect-square"},
+    "style_hint": {"photo": "+filterui:photo-photo", "transparent": "+filterui:photo-transparent"}
+  },
+  "bwiki_slug_seeds": {
+    "原神": "ys", "鸣潮": "wutheringwaves", "星穹铁道": "sr", "崩铁": "sr", "绝区零": "zzz",
+    "明日方舟": "arknights", "碧蓝档案": "ba", "三角洲行动": "sjzxd", "三角洲": "sjzxd",
+    "FGO": "fgo", "命运冠位指定": "fgo", "碧蓝航线": "blhx", "崩坏3": "bh3",
+    "永劫无间": "naraka", "NIKKE": "nikke"
+  },
+  "profiles": {
+    "character_art": {
+      "soft_query_boosts": ["萌娘百科 立绘", "立绘"],
+      "boost_conflicts": ["site:", "萌娘百科", "实拍", "真人", "写真", "cosplay", "摄影"],
+      "site_search_domains": ["zh.moegirl.org.cn", "mzh.moegirl.org.cn", "wiki.biligame.com", "miyoushe.com", "kurobbs.com", "prts.wiki"],
+      "direct_connectors": ["bwiki_files", "bilibili_opus", "bing_images", "so360_images"],
+      "tier1_domains": {
+        "moegirl_domains": ["storage.moegirl.org.cn", "img.moegirl.org.cn", "zh.moegirl.org.cn", "mzh.moegirl.org.cn", "commons.moegirl.org.cn"],
+        "wiki_official_domains": ["patchwiki.biligame.com", "wiki.biligame.com", "prts.wiki", "miyoushe.com", "bbs-static.miyoushe.com", "kurobbs.com", "static.wikia.nocookie.net", "fandom.com", "huijiwiki.com"]
+      },
+      "tier1_weights": {"moegirl_domains": 5.0, "wiki_official_domains": 4.5},
+      "tier2_domains": ["hdslb.com", "bilibili.com", "duitang.com", "huaban.com", "zhimg.com", "zhihu.com", "pixiv.net", "pximg.net"],
+      "penalized_path_patterns": {"bfs/archive/": -4.0},
+      "penalized_domains": {"9game.cn": -3.5, "18183.com": -3.5, "3dmgame.com": -3.0, "ali213.net": -3.0, "baike.baidu.com": -0.8},
+      "default_aspect_hint": "portrait",
+      "default_style_hint": "anime"
+    },
+    "scene_env": {
+      "soft_query_boosts": ["场景 背景 插画 无人物"],
+      "site_search_domains": ["artstation.com", "huaban.com", "behance.net", "zcool.com.cn", "wiki.biligame.com", "unsplash.com", "pexels.com"],
+      "direct_connectors": ["bwiki_files", "bing_images", "so360_images"],
+      "tier1_domains": ["artstation.com", "cdna.artstation.com", "cdnb.artstation.com", "huaban.com", "gd-hbimg.huaban.com", "behance.net", "zcool.com.cn", "patchwiki.biligame.com", "wiki.biligame.com", "unsplash.com", "images.unsplash.com", "pexels.com", "images.pexels.com"],
+      "tier1_weight": 4.0,
+      "tier2_domains": ["zh.moegirl.org.cn", "storage.moegirl.org.cn", "pixiv.net", "pinterest.com", "pinimg.com", "duitang.com", "hdslb.com"],
+      "penalized_path_patterns": {"bfs/archive/": -4.0},
+      "default_aspect_hint": "any",
+      "default_style_hint": "illustration"
+    },
+    "prop_weapon": {
+      "soft_query_boosts": ["萌娘百科 设定图", "概念设定图"],
+      "site_search_domains": ["zh.moegirl.org.cn", "wiki.biligame.com", "artstation.com", "huaban.com", "zcool.com.cn"],
+      "direct_connectors": ["bwiki_files", "bing_images", "so360_images"],
+      "tier1_domains": ["storage.moegirl.org.cn", "img.moegirl.org.cn", "zh.moegirl.org.cn", "patchwiki.biligame.com", "wiki.biligame.com", "artstation.com", "cdna.artstation.com", "cdnb.artstation.com", "huaban.com", "zcool.com.cn"],
+      "tier1_weight": 4.5,
+      "penalized_path_patterns": {"bfs/archive/": -4.0}
+    },
+    "style_ref": {
+      "site_search_domains": ["artstation.com", "behance.net", "huaban.com", "zcool.com.cn", "film-grab.com", "movie.douban.com"],
+      "direct_connectors": ["bing_images", "so360_images"],
+      "tier1_domains": ["artstation.com", "behance.net", "huaban.com", "zcool.com.cn", "film-grab.com", "doubanio.com", "storage.moegirl.org.cn"],
+      "tier1_weight": 4.0
+    },
+    "real_photo": {
+      "site_search_domains": ["unsplash.com", "pexels.com", "pixabay.com", "commons.wikimedia.org"],
+      "direct_connectors": ["bing_images", "so360_images"],
+      "tier1_domains": ["images.unsplash.com", "unsplash.com", "images.pexels.com", "pexels.com", "pixabay.com", "upload.wikimedia.org"],
+      "tier1_weight": 4.5,
+      "default_style_hint": "photo"
+    },
+    "meme_frame": {
+      "soft_query_boosts": ["表情包 梗图 高清"],
+      "site_search_domains": ["zh.moegirl.org.cn", "bilibili.com", "duitang.com"],
+      "direct_connectors": ["bilibili_opus", "bing_images", "so360_images"],
+      "tier1_domains": ["storage.moegirl.org.cn", "img.moegirl.org.cn", "zh.moegirl.org.cn", "hdslb.com", "duitang.com"],
+      "tier1_weight": 4.0,
+      "penalized_path_patterns": {"bfs/archive/": -4.0},
+      "default_aspect_hint": "any",
+      "default_style_hint": "any"
+    },
+    "video_meme": {
+      "site_search_domains": ["bilibili.com", "zh.moegirl.org.cn", "douyin.com", "xiaohongshu.com", "zhihu.com"],
+      "direct_connectors": ["bilibili_videos"],
+      "tier1_domains": ["bilibili.com", "zh.moegirl.org.cn", "douyin.com", "xiaohongshu.com"],
+      "tier1_weight": 4.0
+    }
+  }
+}

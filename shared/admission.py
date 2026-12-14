@@ -3,6 +3,11 @@ from .runtime_config import value
 from . import telemetry as obs
 
 
+# Maximum supported queue configuration, independent of a later limit reduction.
+# A full audit examines bounded active authority, never historical zero counters.
+AUDIT_MAX_ACTIVE = 100000
+
+
 class Overloaded(Exception):
     def __init__(self, personal=False):
         self.status = 429 if personal else 503
@@ -11,7 +16,8 @@ class Overloaded(Exception):
 
 
 def check(cur, category, owner):
-    if category not in {'dialogue','generation','editing'}:raise ValueError('Invalid queue category')
+    from .media_queue import CATEGORIES
+    if category not in ('dialogue', *CATEGORIES):raise ValueError('Invalid queue category')
     # Database triggers maintain both counters in the exact task transaction,
     # including cancel/recovery/raw SQL and rollback. No active-queue scan.
     cur.execute("INSERT INTO queue_admission_usage(category,owner_id) VALUES(%s,'') ON DUPLICATE KEY UPDATE id=id",(category,))
@@ -23,7 +29,7 @@ def check(cur, category, owner):
     personal=cur.fetchone()
     if category=='dialogue':
         oldest=0
-        for source in ('user','studio','copy','approval'):
+        for source in ('user','studio','copy','approval','interaction'):
             cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s",(source,))
             oldest=max(oldest,cur.fetchone()['oldest'])
     else:
@@ -56,20 +62,32 @@ def audit():
     with db.connect() as connection,connection.cursor() as cur:
         cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
-        for category,table,condition in (
-            ('dialogue','turns',"source IN ('user','studio','copy','approval')"),
-            ('generation','media_jobs',"kind='run_generation'"),('editing','media_jobs',"kind<>'run_generation'")):
-            cur.execute('SELECT owner_id,COUNT(*) AS n FROM '+table+" WHERE is_deleted=0 AND status IN ('queued','running') AND "+condition+' GROUP BY owner_id')
-            for row in cur.fetchall():expected[(category,row['owner_id'])]=row['n'];expected[(category,'')]+=row['n']
-        after=0
-        while True:
-            cur.execute('SELECT id,category,owner_id,active_count FROM queue_admission_usage WHERE id>%s ORDER BY id LIMIT 500',(after,))
-            rows=cur.fetchall()
-            if not rows:break
-            for row in rows:
-                key=(row['category'],row['owner_id'])
-                if row['active_count']!=expected.pop(key,0):bad.add(row['category'])
-            after=rows[-1]['id']
+        categories = ('dialogue', 'generation', 'editing', 'discovery')
+        for category,table,index,condition in (
+            ('dialogue','turns','ix_turn_queue',"source IN ('user','studio','copy','approval','interaction')"),
+            ('generation','media_jobs','ix_media_admission_age',"admission_category='generation'"),
+            ('editing','media_jobs','ix_media_admission_age',"admission_category='editing'"),
+            ('discovery','media_jobs','ix_media_admission_age',"admission_category='discovery'")):
+            cur.execute('SELECT /*+ MAX_EXECUTION_TIME(2000) */ owner_id,COUNT(*) AS n FROM '
+                        '(SELECT owner_id FROM ' + table + ' FORCE INDEX(' + index + ') '
+                        "WHERE is_deleted=0 AND status IN ('queued','running') AND " + condition +
+                        ' LIMIT %s) AS bounded_active GROUP BY owner_id', (AUDIT_MAX_ACTIVE + 1,))
+            for row in cur.fetchall():
+                expected[(category,row['owner_id'])] = row['n']
+                expected[(category,'')] += row['n']
+            if expected[(category,'')] > AUDIT_MAX_ACTIVE:
+                bad.add(category)
+        maximum = len(categories) * (AUDIT_MAX_ACTIVE + 1)
+        cur.execute('SELECT /*+ MAX_EXECUTION_TIME(2000) */ category,owner_id,active_count '
+                    'FROM queue_admission_usage FORCE INDEX(idx_queue_admission_nonzero) '
+                    'WHERE active_count<>0 LIMIT %s', (maximum + 1,))
+        rows = cur.fetchall()
+        if len(rows) > maximum:
+            bad.update(categories)
+        for row in rows:
+            key=(row['category'],row['owner_id'])
+            if row['active_count'] != expected.pop(key,0):
+                bad.update((row['category'],) if row['category'] in categories else categories)
         bad.update(category for (category,_),count in expected.items() if count)
         connection.rollback()
     if bad:

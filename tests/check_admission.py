@@ -39,7 +39,7 @@ def main():
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until) VALUES (%s,%s,'admission test',%s,%s,NOW(6)+INTERVAL 1 HOUR)",
                         (cid, owner, cid, db.ident()))
         cur.execute("SELECT COUNT(*) AS n FROM turns WHERE status IN ('queued','running') "
-                    "AND source IN ('user','studio','copy','approval')")
+                    "AND source IN ('user','studio','copy','approval','interaction')")
         limit = cur.fetchone()["n"] + 1
 
     def submit(index):

@@ -136,6 +136,8 @@ const TOOL_LABELS = {
   editing_presets: "查看后期方案",
   asset_list: "读取参考素材",
   reference_discover:"查找创作参考",
+  image_search: "搜索参考图片",
+  ask_user: "请你确认创作方向",
   reference_analyze:"拆解参考拍法",
   extract_style_frame: "原片画风抽帧",
   job_status: "查询后台进度",
@@ -315,6 +317,8 @@ function createTab(init = {}) {
     view: init.view || null,
     history: Array.isArray(init.history) ? init.history : [],
     pendingGates: Array.isArray(init.pendingGates) ? init.pendingGates : [],
+    interactions: new Map(),
+    interactionDrafts: new Map(),
     scrollTop: 0,
     cursor: 0,
     historyPending: false,
@@ -1602,6 +1606,9 @@ function renderChatStream(preserveScroll = false) {
     } else if (it.kind === "approval_gate") {
       const req = tab.pendingGates.find((gate) => gate.id === it.approvalId);
       if (req) renderGate(req);
+    } else if (it.kind === 'interaction') {
+      const card = (tab.historyView?.interactions || tab.interactions).get(it.gateId);
+      if (card) parts.push(`<div class="entry" id="entry-interaction-${esc(card.id)}">${renderInteractionCard(tab, card, !!tab.historyView)}</div>`);
     } else if (it.kind === "assistant") {
       const continued = visibleHistory[idx - 1]?.kind === "assistant";
       const thinkHtml = it.thinking
@@ -2325,9 +2332,9 @@ function releaseInactiveTabs() {
   const loaded=S.tabs.filter(tab=>tab.id!==S.activeTabId && (tab.history.length || tab.view)).sort((a,b)=>(b.lastOpenedAt || 0)-(a.lastOpenedAt || 0));
   const retain=Math.max(0,(S.browser.tab_cache_limit || 3)-1);
   for(const tab of loaded.slice(retain)) {
-    if(tab.liveHistorySync || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))continue;
+    if(tab.liveHistorySync || tab.history.some(item=>['sending','waiting'].includes(item.delivery)) || [...tab.interactionDrafts.values()].some(draft=>draft.sending || draft.uploading))continue;
     const fresh=createTab({id:tab.id});
-    for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups','runViews','runViewRequests'])tab[field]=fresh[field];
+    for(const field of ['history','pendingGates','interactions','interactionDrafts','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups','runViews','runViewRequests'])tab[field]=fresh[field];
     tab.view=null;tab.historyView=null;tab.historyInitialized=false;tab.historyPending=true;tab.cursor=0;tab.busy=false;tab.runningTurn=null;tab.recentEventSeqs=[];
   }
 }
@@ -2339,12 +2346,12 @@ function pruneConversationMemory(tab) {
     tab.recentEventSeqs=tab.recentEventSeqs.slice(-limit);
     tab.historyFirstSeq=Math.max(tab.historyFirstSeq || 1,tab.recentEventSeqs[0]);tab.historyHasEarlier=true;
   }
-  for(const name of ['turnOrigins','jobOrigins','approvalOrigins','generationReceipts','followupWaits','completedReviews','reviewFollowups','generationSubmissions','runViews','runViewRequests']) {
+  for(const name of ['turnOrigins','jobOrigins','approvalOrigins','interactions','interactionDrafts','generationReceipts','followupWaits','completedReviews','reviewFollowups','generationSubmissions','runViews','runViewRequests']) {
     const map=tab[name];if(!(map instanceof Map))continue;
     const budget=name.startsWith('runView') ? (S.browser.run_cache_limit || 4) : limit;
     for(const key of [...map.keys()]) {
       if(map.size<=budget)break;
-      if((name.startsWith('runView')&&key===tab.runId)||tab.pendingTurns.has(key)||tab.jobs.has(key)||tab.pendingGates.some(gate=>gate.id===key))continue;
+      if((name.startsWith('runView')&&key===tab.runId)||tab.pendingTurns.has(key)||tab.jobs.has(key)||tab.pendingGates.some(gate=>gate.id===key)||['pending','refreshing'].includes(tab.interactions.get(key)?.status)||tab.interactionDrafts.get(key)?.sending)continue;
       map.delete(key);
     }
   }
@@ -2360,7 +2367,7 @@ async function recentHistoryPage(tab,batch) {
   const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?tail=1');
   const pending=tab.history.filter(item=>['sending','waiting','failed'].includes(item.delivery)&&!item.acknowledged);
   const fresh=createTab({id:tab.id});
-  for(const field of ['history','pendingGates','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups'])tab[field]=fresh[field];
+  for(const field of ['history','pendingGates','interactions','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups'])tab[field]=fresh[field];
   tab.history=pending;tab.runningTurn=null;tab.recentEventSeqs=[];
   const events=reduceHistoryPage(tab,page,batch);
   tab.cursor=page.cursor ?? events.at(-1)?.seq ?? tab.cursor;
@@ -2374,6 +2381,7 @@ async function recentHistoryPage(tab,batch) {
     for(const id of tab.jobs.keys())if(!jobs.has(id))tab.jobs.delete(id);
     for(const saved of page.state.jobs){const job=tab.jobs.get(saved.id);if(job)Object.assign(job,{status:saved.status,queued_at:saved.queued_at,processing_started_at:saved.processing_started_at,queue_wait_ms:saved.queue_wait_ms});}
     tab.pendingGates=tab.pendingGates.filter(gate=>page.state.approvals.includes(gate.id));
+    for(const card of page.state.interactions || [])applyInteractionSnapshot(tab,card,tab.cursor);
     tab.busy=tab.pendingTurns.size>0;
   }
 }
@@ -2420,7 +2428,7 @@ async function browseHistory(direction) {
       {kind:'receipt',id:item.id,title:'当时的开拍确认',summary:'请回到最新消息查看当前确认状态'}:
       item.kind==='user'?{...item,queued:false,delivery:'done'}:
       item.kind==='tool'&&item.status==='running'?{...item,status:'done'}:item);
-    tab.historyView={history,first:page.first_seq,last:page.last_seq,more:page.more_before};
+    tab.historyView={history,interactions:historical.interactions,first:page.first_seq,last:page.last_seq,more:page.more_before};
   } catch(error){showToast(error.message);}
   finally{tab.historyPageLoading=false;renderChatStream();}
 }
@@ -2588,6 +2596,14 @@ function applyStudioEvent(tab, event, batch = null) {
     } else loadRunView(runId, tab);
   };
   switch (event.kind) {
+    case 'interaction.required':
+    case 'interaction.updated':
+      applyInteractionEvent(tab, event);
+      break;
+    case 'script.confirmed':
+    case 'script.invalidated':
+      if (row.run_id) refreshRun(row.run_id);
+      break;
     case "turn.queued":
       if(!terminal)tab.pendingTurns.add(event.turn_id);
       if (row.source === "user") {
@@ -3460,6 +3476,7 @@ function prefillComposer(prefix) {
 /* ─── Unified Action Dispatcher ──────────────────────────────────────────── */
 async function performAction(a, v = "") {
   const tab = activeTab();
+  if (a.startsWith('interaction')) return interactionAction(a, v, tab);
   switch (a) {
     case 'retryChatImage': {
       const [id,indexText]=v.split('|'),index=Number(indexText);

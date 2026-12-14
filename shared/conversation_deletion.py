@@ -5,7 +5,8 @@ from .runtime_config import value
 
 TABLES=(
  ('material_task_refs','id'),('conversation_material_refs','id'),('tool_receipts','pk_id'),
- ('provider_attempts','pk_id'),('reference_candidates','pk_id'),('sandbox_agent_updates','pk_id'),('sandbox_agent_jobs','pk_id'),
+ ('provider_attempts','pk_id'),('discovery_model_attempts','id'),('reference_candidates','pk_id'),('sandbox_agent_updates','pk_id'),('sandbox_agent_jobs','pk_id'),
+ ('interaction_gates','id'),('interaction_receipts','id'),('creative_plans','id'),
  ('conversation_workspace_files','id'),('conversation_events','pk_id'),('approvals','pk_id'),
  ('media_jobs','pk_id'),('asset_uploads','pk_id'),('assets','pk_id'),('turns','sequence_id'),('conversation_activity_state','id'),
 )
@@ -57,7 +58,8 @@ def _finalize_one():
 
 def _defer_unresolved(cur, job):
     from .provider import unresolved_for_conversation
-    if not unresolved_for_conversation(cur,job['conversation_id']):return False
+    from .discovery_models import unresolved_for_conversation as unresolved_discovery
+    if not (unresolved_for_conversation(cur,job['conversation_id']) or unresolved_discovery(cur,job['conversation_id'])):return False
     # A deleted parent admits no new work. Late acceptance keeps an unresolved
     # attempt unresolved; terminal receipts cannot reopen it. A nonlocking
     # check therefore avoids job -> provider -> conversation lock inversions.

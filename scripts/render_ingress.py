@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from shared.runtime_config import api_capacity, value, validate
 from shared.web_policy import content_security_policy
+from scripts.publish_frontend import ASSETS
 
 
 def render():
@@ -32,7 +33,7 @@ def render():
     server = server.replace('/var/lib/nginx/xiaobai-static', os.getenv('XIAOBAI_INGRESS_WAITING_ROOT', str(public/'static')))
     frontend=os.getenv('XIAOBAI_INGRESS_FRONTEND_ROOT',str(public/'frontend'))
     server=server.replace('/var/lib/nginx/xiaobai-frontend',frontend)
-    for asset in ('index.html','studio.css','studio.js','backend.js','login.html','login.css','login.js','library.html','library.css','library.js','vendor/markdown-it.min.js'):
+    for asset in ASSETS:
         server += (f'\nlocation = /updream-video-agent-ds/{asset} {{\n'
                    f'    alias {frontend}/{asset};\n'
                    '    add_header Cache-Control no-cache always;\n'

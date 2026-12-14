@@ -8,7 +8,7 @@ from collections import Counter
 from datetime import timedelta
 import json
 
-from shared import db
+from shared import db, media_queue
 from shared.runtime_config import value
 
 
@@ -41,7 +41,7 @@ def audit():
         for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at,queue_class',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
             heads.setdefault(turn['conversation_id'],turn)
             if turn['queue_class']==1:high_conversations.add(turn['conversation_id'])
-            if turn['source'] in {'user','studio','copy','approval'}:
+            if turn['source'] in {'user','studio','copy','approval','interaction'}:
                 admission_counts[('dialogue','')]+=1;admission_counts[('dialogue',turn['owner_id'])]+=1
         conversations={}
         ids=list(heads)
@@ -66,7 +66,7 @@ def audit():
                 if turn['status']!='running':issue('running_projection_without_running_turn',conversation_id=cid)
                 if queue['lease_token']!=conversation['lease'] or queue['lease_until']!=conversation['lease_until']:
                     issue('director_lease_mismatch',conversation_id=cid)
-            elif turn['source'] in {'user','studio','copy','approval'}:
+            elif turn['source'] in {'user','studio','copy','approval','interaction'}:
                 expected=turn['created_at']+timedelta(seconds=value('QUEUE_MAX_WAIT_SECONDS'))
                 if queue['deadline'] is None or abs((queue['deadline']-expected).total_seconds())>1:
                     issue('queue_deadline_mismatch',conversation_id=cid)
@@ -88,7 +88,7 @@ def audit():
         usage=cur.fetchone()
         if not usage or usage['running_count']!=sum(running.values()):issue('global_queue_count_mismatch')
         for job in pages(cur,'media_jobs','id,owner_id,conversation_id,kind',"is_deleted=0 AND status IN ('queued','running')",key='id'):
-            category='generation' if job['kind']=='run_generation' else 'editing'
+            category=media_queue.category(job['kind'])
             admission_counts[(category,'')]+=1;admission_counts[(category,job['owner_id'])]+=1
             # CHAR(32) key uses the same stable lexical cursor, not OFFSET.
             if job['conversation_id'] not in conversations:

@@ -1,0 +1,127 @@
+"""Bounded startup checks for the V4 database producer/consumer contract."""
+import re
+
+from . import db
+from .settings import ROOT
+
+
+CATEGORY_EXPRESSION = (
+    "CASE WHEN kind='run_generation' THEN 'generation' "
+    "WHEN kind IN ('image_search','reference_discover') THEN 'discovery' ELSE 'editing' END"
+)
+MEDIA_TRIGGERS = tuple('queue_usage_media_jobs_' + event for event in ('insert', 'update', 'delete'))
+TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'update', 'delete'))
+ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
+TABLE_COLUMNS = {
+    'queue_admission_usage': {'id','category','owner_id','active_count','is_deleted','ctime','mtime'},
+    'creative_plans': {'id','conversation_id','run_id','plan_version','content_hash','script_doc',
+                       'confirmed_hash','confirmation_gate_id','is_deleted','ctime','mtime'},
+    'interaction_gates': {'id','gate_id','conversation_id','turn_id','dedupe_key','revision','state','content','response',
+                          'workspace_version','refresh_count','refresh_turn_id','refresh_job_id','refresh_selection',
+                          'expires_at','is_deleted','ctime','mtime'},
+    'interaction_receipts': {'id','conversation_id','gate_id','request_id','request_hash','result','is_deleted','ctime','mtime'},
+    'runtime_protocol_state': {'id', 'protocol', 'state', 'is_deleted', 'ctime', 'mtime'},
+    'discovery_model_attempts': {'id', 'conversation_id', 'job_id', 'call_key', 'request_key', 'kind', 'state',
+                               'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime'},
+}
+TABLE_INDEXES = {
+    'queue_admission_usage': {'idx_queue_admission_nonzero': ('active_count','category','owner_id')},
+    'creative_plans': {'uk_creative_plan': ('conversation_id','run_id'),
+                       'idx_creative_plan_page': ('conversation_id','is_deleted','id')},
+    'interaction_gates': {'uk_interaction_gate': ('gate_id',), 'uk_interaction_dedupe': ('conversation_id','dedupe_key'),
+                          'idx_interaction_page': ('conversation_id','is_deleted','id'),
+                          'idx_interaction_active': ('conversation_id','state','is_deleted','id'),
+                          'idx_interaction_expiry': ('state','is_deleted','expires_at','id')},
+    'interaction_receipts': {'uk_interaction_receipt': ('conversation_id','request_id'),
+                             'idx_interaction_receipt_page': ('conversation_id','is_deleted','id')},
+    'runtime_protocol_state': {'uk_runtime_protocol': ('protocol',)},
+    'discovery_model_attempts': {
+        'uk_discovery_call': ('job_id', 'call_key'), 'uk_discovery_request': ('job_id', 'request_key'),
+        'idx_discovery_job': ('job_id', 'id'), 'idx_discovery_pending': ('state', 'id'),
+        'idx_discovery_rate': ('ctime', 'id'),
+        'idx_discovery_conversation': ('conversation_id', 'state', 'id'),
+        'idx_discovery_delete': ('conversation_id', 'is_deleted', 'id'),
+    },
+}
+
+
+def normalized_expression(expression: str) -> str:
+    # MySQL adds charset introducers, identifier quotes and redundant grouping
+    # to this CASE/IN expression. There are no arithmetic precedence operators.
+    expression = expression.replace("\\'", "'").lower()
+    expression = re.sub(r"_utf8mb4(?=')", '', expression)
+    return re.sub(r'[\s`()]+', '', expression)
+
+
+def trigger_definitions() -> dict[str, str]:
+    result = {}
+    for statement in (ROOT / 'shared/schema.sql').read_text().split(';'):
+        match = re.match(r'\s*CREATE TRIGGER IF NOT EXISTS (\w+) ', statement)
+        if match and match[1] in ALL_TRIGGERS:
+            result[match[1]] = statement.strip()
+    if set(result) != set(ALL_TRIGGERS):
+        raise RuntimeError('Committed V4 media trigger definitions are incomplete')
+    return result
+
+
+def category_expression(cur) -> str:
+    cur.execute("SELECT GENERATION_EXPRESSION FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='media_jobs' "
+                "AND COLUMN_NAME='admission_category' LIMIT 1")
+    row = cur.fetchone()
+    if not row:
+        raise RuntimeError('V4 media category column is missing')
+    return row['GENERATION_EXPRESSION']
+
+
+def read_media_triggers(cur) -> dict:
+    marks = ','.join(['%s'] * len(ALL_TRIGGERS))
+    cur.execute('SELECT TRIGGER_NAME,ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,ACTION_STATEMENT '
+                'FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() '
+                'AND TRIGGER_NAME IN (' + marks + ') LIMIT 7', ALL_TRIGGERS)
+    return {row['TRIGGER_NAME']: row for row in cur.fetchall()}
+
+
+def trigger_matches(row: dict | None, name: str, definition: str) -> bool:
+    def normalize(sql):
+        return re.sub(r'\s+', ' ', sql.replace('`', '').strip()).lower()
+    expected = definition.split('FOR EACH ROW', 1)[1]
+    return bool(row and row['ACTION_TIMING'] == 'AFTER' and row['EVENT_OBJECT_TABLE'] == ('media_jobs' if name in MEDIA_TRIGGERS else 'turns')
+                and row['EVENT_MANIPULATION'].lower() == name.rsplit('_', 1)[1]
+                and normalize(row['ACTION_STATEMENT']) == normalize(expected))
+
+
+def verify(cur, definitions: dict[str, str]) -> None:
+    if normalized_expression(category_expression(cur)) != normalized_expression(CATEGORY_EXPRESSION):
+        raise RuntimeError('V4 media category migration required')
+    rows = read_media_triggers(cur)
+    for name, definition in definitions.items():
+        if not trigger_matches(rows.get(name), name, definition):
+            raise RuntimeError('V4 media trigger migration required: ' + name)
+    cur.execute("SELECT category FROM media_queue_usage WHERE category IN ('generation','editing','discovery') "
+                "AND is_deleted=0 ORDER BY category LIMIT 4")
+    if {row['category'] for row in cur.fetchall()} != {'generation', 'editing', 'discovery'}:
+        raise RuntimeError('V4 media usage categories are incomplete')
+    for table, columns in TABLE_COLUMNS.items():
+        cur.execute('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() '
+                    'AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 64', (table,))
+        if not columns <= {row['COLUMN_NAME'] for row in cur.fetchall()}:
+            raise RuntimeError('V4 table migration required: ' + table)
+        cur.execute('SELECT INDEX_NAME,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.STATISTICS '
+                    'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY INDEX_NAME,SEQ_IN_INDEX LIMIT 64', (table,))
+        indexes = {}
+        for row in cur.fetchall():
+            indexes.setdefault(row['INDEX_NAME'], []).append(row['COLUMN_NAME'])
+        for name, expected in TABLE_INDEXES[table].items():
+            if tuple(indexes.get(name, [])) != expected:
+                raise RuntimeError('V4 index migration required: ' + table + '.' + name)
+
+
+def require_ready() -> None:
+    definitions = trigger_definitions()
+    with db.tx() as cur:
+        verify(cur, definitions)
+        cur.execute("SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1")
+        row = cur.fetchone()
+        if not row or row['state'] != 'ready':
+            raise RuntimeError('V4 offline migration is incomplete; keep services stopped')

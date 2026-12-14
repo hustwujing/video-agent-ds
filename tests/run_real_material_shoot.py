@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from shared import conversation_deletion,db,library_paths,materials,media,turns,workspace_projection
+from shared import conversation_deletion,db,library_paths,materials,media,turns,workspace_projection,script_confirmation
 from shared.objects import ObjectStore
 from shared.settings import DATA
 from shared.business import run_cli
@@ -65,7 +65,33 @@ def compile_plan(case):
     return plan,manifest
 
 
+def confirm_fixture_script(case,plan,manifest):
+    """Explicit stage-test consent; live user-card tests exercise HTTP separately.
+
+    Only the test-owned conversation and its exact current workspace may receive
+    this fixture. Never infer consent from a historical plan or source flag.
+    """
+    prepared=script_confirmation.prepare(plan)
+    with db.tx() as cur:
+        cur.execute('SELECT owner_id,workspace FROM conversations WHERE id=%s AND lease=%s '
+                    'AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE',(case['cid'],case['lease']))
+        row=cur.fetchone()
+        if not row or row['owner_id']!=case['uid'] or db.fingerprint(db.decode(row['workspace']) or {})!=db.fingerprint(manifest):
+            raise RuntimeError('Stage fixture no longer owns the exact plan workspace')
+        cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0',(case['uid'],))
+        account=cur.fetchone()
+        if not account or account['username']!='real-material-'+case['uid'][:12]:
+            raise RuntimeError('Creative consent fixture is restricted to its test account')
+        script_confirmation.sync(cur,case['cid'],prepared)
+        cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s '
+                    'AND run_id=%s AND content_hash=%s AND is_deleted=0',
+                    (case['cid'],prepared['run_id'],prepared['content_hash']))
+        db.event(cur,case['cid'],'test.fixture_script_confirmed',
+                 {'run_id':prepared['run_id'],'plan_version':prepared['content_hash']})
+
+
 def submit(case,plan,manifest,shot_id='shot_03',*,replay=False):
+    confirm_fixture_script(case,plan,manifest)
     shot_ids=[shot_id] if isinstance(shot_id,str) else list(shot_id)
     phase='smoke' if len(shot_ids)==1 else 'batch'
     approval=db.ident();scope={'workspace':db.fingerprint(manifest),'shot_ids':sorted(set(shot_ids))}
