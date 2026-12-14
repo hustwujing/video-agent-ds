@@ -36,6 +36,7 @@
 - 取消工具保留权威 `status`，同时返回有界 `message/guidance`。`cancelling` 明确表示取消请求已登记、任务尚未结束，不能解释为已停止、已止损或已退款。导演结束本轮等待终态通知，不循环查询、重复取消或提前修改占用中的方案；`cancelled` 也不证明上游停止或费用退回，`completed/failed` 继续保留原结果。此说明不新增重提／付费授权。
 - 中间脚本失败、内部重试和非终态异常不在卡片上显示“失败”；最终成功后不保留红色错误。
 - 最终失败只显示归一化原因、可行动建议和排查编号；后台保存原始 error type、阶段和 attempt。
+- CLI 未分类异常仍对外使用固定文案与排查编号，但具体脱敏异常必须进入有界私有失败日志，不能仅在 DEBUG 模式保存后又引导用户按编号排查。私有诊断保存失败不得改变任务终态或重试授权。
 - 权限拒绝必须明确，不能静默不显示或返回空列表伪装成功。
 - 上传异步校验必须保留分页上传记录，失败包含字段级原因和示例包下载入口。
 - 后期计划中的背景音乐或实际启用、未跳过镜头的音效文件缺失，必须在新后期确认卡的持久 summary 与 quote.audio_availability 中提示；合片结果的 warnings、audio_availability 与 post_outputs 继续保留缺项。post_bgm_missing/post_sfx_missing 是缺项警告，不得凭成片 has_audio 推断音乐或音效齐全。确认前只核对文件存在；成片 bgm_applied 只在实际带 BGM 的 FFmpeg 分支成功后为 true，sfx_cues_applied 表示实际选择加入的音效。空 bgm_segments_used 不表示无 BGM；存量报告未写 bgm_applied 时结论为未知，不回填或当成 false。以上均不冒充可听性或语义验收，不自动补生成／换素材。

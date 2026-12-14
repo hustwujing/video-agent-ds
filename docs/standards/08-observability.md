@@ -68,6 +68,7 @@
 - 200 但正文中断必须 `response_complete=false`，不能算成功下载。
 - 上传/下载保持流式背压，观测层不能为记录正文把全文件读入内存。
 - DEBUG 捕获有 64KiB 边界、轮转和 24 小时清理；正常 INFO 不捕获请求正文。
+- 已退出 CLI 的异常和非法结果必须在 INFO 模式下保留受控失败证据：仅异常类型、脱敏原因、最多 8 个文件名/函数/行号及身份；原始 stdout/stderr 只存大小和摘要，不复制用户正文或模型推理。独立私有日志每条最多 16 KiB、当前文件加两个备份总计最多 12 MiB；多进程统一文件锁，获取锁最多等待 50ms。诊断失败记录 cli.failure_evidence.failed，不能覆盖业务结果、触发重试或向公开事件泄漏正文。成功输出、超时/取消和原有外部副作用判断不变。
 - SSE 记录连接准入、游标、重连和释放，不逐 heartbeat 写数据库日志。
 - activity 缓存竞争记录 `activity.snapshot.uncached` 与 `changed_during_load/lock_lost`，对应成功读取而非任务失败；真实查询拒绝记录 `activity.snapshot.unavailable` 的有界原因和异常类型。不得只记 503 而丢失分支原因，不输出缓存正文或凭证。
 - 已读取后的缓存写入／解锁异常分别记录 `activity.snapshot.cache_write_failed/cache_release_failed`；不覆盖业务读取结果，也不掩盖原鉴权或 SQL 异常。

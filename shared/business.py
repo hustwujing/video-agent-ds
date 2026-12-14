@@ -122,6 +122,9 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         obs.capture("cli", "output", {"stdout": completed.stdout[-8192:].decode(errors="replace"),
                                       "stderr": completed.stderr[-8192:].decode(errors="replace")})
         value = None
+    if not isinstance(value,dict) or value.get('ok') is not True or completed.returncode:
+        from .failure_diagnostics import record as record_failure
+        record_failure(operation,completed,value)
     if not isinstance(value, dict) or type(value.get("ok")) is not bool:
         raise OperationError(Failure("cli_invalid_response", f"{label}程序未返回有效结果", "result_validation",
                                      "使用排查编号检查程序输出"))

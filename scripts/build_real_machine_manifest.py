@@ -397,8 +397,16 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['configured_model','truthful_audio_scope','persistent_report','single_model_call'],
                     evidence_scope='owned files and child process; model/ASR responses are controlled, no paid calls')
+    names=methods('tests/check_cli_failure_evidence.py','CLIFailureEvidence')
+    add(cases,'RM-CLI-EVIDENCE',names,'tests/check_cli_failure_evidence.py',
+        'real owner subprocess faults and concurrent private diagnostic journal',
+        ['errors','observability','cli','user_visible'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['private_failure_evidence','bounded_concurrent_storage','public_error_unchanged','no_paid_replay'],
+                    evidence_scope='real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,273,334):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,279,340):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

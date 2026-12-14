@@ -12,6 +12,8 @@ import base64
 import json
 import re
 import sys
+import traceback
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -488,7 +490,9 @@ def main() -> None:
         _emit({**exc.failure.public(),"type":"OperationError"},ok=False)
         sys.exit(1)
     except Exception as exc:
-        _emit({"message": str(exc), "type": type(exc).__name__}, ok=False)
+        frames=[{'file':Path(frame.f_code.co_filename).name,'function':frame.f_code.co_name,'line':line}
+                for frame,line in deque(traceback.walk_tb(exc.__traceback__),maxlen=8)]
+        _emit({"message": str(exc)[:4096], "type": type(exc).__name__, "frames":frames}, ok=False)
         sys.exit(1)
 
 

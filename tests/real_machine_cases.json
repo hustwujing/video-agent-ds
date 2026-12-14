@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 273,
-  "total_cases": 334,
+  "new_cases": 279,
+  "total_cases": 340,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7734,6 +7734,138 @@
         "single_model_call"
       ],
       "evidence_scope": "owned files and child process; model/ASR responses are controlled, no paid calls"
+    },
+    {
+      "id": "RM-CLI-EVIDENCE-001",
+      "title": "lock deadline and symlink file refusal",
+      "origin": "new",
+      "source": "real owner subprocess faults and concurrent private diagnostic journal",
+      "selector": "test_lock_deadline_and_symlink_file_refusal",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_failure_evidence.py",
+      "impacts": [
+        "errors",
+        "observability",
+        "cli",
+        "user_visible"
+      ],
+      "asserts": [
+        "private_failure_evidence",
+        "bounded_concurrent_storage",
+        "public_error_unchanged",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
+    },
+    {
+      "id": "RM-CLI-EVIDENCE-002",
+      "title": "multiprocess writers keep complete distinct records",
+      "origin": "new",
+      "source": "real owner subprocess faults and concurrent private diagnostic journal",
+      "selector": "test_multiprocess_writers_keep_complete_distinct_records",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_failure_evidence.py",
+      "impacts": [
+        "errors",
+        "observability",
+        "cli",
+        "user_visible"
+      ],
+      "asserts": [
+        "private_failure_evidence",
+        "bounded_concurrent_storage",
+        "public_error_unchanged",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
+    },
+    {
+      "id": "RM-CLI-EVIDENCE-003",
+      "title": "oversized exception and invalid output keep only safe evidence",
+      "origin": "new",
+      "source": "real owner subprocess faults and concurrent private diagnostic journal",
+      "selector": "test_oversized_exception_and_invalid_output_keep_only_safe_evidence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_failure_evidence.py",
+      "impacts": [
+        "errors",
+        "observability",
+        "cli",
+        "user_visible"
+      ],
+      "asserts": [
+        "private_failure_evidence",
+        "bounded_concurrent_storage",
+        "public_error_unchanged",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
+    },
+    {
+      "id": "RM-CLI-EVIDENCE-004",
+      "title": "rotation scrubbing and streams remain bounded",
+      "origin": "new",
+      "source": "real owner subprocess faults and concurrent private diagnostic journal",
+      "selector": "test_rotation_scrubbing_and_streams_remain_bounded",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_failure_evidence.py",
+      "impacts": [
+        "errors",
+        "observability",
+        "cli",
+        "user_visible"
+      ],
+      "asserts": [
+        "private_failure_evidence",
+        "bounded_concurrent_storage",
+        "public_error_unchanged",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
+    },
+    {
+      "id": "RM-CLI-EVIDENCE-005",
+      "title": "runtime failure survives info without public detail",
+      "origin": "new",
+      "source": "real owner subprocess faults and concurrent private diagnostic journal",
+      "selector": "test_runtime_failure_survives_info_without_public_detail",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_failure_evidence.py",
+      "impacts": [
+        "errors",
+        "observability",
+        "cli",
+        "user_visible"
+      ],
+      "asserts": [
+        "private_failure_evidence",
+        "bounded_concurrent_storage",
+        "public_error_unchanged",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
+    },
+    {
+      "id": "RM-CLI-EVIDENCE-006",
+      "title": "unavailable sink does not change public failure",
+      "origin": "new",
+      "source": "real owner subprocess faults and concurrent private diagnostic journal",
+      "selector": "test_unavailable_sink_does_not_change_public_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_failure_evidence.py",
+      "impacts": [
+        "errors",
+        "observability",
+        "cli",
+        "user_visible"
+      ],
+      "asserts": [
+        "private_failure_evidence",
+        "bounded_concurrent_storage",
+        "public_error_unchanged",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
     }
   ]
 }
