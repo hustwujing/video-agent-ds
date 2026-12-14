@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 262,
-  "total_cases": 323,
+  "new_cases": 271,
+  "total_cases": 332,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7499,6 +7499,199 @@
         "no_paid_request"
       ],
       "evidence_scope": "real parser and owner process; controlled staging, no provider/model execution"
+    },
+    {
+      "id": "RM-AGENT-REPORT-001",
+      "title": "explicit reports are bounded deduplicated and do not set task status",
+      "origin": "new",
+      "source": "actual report helper, child process and controlled monotonic clock",
+      "selector": "test_explicit_reports_are_bounded_deduplicated_and_do_not_set_task_status",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_task_activity.py",
+      "impacts": [
+        "sandbox",
+        "user_visible",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-002",
+      "title": "report snapshot rejects private raw or malformed content",
+      "origin": "new",
+      "source": "actual report helper, child process and controlled monotonic clock",
+      "selector": "test_report_snapshot_rejects_private_raw_or_malformed_content",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_task_activity.py",
+      "impacts": [
+        "sandbox",
+        "user_visible",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-003",
+      "title": "real code process can report without exposing its output",
+      "origin": "new",
+      "source": "actual report helper, child process and controlled monotonic clock",
+      "selector": "test_real_code_process_can_report_without_exposing_its_output",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_task_activity.py",
+      "impacts": [
+        "sandbox",
+        "user_visible",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-004",
+      "title": "report sink is bounded and failure does not block work",
+      "origin": "new",
+      "source": "actual report helper, child process and controlled monotonic clock",
+      "selector": "test_report_sink_is_bounded_and_failure_does_not_block_work",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_task_activity.py",
+      "impacts": [
+        "sandbox",
+        "user_visible",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-RUNTIME-001",
+      "title": "public report flows through runtime monitor before verified delivery",
+      "origin": "new",
+      "source": "actual helper, runtime journal and delivery with controlled Harness",
+      "selector": "test_public_report_flows_through_runtime_monitor_before_verified_delivery",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_task_contract.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-SQL-001",
+      "title": "activity batch coalesces and replay does not duplicate",
+      "origin": "new",
+      "source": "owned MySQL event publication, revision/lease rejection and history reload",
+      "selector": "test_activity_batch_coalesces_and_replay_does_not_duplicate",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_task_activity_sql.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-SQL-002",
+      "title": "cancellation and lost lease do not publish activity",
+      "origin": "new",
+      "source": "owned MySQL event publication, revision/lease rejection and history reload",
+      "selector": "test_cancellation_and_lost_lease_do_not_publish_activity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_task_activity_sql.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-SQL-003",
+      "title": "latest activity snapshot is available after history reload",
+      "origin": "new",
+      "source": "owned MySQL event publication, revision/lease rejection and history reload",
+      "selector": "test_latest_activity_snapshot_is_available_after_history_reload",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_task_activity_sql.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-AGENT-REPORT-SQL-004",
+      "title": "old or future revision cannot publish or advance cursor",
+      "origin": "new",
+      "source": "owned MySQL event publication, revision/lease rejection and history reload",
+      "selector": "test_old_or_future_revision_cannot_publish_or_advance_cursor",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_task_activity_sql.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "bounded_public_reports",
+        "authoritative_status",
+        "refresh_and_revision_fence",
+        "no_extra_model_call"
+      ],
+      "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
     }
   ]
 }

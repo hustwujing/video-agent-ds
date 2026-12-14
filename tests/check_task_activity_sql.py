@@ -26,10 +26,23 @@ class ActivitySQL(handoffs.DistributedHandoffs):
 
     def test_latest_activity_snapshot_is_available_after_history_reload(self):
         from api.history import window
-        job,uid=self.fixture();sandbox_agents.commit_events(job,[self.event(1)])
+        job,uid=self.fixture();event=self.event(1)
+        event['activity']['reports']=[{'id':1,'text':'正在核对素材尺寸。','elapsed_ms':2000,'reasoning':'PRIVATE'}]
+        sandbox_agents.commit_events(job,[event])
         page=window(job['conversation_id'],uid,tail=True)
         activities=[e for e in page['events']+page['context'] if e['payload'].get('activity')]
         self.assertTrue(activities);self.assertEqual(activities[-1]['payload']['activity']['current']['kind'],'execute')
+        self.assertEqual(activities[-1]['payload']['activity']['reports'][0]['text'],'正在核对素材尺寸。')
+        self.assertNotIn('PRIVATE',db.encode([event['payload'] for event in activities]))
+
+    def test_old_or_future_revision_cannot_publish_or_advance_cursor(self):
+        job,_=self.fixture()
+        with db.tx() as cur:cur.execute('UPDATE sandbox_agent_jobs SET execution_revision=1 WHERE job_id=%s',(job['id'],))
+        for revision in (0,2,True):
+            with self.assertRaises(ValueError):sandbox_agents.commit_events(job,[self.event(1,revision=revision)])
+        with db.tx() as cur:
+            cur.execute('SELECT event_cursor FROM sandbox_agent_jobs WHERE job_id=%s',(job['id'],));self.assertEqual(cur.fetchone()['event_cursor'],0)
+        sandbox_agents.commit_events(job,[self.event(1,revision=1)])
 
     def test_cancellation_and_lost_lease_do_not_publish_activity(self):
         job,_=self.fixture()

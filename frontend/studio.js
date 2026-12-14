@@ -1396,12 +1396,13 @@ function renderProgressCardsHtml(tab, jobs) {
           <span class="progress-clock">${taskClock({queued_at:job.queued_at || job.started_at,processing_started_at:job.processing_started_at,queue_wait_ms:job.queue_wait_ms})}</span>
         </div>
         <h3>${esc(job.status==='queued'?'系统排队中':job.phase || "正在处理任务")}${esc(shotsTag)}</h3>
-        <p>${esc(job.latest_message || "任务已进入队列")}${job.stageAt
+        ${job.activity?.reports?.length ? '' : `<p>${esc(job.latest_message || "任务已进入队列")}${job.stageAt
           ? `<small> · 本步骤 <span data-progress-since="${esc(job.stageAt)}">${fmtClock((Date.now() - job.stageAt) / 1000)}</span></small>` : ""}</p>
+        `}
         ${job.generationSummary ? `<p class="micro">${esc(job.generationSummary)}</p>` : ''}
-        ${renderTaskActivity(job)}
+        ${renderTaskActivity(job, logs)}
         ${job.text ? `<div class="chat-markdown">${renderMd(job.text)}</div>` : ""}
-        ${logs}
+        ${job.activity ? '' : logs}
         ${B("cancelJob", job.cancelling ? "取消处理中…" : job.kind === "run_generation" ? "取消生成" : "取消任务",
             "outline wide", job.job_id, "", job.cancelling ? "disabled" : "")}
       </article></div>`;
@@ -1479,17 +1480,29 @@ function activityLabel(kind) {
   return {model:'执行助手正在响应',execute:'正在执行操作',read:'正在读取内容',write:'正在整理内容'}[kind] || '正在执行任务';
 }
 
-function renderTaskActivity(job) {
+function progressAge(at) {
+  const seconds=Math.max(0,Math.floor((Date.now()-at)/1000));
+  return seconds<10 ? '刚刚更新' : seconds<60 ? `${seconds}秒前更新` : seconds<3600 ? `${Math.floor(seconds/60)}分钟前更新` : `${Math.floor(seconds/3600)}小时前更新`;
+}
+
+function renderTaskActivity(job, logs='') {
   const activity=job.activity;
   const updated=job.lastProgressAt;
-  const update=updated ? `最近活动 <span data-progress-since="${esc(updated)}">${fmtClock(Math.max(0,(Date.now()-updated)/1000))}</span>前` : '';
+  const update=updated ? `<span data-progress-updated="${esc(updated)}">${progressAge(updated)}</span>` : '';
   if (!activity) return job.kind==='agent_edit' && job.status==='running' && !['agent_checking','publishing','archive_retry','sandbox_collecting','recovering'].includes(job.stage)
-    ? `<p class="micro task-activity-fallback">详细步骤暂未上报${update ? ' · '+update : ''}</p>` : '';
+    ? `<p class="micro task-activity-fallback">${update}</p>` : '';
   const names={model:'助手响应',execute:'执行操作',read:'读取内容',write:'整理内容'};
   const recent=(activity.recent || []).slice(-3).filter(item=>names[item.kind]);
+  const reports=activity.reports || [], latest=reports.at(-1);
+  const operations=Math.max(0,Math.min(10000,Number(activity.operations)||0));
   return `<div class="task-activity" aria-label="实时执行活动">
-    <p class="micro">已执行 ${Math.max(0,Math.min(10000,Number(activity.operations)||0))} 次操作${update ? ' · '+update : ''}</p>
-    ${recent.length ? `<ol class="task-activity-recent">${recent.map(item=>`<li><span>${esc(names[item.kind])}</span><small>用时 ${fmtClock(Math.max(0,Number(item.duration_ms)||0)/1000)}</small></li>`).join('')}</ol>` : ''}
+    ${latest ? `<div class="task-report" data-render-key="agent-report"><div class="task-report-meta"><span>执行助手</span><small data-progress-updated="${esc(latest.at)}">${progressAge(latest.at)}</small></div><p>${esc(latest.text)}</p></div>` : ''}
+    <details class="task-activity-details" data-render-key="activity-details"><summary>执行详情${latest ? '' : ` <small>${update}</small>`}</summary>
+      ${reports.length>1 ? `<ol class="task-report-history">${reports.slice(0,-1).map(report=>`<li>${esc(report.text)}</li>`).join('')}</ol>` : ''}
+      <p class="micro">已执行 ${operations} 次操作</p>
+      ${recent.length ? `<ol class="task-activity-recent">${recent.map(item=>`<li><span>${esc(names[item.kind])}</span><small>用时 ${Number(item.duration_ms)<1000 ? '不到1秒' : fmtClock(Math.max(0,Number(item.duration_ms)||0)/1000)}</small></li>`).join('')}</ol>` : ''}
+      ${logs}
+    </details>
   </div>`;
 }
 
@@ -2786,13 +2799,15 @@ function applyStudioEvent(tab, event, batch = null) {
     }
     case "job.progress": {
       const job = tab.jobs.get(row.job_id);
-      if (job && !job.cancelling) {
-        job.status='running';
-        if(row.processing_started_at)Object.assign(job,{queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms});
+      if (job && !job.cancelling && ['queued','running'].includes(job.status)) {
         if (job.pendingRevision && (row.revision ?? -1) < job.pendingRevision) break;
-        if (row.revision === job.pendingRevision) job.pendingRevision = null;
         if(Number.isFinite(event.seq) && job.lastProgressSeq!=null && event.seq<job.lastProgressSeq)break;
         if(row.revision!=null && job.progressRevision!=null && row.revision<job.progressRevision)break;
+        if(row.stage==='agent_activity' && ['agent_checking','publishing','archive_retry','sandbox_collecting'].includes(job.stage)
+          && (job.progressRevision==null || row.revision==null || row.revision<=job.progressRevision))break;
+        if (row.revision === job.pendingRevision) job.pendingRevision = null;
+        if(row.processing_started_at)Object.assign(job,{queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms});
+        job.status='running';
         if(row.revision!=null && row.revision!==job.progressRevision) {
           job.progressRevision=row.revision;job.phaseTimes={};job.activity=null;job.activityKey=null;
         }
@@ -2801,7 +2816,12 @@ function applyStudioEvent(tab, event, batch = null) {
         job.lastProgressAt=row.at || Date.now();
         if(row.activity && row.stage==='agent_activity') {
           const activity=row.activity;
-          job.activity={operations:Math.max(0,Math.min(10000,Number(activity.operations)||0)),recent:Array.isArray(activity.recent)?activity.recent.slice(-3):[]};
+          const priorReports=job.activity?.reports || [];
+          const reports=(Array.isArray(activity.reports)?activity.reports:[]).slice(-3).filter(report=>
+            report && Number.isInteger(report.id) && report.id>=1 && report.id<=48 && typeof report.text==='string'
+            && report.text.length<=320 && Number.isInteger(report.elapsed_ms) && report.elapsed_ms>=0 && report.elapsed_ms<=86400000)
+            .map(report=>({id:report.id,text:report.text,at:priorReports.find(prior=>prior.id===report.id)?.at || job.lastProgressAt-report.elapsed_ms}));
+          job.activity={operations:Math.max(0,Math.min(10000,Number(activity.operations)||0)),recent:Array.isArray(activity.recent)?activity.recent.slice(-3):[],reports};
           job.activityRevision=row.revision;
           const current=activity.current;
           if(current && ['model','execute','read','write'].includes(current.kind)) {
@@ -4419,6 +4439,10 @@ function bindEvents() {
     for (const clock of $$("[data-progress-since]")) {
       const since = Number(clock.dataset.progressSince);
       if (since) clock.textContent = fmtClock((Date.now() - since) / 1000);
+    }
+    for (const clock of $$("[data-progress-updated]")) {
+      const updated=Number(clock.dataset.progressUpdated);
+      if(updated)clock.textContent=progressAge(updated);
     }
   }, 1000);
 }

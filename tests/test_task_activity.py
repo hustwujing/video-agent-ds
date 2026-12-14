@@ -19,12 +19,67 @@ runner=importlib.util.module_from_spec(spec);spec.loader.exec_module(runner)
 from shared.task_activity import snapshot
 import code_tool
 import model_transport
+import edit_kit
 
 
 class TaskActivity(unittest.TestCase):
     def journal(self,root):return runner.Journal(root/'events.ndjson',0,0)
 
     def records(self,root):return [json.loads(line) for line in (root/'events.ndjson').read_text().splitlines()]
+
+    def test_explicit_reports_are_bounded_deduplicated_and_do_not_set_task_status(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);journal=self.journal(root)
+            with patch.object(runner.time,'monotonic',return_value=100):
+                journal.report('正在核对素材尺寸。');journal.report('重复频率过高的通报')
+            with patch.object(runner.time,'monotonic',return_value=105):
+                journal.report('正在核对素材尺寸。');journal.report('尺寸已核对，开始调整排版。')
+            self.assertEqual(len(self.records(root)),2)
+            value=snapshot(self.records(root)[-1]['activity'])
+            self.assertEqual(value['reports'][0]['elapsed_ms'],5000)
+            self.assertEqual(value['reports'][-1]['text'],'尺寸已核对，开始调整排版。')
+            self.assertEqual(value['operations'],0);self.assertNotIn('status',value)
+            for index in range(60):
+                with patch.object(runner.time,'monotonic',return_value=110+5*index):journal.report(f'正在核对第 {index} 批内容。')
+            self.assertEqual(len(journal.reported),48);self.assertEqual(len(journal.reports),3)
+            journal.stage('agent_checking');before=len(self.records(root));journal.report('迟到通报')
+            self.assertEqual(len(self.records(root)),before)
+
+    def test_report_snapshot_rejects_private_raw_or_malformed_content(self):
+        values=['authorization: private','/workspace/edit/private','https://example.test/private','x'*161,
+                'asset_id=private','bad\x00text',{'reasoning':'private'}]
+        for text in values:
+            with self.subTest(text=text):
+                value=snapshot({'reports':[{'id':1,'text':text,'elapsed_ms':0}]})
+                self.assertEqual(value['reports'],[])
+        value=snapshot({'reports':[{'id':1,'text':'正在检查输出文件。','elapsed_ms':0,'reasoning':'PRIVATE','status':'completed'}]})
+        self.assertNotIn('PRIVATE',json.dumps(value));self.assertNotIn('completed',json.dumps(value))
+        for identity in (True,0,49):
+            self.assertEqual(snapshot({'reports':[{'id':identity,'text':'正在检查。','elapsed_ms':0}]})['reports'],[])
+
+    def test_real_code_process_can_report_without_exposing_its_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);path=root/'reports.ndjson';popen=subprocess.Popen
+            def local_process(*args,**kwargs):kwargs['cwd']=root;return popen(*args,**kwargs)
+            environment={'XIAOBAI_TASK_REPORT':str(path),'PYTHONPATH':os.pathsep.join(map(str,(ROOT/'edit-worker',ROOT/'shared')))}
+            with patch.dict(os.environ,environment),patch.object(code_tool.subprocess,'Popen',local_process):
+                result=code_tool.execute({'language':'python','code':"import edit_kit\nassert edit_kit.report_progress('正在检查输入格式。')\nprint('PRIVATE TOOL OUTPUT')"})
+            self.assertEqual(result['exit_code'],0,result)
+            self.assertEqual(json.loads(path.read_text()),{'text':'正在检查输入格式。'})
+            self.assertNotIn('PRIVATE',path.read_text())
+
+    def test_report_sink_is_bounded_and_failure_does_not_block_work(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);path=root/'reports.ndjson'
+            with patch.dict(os.environ,{'XIAOBAI_TASK_REPORT':str(path)}):
+                for _ in range(900):edit_kit.report_progress('正在检查文件。'*10)
+                self.assertLessEqual(path.stat().st_size,65536)
+                self.assertFalse(edit_kit.report_progress('x'*161))
+                path.unlink();os.mkfifo(path)
+                self.assertFalse(edit_kit.report_progress('正常处理继续。'))
+                path.unlink();path.symlink_to(root/'other')
+                self.assertFalse(edit_kit.report_progress('正常处理继续。'))
+                self.assertFalse((root/'other').exists())
 
     def test_observed_model_and_operation_lifecycles_without_fake_totals(self):
         with tempfile.TemporaryDirectory() as folder:

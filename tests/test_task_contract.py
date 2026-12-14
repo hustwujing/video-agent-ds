@@ -229,7 +229,24 @@ class RuntimeTests(unittest.TestCase):
                  patch.object(runner,'capabilities',return_value={'ffmpeg':'fixture'}), \
                  patch.object(runner,'native',side_effect=callback),patch.dict(os.environ,env,clear=True):
                 runner.main(0)
+            self.runtime_events=[json.loads(line) for line in (control/'events-0.ndjson').read_text().splitlines()]
             return spec,json.loads((control/'result-0.json').read_text())
+
+    def test_public_report_flows_through_runtime_monitor_before_verified_delivery(self):
+        import time
+        def execute(spec,prompt,gateway,journal):
+            self.assertTrue(edit_kit.report_progress('正在读取输入并核对格式。'))
+            deadline=time.monotonic()+2
+            while not journal.reports and time.monotonic()<deadline:time.sleep(.01)
+            self.assertEqual(journal.reports[-1]['text'],'正在读取输入并核对格式。')
+            edit_kit.artifact_path('结果.json').write_text('{"verified":true}')
+            edit_kit.finish_task('completed','文件已读回核验')
+            return True
+        spec,receipt=self.run_task(execute)
+        self.assertIsNone(contract.delivery_error(spec,receipt['task_result'],receipt['artifacts']))
+        reports=[row for row in self.runtime_events if row.get('activity',{}).get('reports')]
+        self.assertTrue(reports)
+        self.assertEqual(self.runtime_events[-1]['stage'],'agent_checking')
 
     def test_real_helper_and_file_receipt_complete(self):
         def execute(spec,prompt,gateway,journal):

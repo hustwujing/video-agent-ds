@@ -103,7 +103,7 @@ def commit_events(job, events):
         if row["cancel_requested"]:
             return
         publish_text=(db.decode(row["payload"]) or {}).get("result_mode")=="text"
-        cur.execute("SELECT event_cursor,last_issue FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
+        cur.execute("SELECT event_cursor,last_issue,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
         state = cur.fetchone(); cursor = state["event_cursor"]
         issue_state = db.decode(state['last_issue'])
         issue_changed = False
@@ -120,6 +120,8 @@ def commit_events(job, events):
                 continue
             if event["sequence"] != cursor + 1:
                 raise ValueError("Invalid sandbox event sequence")
+            if type(event.get('revision')) is not int or event['revision']!=state['execution_revision']:
+                raise ValueError("Invalid sandbox event revision")
             cursor += 1
             kind = event["kind"]
             if kind=='activity':

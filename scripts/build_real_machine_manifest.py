@@ -372,8 +372,25 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['command_argument_scope','structured_argument_error','no_paid_request'],
                     evidence_scope='real parser and owner process; controlled staging, no provider/model execution')
+    add(cases,'RM-AGENT-REPORT',[
+        'test_explicit_reports_are_bounded_deduplicated_and_do_not_set_task_status',
+        'test_report_snapshot_rejects_private_raw_or_malformed_content',
+        'test_real_code_process_can_report_without_exposing_its_output',
+        'test_report_sink_is_bounded_and_failure_does_not_block_work'],
+        'tests/test_task_activity.py','actual report helper, child process and controlled monotonic clock',
+        ['sandbox','user_visible','bounded_resources'],'new')
+    add(cases,'RM-AGENT-REPORT-RUNTIME',['test_public_report_flows_through_runtime_monitor_before_verified_delivery'],
+        'tests/test_task_contract.py','actual helper, runtime journal and delivery with controlled Harness',
+        ['sandbox','input_contract','user_visible'],'new')
+    add(cases,'RM-AGENT-REPORT-SQL',methods('tests/check_task_activity_sql.py','ActivitySQL'),
+        'tests/check_task_activity_sql.py','owned MySQL event publication, revision/lease rejection and history reload',
+        ['mysql','sandbox','lease','user_visible'],'new')
+    for case in cases[-9:]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['bounded_public_reports','authoritative_status','refresh_and_revision_fence','no_extra_model_call'],
+                    evidence_scope='real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,262,323):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,271,332):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

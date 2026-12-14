@@ -2,16 +2,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from hashlib import sha256
-import importlib.util,json,os,time,unittest
+import importlib.util,json,os,sys,time,unittest
 from pathlib import Path
 from threading import Barrier,Event
 from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 import httpx
-from shared import conversation_deletion,db,media,turns,sandbox_agents,sandbox_authority
+from shared import conversation_deletion,db,media,media_queue,turns,sandbox_agents,sandbox_authority
 from shared.settings import ROOT
 from api.studio import delete_conversation
+sys.path[:0]=[str(ROOT/'edit-worker'),str(ROOT/'experiments/video-agent')]
 
 spec=importlib.util.spec_from_file_location('batch_test_gateway',ROOT/'model-gateway/main.py')
 gateway=importlib.util.module_from_spec(spec);spec.loader.exec_module(gateway)
@@ -22,6 +23,10 @@ class BatchQueryState(unittest.TestCase):
         name=os.environ.get('XIAOBAI_DB_NAME','')
         if not name.startswith('xiaobai_claim_check_'):raise RuntimeError('Disposable database required')
         with db.tx() as cur:
+            for table in ('media_job_queue','media_owner_queue','media_owner_usage'):
+                cur.execute('DELETE FROM '+table)
+            cur.execute('UPDATE media_queue_usage SET running_count=0')
+            cur.execute('UPDATE media_resource_usage SET active_count=0')
             cur.execute('SELECT DATABASE() AS name');assert cur.fetchone()['name']==name
 
     def setUp(self):
@@ -48,6 +53,7 @@ class BatchQueryState(unittest.TestCase):
             cur.execute("INSERT INTO sandbox_allocation_attempts(job_id,attempt_no,allocation_token,sandbox_id,state,expires_at) VALUES(%s,0,%s,'fixture-sandbox','active',UNIX_TIMESTAMP()+3600)",(jid,db.ident()))
             cur.execute('INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES(%s,%s,%s,100000)',(jid,cid,requests))
             cur.execute('SELECT * FROM media_jobs WHERE id=%s FOR UPDATE',(jid,));row=cur.fetchone()
+            media_queue.enqueue(cur,row)
             sandbox_authority.bind(cur,row,{'execution_id':execution,'capability':token,**payload},0)
         return {'id':jid,'conversation_id':cid,'turn_id':tid,'lease':lease,'kind':'agent_edit','run_id':'','payload':db.encode(payload)},token,execution
 

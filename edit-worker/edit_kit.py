@@ -19,6 +19,36 @@ from pathlib import Path
 from typing import Any
 
 
+def report_progress(message: str) -> bool:
+    """Send a public work update (at most 160 characters), not reasoning or task status.
+
+    Describe the next concrete action or an observed result, without code, paths,
+    credentials or unverified claims. Report at meaningful changes, not per item.
+    False means unavailable/limited; continue work without retrying the report.
+    """
+    import fcntl
+    import stat
+    try:
+        from task_activity import report_text
+    except ModuleNotFoundError:
+        from shared.task_activity import report_text
+    text = report_text(message)
+    path = os.environ.get('XIAOBAI_TASK_REPORT', '')
+    if not text or not path:
+        return False
+    record = (json.dumps({'text': text}, ensure_ascii=False) + '\n').encode()
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, 'ab', buffering=0) as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size + len(record) > 65536:
+                return False
+            return stream.write(record) == len(record)
+    except OSError:
+        return False
+
+
 def load_context() -> dict[str, Any]:
     """Load the read-only editing context manifest injected by the sandbox."""
     ctx_path = os.environ.get("EDIT_CONTEXT_JSON", "").strip()
@@ -461,6 +491,7 @@ def api_reference() -> dict[str, Any]:
         "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "functions": functions,
         "usage": [
+            "用 report_progress 简短主动通报当前动作或已观察到的结果；开始工作、主要步骤变化、验证结果时调用，可放在实际处理脚本中。不要循环播报，不输出推理/脚本/内部路径，不把通报当作完成回执。",
             "先用 load_context() 读取本任务 inputs、capabilities 和 helper_api；只处理已选输入，不能猜测路径或依赖。",
             "inputs 中的 input_ref/ref 是素材身份，local_path 是实际文件路径；require_input 返回 pathlib.Path。Path.replace 是移动文件，字符串替换须先 str(path)。",
             "任意类型附件都保留原字节；根据实际格式选处理方法，不能把所有输入当作图片或视频。",
@@ -469,6 +500,7 @@ def api_reference() -> dict[str, Any]:
             "FFmpeg 调用显式传 timeout；render_text_batch 最多 32 张，每张最多 8388608 像素及 4096 字符，批次总计最多 67108864 像素及 16384 字符，30 秒期限。",
         ],
         "examples": {
+            "report_progress": "edit_kit.report_progress('正在核对素材尺寸，随后调整排版。')",
             "select_input": "ctx = edit_kit.load_context(); src = edit_kit.require_input(ref=ctx['inputs'][0]['input_ref'])",
             "render_text_png": "card = edit_kit.render_text_png(output_png=edit_kit.work_dir() / 'title.png', width=720, height=1280, text='示例标题', font_size=48, primary_hex='#FFFFFF', stroke_hex='#000000', stroke_width=4, y_position='top')",
             "deliver_text": "edit_kit.finish_task('completed', summary='根据实际检查填写结论')",

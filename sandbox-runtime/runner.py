@@ -13,7 +13,7 @@ from threading import Event, Lock, Thread
 from model_transport import atomic, server
 from sandbox_issues import classify, diagnostic
 from task_contract import validate_status
-from task_activity import IDENTITY,KINDS,MAX_MS
+from task_activity import IDENTITY,KINDS,MAX_MS,REPORT_LIMIT,REPORT_INTERVAL,report_text
 from remote_worker import capabilities, collect_artifacts, MAX_OUTPUT_BYTES
 
 ROOT = Path("/workspace/edit")
@@ -43,6 +43,7 @@ POLICY = SECURITY_POLICY + """你是小白的沙箱执行助手。任务是使�
 输入文件的路径在任务说明中提供。文件路径用现有工具读取，禁止把过期版本当最新版本交付。
 静态图片可调用 edit_kit.caption_image 暴露的普通加字功能。照实际文件类型交付。
 只需返回文字的任务，可以直接给出最终正文。不要声称已交付未经检查的文件。
+请主动用 edit_kit.report_progress 向用户简短通报：开始工作时说明即将做什么，主要步骤变化或取得可见结果时再更新。使用自然、具体的一两句话，可以在实际处理脚本开始处及关键结果后调用；没有新进展就不用重复。只描述行动和已观察到的结果，不输出内部推理、脚本、工具参数、内部路径或秘密，不编造百分比、预计完成时间或已通过的验收。通报不改变任务状态，仍须按上述规则验证并调用 finish_task。每次最多160字，系统去重限频，返回 False 时直接继续工作，不重试通报。
 过程正文简洁。工具输出和推理不用转述给用户。"""
 
 
@@ -63,6 +64,9 @@ class Journal:
         self.operations = 0
         self.responses = 0
         self.accept_activity = True
+        self.reports = []
+        self.reported = set()
+        self.report_at = None
 
     def emit(self, kind, **payload):
         with self.lock:
@@ -108,12 +112,29 @@ class Journal:
                 if previous['kind']=='model':self.responses+=1
                 self.recent.append({'id':identity,'kind':previous['kind'],'duration_ms':min(MAX_MS,round((now-previous['started'])*1000))})
                 self.recent=self.recent[-3:]
-            priority={'execute':3,'read':2,'write':2,'model':1}
-            current=max(self.active.values(),key=lambda row:(priority[row['kind']],row['started']),default=None)
-            if current:current={'id':current['id'],'kind':current['kind'],'elapsed_ms':min(MAX_MS,round((now-current['started'])*1000))}
-            if self.bytes<self.byte_limit-4096:
-                self._emit('activity',{'activity':{'current':current,'operations':self.operations,
-                    'responses':self.responses,'recent':list(self.recent)}})
+            self._activity(now)
+
+    def report(self,text):
+        text=report_text(text)
+        if not text:return
+        with self.lock:
+            now=time.monotonic()
+            if (not self.accept_activity or text in self.reported or len(self.reported)>=REPORT_LIMIT
+                    or self.report_at is not None and now-self.report_at<REPORT_INTERVAL):return
+            self.reported.add(text);self.report_at=now
+            self.reports.append({'id':len(self.reported),'text':text,'started':now})
+            self.reports=self.reports[-3:]
+            self._activity(now)
+
+    def _activity(self,now):
+        priority={'execute':3,'read':2,'write':2,'model':1}
+        current=max(self.active.values(),key=lambda row:(priority[row['kind']],row['started']),default=None)
+        if current:current={'id':current['id'],'kind':current['kind'],'elapsed_ms':min(MAX_MS,round((now-current['started'])*1000))}
+        if self.bytes<self.byte_limit-8192:
+            self._emit('activity',{'activity':{'current':current,'operations':self.operations,
+                'responses':self.responses,'recent':list(self.recent),
+                'reports':[{'id':r['id'],'text':r['text'],'elapsed_ms':min(MAX_MS,round((now-r['started'])*1000))}
+                           for r in self.reports]}})
 
 
 def deepseek(spec, prompt, gateway, journal, attempt=0):
@@ -135,6 +156,7 @@ def deepseek(spec, prompt, gateway, journal, attempt=0):
         patches=(str(patch),), _launch_args=(*resolve_bundled_launch_args(), "--profile", "sdk-minimal", "--patch", str(patch)),
         env={"DSH_SYSTEM_PROMPT": POLICY, "DSH_PERMISSION_MODE": "danger-full-access", "DSH_HOME": str(state),
              "XIAOBAI_TASK_ACTIVITY": os.getenv('XIAOBAI_TASK_ACTIVITY',''),
+             "XIAOBAI_TASK_REPORT": os.getenv('XIAOBAI_TASK_REPORT',''),
              "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"})
 
     messages = {}
@@ -190,6 +212,7 @@ def native(spec, prompt, gateway, journal):
         "PATH", "LANG", "LC_ALL", "TZ", "PYTHONPATH", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR",
         "WORK_DIR", "EDIT_CONTEXT_JSON", "EDIT_ARTIFACT_DIR", "XIAOBAI_SCRIPT_ISSUES",
         "XIAOBAI_SANDBOX_CODE_TIMEOUT_SECONDS", "XIAOBAI_TASK_RESULT_JSON",
+        "XIAOBAI_TASK_REPORT",
     ) if key in os.environ}
     env.update(HOME=str(state), NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     if name == "claude":
@@ -348,22 +371,25 @@ def main(revision):
     gateway = f"http://127.0.0.1:{bridge.server_port}"
     issue_file = CONTROL / f"issues-{revision}.ndjson"
     activity_file=CONTROL/f'activity-{revision}.ndjson'
+    report_file=CONTROL/f'reports-{revision}.ndjson'
     done = Event()
 
     def receive_issues():
-        offsets={'issue':0,'activity':0}
+        offsets={'issue':0,'activity':0,'report':0}
         while True:
             draining=done.is_set()
-            for kind,path in (('issue',issue_file),('activity',activity_file)):
+            for kind,path in (('issue',issue_file),('activity',activity_file),('report',report_file)):
                 if path.is_file():
                     with path.open('rb') as source:
                         source.seek(offsets[kind])
                         while line:=source.readline(4096):
+                            if kind=='report' and source.tell()>65536:break
                             if not line.endswith(b'\n'):break
                             offsets[kind]=source.tell()
                             try:
                                 value=json.loads(line)
                                 if kind=='issue':journal.emit('issue',issue=value)
+                                elif kind=='report' and isinstance(value,dict):journal.report(value.get('text'))
                                 elif isinstance(value,dict):journal.activity(value.get('id'),value.get('kind'),value.get('status'))
                             except (ValueError,RuntimeError,TypeError):continue
             if draining:return
@@ -373,6 +399,7 @@ def main(revision):
     monitor.start()
     os.environ["XIAOBAI_SCRIPT_ISSUES"] = str(issue_file)
     os.environ['XIAOBAI_TASK_ACTIVITY']=str(activity_file)
+    os.environ['XIAOBAI_TASK_REPORT']=str(report_file)
     os.environ.update(EDIT_ARTIFACT_DIR=str(delivery), EDIT_CONTEXT_JSON=str(ROOT / "context.json"), WORK_DIR=str(WORK))
     status_file = WORK / f'task-result-{revision}.json'
     status_file.unlink(missing_ok=True)

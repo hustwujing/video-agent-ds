@@ -41,7 +41,8 @@ class SandboxSecurityTests(unittest.TestCase):
             def close(self): pass
         modules = {'deepseek_harness': types.SimpleNamespace(DeepSeekHarness=Harness),
                    'deepseek_harness_runtime': types.SimpleNamespace(resolve_bundled_launch_args=lambda: ())}
-        with tempfile.TemporaryDirectory() as folder, patch.object(runner, 'ROOT', Path(folder)), patch.dict(sys.modules, modules):
+        with tempfile.TemporaryDirectory() as folder, patch.object(runner, 'ROOT', Path(folder)), patch.dict(sys.modules, modules), \
+                patch.dict(os.environ, {'XIAOBAI_TASK_REPORT':'/owned/reports.ndjson'}):
             journal = types.SimpleNamespace(saw_text=False, text=lambda text: None)
             for revision in (0, 1, 7):
                 self.assertTrue(runner.deepseek({'model': 'fixture', 'revision': revision},
@@ -51,9 +52,11 @@ class SandboxSecurityTests(unittest.TestCase):
         for prompt in prompts:
             self.assertTrue(prompt.startswith(runner.POLICY))
             self.assertIn('当前用户任务：', prompt)
+            self.assertIn('edit_kit.report_progress', prompt)
         for kind, value in calls:
             if kind == 'config':
                 self.assertEqual(value['api_key'], runner.LOCAL_MODEL_KEY)
+                self.assertEqual(value['env']['XIAOBAI_TASK_REPORT'],'/owned/reports.ndjson')
 
     def test_native_policy_and_filtered_credentials(self):
         for name in ('claude', 'codex'):
@@ -73,13 +76,16 @@ class SandboxSecurityTests(unittest.TestCase):
                      patch.object(runner.subprocess, 'Popen', Process), \
                      patch.dict(os.environ, {'AWS_SECRET_ACCESS_KEY': 'canary-storage-secret',
                          'OPENAI_API_KEY': 'canary-upstream-secret', 'ANTHROPIC_AUTH_TOKEN': 'canary-auth',
-                         'HTTP_PROXY': 'http://user:canary-proxy@proxy', 'PATH': '/bin'}):
+                         'HTTP_PROXY': 'http://user:canary-proxy@proxy', 'PATH': '/bin',
+                         'XIAOBAI_TASK_REPORT':str(root/'control/reports.ndjson')}):
                     self.assertTrue(runner.native({'harness': name, 'model': 'fixture'}, 'user task',
                                                  'http://127.0.0.1:1234', None))
                 command, launch = launches[0]
                 env = launch['env']
                 self.assertNotIn('canary-', json.dumps(env))
                 self.assertEqual(env['PATH'], '/bin')
+                self.assertEqual(env['XIAOBAI_TASK_REPORT'],str(root/'control/reports.ndjson'))
+                self.assertIn('edit_kit.report_progress',runner.POLICY)
                 if name == 'claude':
                     self.assertEqual(command[command.index('--append-system-prompt') + 1], runner.POLICY)
                     self.assertEqual(env['ANTHROPIC_API_KEY'], runner.LOCAL_MODEL_KEY)
