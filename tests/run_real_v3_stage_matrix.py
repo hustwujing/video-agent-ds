@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 
-from shared import db,library_paths,materials,media,workspace_projection
+from shared import db,library_paths,materials,media,workspace_projection,script_confirmation
 from shared.business import run_cli
 from shared.catalog_service import get_located,search
 from shared.objects import ObjectStore
@@ -94,17 +94,24 @@ def main():
             results.append(emit('adapter_post_assemble_real',bytes=output.stat().st_size,vertical_overlays=vertical['burned_overlays']))
             source=next(shot for shot in plan['video_shots'] if shot['shot_id']=='shot_01')['source_clip_local'];source_path=Path(source);assert source_path.is_file()
             source_ref=ObjectStore.attachments().put(source_path)
+            current_plan=run_cli(['run-get','--run-id',run_id],workspace)
+            prepared_script=script_confirmation.prepare(current_plan)
             manifest=store.snapshot(workspace,portable=True)
 
         current='adapter_run_view_real'
         asset_id=db.ident()
         with db.tx() as cur:
+            owned=db.fence(cur,case['cid'],case['lease'])
+            assert owned['owner_id']==case['uid']
             cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s AND is_deleted=0',(db.encode(manifest),run_id,case['cid']))
             workspace_projection.replace(cur,case['cid'],manifest)
+            script_confirmation.sync(cur,case['cid'],prepared_script)
             cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'stage-source.mp4','video/mp4',%s)",(asset_id,case['cid'],db.encode(source_ref)))
             cur.execute('SELECT * FROM conversations WHERE id=%s',(case['cid'],));conversation=cur.fetchone()
         with library_paths.pinned_conversation(case['cid']):view=pinned_view(conversation,case['cid'],run_id)
-        assert view['run_id']==run_id and view['readable_shots'];results.append(emit('adapter_run_view_real',artifacts=len(view['artifacts'])))
+        assert view['run_id']==run_id and view['readable_shots']
+        assert view['script_confirmed'] is False and view['script_confirmation_version']==prepared_script['content_hash']
+        results.append(emit('adapter_run_view_real',artifacts=len(view['artifacts']),script_confirmed=False))
 
         current='adapter_video_read_real'
         video_jid,video_result=submit_and_wait(case,'video_read',run_id,{'asset_id':asset_id,'mode':'understand','expected_character_count':1,'title':'真实视频理解'})
