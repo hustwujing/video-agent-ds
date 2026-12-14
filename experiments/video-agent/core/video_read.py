@@ -979,7 +979,7 @@ def _build_decision_questions(
     tech: dict[str, Any],
     focus: str | None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Compile shot context & dynamic qc_rubric into a batched Gemini Decision 1 question map."""
+    """Compile shot context and dynamic qc_rubric for the configured video model."""
     brief_parts: list[str] = []
     if context.get("title"):
         brief_parts.append(f"镜头标题：{context['title']}")
@@ -1196,7 +1196,7 @@ def _call_gemini_decision_audit(
 
     answers = raw.get("answers") or {}
     if not isinstance(answers,dict) or not answers:
-        raise RuntimeError("Gemini Decision 1 未返回 answers 字段")
+        raise RuntimeError(f"{VIDEO_MODEL} 未返回 answers 字段")
 
     def _prob(qid: str) -> float | None:
         a = _decision_answer(answers.get(qid),'noul')
@@ -1290,7 +1290,7 @@ def _call_gemini_decision_audit(
     else:
         verdict = "pass"
 
-    # Synthesize actionable issue from lowest-scoring rubric items when Decision 1 flags borderline fail/warn with empty issues
+    # Preserve actionable findings when the model reports fail/warn without explicit issues.
     if verdict in ("fail", "warn") and not issues:
         ranked_weak: list[tuple[float, str, str]] = []
         for qid, info in q_meta.items():
@@ -1328,7 +1328,7 @@ def _call_gemini_decision_audit(
     p_lip = _prob("lipsync_natural")
 
     if verdict == "pass":
-        summary = f"Gemini Decision 1 原生音画质检通过（置信度 {int(round(v_conf * 100))}%，视觉 {vis_score}/10，动作 {mot_score}/10）。"
+        summary = f"视频模型质检通过（置信度 {int(round(v_conf * 100))}%，视觉 {vis_score}/10，动作 {mot_score}/10）。"
     elif verdict == "fail":
         top_desc = issues[0]["description"] if issues else "综合判定未达质检标准"
         summary = f"质检未通过：{top_desc}"[:60]
@@ -1350,12 +1350,12 @@ def _call_gemini_decision_audit(
         "native_audio_match_prob": round(p_dlg, 3) if p_dlg is not None else None,
         "lipsync_natural_prob": round(p_lip, 3) if p_lip is not None else None,
         "lipsync_quality": (
-            f"Gemini Decision 1 原生音频听验（对白一致 {int(round(p_dlg * 100))}% / 口型同步 {int(round((p_lip or 0) * 100))}%）"
+            f"模型评估（对白一致 {int(round(p_dlg * 100))}% / 口型同步 {int(round((p_lip or 0) * 100))}%）"
             if p_dlg is not None
             else (
-                f"Gemini Decision 1 原生音频听验（口型同步 {int(round(p_lip * 100))}%）"
+                f"模型评估（口型同步 {int(round(p_lip * 100))}%）"
                 if p_lip is not None
-                else "纯视觉/配乐镜头，已做原生画面与技术音轨体检"
+                else "已做视频画面评估，音频检查范围见最终报告"
             )
         ),
     }
@@ -1364,7 +1364,7 @@ def _call_gemini_decision_audit(
         "verdict": verdict,
         "summary": summary,
         "overall_description": (
-            f"Gemini Decision 1 单次前向原生音画评估（共 {len(questions)} 项红线指标，耗时低、零输出 token）："
+            f"视频模型逐项评估（共 {len(questions)} 项检查；模型估计分数不代表独立实测）："
             + "；".join(passed_checks[:5])
             + (f"；检出问题 {len(issues)} 项" if issues else "；全部红线均通过")
         ),
@@ -1378,7 +1378,7 @@ def _call_gemini_decision_audit(
         },
         "motion_and_camera": {
             "score": mot_score,
-            "camera_movement": "原生 4fps 整段视频连续运动评估",
+            "camera_movement": "按视频时序抽样评估运动",
             "continuity": (
                 f"疑似闪烁/跳帧/形变（{int(round(p_mot * 100))}%）"
                 if (p_mot is not None and p_mot >= 0.55)
@@ -1660,7 +1660,7 @@ def read_video(
             )
             want_doubao = provider in ("auto", "", VIDEO_MODEL, VIDEO_ENGINE, "doubao")
 
-            # Tier 1 (Primary for qc_audit): Google Gemini Decision 1 native video+audio+image calibrated rubric audit (~2-4s)
+            # Primary qc_audit uses the configured shared vision model and structured rubric.
             if want_decision:
                 try:
                     analysis = _call_gemini_decision_audit(video_path, tdir, ref_images, ctx, tech, focus)
@@ -1705,7 +1705,7 @@ def read_video(
                     native_prob = prev_aud.get("native_audio_match_prob")
                     lip_prob = prev_aud.get("lipsync_natural_prob")
                     extra_native = (
-                        f" + Gemini Decision 1 原生音频一致 {int(round(native_prob * 100))}%"
+                        f" + 模型估计对白一致 {int(round(native_prob * 100))}%"
                         if isinstance(native_prob, (int, float))
                         else ""
                     )
@@ -1912,13 +1912,11 @@ def read_video(
     if isinstance(analysis.get("decision_usage"), dict):
         report["decision_usage"] = analysis["decision_usage"]
 
-    if engine_used == DECISION_ENGINE:
-        report["audit_scope"] = "原生音画+参考图多指标红线校准质检"
-    elif engine_used == VIDEO_ENGINE:
+    if engine_used in (VIDEO_ENGINE, VIDEO_ENGINE+':decision_rubric'):
         report["audit_scope"] = (
-            "整段视频视觉验收、FFmpeg 音轨体检与本地 ASR 台词核验"
-            if (asr_res and asr_res.get("ok"))
-            else "整段视频视觉验收与 FFmpeg 音轨技术检查，未听验台词及口型同步"
+            "视频画面评估、FFmpeg 音轨技术检查与 ASR 台词转写核对，口型同步未独立实测"
+            if report["audio_evidence"] == "asr"
+            else "视频画面评估与 FFmpeg 音轨技术检查，未听验台词及口型同步"
         )
 
     # Persist into run_state under exclusive lock (incremental merge, never clobbers concurrent edits)

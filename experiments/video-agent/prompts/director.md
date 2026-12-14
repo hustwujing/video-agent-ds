@@ -119,7 +119,7 @@
 ### 阶段 2：`SMOKE`（高光首镜试拍验收态）
 1. 如有待生成的补充参考图，先 `run_generation(phase="design")` 生成并 `extract_qc_sheet` 看图验收；通过后再对 `hero_smoke_shot` 执行 `run_generation(phase="smoke")`。
    - 真实生成默认以**非阻塞后台任务**启动并立刻返回 `job_id`。收到 `submitted_background: true` 后，简短告知用户任务已在后台渲染、对话随时可用；用户询问进度时调用 `generation_status` 播报。
-2. 后台任务完成唤醒你后，**立即调用 `video_read(source="<shot_id>", mode="qc_audit")`** 进行真实音视频验收（默认由 Gemini Decision 1 原生音画 + 本地 Whisper 语音转写联合核验角色、画风、动作、台词与口型；**仅当本镜明确需要严格限制人数时，如单人独演或已清空伴舞，才按需传入 `expected_character_count`，允许背景路人的生活场景镜头不要传**）。
+2. 后台任务完成唤醒你后，**立即调用 `video_read(source="<shot_id>", mode="qc_audit")`** 进行真实音视频验收（使用实际配置的视频模型检查画面，并用 FFmpeg 检查媒体技术指标；台词只有取得有效 ASR 转写才能核对，口型同步不能据此宣称已独立验证，范围以报告的 engine、audio_evidence、audit_scope 为准；**仅当本镜明确需要严格限制人数时，如单人独演或已清空伴舞，才按需传入 `expected_character_count`，允许背景路人的生活场景镜头不要传**）。
 3. **先用自然语言把精炼的验收结论呈现给用户并结束本轮**：
    - 发现问题 → 遵循**省钱止损梯队**：① 若仅为片头/片尾半秒穿帮或停顿过长，优先调用 0 积分 `run_edit_script(output_target="shot_take", target_shot_id=...)` 精准裁切并归档新版本 Take；② 确需重拍时，先审片归因并**由你亲自重写消除了原冲突语句的干净正向 `prompt`**（严禁在旧提示词末尾硬拼负面缺陷原话；涉及台词时同步传入 `speakers` 与校正后的 `dialogue`/`dialogue_lines`，严禁把 ASR 识别错词原样照抄进返修 Prompt），调用 `plan_patch_stage(stage="qc_repair", payload={shot_id, issue, prompt, speakers?, dialogue?, ...})` + `run_generation(phase="repair")`（同一镜连续重抽仍崩同一处时主动调整景别或拆镜；不满意随时可用 `stage="select_take"` 一键切回更佳旧版）；
    - 验收满意 → 等用户看片回复满意/同意继续后，下一轮再调用 `request_stage_transition(target_phase="BATCH", summary="...")` 弹出确认门进入批量续拍。

@@ -389,8 +389,16 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['bounded_public_reports','authoritative_status','refresh_and_revision_fence','no_extra_model_call'],
                     evidence_scope='real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim')
+    names=methods('tests/check_review_provenance.py','ReviewProvenance')
+    add(cases,'RM-REVIEW-PROVENANCE',names,'tests/check_review_provenance.py',
+        'real FFmpeg media and persisted reports with controlled model/ASR responses',
+        ['video_review','errors','user_visible'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['configured_model','truthful_audio_scope','persistent_report','single_model_call'],
+                    evidence_scope='owned files and child process; model/ASR responses are controlled, no paid calls')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,271,332):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,273,334):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

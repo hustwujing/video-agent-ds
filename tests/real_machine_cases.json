@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 271,
-  "total_cases": 332,
+  "new_cases": 273,
+  "total_cases": 334,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7692,6 +7692,48 @@
         "no_extra_model_call"
       ],
       "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim"
+    },
+    {
+      "id": "RM-REVIEW-PROVENANCE-001",
+      "title": "audio scope requires meaningful transcription",
+      "origin": "new",
+      "source": "real FFmpeg media and persisted reports with controlled model/ASR responses",
+      "selector": "test_audio_scope_requires_meaningful_transcription",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_review_provenance.py",
+      "impacts": [
+        "video_review",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "configured_model",
+        "truthful_audio_scope",
+        "persistent_report",
+        "single_model_call"
+      ],
+      "evidence_scope": "owned files and child process; model/ASR responses are controlled, no paid calls"
+    },
+    {
+      "id": "RM-REVIEW-PROVENANCE-002",
+      "title": "configured model and technical only scope survive persistence",
+      "origin": "new",
+      "source": "real FFmpeg media and persisted reports with controlled model/ASR responses",
+      "selector": "test_configured_model_and_technical_only_scope_survive_persistence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_review_provenance.py",
+      "impacts": [
+        "video_review",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "configured_model",
+        "truthful_audio_scope",
+        "persistent_report",
+        "single_model_call"
+      ],
+      "evidence_scope": "owned files and child process; model/ASR responses are controlled, no paid calls"
     }
   ]
 }
