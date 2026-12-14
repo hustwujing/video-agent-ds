@@ -89,13 +89,10 @@ def main():
             assert media.finish(job,result=result,failed=True,revision=2)=='failed'
             cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.failed' ORDER BY seq DESC LIMIT 1",(cid,))
             assert db.decode(cur.fetchone()['payload'])['result']['task_status']=='blocked'
-            script_tools=Tools(conversation,{'id':second_turn},root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
-            script_tools.request={}
-            script=script_tools.call('run_edit_script',{'run_id':'run_fixture','language':'python','code':'print(1)','title':'native edit',
-                'output_target':'report','expected_artifacts':[],'input_mode':'none'})
-            cur.execute('SELECT kind,payload FROM media_jobs WHERE id=%s',(script['job_id'],));script_row=cur.fetchone();script_payload=db.decode(script_row['payload'])
-            assert script_row['kind']=='edit_script' and script_payload['continue_after'] is True
-            assert media.cancel(cur,cid,script['job_id'])=='cancelled'
+            retired_tools=Tools(conversation,{'id':second_turn},root,store=type('Store',(),{'hydrate':lambda *a,**k:None})())
+            try: retired_tools.call('run_edit_script', {'code': 'print(1)'})
+            except ValueError: pass
+            else: raise AssertionError('retired tool was accepted')
             # Media completion creates callback turns which inherit exact
             # material refs. Release every fixture ref through the production
             # ref->usage order before hard-deleting this isolated fixture.
@@ -107,7 +104,7 @@ def main():
             cur.execute('DELETE FROM sandbox_agent_updates WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM sandbox_agent_jobs WHERE job_id=%s',(jid,))
             cur.execute('DELETE FROM approvals WHERE conversation_id=%s',(cid,))
-            cur.execute('DELETE FROM media_job_queue WHERE job_id IN (%s,%s)',(jid,script['job_id']))
+            cur.execute('DELETE FROM media_job_queue WHERE job_id=%s',(jid,))
             for table in ('conversation_events','media_jobs','turns'):
                 cur.execute('DELETE FROM '+table+' WHERE conversation_id=%s',(cid,))
             cur.execute('DELETE FROM assets WHERE id=%s',(aid,))
@@ -115,7 +112,7 @@ def main():
             cur.execute('DELETE FROM media_owner_queue WHERE owner_id=%s',(uid,))
             cur.execute('DELETE FROM media_owner_usage WHERE owner_id=%s',(uid,))
             cur.execute('DELETE FROM accounts WHERE id=%s',(uid,))
-    print('PASS: task refs, sandbox contract, approval scope, update fencing, blocked terminal event, native edit-script routing and continuation')
+    print('PASS: task refs, sandbox contract, approval scope, update fencing, blocked terminal event, retired script tool rejection and Agent continuation')
 
 
 if __name__=='__main__':main()

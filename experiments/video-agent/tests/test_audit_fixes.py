@@ -17,7 +17,6 @@ EXP_ROOT = Path(__file__).resolve().parents[1]
 if str(EXP_ROOT) not in sys.path:
     sys.path.insert(0, str(EXP_ROOT))
 
-import core.edit_script as edit_script
 import core.executor as executor
 import core.loader as loader
 import core.media_ops as media_ops
@@ -508,64 +507,7 @@ class TestAuditFixes(unittest.TestCase):
         )
         self.assertEqual(norm["recommended_style_id"], "")
 
-    # ---------------- 7. edit_script, edit_kit, uploads, loader, importer, upgrader ----------------
-    def test_sandbox_env_allowlist_hardlink_corrupt_output_and_edit_kit_validation(self) -> None:
-        # 1) Allowlist env strips arbitrary host secrets and PYTHONPATH
-        with mock.patch.dict(os.environ, {"MY_CUSTOM_HOST_SECRET": "topsecret", "PYTHONPATH": "/evil/py"}):
-            env = edit_script._build_script_env(
-                ctx_path=self.tmp / "ctx.json",
-                out_path=self.tmp / "out.mp4",
-                work_dir=self.tmp / "work",
-                run_dir=None,
-                render_text_bin=None,
-            )
-        self.assertNotIn("MY_CUSTOM_HOST_SECRET", env)
-        self.assertEqual(env["PYTHONPATH"], str(edit_script.SANDBOX_KIT_DIR.resolve()))
-
-        # 2) Corrupt image/audio outputs fail validation instead of returning ok=True
-        res_bad_img = edit_script.run_edit_script(
-            "import os; open(os.environ['OUTPUT_PATH'], 'w').write('not a png')",
-            language="python",
-            run_id=None,
-            output_target="artifact",
-            output_ext=".png",
-        )
-        try:
-            self.assertFalse(res_bad_img["ok"])
-            self.assertIn("校验失败", res_bad_img["error"])
-        finally:
-            shutil.rmtree(edit_script.SCRATCH_EDITS_ROOT / res_bad_img["script_id"], ignore_errors=True)
-
-        # 3) Hardlink output raises PermissionError
-        res_hl_id = None
-        try:
-            with self.assertRaises(PermissionError):
-                edit_script.run_edit_script(
-                    "import os, pathlib\n"
-                    "w = pathlib.Path(os.environ['WORK_DIR']) / 'a.png'\n"
-                    "w.write_bytes(b'1234')\n"
-                    "os.link(w, os.environ['OUTPUT_PATH'])\n",
-                    language="python",
-                    run_id=None,
-                    output_target="artifact",
-                    output_ext=".png",
-                )
-        finally:
-            # Clean any scratch dir created during hardlink test
-            for d in edit_script.SCRATCH_EDITS_ROOT.glob("ed_*"):
-                if (d / "scripts").exists():
-                    for sf in (d / "scripts").glob("*.py"):
-                        if "os.link(w, os.environ['OUTPUT_PATH'])" in sf.read_text(encoding="utf-8", errors="ignore"):
-                            shutil.rmtree(d, ignore_errors=True)
-
-        # 4) edit_kit.render_text_batch rejects invalid dimensions and escaping paths
-        sys.path.insert(0, str(edit_script.SANDBOX_KIT_DIR))
-        import edit_kit  # type: ignore
-        with mock.patch.dict(os.environ, {"RENDER_TEXT_BIN": sys.executable, "WORK_DIR": str(self.tmp)}):
-            with self.assertRaises(ValueError):
-                edit_kit.render_text_batch([{"output": str(self.tmp / "t.png"), "width": 0, "height": 100, "text": "hi"}])
-            with self.assertRaises(PermissionError):
-                edit_kit.render_text_batch([{"output": "/tmp/escape_edit_kit_test.png", "width": 100, "height": 100, "text": "hi"}])
+    # ---------------- 7. uploads, loader, importer, upgrader ----------------
 
     def test_uploads_cross_session_isolation_and_refcount_delete(self) -> None:
         img = _make_png(self.tmp / "shared.png", color="0x557799")
@@ -660,7 +602,7 @@ class TestAuditFixes(unittest.TestCase):
         tools_src=(EXP_ROOT.parents[1]/'dsh-worker'/'tools.py').read_text(encoding='utf-8')
         self.assertIn('reference_discover',tools_src)
         self.assertIn('extract_style_frame',tools_src)
-        self.assertIn('run_edit_script',tools_src)
+        self.assertNotIn('schema("run_edit_script"',tools_src)
 
         dir_md = (EXP_ROOT.parents[1] / "dsh-worker" / "director.md").read_text(encoding="utf-8")
         self.assertNotIn("库外新角色", dir_md)

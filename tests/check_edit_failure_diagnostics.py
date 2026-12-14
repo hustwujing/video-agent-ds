@@ -1,4 +1,4 @@
-"""Real shipped script processes and owned SQL failure-to-director handoff."""
+"""Historical diagnostic decoding using fixture processes and owned SQL handoff."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -22,17 +22,16 @@ def execute(root, code):
         (kit / name).write_bytes(raw)
     source = root / 'original.dat'; source.write_bytes(b'non-media fixture')
     (root / 'context.json').write_text(json.dumps({'inputs': [{'local_path': str(source)}]}))
-    (root / 'job.json').write_text(json.dumps({'language': 'python', 'timeout': 2,
-                                              'output_name': None, 'has_run': False}))
-    (root / 'script').write_text(code)
-    child = subprocess.run([sys.executable, '-c',
-        'from pathlib import Path; import remote_worker; remote_worker.WORK_DIR=Path.cwd(); remote_worker.main()'],
-        cwd=root, env={**os.environ, 'PYTHONPATH': str(kit)},
-        capture_output=True, text=True, timeout=12, check=True)
-    receipt = json.loads(child.stdout)
-    return {'ok': receipt['exit_code'] == 0, 'exit_code': receipt['exit_code'],
-            'timed_out': receipt.get('timed_out', False),
-            'stderr_tail': receipt['stderr'], 'stdout_tail': receipt['stdout']}
+    script = root / 'script'; script.write_text(code)
+    env = {**os.environ, 'PYTHONPATH': str(kit), 'EDIT_CONTEXT_JSON': str(root/'context.json')}
+    try:
+        child = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                               capture_output=True, text=True, timeout=2)
+        return {'ok': child.returncode == 0, 'exit_code': child.returncode,
+                'stderr_tail': child.stderr, 'stdout_tail': child.stdout}
+    except subprocess.TimeoutExpired as error:
+        return {'ok': False, 'exit_code': -9, 'timed_out': True,
+                'stderr_tail': (error.stderr or b'').decode(), 'stdout_tail': (error.stdout or b'').decode()}
 
 
 class EditFailureProcesses(unittest.TestCase):
@@ -58,7 +57,7 @@ class EditFailureProcesses(unittest.TestCase):
     def test_documented_string_conversion_preserves_arbitrary_input(self):
         value = self.run_script("import edit_kit\np=edit_kit.require_input()\n"
             "assert str(p).replace('original','renamed').endswith('renamed.dat')\n"
-            "assert p.read_bytes()==b'non-media fixture'\nedit_kit.report({'summary':'verified'})\n")
+            "assert p.read_bytes()==b'non-media fixture'\nprint('verified')\n")
         self.assertEqual(value['exit_code'], 0, value)
         self.assertIsNone(media_failure(value, 'edit_script'))
 
@@ -88,10 +87,11 @@ class EditFailureHandoff(lab.RealMySQL):
         os.environ['XIAOBAI_LIBRARY_SYNC_ENABLED'] = '0'
         uid, cid, tid, lease = self.conversation(lease=True)
         self.raw_turn(uid, cid, tid, status='running')
-        spec = {'input_mode': 'none', 'language': 'python', 'code': 'print(1)',
-                'title': 'owned diagnostic', 'output_target': 'report', 'continue_after': True}
-        submitted = media.submit(cid, lease, tid, 'edit_script', '', spec)
-        job = media.claim('editing'); self.assertEqual(job['id'], submitted['job_id'])
+        # Seed an archived-protocol fixture; new submissions must reject this kind.
+        jid = self.raw_job(uid, cid, tid, kind='edit_script')
+        with db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET payload=%s WHERE id=%s', (db.encode({'continue_after': True}), jid))
+        job = media.claim('editing'); self.assertEqual(job['id'], jid)
         return job
 
     def result(self):

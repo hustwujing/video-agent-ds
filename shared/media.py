@@ -3,8 +3,7 @@ import re
 import time
 
 from . import db, telemetry as obs, turns, workflow,media_queue
-from .business import checked_id
-from .edit_runtime import script_output, validate_script_inputs
+from .business import MEDIA, checked_id
 from .runtime_config import value as configured
 from .errors import Failure, OperationError
 from .workspace import require_file
@@ -126,14 +125,14 @@ def artifact_names(names):
 
 
 def submit(cid, lease, turn, kind, selected, args):
-    if kind == "edit_script":
-        validate_script_inputs(args)
+    if kind not in MEDIA | {"agent_edit"}:
+        raise ValueError("该任务入口已移除；自定义处理请用 run_sandbox_task 交给沙箱 Agent")
     for key in ("shot_ids", "upload_ids"):
         for value in args.get(key, []):
             checked_id(value)
     if args.get("target_shot_id"):
         checked_id(args["target_shot_id"])
-    if kind not in {"agent_edit", "edit_script", "video_read", "reference_discover", "reference_analyze"} and not selected:
+    if kind not in {"agent_edit", "video_read", "reference_discover", "reference_analyze"} and not selected:
         raise ValueError("请先编译计划")
     if kind == "post_assemble" and args.get("editing_preset"):
         checked_id(args["editing_preset"])
@@ -148,12 +147,7 @@ def submit(cid, lease, turn, kind, selected, args):
                 "sandbox_template": os.environ.get("XIAOBAI_MEDIA_TEMPLATE_" + choice.upper(), "").strip()}
         if not args["model"]:
             raise ValueError("后台模型尚未配置")
-    if kind == "edit_script":
-        target, extension = script_output(args.get("output_target"), args.get("output_ext"))
-        args = {**args, "output_target": target, "output_ext": extension}
-        if target == "report" and args.get("expected_artifacts"):
-            raise ValueError("仅报告模式不能声明交付文件")
-    if kind in {"agent_edit", "edit_script"}:
+    if kind == "agent_edit":
         artifact_names(args.get("expected_artifacts", []))
     if kind == "video_read" and sum(bool(args.get(field)) for field in ("asset_id", "path", "source")) != 1:
         raise ValueError("请指定一个视频素材 ID、工作区路径或镜头")
@@ -207,8 +201,6 @@ def submit(cid, lease, turn, kind, selected, args):
             return {"job_id": existing["id"], "status": existing["status"]}
         if active_media(cur, cid):
             raise ValueError("当前对话已有媒体任务在运行")
-        if kind == "edit_script":
-            inputs_for_cursor(cur, cid, args.get("upload_ids", []))
         if kind in {"run_generation","post_assemble"}:
             approval_phase=args["phase"] if kind=="run_generation" else "post"
             cur.execute("SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 "

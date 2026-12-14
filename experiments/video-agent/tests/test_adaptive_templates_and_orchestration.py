@@ -15,7 +15,6 @@ if str(EXP_ROOT) not in sys.path:
 
 from mock_upload import mock_asset_upload
 from core.catalog import LocalCatalogProvider
-from core.edit_script import _build_script_env
 from core.executor import _classify_error, run_generation
 from core.loader import TEMPLATES_ROOT, load_adapter_policy, load_blueprint
 from core.media_ops import extract_run_style_frame
@@ -292,27 +291,6 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         self.assertIn("黑白棋盘格地板", prompt)
         self.assertIn("本地 ASR 实听转写：这瓜保熟吗", prompt)
         self.assertIn("2 人", prompt)
-
-        # Sandbox env must strip secrets and isolate HOME
-        old_key = os.environ.get("BILIBILI_LLM_GATEWAY_API_KEY")
-        os.environ["BILIBILI_LLM_GATEWAY_API_KEY"] = "secret_dummy_token_123"
-        try:
-            with tempfile.TemporaryDirectory() as td:
-                wd = Path(td)
-                env = _build_script_env(
-                    ctx_path=wd / "ctx.json",
-                    out_path=wd / "out.mp4",
-                    work_dir=wd,
-                    run_dir=None,
-                    render_text_bin=None,
-                )
-                self.assertNotIn("BILIBILI_LLM_GATEWAY_API_KEY", env)
-                self.assertEqual(env["HOME"], str((wd / ".tmp").resolve()))
-        finally:
-            if old_key is None:
-                os.environ.pop("BILIBILI_LLM_GATEWAY_API_KEY", None)
-            else:
-                os.environ["BILIBILI_LLM_GATEWAY_API_KEY"] = old_key
 
     def test_dialogue_timing_estimator(self) -> None:
         t_short = estimate_dialogue_timing("保熟吗？", 4.0)

@@ -119,8 +119,7 @@ class SandboxRecovery(unittest.TestCase):
         self.assertIn("重新准备", payload["message"])
 
     def test_failed_media_turn_cannot_create_an_unbounded_new_job(self):
-        cases=(('agent_edit','run_sandbox_task',{"instruction": "重新剪辑", "title": "重试", "input_mode": "none", "result_mode": "text"}),
-               ('edit_script','run_edit_script',{'run_id':'run','language':'python','code':'print(1)','title':'重试','output_target':'report','input_mode':'none'}))
+        cases=(('agent_edit','run_sandbox_task',{"instruction": "重新剪辑", "title": "重试", "input_mode": "none", "result_mode": "text"}),)
         for kind,tool,request in cases:
             with self.subTest(kind=kind):
                 runtime = Tools({"id": "c" * 32, "lease": "l" * 32}, {"id": "t" * 32}, ROOT)
@@ -140,14 +139,14 @@ class SandboxRecovery(unittest.TestCase):
 
     def test_schema_value_errors_share_bounded_correction_policy(self):
         runtime = Tools({'id': 'c' * 32, 'lease': 'l' * 32}, {'id': 't' * 32}, ROOT)
-        args = {'language': 'python', 'code': 'print(1)', 'title': 'check', 'output_target': 'report'}
+        args = {'instruction': '核对环境并报告', 'title': 'check', 'result_mode': 'text'}
         with patch('tools.configured', return_value=1):
-            with self.assertRaisesRegex(ValueError, 'input_mode'): runtime.call('run_edit_script', args)
-            with self.assertRaises(OperationError) as same: runtime.call('run_edit_script', args)
+            with self.assertRaisesRegex(ValueError, 'input_mode'): runtime.call('run_sandbox_task', args)
+            with self.assertRaises(OperationError) as same: runtime.call('run_sandbox_task', args)
             self.assertEqual(same.exception.failure.code, 'tool_same_input_rejected')
-            with self.assertRaises(ValueError): runtime.call('run_edit_script', {**args, 'title': 'changed'})
+            with self.assertRaises(ValueError): runtime.call('run_sandbox_task', {**args, 'title': 'changed'})
             with self.assertRaises(OperationError) as exhausted:
-                runtime.call('run_edit_script', {**args, 'input_mode': 'none'})
+                runtime.call('run_sandbox_task', {**args, 'input_mode': 'none'})
             self.assertEqual(exhausted.exception.failure.code, 'tool_correction_exhausted')
 
     def test_preparation_retry_limit_is_hard(self):

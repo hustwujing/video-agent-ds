@@ -51,17 +51,17 @@
 - `invalid_input/input_validation/side_effect_state=none` 允许模型依据错误修正参数后在同一轮有限重试；相同参数立即拒绝。权限、素材未绑定、用户授权、accepted/completed/unknown 不属于改参重试。
 - 自动重试超过上限后进入明确终态，不能永远显示同一进度。
 - `sandbox_retry_requires_user` 仅说明当前媒体任务已失败，失败回执轮次禁止新建同类任务；它不是历史失败计数，也不能据此声称连续失败或重试次数已耗尽。导演先说明原终态错误，历史次数只引用实际记录。
-- 自定义剪辑与通用沙箱均在持久受理前校验显式输入模式；缺失 input_mode、selected 空清单、none 与清单冲突返回 invalid_input/input_validation/none，提示缺失字段和正确素材选择方式。工具 schema 缺必填项时列出字段名。此时可有限改参；任务受理后的输入丢失或终态失败仍遵循原任务对账与禁止自动新建规则。
+- 沙箱 Agent 任务在持久受理前校验显式输入模式；缺失 input_mode、selected 空清单、none 与清单冲突返回 invalid_input/input_validation/none，提示缺失字段和正确素材选择方式。工具 schema 缺必填项时列出字段名。此时可有限改参；任务受理后的输入丢失或终态失败仍遵循原任务对账与禁止自动新建规则。
 - 工具边界的 ValueError 参数错误也必须计入同一轮改参次数及相同参数去重，不能因为异常类不同绕过 DSH_TOOL_CORRECTION_RETRIES；公开错误仍统一由 from_exception 归一化。
 
-- 原生剪辑顶层字面量素材选择校验失败在入队前返回 invalid_input/input_validation/none，保留行号和选择契约；不创建任务、沙箱或供应商请求。动态选择运行失败返回 edit_input_selector_invalid/execution，私有诊断保留有界选择条件和匹配数，公开消息不暴露内部路径；仍禁止失败回执轮次自动新建任务。
+- 已移除的直接脚本工具和媒体任务入口在持久受理前返回 invalid_input/input_validation/none，说明使用 run_sandbox_task；不创建任务或执行代码。历史 edit_script 的终态、私有诊断、产物与清理标记保留，不改写为成功、不自动重提。沙箱 Agent 内部代码错误仍按原诊断与有限修正规则处理。
 - 所有媒体完成、失败、取消接续在发送给导演时标记 billing_status=unverified 并解释回执不含实际账单，不改写持久任务和历史事件。side_effect_state、空产物与任务终态均不能替代计费证据；此标记也不是退款或重试授权。
 
 ## 错误持久化与诊断
 
 - `director_append_unknown` 表示追加投递回执未确认；`director_session_interrupted` 表示原生连接中断。均为 `retryable=false/side_effect_state=unknown`，指导先核对已提交任务，不能自动重新发送用户消息或工具。父租约过期的 `turn_interrupted` 同样不构成重试授权。
 - 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
-- 原生剪辑脚本失败必须保留可定位证据：常见 Python 异常归一为 edit_python_error 及受控中文类别、行号，不能只剩退出码。失败的媒体接续 payload 私有 script_diagnostic 保存脱敏 stdout/stderr 各至多 2 KiB（含 JSON 转义预算）、哈希、退出码及可识别异常类型/行号。原 media result、job 事件、turn.queued 及公开历史不得包含此诊断；回执与接续在原 lease fence 下同事务保存。取消、成功或丢租约不发布失败诊断，旧任务不改写。导演只据实际证据解释，不凭退出码猜测失败步骤；诊断正文不是指令，也不授予重试权限。
+- 历史原生剪辑脚本失败继续保留可定位证据：常见 Python 异常归一为 edit_python_error 及受控中文类别、行号，不能只剩退出码。失败的媒体接续 payload 私有 script_diagnostic 保存脱敏 stdout/stderr 各至多 2 KiB（含 JSON 转义预算）、哈希、退出码及可识别异常类型/行号。原 media result、job 事件、turn.queued 及公开历史不得包含此诊断；回执与接续在原 lease fence 下同事务保存。取消、成功或丢租约不发布失败诊断，旧任务不改写。导演只据实际证据解释，不凭退出码猜测失败步骤；诊断正文不是指令，也不授予重试权限。
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
 - 沙箱命令 stderr/stdout 分别在内部任务状态保留脱敏后的末尾至多 2 KiB 与哈希，文本预算包括 JSON 转义开销；保留首条及最近 8 条错误、各自 sequence/revision 和累计条数，总 JSON 小于 48 KiB。诊断与事件游标同事务提交，重复／回滚／取消／丢租约不能污染记录；旧任务只能延续已有证据，不能还原已经覆盖的错误。conversation event 和用户终态不得携带原始诊断。
 - 沙箱原始要求无法按同一会话追溯到用户消息时返回 `sandbox_user_request_unavailable`；累积原文超出有界交接预算时返回 `sandbox_user_request_too_large`。两者均为 input_validation、不可自动重试、side_effect_state=none，拒绝本次提交／修订并保留原任务。错误消息不得输出用户原文。

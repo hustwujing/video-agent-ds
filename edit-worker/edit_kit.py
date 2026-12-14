@@ -1,13 +1,10 @@
-"""Standalone zero-dependency helper kit exposed to sandboxed editing scripts.
-
-Mounted via PYTHONPATH inside `core/edit_script.py` without exposing any internal
-`core.*` modules or credentials. Scripts may `import edit_kit` or invoke `ffmpeg`
-directly via `subprocess`.
-"""
+"""Standalone helper API for code written by the sandbox Agent."""
 
 from __future__ import annotations
 
 import json
+import hashlib
+import inspect
 import math
 import os
 import re
@@ -54,7 +51,7 @@ def require_input(*, ref: str | None = None, role: str | None = None, suffix: st
     for item in input_files():
         path = Path(str(item['local_path']))
         roles = item.get('roles') or ([item.get('role')] if item.get('role') else [])
-        source_ref = item.get('ref')
+        source_ref = item.get('input_ref') or item.get('ref')
         if not source_ref and item.get('upload_id'):
             source_ref = 'asset:' + str(item['upload_id'])
         if not source_ref and item.get('path'):
@@ -72,14 +69,6 @@ def require_input(*, ref: str | None = None, role: str | None = None, suffix: st
         raise FileNotFoundError(f"edit_input_selector: matched {len(matches)} authorized files; selectors={detail}; "
                                 "use an exact selected ref; role requires an explicit manifest binding")
     return matches[0]
-
-
-def output_path() -> Path:
-    """Return the designated output file path where the script must write its result."""
-    raw = os.environ.get("OUTPUT_PATH", "").strip()
-    if not raw:
-        raise RuntimeError("No primary output was requested. Use artifact_path(name) or report(data).")
-    return Path(raw)
 
 
 def work_dir() -> Path:
@@ -114,14 +103,6 @@ def _write_json(target: Path, value: dict[str, Any], limit: int) -> None:
         name.unlink(missing_ok=True)
 
 
-def report(result: dict[str, Any]) -> None:
-    """Publish structured execution facts. Path values are serialized as strings."""
-    target = os.environ.get("EDIT_REPORT_JSON")
-    if not target or not isinstance(result, dict):
-        raise ValueError("Editing report must be a JSON object")
-    _write_json(Path(target), result, 8192)
-
-
 def finish_task(status: str, summary: str = "", *, missing_inputs=None, deviations=None) -> None:
     """Seal the v2 task outcome. Missing dependencies must be reported as blocked."""
     from task_contract import validate_status
@@ -131,12 +112,6 @@ def finish_task(status: str, summary: str = "", *, missing_inputs=None, deviatio
     if not target:
         raise RuntimeError('This runtime has no structured task result channel')
     _write_json(Path(target), value, 8192)
-
-
-def run_dir() -> Path | None:
-    """Return the active run directory (read inputs / outputs), or None in scratch mode."""
-    raw = os.environ.get("RUN_DIR", "").strip()
-    return Path(raw) if raw else None
 
 
 def progress(message: str | float = "", *args, phase: str | None = None, percent: int | float | None = None) -> None:
@@ -154,7 +129,7 @@ def progress(message: str | float = "", *args, phase: str | None = None, percent
         _write_json(Path(target), {"phase": phase, "percent": percent}, 1024)
     if not message:
         return
-    payload = json.dumps({"stage": "edit_script", "message": str(message)}, ensure_ascii=False)
+    payload = json.dumps({"stage": "sandbox_code", "message": str(message)}, ensure_ascii=False)
     print(f"[PROGRESS] {payload}", file=sys.stderr, flush=True)
 
 
@@ -471,3 +446,35 @@ def render_text_png(
         ]
     )
     return paths[0]
+
+
+def api_reference() -> dict[str, Any]:
+    """Describe this exact sandbox helper bundle without executing user code."""
+    functions = {}
+    for name, function in sorted(globals().items()):
+        if (not name.startswith("_") and inspect.isfunction(function)
+                and function.__module__ == __name__):
+            functions[name] = {"signature": name + str(inspect.signature(function)),
+                               "description": inspect.getdoc(function) or ""}
+    reference = {
+        "module": "edit_kit",
+        "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "functions": functions,
+        "usage": [
+            "先用 load_context() 读取本任务 inputs、capabilities 和 helper_api；只处理已选输入，不能猜测路径或依赖。",
+            "inputs 中的 input_ref/ref 是素材身份，local_path 是实际文件路径；require_input 返回 pathlib.Path。Path.replace 是移动文件，字符串替换须先 str(path)。",
+            "任意类型附件都保留原字节；根据实际格式选处理方法，不能把所有输入当作图片或视频。",
+            "中间文件写 work_dir()，交付文件写 artifact_path(约定文件名)，不存在隐含 OUTPUT_PATH。",
+            "finish_task 的状态仅为 completed/blocked/failed，summary 须引用实测；缺依赖报告 blocked，不能伪造占位结果。",
+            "FFmpeg 调用显式传 timeout；render_text_batch 最多 32 张，每张最多 8388608 像素及 4096 字符，批次总计最多 67108864 像素及 16384 字符，30 秒期限。",
+        ],
+        "examples": {
+            "select_input": "ctx = edit_kit.load_context(); src = edit_kit.require_input(ref=ctx['inputs'][0]['input_ref'])",
+            "render_text_png": "card = edit_kit.render_text_png(output_png=edit_kit.work_dir() / 'title.png', width=720, height=1280, text='示例标题', font_size=48, primary_hex='#FFFFFF', stroke_hex='#000000', stroke_width=4, y_position='top')",
+            "deliver_text": "edit_kit.finish_task('completed', summary='根据实际检查填写结论')",
+            "deliver_file": "target = edit_kit.artifact_path('result.txt'); target.write_text('已验证的处理结果', encoding='utf-8'); edit_kit.finish_task('completed', summary='已读回并核验 result.txt')",
+        },
+    }
+    if len(functions) > 32 or len(json.dumps(reference, ensure_ascii=False).encode()) > 24576:
+        raise RuntimeError("Sandbox helper reference exceeds its bounded budget")
+    return reference

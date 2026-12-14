@@ -20,7 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from core.catalog import LocalCatalogProvider
-from core.edit_script import build_edit_context, run_edit_script
+from core.edit_context import build_edit_context
 from core.executor import check_updream_auth, create_updream_project, rename_updream_project, run_generation
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media
 from core.orchestrator import (
@@ -251,22 +251,6 @@ def main() -> None:
     p_ectx.add_argument("--upload-id", action="append", default=[])
     p_ectx.add_argument("--workspace-index", default="")
 
-    p_escript = sub.add_parser("edit-script")
-    p_escript.add_argument("--run-id", default="")
-    p_escript.add_argument("--conversation-id", default="")
-    p_escript.add_argument("--language", default="python", choices=["python", "bash"])
-    p_escript.add_argument("--code", default="")
-    p_escript.add_argument("--code-file", default="")
-    p_escript.add_argument("--code-b64", default="")
-    p_escript.add_argument("--title", default="自定义脚本剪辑")
-    p_escript.add_argument("--output-target", default="post_output", choices=["post_output", "shot_take", "artifact", "report"])
-    p_escript.add_argument("--target-shot-id", default="")
-    p_escript.add_argument("--output-ext", default=".mp4")
-    p_escript.add_argument("--timeout-sec", type=int, default=240)
-    p_escript.add_argument("--upload-id", action="append", default=[])
-    p_escript.add_argument("--workspace-inputs-file", default="")
-    p_escript.add_argument("--attachments-file", default="")
-
     args = parser.parse_args()
 
     try:
@@ -482,22 +466,6 @@ def main() -> None:
         elif args.cmd == "edit-context":
             index=json.loads(Path(args.workspace_index).read_text()) if args.workspace_index else None
             _emit(build_edit_context(run_id=args.run_id or None,upload_ids=args.upload_id,workspace_index=index))
-        elif args.cmd == "edit-script":
-            code_str = args.code
-            if args.code_b64:
-                code_str = base64.b64decode(args.code_b64.encode("ascii")).decode("utf-8")
-            elif args.code_file:
-                code_str = Path(args.code_file).read_text(encoding="utf-8")
-            kwargs=dict(code=code_str,language=args.language,run_id=args.run_id or None,title=args.title,
-                output_target=args.output_target,target_shot_id=args.target_shot_id or None,
-                output_ext=args.output_ext,timeout_sec=args.timeout_sec,upload_ids=args.upload_id)
-            if job_id:=os.environ.get("XIAOBAI_MEDIA_JOB_ID"):
-                from aliyun import run
-                selected=json.loads(Path(args.workspace_inputs_file).read_text()) if args.workspace_inputs_file else None
-                attachments=json.loads(Path(args.attachments_file).read_text()) if args.attachments_file else None
-                _emit(run_edit_script(**kwargs,job_id=job_id,execute_remote=run,
-                                      workspace_inputs=selected,attachment_inputs=attachments))
-            else:_emit(run_edit_script(**kwargs))
     except OperationError as exc:
         _emit({**exc.failure.public(),"type":"OperationError"},ok=False)
         sys.exit(1)

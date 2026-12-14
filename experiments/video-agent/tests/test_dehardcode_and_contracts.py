@@ -36,7 +36,6 @@ if str(EXP_ROOT) not in sys.path:
 
 from core import (
     catalog,
-    edit_script,
     executor,
     loader,
     media_ops,
@@ -1337,7 +1336,7 @@ class TestPostAudioAndRuntimeConsistencyContracts(_BaseContractTest):
         )
 
     def test_resolution_defaults_and_design_image_route_resolution_consistency(self) -> None:
-        """1) Fallback resolution in orchestrator / edit_script when state lacks 'resolution' must match
+        """1) Fallback resolution in orchestrator when state lacks 'resolution' must match
            DEFAULT_VIDEO_RESOLUTION ('720p'), not '480p'.
         2) Design image submission must respect route-configured resolution instead of unconditionally
            hardcoding '2K'.

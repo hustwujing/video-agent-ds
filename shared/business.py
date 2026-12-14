@@ -13,9 +13,9 @@ from .errors import Cancelled, Failure, OPERATIONS, OperationError, provider_fai
 from .library_paths import pinned,current
 
 IDENTIFIER = r"^[\w.-]{1,100}$"
-MEDIA = {"run_generation", "edit_script", "post_assemble", "extract_qc", "media_preprocess", "video_read",
+MEDIA = {"run_generation", "post_assemble", "extract_qc", "media_preprocess", "video_read",
          "reference_discover","reference_analyze","extract_style_frame"}
-REMOTE_MEDIA = {"edit_script","run_generation","video_read","reference_discover","reference_analyze"}
+REMOTE_MEDIA = {"run_generation","video_read","reference_discover","reference_analyze"}
 
 
 def run_cli(arguments, root, **options):

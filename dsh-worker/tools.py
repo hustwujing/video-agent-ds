@@ -38,7 +38,6 @@ TOOL_STAGES = {
     "workspace_list": "正在读取工作区文件清单",
     "edit_context": "正在读取剪辑素材和环境信息",
     "agent_edit": "正在准备自定义处理",
-    "edit_script": "正在准备自定义剪辑",
     "job_status": "正在查询后台任务",
 }
 RUN = {"run_id": STRING}
@@ -92,7 +91,7 @@ SCHEMAS = [
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
-    schema("edit_context", "读取可选素材引用及元数据，不传输文件。通用沙箱按 contract 传 input_refs；自定义剪辑按 edit_script_contract 传 workspace_paths/upload_ids。", RUN),
+    schema("edit_context", "读取可选素材引用及元数据，不传输文件。按 contract 把所选 input_refs 交给 run_sandbox_task；沙箱 Agent 自行编写和执行代码。", RUN),
     schema("request_approval", "生成设计图、试拍、批拍或补拍前，用计划估价创建用户确认卡。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
@@ -107,8 +106,6 @@ SCHEMAS = [
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
     schema("run_sandbox_task", "现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
-    schema("run_edit_script", "对当前拍摄方案执行与镜头版本联动的自定义 Python/FFmpeg 剪辑。必须声明 input_mode；使用现有素材时选 selected，并传 workspace_paths 或 upload_ids，读取 edit_context 不会传输文件。脚本使用 require_input(ref=完整的 workspace:路径 或 asset:ID)，选择清单不绑定 role。只有完全不需要输入文件时选 none。复杂通用文件任务仍用 run_sandbox_task。任务默认完成后回到当前导演会话验收。",
-           {**RUN,"language":{"enum":["python","bash"]},"code":STRING,"title":STRING,"input_mode":{"enum":["none","selected"]},"output_target":{"enum":["post_output","shot_take","artifact","report"]},"target_shot_id":STRING,"output_ext":STRING,"timeout_sec":INTEGER,"upload_ids":IDS,"workspace_paths":IDS,"expected_artifacts":IDS,"continue_after":BOOLEAN},["language","code","title","input_mode","output_target"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，请求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
@@ -118,7 +115,9 @@ BY_NAME = {tool["name"]: tool["inputSchema"] for tool in SCHEMAS}
 
 
 def validate(name, args):
-    schema = BY_NAME[name]
+    schema = BY_NAME.get(name)
+    if schema is None:
+        raise ValueError("该工具不可用；自定义处理请使用 run_sandbox_task 交给沙箱 Agent")
     missing = set(schema["required"]) - set(args)
     if missing:
         raise ValueError("缺少工具参数：" + "、".join(sorted(missing)))
@@ -280,19 +279,13 @@ class Tools:
         validate(name, args)
         if name == "run_sandbox_task":
             name = "agent_edit"
-        elif name == "run_edit_script":
-            name = "edit_script"
-            args={**args,"continue_after":args.get("continue_after",True)}
-        if (name in {"agent_edit","edit_script"} and self.request.get("kind") == name
+        if (name == "agent_edit" and self.request.get("kind") in {"agent_edit", "edit_script"}
                 and self.request.get("status") == "failed"):
             raise OperationError(Failure(
                 "sandbox_retry_requires_user", "后台任务未能完成，已停止自动重试", "retry_policy",
                 "当前任务已失败，须用户明确要求重试才能新建任务。说明原失败原因；此限制不代表连续失败或重试次数耗尽，不得据此猜测历史失败次数",
             ))
-        if name == "edit_script":
-            from shared.edit_runtime import validate_script_inputs
-            validate_script_inputs(args)
-        runtime_materials=(name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation","edit_script"}
+        runtime_materials=(name in {"run_get","run_list","plan_init","plan_patch","edit_context","run_generation"}
                            or name == 'request_approval' and args.get('phase') == 'post')
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)

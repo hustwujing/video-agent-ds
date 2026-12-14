@@ -58,7 +58,7 @@ class V3DistributedAdaptation(unittest.TestCase):
         tools=(ROOT/'dsh-worker/tools.py').read_text()
         media=(ROOT/'shared/media.py').read_text()
         worker=(ROOT/'edit-worker/main.py').read_text()
-        for name in ('reference_discover','reference_analyze','extract_style_frame','run_edit_script','cancel_job'):
+        for name in ('reference_discover','reference_analyze','extract_style_frame','run_sandbox_task','cancel_job'):
             self.assertIn('"'+name+'"',tools)
         self.assertIn('reference_candidates',media)
         self.assertIn("kind=='reference_discover'",worker)

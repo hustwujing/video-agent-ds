@@ -225,7 +225,7 @@ class PriorityDispatch(unittest.TestCase):
             ('provider-observation','run_generation','provider_request_failed','provider_query',True,True,'await_provider'),
             ('collection-retry','agent_edit','artifact_collection_failed','sandbox_collection',True,False,'await_sandbox'),
             ('allocation-pending','agent_edit','sandbox_allocation_pending','sandbox_allocation',True,False,'executing'),
-            ('script-retry','edit_script','storage_unavailable','storage_write',True,False,'executing'),
+            ('retired-script','edit_script','storage_unavailable','storage_write',True,False,'cleanup'),
             ('terminal-failure','edit_script','invalid_script','execution',False,False,'cleanup'),
             ('cancel-cleanup','edit_script',None,None,False,False,'cancel_cleanup'),
         ]
@@ -256,10 +256,10 @@ class PriorityDispatch(unittest.TestCase):
                 with db.tx() as cur:
                     cur.execute('SELECT phase,status FROM media_jobs WHERE id=%s',(jid,));current=cur.fetchone()
                 self.assertEqual(current['phase'],expected_phase)
-                self.assertEqual(current['status'],'failed' if label=='terminal-failure' else 'running')
+                self.assertEqual(current['status'],'failed' if label in {'retired-script','terminal-failure'} else 'running')
                 # Terminal failure keeps its marker ONLY for physical cleanup.
                 # Its own completed cleanup removes it, unrelated members stay.
-                if label=='terminal-failure':
+                if label in {'retired-script','terminal-failure'}:
                     import aliyun
                     with patch.object(aliyun,'cleanup_attempts'),patch.object(aliyun,'retire',return_value=True):
                         aliyun.cleanup()

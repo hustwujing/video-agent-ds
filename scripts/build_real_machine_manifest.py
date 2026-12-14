@@ -135,7 +135,7 @@ def build():
       ('RM-ADAPTER-VIDEO-READ-001','real VLM video understanding job','adapter_video_read_real',['provider','media_preview','user_visible']),
       ('RM-ADAPTER-REFERENCE-DISCOVER-001','real public reference discovery job','adapter_reference_discover_real',['reference_research','provider','user_visible']),
       ('RM-ADAPTER-REFERENCE-ANALYZE-001','real confirmed video reference analysis','adapter_reference_analyze_real',['reference_research','provider','media_preview']),
-      ('RM-ADAPTER-EDIT-SCRIPT-001','real remote edit-script report delivery','adapter_edit_script_report_real',['sandbox','storage','user_visible']),
+      ('RM-ADAPTER-AGENT-REPORT-001','sandbox Agent inspects selected media and delivers report','adapter_agent_report_real',['sandbox','storage','user_visible']),
     )
     for case_id,title,selector,impacts in stage_matrix:
         cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock V3 adapter stage matrix',
@@ -167,7 +167,7 @@ def build():
       ('RM-V3-DIRECTOR-NATIVE-001','V3 local blueprint uses native catalog without external discovery','director_native_tool_first',['api','materials','milvus','director_scheduler','user_visible']),
       ('RM-V3-DIRECTOR-QC-001','V3 shot frames use native QC and resume the latest director checkpoint','director_extract_qc_continuation',['materials','media_scheduler','director_scheduler','storage','user_visible']),
       ('RM-V3-EXACT-AUDIT-001','V3 exact-package character references complete one calibrated video audit','exact_reference_video_audit',['materials','provider','media_preview','user_visible']),
-      ('RM-V3-DIRECTOR-EDIT-001','V3 director native edit-script resumes the latest checkpoint without generic sandbox fallback','director_edit_script_continuation',['materials','sandbox','media_scheduler','director_scheduler','user_visible']),
+      ('RM-V3-DIRECTOR-AGENT-001','V3 director delegates implementation to sandbox Agent and resumes checkpoint','director_agent_custom_work_continuation',['materials','sandbox','media_scheduler','director_scheduler','user_visible']),
     )
     for case_id,title,selector,impacts in v3_director_extensions:
         cases.append({'id':case_id,'title':title,'origin':'new','source':'no-mock V3 distributed director extension',
@@ -215,20 +215,13 @@ def build():
         'tests/check_observer_terminals.py','owned MySQL and restarted observation subprocesses',
         ['observability','mysql','director_scheduler','media_scheduler'],'new')
     kit_methods=methods('tests/check_edit_kit_bundle.py','EditKitBundle')
-    original_kit_methods=['test_both_kits_select_arbitrary_authorized_bytes', 'test_missing_ambiguous_and_unlisted_inputs_fail_closed', 'test_shipped_runner_executes_original_report_contract', 'test_card_batch_rejects_invalid_bounds_before_writing', 'test_linux_cards_are_transparent_and_keep_literal_multilingual_text', 'test_missing_cjk_font_is_reported_without_delivering_a_blank_card', 'test_shipped_runner_overlays_five_cards_and_preserves_audio_and_canvas']
+    original_kit_methods=['test_agent_kit_selects_arbitrary_authorized_bytes', 'test_missing_ambiguous_and_unlisted_inputs_fail_closed', 'test_card_batch_rejects_invalid_bounds_before_writing', 'test_linux_cards_are_transparent_and_keep_literal_multilingual_text', 'test_missing_cjk_font_is_reported_without_delivering_a_blank_card', 'test_agent_helpers_overlay_five_cards_and_preserve_audio_and_canvas']
     add(cases,'RM-EDIT-KIT',original_kit_methods+[name for name in kit_methods if name not in original_kit_methods],
         'tests/check_edit_kit_bundle.py','actual deployment bundle in real child processes',
         ['sandbox','input_contract','storage'],'new')
     add(cases,'RM-FIXTURE-CLEANUP',methods('tests/check_fixture_cleanup.py','FixtureCleanup'),
         'tests/check_fixture_cleanup.py','owned MySQL fixture teardown and independent connections',
         ['mysql','deletion','lease','test_lifecycle'],'new')
-    cases.append({'id':'RM-EDIT-REPORT-BUNDLE-001','title':'actual cloud runner resolves authorized input and returns a verified report',
-        'origin':'new','source':'one owned media job, real BOSS and cloud sandbox; no director model call',
-        'selector':'real_edit_report_bundle','fidelity':'end_to_end_no_mock',
-        'suite_command':'tests/run_real_edit_report.py','suite_args':['--output','.data/real-machine-results/edit-report.json'],
-        'requires_env':['XIAOBAI_RUN_REAL_EDIT_REPORT'],'requires_env_values':{'XIAOBAI_RUN_REAL_EDIT_REPORT':'1'},
-        'execution_class':'exclusive','impacts':['sandbox','input_contract','storage','test_lifecycle'],
-        'asserts':['mysql_authority','actual_input_bytes','report_receipt','single_completion','sandbox_cleanup','fixture_terminal_events']})
     add(cases,'RM-CODE-DIAGNOSTICS',methods('tests/check_code_tool_diagnostics.py','CodeToolDiagnostics'),
         'tests/check_code_tool_diagnostics.py','real MCP and script subprocesses with an owned local working directory',
         ['sandbox','diagnostics','input_contract'],'new')
@@ -300,17 +293,17 @@ def build():
             case['replacement_case_ids']=['RM-USER-CONFLICT-001','RM-USER-FLIP-001','RM-USER-CANCEL-RESUME-001']
         elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
-    original_input_methods=['test_empty_undeclared_and_oversized_inputs_never_enqueue', 'test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection', 'test_parallel_duplicate_submissions_and_cancel_keep_one_job', 'test_selected_files_keep_arbitrary_types_and_exact_selection', 'test_tool_reports_missing_mode_and_can_correct_before_submission', 'test_unavailable_workspace_and_foreign_attachment_rejected_before_admission']
-    input_methods=methods('tests/check_edit_script_inputs.py','EditScriptInputs')
-    input_methods=original_input_methods+[name for name in input_methods if name not in original_input_methods]
-    add(cases,'RM-EDIT-INPUTS',input_methods,
-        'tests/check_edit_script_inputs.py','owned MySQL native script admission and tool boundary',
+    add(cases,'RM-AGENT-ONLY',methods('tests/check_agent_only_sandbox.py','AgentOnlySandbox'),
+        'tests/check_agent_only_sandbox.py','owned MySQL custom task admission and retired tool rejection',
         ['mysql','sandbox','input_contract','admission','lease'],'new')
-    for case in cases[-len(input_methods):]:
-        case.update(asserts=['input_selection','durable_admission','user_visible_error'],
-                    evidence_scope='owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim')
-        if case['selector']=='test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection':
-            case['fidelity']='real_dependency_with_fault_injection'
+    add(cases,'RM-AGENT-ENV',methods('tests/check_agent_only_sandbox.py','AgentEnvironment'),
+        'tests/check_agent_only_sandbox.py','actual shipped helper, environment probes and local rendering subprocesses',
+        ['sandbox','input_contract','diagnostics'],'new')
+    for case in cases:
+        if case['selector'] in {'test_missing_optional_media_tools_does_not_block_agent_preparation',
+                                'test_context_keeps_remote_inputs_without_host_hydration'}:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                        evidence_scope='owned SQL/files with injected missing-tool probe or upload metadata; no cloud model execution claim')
     add(cases,'RM-POST-AUDIO-AVAILABILITY',methods('tests/check_post_audio_availability.py','PostAudioAvailability'),
         'tests/check_post_audio_availability.py','owned files, real child processes and FFmpeg/FFprobe',
         ['technical_audio','post_assembly','user_visible','material_view'],'new')
@@ -331,7 +324,7 @@ def build():
         if appended in names:
             names.remove(appended); names.append(appended)
         add(cases, prefix, names, 'tests/check_edit_failure_diagnostics.py',
-            'shipped native script processes and owned SQL failure handoff',
+            'historical script diagnostic fixtures and owned SQL failure handoff',
             ['sandbox','mysql','director_handoff','errors','user_visible'], 'new')
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection' if klass.endswith('Handoff') else 'real_dependency',
@@ -366,7 +359,7 @@ def build():
                     asserts=['nginx_api_policy_equal','trusted_image_load','untrusted_origin_blocked'],
                     evidence_scope='actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,252,313):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,254,315):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

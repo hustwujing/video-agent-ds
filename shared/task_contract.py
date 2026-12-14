@@ -7,19 +7,16 @@ SOURCES = {'workspace', 'asset', 'material'}
 
 
 def director_input(text):
-    # Refresh the protocol even when resuming a checkpoint containing v1 examples.
-    return ("当前沙箱交接协议 v2：edit_context.inputs 是可选素材引用，metadata 只供规划。"
-            "run_sandbox_task 必须明确 input_mode=none/selected 和 result_mode=text/files；"
-            "依赖素材时传所选 input_refs，文件任务必须声明 expected_artifacts。"
-            "run_edit_script 同样必须声明 input_mode；selected 时把工作区引用的路径传 workspace_paths，"
-            "把附件 ID 传 upload_ids，读取 edit_context 不会自动传输素材。"
-            "通用沙箱实际读取 inputs[].local_path，不自动获得 shots、bgm_path 或 OUTPUT_PATH，"
-            "用 artifact_path 交付文件并调用 finish_task 提交 completed/blocked/failed 回执。"
-            "自定义剪辑用 edit_kit.require_input(ref=\"workspace:<所选路径>\" 或 \"asset:<附件ID>\") 读取已选输入，返回 pathlib.Path；"
-            "workspace_paths/upload_ids 不绑定 role，不得猜测角色标签；suffix 仅在唯一匹配时使用。"
-            "文件操作直接使用 Path，需要字符串替换或拼接时先 str(path)，Path.replace 是移动文件而非字符串替换。"
-            "output_path 交付主文件或 report 交付报告。缺依赖不能用占位替代。"
-            "不要照搬旧会话中的旧协议。\n本轮消息：\n" + text)
+    # Refresh the protocol even when resuming a checkpoint with retired tools.
+    return ("当前沙箱交接协议 v2：自定义剪辑和文件处理统一使用 run_sandbox_task。"
+            "旧 run_edit_script 工具已移除，不得照搬历史调用；导演不编写或提交待执行脚本。"
+            "只交代用户目标、素材引用、输出格式和验收标准，由沙箱 Agent 根据实际环境自行写代码、执行和修正。"
+            "edit_context.inputs 是可选素材，metadata 只供规划；读取上下文不等于传输文件。"
+            "必须明确 input_mode=none/selected 和 result_mode=text/files；依赖素材时传所选 input_refs，"
+            "文件任务必须声明 expected_artifacts。沙箱实际读取 inputs[].local_path，"
+            "不自动获得 shots、bgm_path 或 OUTPUT_PATH；用 artifact_path 交付文件并调用 finish_task 提交回执。"
+            "产物不会隐式替换计划 Take 或 post_output；使用返回的真实路径或附件 ID 验收。"
+            "缺依赖不能用占位替代；已失败任务不得自动重提。\n本轮消息：\n" + text)
 
 
 def split_ref(ref):
@@ -61,7 +58,7 @@ def input_refs(spec):
 
 
 def validate_input_mode(mode, has_inputs, fields):
-    """Both sandbox entry points require an explicit, consistent input choice."""
+    """Sandbox submissions require an explicit, consistent input choice."""
     if mode not in ('none', 'selected'):
         raise ValueError('请声明 input_mode：none（无需素材）或 selected（使用已选素材）')
     if mode == 'selected' and not has_inputs:

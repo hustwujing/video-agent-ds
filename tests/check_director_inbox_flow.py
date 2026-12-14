@@ -43,9 +43,9 @@ class Model(BaseHTTPRequestHandler):
                     'input': {'stage': next(iter(REPORT_STAGES))}} if tool else
                    {'type': 'text', 'text': '已收到这条消息。'})
         if submit:
-            content = {'type': 'tool_use', 'id': 'owned-submit', 'name': 'mcp__xiaobai__run_edit_script',
-                       'input': {'input_mode': 'none', 'language': 'python', 'code': "print('owned fixture')",
-                                 'output_target': 'report', 'title': 'owned fixture'}}
+            content = {'type': 'tool_use', 'id': 'owned-submit', 'name': 'mcp__xiaobai__run_sandbox_task',
+                       'input': {'input_mode': 'none', 'instruction': '核验环境并返回结论',
+                                 'result_mode': 'text', 'title': 'owned fixture'}}
         message = {'id': 'owned-message', 'type': 'message', 'role': 'assistant', 'model': body['model'],
                    'content': [], 'stop_reason': None, 'usage': {'input_tokens': 10, 'output_tokens': 0}}
         events = [('message_start', {'message': message}),
@@ -146,8 +146,8 @@ class DirectorInboxFlow(lab.RealMySQL):
             with self.assertRaises(ValueError): tools.for_input(db.ident())
             failure = OperationError(Failure('owned_unknown', '原操作结果未知', 'reconciliation', '核对原任务', False, 'unknown'))
             with patch.object(tools, '_call', side_effect=failure) as dispatch:
-                with self.assertRaises(OperationError): tools.call('run_edit_script', {'code': 'one'})
-                with self.assertRaises(OperationError): context.call('run_edit_script', {'code': 'two'})
+                with self.assertRaises(OperationError): tools.call('run_sandbox_task', {'instruction': 'one'})
+                with self.assertRaises(OperationError): context.call('run_sandbox_task', {'instruction': 'two'})
                 self.assertEqual(dispatch.call_count, 1)
         turns.finish(conversation, turn)
 

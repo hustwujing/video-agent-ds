@@ -52,7 +52,7 @@ def wait_cleanup(jid,timeout=300):
             cur.execute("SELECT COUNT(*) n FROM sandbox_allocation_attempts WHERE job_id=%s AND state<>'retired' AND is_deleted=0",(jid,));active=cur.fetchone()['n']
         if row and row['phase']=='done' and not active:return
         time.sleep(2)
-    raise TimeoutError('edit-script sandbox cleanup did not finish')
+    raise TimeoutError('Agent sandbox cleanup did not finish')
 
 
 def main():
@@ -110,16 +110,13 @@ def main():
         analyze_jid,analysis=submit_and_wait(case,'reference_analyze','',{'asset_id':asset_id,'user_confirmed':True,'creative_goal':'拆解手势舞镜头','max_shots':4,'title':'真实参考分析'})
         results.append(emit('adapter_reference_analyze_real',job_id=analyze_jid,result_keys=sorted(analysis)[:12]))
 
-        new_turn(case,'执行一份只返回报告的剪辑脚本')
+        new_turn(case,'请核验指定视频的尺寸和文件字节数，返回实测报告')
         selected_output='runs/'+run_id+'/outputs/'+output.name
-        code=("import edit_kit\n"
-              f"source=edit_kit.require_input(suffix={output.name!r})\n"
-              "info=edit_kit.probe(source)\n"
-              "edit_kit.progress(0.5,'正在验证授权输入与报告链路')\n"
-              "edit_kit.report({'summary':'真实报告链路完成','input_bytes':info['size_bytes']})\n")
-        edit_jid,edit_result=submit_and_wait(case,'edit_script',run_id,{'language':'python','code':code,'title':'真实报告脚本',
-            'output_target':'report','timeout_sec':90,'upload_ids':[],'workspace_paths':[selected_output],'expected_artifacts':[]})
-        wait_cleanup(edit_jid);results.append(emit('adapter_edit_script_report_real',job_id=edit_jid,execution=bool(edit_result.get('execution'))))
+        edit_jid,edit_result=submit_and_wait(case,'agent_edit',run_id,{
+            'instruction':'核验所选视频的尺寸和文件字节数，返回实测报告。由沙箱 Agent 自行选择工具和实现。',
+            'title':'实际环境报告','input_mode':'selected','result_mode':'text',
+            'input_refs':[{'ref':'workspace:'+selected_output,'role':'source'}]})
+        wait_cleanup(edit_jid);results.append(emit('adapter_agent_report_real',job_id=edit_jid,execution=bool(edit_result.get('execution'))))
     except Exception as error:
         print(json.dumps({'case':'adapter_stage_failure','passed':False,'error_type':type(error).__name__,'error':str(error)[:2000]},ensure_ascii=False),flush=True)
         raise

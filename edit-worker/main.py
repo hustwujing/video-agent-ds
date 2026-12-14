@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from shared import db, media, provider, workflow, telemetry as obs
-from shared.business import checked_id, options, run_cli
+from shared.business import MEDIA, checked_id, options, run_cli
 from shared.lease import heartbeat
 from shared.runtime_config import validate, value as configured
 from shared.errors import Cancelled, Failure, OperationError, PROVIDER, from_exception, media_failure
@@ -51,14 +51,6 @@ def staged_asset_path(workspace,kind,row):
 
 def stage_workspace(job, args, workspace, store, manifest):
     progress=file_progress(job,'workspace_preparing','正在准备本次需要的素材') if job.get('phase')=='queued' else None
-    if job["kind"] == "edit_script":
-        names = list(args.get("workspace_paths", []))
-        if job["run_id"]:
-            state_file = f"runs/{checked_id(job['run_id'])}/run_state.json"
-            if state_file in manifest:
-                names.append(state_file)
-        hydrate_named(store, manifest, workspace, names,progress=progress)
-        return
     store.hydrate(metadata(manifest), workspace, portable=True)
     if job['kind'] in {'reference_discover','reference_analyze'}:
         return
@@ -103,6 +95,8 @@ def process(job, workspace, store, prior, check=None):
     args = db.decode(job["payload"])
     cid = job["conversation_id"]
     kind = job["kind"]
+    if kind not in MEDIA | {"agent_edit"}:
+        raise ValueError("该任务执行入口已移除；请交给沙箱 Agent 处理")
     if kind == "agent_edit":
         return agent_job.run(job, workspace, store, prior)
     media.progress(job, "workspace_preparing")
@@ -110,11 +104,8 @@ def process(job, workspace, store, prior, check=None):
     stage_workspace(job, args, workspace, store, prior)
     obs.event("workspace.stage.end")
     inputs = {}
-    attachments = []
     wanted = []
-    if kind == "edit_script":
-        wanted = list(dict.fromkeys(args.get("upload_ids", [])))
-    elif kind in {"video_read","reference_analyze"} and args.get("asset_id"):
+    if kind in {"video_read","reference_analyze"} and args.get("asset_id"):
         wanted = [args["asset_id"]]
     input_rows=media.inputs(cid,wanted)
     for index,row in enumerate(input_rows,1):
@@ -123,10 +114,6 @@ def process(job, workspace, store, prior, check=None):
         ref = db.decode(row["object_ref"])
         store.get(ref, dest)
         inputs[row["id"]] = dest
-        if kind == "edit_script":
-            attachments.append({"asset_id": row["id"], "upload_id": row["id"], "filename": name,
-                                "media_type": row["media_type"], "size_bytes": ref["size"],
-                                "local_path": str(dest)})
     command = [kind.replace("_", "-")]
     if job["run_id"]:
         command += ["--run-id", job["run_id"]]
@@ -163,21 +150,8 @@ def process(job, workspace, store, prior, check=None):
                                   "hook_title": "--hook-title"})
         if args.get("fallback_source"):
             command.append("--fallback-source")
-    elif kind == "edit_script":
-        selection = workspace / ".workspace-inputs.json"
-        selection.write_text(db.encode(list(dict.fromkeys(args.get("workspace_paths", [])))))
-        attachment_index = workspace / ".attachments.json"
-        attachment_index.write_text(db.encode(attachments))
-        command += ["--workspace-inputs-file", str(selection), "--attachments-file", str(attachment_index)]
-        script = workspace / ".editor-script"
-        script.write_text(args["code"])
-        command += ["--code-file", str(script)]
-        command += options(args, {key: "--" + key.replace("_", "-") for key in (
-            "language", "title", "output_target", "target_shot_id", "output_ext", "timeout_sec")})
-    if kind != "edit_script":
-        media.phase(job, "recover_provider" if job.get("recovery_only") else "executing")
-    if kind != "edit_script":
-        media.progress(job, "processing_inputs")
+    media.phase(job, "recover_provider" if job.get("recovery_only") else "executing")
+    media.progress(job, "processing_inputs")
     return run_cli(command, workspace, editing=True, job=job, timeout=3600, check=check)
 
 
@@ -208,7 +182,7 @@ def execute_pinned_job(job):
     with heartbeat("media_jobs", job["id"], job["lease"]) as heartbeat_check, pinned_task('media',job['id'],job['conversation_id']), tempfile.TemporaryDirectory(dir=DATA / "tmp") as d:
         def check():
             heartbeat_check()
-            if job["kind"] in {"edit_script", "run_generation"}:
+            if job["kind"] == "run_generation":
                 return
             with db.tx() as cur:
                 row = media.owned(cur, job)
@@ -252,15 +226,13 @@ def execute_pinned_job(job):
                 reason = value["failure_reason"]
                 failure = Failure(reason["code"], reason["message"], reason["phase"],
                                   "使用排查编号查看任务阶段和失败信息")
-            if job["kind"] in {"agent_edit", "edit_script"} and not failure:
+            if job["kind"] == "agent_edit" and not failure:
                 expected = set(value.get("expected_artifacts", db.decode(job["payload"]).get("expected_artifacts", [])))
                 actual = {item["name"] for item in value.get("artifacts", [])}
                 missing = expected - actual
                 if missing:
                     failure = Failure("edit_artifacts_incomplete", "脚本未产出全部约定文件",
                                       "sandbox_collection", "缺少：" + "、".join(sorted(missing))[:320])
-                    if job["kind"] == "edit_script":
-                        raise OperationError(failure)
                     for item in value.get("artifacts", []):
                         Path(item["path"]).unlink(missing_ok=True)
             generation_pending = provider.pending_attempts(job) if job["kind"] == "run_generation" else {}
@@ -285,7 +257,7 @@ def execute_pinned_job(job):
             outputs = []
             deliveries = ObjectStore.attachments()
             files = {}
-            if job["kind"] in {"agent_edit", "edit_script"} and not failure:
+            if job["kind"] == "agent_edit" and not failure:
                 files = {str(Path(item["path"]).relative_to(workspace)): item["name"]
                          for item in value.get("artifacts", [])}
                 for field in ("output_path", "contact_sheet"):
@@ -295,7 +267,7 @@ def execute_pinned_job(job):
             for name, ref in manifest.items():
                 path = Path(name)
                 media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-                if job["kind"] in {"agent_edit", "edit_script"}:
+                if job["kind"] == "agent_edit":
                     if name in files:
                         if deliveries.profile and ref.get("storage") != deliveries.profile:
                             ref = manifest[name] = deliveries.put(workspace / name)
@@ -313,9 +285,8 @@ def execute_pinned_job(job):
             if job["kind"] == "run_generation":
                 result["provider_attempts"] = provider.attempts(job)
             obs.capture("job", "output", result)
-            script_diagnostic = value if job['kind'] == 'edit_script' and failure else None
             status = media.finish(job, result=result, manifest=manifest, outputs=outputs, failed=bool(failure),
-                                  revision=value.get("revision"), script_diagnostic=script_diagnostic)
+                                  revision=value.get("revision"))
             if status == "revision_pending":
                 media.pause(job, 0)
                 return
@@ -357,10 +328,6 @@ def execute_pinned_job(job):
                 obs.event("job.deferred", phase="sandbox_preparation_retry", error_code=failure.code,
                           error_phase=failure.phase)
                 return
-            if job["kind"] == "edit_script" and failure.retryable:
-                if media.retry_remote(job, "archive_retry" if failure.phase == "storage_write" else None):
-                    obs.event("job.deferred", error_code=failure.code, error_phase=failure.phase)
-                    return
             if job["kind"] == "run_generation":
                 pending = provider.pending_attempts(job)
                 if pending.get("accepted"):

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 252,
-  "total_cases": 313,
+  "new_cases": 254,
+  "total_cases": 315,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -3491,11 +3491,11 @@
       ]
     },
     {
-      "id": "RM-ADAPTER-EDIT-SCRIPT-001",
-      "title": "real remote edit-script report delivery",
+      "id": "RM-ADAPTER-AGENT-REPORT-001",
+      "title": "sandbox Agent inspects selected media and delivers report",
       "origin": "new",
       "source": "no-mock V3 adapter stage matrix",
-      "selector": "adapter_edit_script_report_real",
+      "selector": "adapter_agent_report_real",
       "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_stage_matrix.py",
       "requires_env": [
@@ -4008,16 +4008,16 @@
       ]
     },
     {
-      "id": "RM-V3-DIRECTOR-EDIT-001",
-      "title": "V3 director native edit-script resumes the latest checkpoint without generic sandbox fallback",
+      "id": "RM-V3-DIRECTOR-AGENT-001",
+      "title": "V3 director delegates implementation to sandbox Agent and resumes checkpoint",
       "origin": "new",
       "source": "no-mock V3 distributed director extension",
-      "selector": "director_edit_script_continuation",
+      "selector": "director_agent_custom_work_continuation",
       "fidelity": "end_to_end_no_mock",
       "suite_command": "tests/run_real_v3_director_extensions.py",
       "suite_args": [
         "--case",
-        "director_edit_script_continuation"
+        "director_agent_custom_work_continuation"
       ],
       "requires_env": [
         "XIAOBAI_RUN_REAL_USER_CHAOS"
@@ -4879,10 +4879,10 @@
     },
     {
       "id": "RM-EDIT-KIT-001",
-      "title": "both kits select arbitrary authorized bytes",
+      "title": "agent kit selects arbitrary authorized bytes",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
-      "selector": "test_both_kits_select_arbitrary_authorized_bytes",
+      "selector": "test_agent_kit_selects_arbitrary_authorized_bytes",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_kit_bundle.py",
       "impacts": [
@@ -4919,26 +4919,6 @@
     },
     {
       "id": "RM-EDIT-KIT-003",
-      "title": "shipped runner executes original report contract",
-      "origin": "new",
-      "source": "actual deployment bundle in real child processes",
-      "selector": "test_shipped_runner_executes_original_report_contract",
-      "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_kit_bundle.py",
-      "impacts": [
-        "sandbox",
-        "input_contract",
-        "storage"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace"
-      ]
-    },
-    {
-      "id": "RM-EDIT-KIT-004",
       "title": "card batch rejects invalid bounds before writing",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
@@ -4958,7 +4938,7 @@
       ]
     },
     {
-      "id": "RM-EDIT-KIT-005",
+      "id": "RM-EDIT-KIT-004",
       "title": "linux cards are transparent and keep literal multilingual text",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
@@ -4978,7 +4958,7 @@
       ]
     },
     {
-      "id": "RM-EDIT-KIT-006",
+      "id": "RM-EDIT-KIT-005",
       "title": "missing cjk font is reported without delivering a blank card",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
@@ -4998,11 +4978,11 @@
       ]
     },
     {
-      "id": "RM-EDIT-KIT-007",
-      "title": "shipped runner overlays five cards and preserves audio and canvas",
+      "id": "RM-EDIT-KIT-006",
+      "title": "agent helpers overlay five cards and preserve audio and canvas",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
-      "selector": "test_shipped_runner_overlays_five_cards_and_preserves_audio_and_canvas",
+      "selector": "test_agent_helpers_overlay_five_cards_and_preserve_audio_and_canvas",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_kit_bundle.py",
       "impacts": [
@@ -5018,7 +4998,7 @@
       ]
     },
     {
-      "id": "RM-EDIT-KIT-008",
+      "id": "RM-EDIT-KIT-007",
       "title": "dynamic unbound roles surface selector evidence without searching",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
@@ -5038,31 +5018,11 @@
       ]
     },
     {
-      "id": "RM-EDIT-KIT-009",
+      "id": "RM-EDIT-KIT-008",
       "title": "exact refs distinguish identical names and preserve arbitrary bytes",
       "origin": "new",
       "source": "actual deployment bundle in real child processes",
       "selector": "test_exact_refs_distinguish_identical_names_and_preserve_arbitrary_bytes",
-      "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_kit_bundle.py",
-      "impacts": [
-        "sandbox",
-        "input_contract",
-        "storage"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace"
-      ]
-    },
-    {
-      "id": "RM-EDIT-KIT-010",
-      "title": "remote manifest keeps workspace and attachment references",
-      "origin": "new",
-      "source": "actual deployment bundle in real child processes",
-      "selector": "test_remote_manifest_keeps_workspace_and_attachment_references",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_kit_bundle.py",
       "impacts": [
@@ -5159,40 +5119,6 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ]
-    },
-    {
-      "id": "RM-EDIT-REPORT-BUNDLE-001",
-      "title": "actual cloud runner resolves authorized input and returns a verified report",
-      "origin": "new",
-      "source": "one owned media job, real BOSS and cloud sandbox; no director model call",
-      "selector": "real_edit_report_bundle",
-      "fidelity": "end_to_end_no_mock",
-      "suite_command": "tests/run_real_edit_report.py",
-      "suite_args": [
-        "--output",
-        ".data/real-machine-results/edit-report.json"
-      ],
-      "requires_env": [
-        "XIAOBAI_RUN_REAL_EDIT_REPORT"
-      ],
-      "requires_env_values": {
-        "XIAOBAI_RUN_REAL_EDIT_REPORT": "1"
-      },
-      "execution_class": "exclusive",
-      "impacts": [
-        "sandbox",
-        "input_contract",
-        "storage",
-        "test_lifecycle"
-      ],
-      "asserts": [
-        "mysql_authority",
-        "actual_input_bytes",
-        "report_receipt",
-        "single_completion",
-        "sandbox_cleanup",
-        "fixture_terminal_events"
       ]
     },
     {
@@ -5994,13 +5920,13 @@
       "evidence_scope": "real plan tool, concurrent CLI processes, owned SQL/storage; injected expiry/cancellation after CLI"
     },
     {
-      "id": "RM-EDIT-INPUTS-001",
-      "title": "empty undeclared and oversized inputs never enqueue",
+      "id": "RM-AGENT-ONLY-001",
+      "title": "arbitrary attachment identity survives agent admission",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_empty_undeclared_and_oversized_inputs_never_enqueue",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_arbitrary_attachment_identity_survives_agent_admission",
       "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
         "mysql",
         "sandbox",
@@ -6009,20 +5935,86 @@
         "lease"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
-      ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     },
     {
-      "id": "RM-EDIT-INPUTS-002",
-      "title": "expired lease and cancelled turn cannot enqueue valid selection",
+      "id": "RM-AGENT-ONLY-002",
+      "title": "checkpoint refresh directs custom work to agent without code fields",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_expired_lease_and_cancelled_turn_cannot_enqueue_valid_selection",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_checkpoint_refresh_directs_custom_work_to_agent_without_code_fields",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_agent_only_sandbox.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AGENT-ONLY-003",
+      "title": "expired lease does not admit agent task",
+      "origin": "new",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_expired_lease_does_not_admit_agent_task",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_agent_only_sandbox.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AGENT-ONLY-004",
+      "title": "historical failed script callback cannot create new agent task",
+      "origin": "new",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_historical_failed_script_callback_cannot_create_new_agent_task",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_agent_only_sandbox.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "input_contract",
+        "admission",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AGENT-ONLY-005",
+      "title": "missing optional media tools does not block agent preparation",
+      "origin": "new",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_missing_optional_media_tools_does_not_block_agent_preparation",
       "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
         "mysql",
         "sandbox",
@@ -6031,20 +6023,21 @@
         "lease"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
       ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+      "evidence_scope": "owned SQL/files with injected missing-tool probe or upload metadata; no cloud model execution claim"
     },
     {
-      "id": "RM-EDIT-INPUTS-003",
-      "title": "parallel duplicate submissions and cancel keep one job",
+      "id": "RM-AGENT-ONLY-006",
+      "title": "parallel duplicate agent submissions keep one job and cancel releases",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_parallel_duplicate_submissions_and_cancel_keep_one_job",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_parallel_duplicate_agent_submissions_keep_one_job_and_cancel_releases",
       "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
         "mysql",
         "sandbox",
@@ -6053,20 +6046,20 @@
         "lease"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
-      ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     },
     {
-      "id": "RM-EDIT-INPUTS-004",
-      "title": "selected files keep arbitrary types and exact selection",
+      "id": "RM-AGENT-ONLY-007",
+      "title": "retired tool and direct submission cannot create tasks",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_selected_files_keep_arbitrary_types_and_exact_selection",
+      "source": "owned MySQL custom task admission and retired tool rejection",
+      "selector": "test_retired_tool_and_direct_submission_cannot_create_tasks",
       "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
         "mysql",
         "sandbox",
@@ -6075,77 +6068,112 @@
         "lease"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
-      ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     },
     {
-      "id": "RM-EDIT-INPUTS-005",
-      "title": "tool reports missing mode and can correct before submission",
+      "id": "RM-AGENT-ENV-001",
+      "title": "actual helper reference and documented example render",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_tool_reports_missing_mode_and_can_correct_before_submission",
+      "source": "actual shipped helper, environment probes and local rendering subprocesses",
+      "selector": "test_actual_helper_reference_and_documented_example_render",
       "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
-        "mysql",
         "sandbox",
         "input_contract",
-        "admission",
-        "lease"
+        "diagnostics"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
-      ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     },
     {
-      "id": "RM-EDIT-INPUTS-006",
-      "title": "unavailable workspace and foreign attachment rejected before admission",
+      "id": "RM-AGENT-ENV-002",
+      "title": "agent prompt receives current environment and full api",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_unavailable_workspace_and_foreign_attachment_rejected_before_admission",
+      "source": "actual shipped helper, environment probes and local rendering subprocesses",
+      "selector": "test_agent_prompt_receives_current_environment_and_full_api",
       "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
-        "mysql",
         "sandbox",
         "input_contract",
-        "admission",
-        "lease"
+        "diagnostics"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
-      ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     },
     {
-      "id": "RM-EDIT-INPUTS-007",
-      "title": "unbound literal selectors reject before admission and exact refs can correct",
+      "id": "RM-AGENT-ENV-003",
+      "title": "context keeps remote inputs without host hydration",
       "origin": "new",
-      "source": "owned MySQL native script admission and tool boundary",
-      "selector": "test_unbound_literal_selectors_reject_before_admission_and_exact_refs_can_correct",
-      "fidelity": "real_dependency",
-      "suite_command": "tests/check_edit_script_inputs.py",
+      "source": "actual shipped helper, environment probes and local rendering subprocesses",
+      "selector": "test_context_keeps_remote_inputs_without_host_hydration",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_agent_only_sandbox.py",
       "impacts": [
-        "mysql",
         "sandbox",
         "input_contract",
-        "admission",
-        "lease"
+        "diagnostics"
       ],
       "asserts": [
-        "input_selection",
-        "durable_admission",
-        "user_visible_error"
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
       ],
-      "evidence_scope": "owned MySQL and tool calls; no sandbox/model/provider invocation or end-to-end rendering claim"
+      "evidence_scope": "owned SQL/files with injected missing-tool probe or upload metadata; no cloud model execution claim"
+    },
+    {
+      "id": "RM-AGENT-ENV-004",
+      "title": "missing programs are reported and old runner cannot execute",
+      "origin": "new",
+      "source": "actual shipped helper, environment probes and local rendering subprocesses",
+      "selector": "test_missing_programs_are_reported_and_old_runner_cannot_execute",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_agent_only_sandbox.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AGENT-ENV-005",
+      "title": "retired cli and worker refuse execution before staging",
+      "origin": "new",
+      "source": "actual shipped helper, environment probes and local rendering subprocesses",
+      "selector": "test_retired_cli_and_worker_refuse_execution_before_staging",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_agent_only_sandbox.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "diagnostics"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     },
     {
       "id": "RM-POST-AUDIO-AVAILABILITY-001",
@@ -6343,7 +6371,7 @@
       "id": "RM-EDIT-ERROR-PROCESS-001",
       "title": "command and timeout evidence remains bounded and scrubbed",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_command_and_timeout_evidence_remains_bounded_and_scrubbed",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6365,7 +6393,7 @@
       "id": "RM-EDIT-ERROR-PROCESS-002",
       "title": "documented string conversion preserves arbitrary input",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_documented_string_conversion_preserves_arbitrary_input",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6387,7 +6415,7 @@
       "id": "RM-EDIT-ERROR-PROCESS-003",
       "title": "path type error and unrelated name error reach the same boundary",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_path_type_error_and_unrelated_name_error_reach_the_same_boundary",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6409,7 +6437,7 @@
       "id": "RM-EDIT-ERROR-PROCESS-004",
       "title": "dynamic selector failure preserves evidence and execution phase",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_dynamic_selector_failure_preserves_evidence_and_execution_phase",
       "fidelity": "real_dependency",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6431,7 +6459,7 @@
       "id": "RM-EDIT-ERROR-HANDOFF-001",
       "title": "callback insert failure rolls back result events and quota",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_callback_insert_failure_rolls_back_result_events_and_quota",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6453,7 +6481,7 @@
       "id": "RM-EDIT-ERROR-HANDOFF-002",
       "title": "cancelled and successful results do not receive failed script evidence",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_cancelled_and_successful_results_do_not_receive_failed_script_evidence",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6475,7 +6503,7 @@
       "id": "RM-EDIT-ERROR-HANDOFF-003",
       "title": "expired lease cannot publish diagnostics or terminal event",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_expired_lease_cannot_publish_diagnostics_or_terminal_event",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_edit_failure_diagnostics.py",
@@ -6497,7 +6525,7 @@
       "id": "RM-EDIT-ERROR-HANDOFF-004",
       "title": "failed result and private callback commit once across workers",
       "origin": "new",
-      "source": "shipped native script processes and owned SQL failure handoff",
+      "source": "historical script diagnostic fixtures and owned SQL failure handoff",
       "selector": "test_failed_result_and_private_callback_commit_once_across_workers",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_edit_failure_diagnostics.py",

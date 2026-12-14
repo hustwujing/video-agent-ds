@@ -6257,7 +6257,7 @@ def _apply_patch_stage_in_memory(
                 raise ValueError(
                     "qc_repair 不再自动往旧提示词末尾拼接负面缺陷原话，也不会吞掉 issue 重复编译原提示词；"
                     "请审片归因后显式传入消除原冲突语句的干净正向 'prompt'，或修改 'source_refs' / 'duration_sec' / 'speakers' / 'prefer_route'"
-                    "（片头片尾轻微穿帮建议优先使用 0 积分 run_edit_script 裁切）。"
+                    "（片头片尾轻微穿帮可把裁切目标与验收标准交给 run_sandbox_task，由沙箱 Agent 自行处理）。"
                 )
             policy = load_adapter_policy()
             shot["shot_state"] = "generate"

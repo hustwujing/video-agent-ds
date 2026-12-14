@@ -40,7 +40,11 @@ class ActivityRefresh(lab.RealMySQL):
 
     def setUp(self):
         from api import main
+        from shared.api_gate import Gate
         self.api = main
+        # Each independent case gets its own process-local rate window. Keep
+        # the real configured limits; a preceding case must not spend its burst.
+        self.enterContext(patch('api.main.request_gate', Gate()))
         self.uid, self.cid, self.tid, _ = self.conversation()
         self.raw_turn(self.uid, self.cid, self.tid, status='queued')
 

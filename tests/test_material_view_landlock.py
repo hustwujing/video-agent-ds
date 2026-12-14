@@ -30,14 +30,12 @@ class MaterialViewLandlock(unittest.TestCase):
         private.mkdir(parents=True, exist_ok=True); (private / "private.json").write_text('{}')
         (view / "platform").symlink_to(target)
         code = (
-            "from pathlib import Path; import os; from core.loader import allowed_local_media_path,_resolve_local_file; from core.remote_edit import remote_context; "
+            "from pathlib import Path; import os; from core.loader import allowed_local_media_path,_resolve_local_file; "
             "material=Path(os.environ['VIDEO_AGENT_TEMPLATES_ROOT'])/'platform'; "
             "workspace=Path(os.environ['VIDEO_AGENT_WORKSPACES_DIR'])/os.environ['VIDEO_AGENT_OWNER_ID']; "
             "print((material/'policy.json').read_text()); "
             "assert allowed_local_media_path(material/'policy.json'); "
             "assert _resolve_local_file(Path(os.environ['VIDEO_AGENT_TEMPLATES_ROOT']),'platform/policy.json'); "
-            "mapped,files=remote_context({'uploads':[],'audit_refs':[['material',str(material/'policy.json')]],'active_shots':[]},None,set()); "
-            "assert len(mapped['audit_refs'])==1 and len(files)==1; "
             "assert not allowed_local_media_path(Path(os.environ['XIAOBAI_LIBRARY_CACHE_ROOT'])/'process-2-bbbbbbbbbbbb/packages/2/" + ("1-" + "b" * 64) + "/private.json'); "
             "(workspace/'writable.txt').write_text('ok'); "
             "\ntry:(material/'forbidden.txt').write_text('bad')\n"

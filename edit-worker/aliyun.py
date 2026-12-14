@@ -1,28 +1,20 @@
 """Durable allocation, launch and result collection for the Aliyun editing sandbox."""
 import json
 import os
-import stat
 import time
 from contextlib import contextmanager
 
 from e2b import Sandbox
-from e2b.exceptions import FileNotFoundException, SandboxNotFoundException
+from e2b.exceptions import SandboxNotFoundException
 from e2b.sandbox.sandbox_api import SandboxQuery
 
-from core.remote_edit import MAX_INPUT_BYTES, SANDBOX_USER, WORK_DIR, _configuration, _download
+from core.remote_edit import SANDBOX_USER, WORK_DIR, _configuration, _download
 from shared import db, edit_runtime, media, media_queue, telemetry as obs
 from shared.errors import Cancelled, Failure, OperationError, record
 from shared.lease import heartbeat
 from shared.runtime_config import value as configured
 
 APP = "updream-video-agent-ds"
-RESULT = str(WORK_DIR / "result.json")
-LAUNCH = (
-    "if mkdir .launched 2>/dev/null; then "
-    "runner=/opt/updream-edit/remote_worker.py; "
-    "if test -f runner/remote_worker.py; then runner=runner/remote_worker.py; fi; "
-    "python3 \"$runner\" > .result.tmp && mv .result.tmp result.json; fi"
-)
 
 SANDBOX_STEPS = {
     "configuration": ("剪辑沙箱配置不完整", "使用排查编号检查沙箱模板和服务配置", False),
@@ -111,14 +103,14 @@ def _preparation_retry_allowed(cur, row, failure):
         state = cur.fetchone()
         if state is None or state["execution_id"] is not None:
             return False
-    elif row["kind"] != "edit_script" or row["phase"] != "allocating":
+    else:
         return False
     return True
 
 
 def _recover_preparation(job, failure=None):
     """Retire one pre-execution sandbox and atomically queue a bounded fresh attempt."""
-    if job["kind"] not in {"agent_edit", "edit_script"}:
+    if job["kind"] != "agent_edit":
         return False
     try:
         with db.tx() as cur:
@@ -230,9 +222,6 @@ def stage_runner(sandbox, template):
     probe = sandbox.commands.run("python3 /workspace/edit/runner/remote_worker.py --capabilities",
                                  user=SANDBOX_USER, timeout=25)
     capabilities = json.loads(probe.stdout)
-    if not capabilities.get("ffmpeg"):
-        raise OperationError(Failure("sandbox_ffmpeg_missing", "远端剪辑镜像缺少可用的 FFmpeg",
-                                     "sandbox_capabilities", "检查镜像依赖和部署版本"))
     capabilities.update(source="aliyun", verified=True, template=template, runner=version)
     with db.tx() as cur:
         cur.execute("INSERT INTO edit_runtime_profiles(template,runner,capabilities) VALUES(%s,%s,%s) "
@@ -240,30 +229,6 @@ def stage_runner(sandbox, template):
                     (template, version, db.encode(capabilities), db.encode(capabilities)))
     obs.event("sandbox.capabilities", runner=version, template=template)
     return capabilities
-
-
-def stage(sandbox, context, files, script, output, language, timeout_sec):
-    sizes = {dest: path.stat().st_size for dest, path in files.items()}
-    if sum(sizes.values()) > MAX_INPUT_BYTES:
-        raise OperationError(Failure("sandbox_inputs_too_large", "剪辑沙箱的输入素材总大小超过 2 GiB",
-                                     "input_validation", "减少本次选用的素材或先拆分视频"))
-    for destination, source in files.items():
-        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as handle:
-            info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size != sizes[destination]:
-                raise OperationError(Failure("sandbox_input_changed", "剪辑素材在准备过程中发生变化",
-                                             "input_validation", "重新选取素材后提交剪辑"))
-            sandbox.files.write(destination, handle, user=SANDBOX_USER)
-    for name, data in (
-        ("script", script.read_bytes()),
-        ("context.json", json.dumps(context, ensure_ascii=False)),
-        ("job.json", json.dumps({"language": language, "timeout": timeout_sec,
-                                 "output_name": "output" + output.suffix if output.suffix else None,
-                                 "has_run": bool(context.get("run_id"))})),
-    ):
-        obs.event("sandbox.input_staged", input_kind=name, size_bytes=len(data))
-        sandbox.files.write(str(WORK_DIR / name), data, user=SANDBOX_USER)
 
 
 def collect(sandbox, output, receipt):
@@ -277,7 +242,7 @@ def collect(sandbox, output, receipt):
             "invalid_report": "结构化执行报告格式无效或超过 8 KiB",
         }.get(reason, "远端交付清单无效")
         raise OperationError(Failure("edit_artifact_invalid", message, "sandbox_collection",
-                                     "检查 edit_kit.artifact_path() 和 edit_kit.report() 的输出"))
+                                     "检查 edit_kit.artifact_path() 交付文件和 edit_kit.finish_task() 回执"))
     children = receipt.get("artifacts", [])
     main = record(receipt.get("output"))
     if not isinstance(children, list) or len(children) > 32:
@@ -308,101 +273,6 @@ def collect(sandbox, output, receipt):
     if isinstance(receipt.get("report"), dict):
         result["execution_report"] = obs.scrub(receipt["report"])
     return result
-
-
-def stream_progress(sandbox, job, previous):
-    try:
-        raw = sandbox.files.read(str(WORK_DIR / "progress.json"), user=SANDBOX_USER)
-        value = record(json.loads(raw)) if len(raw) <= 1024 else {}
-    except (FileNotFoundException, ValueError):
-        return previous
-    phase, percent = value.get("phase"), value.get("percent")
-    if (phase not in ("analyzing", "transforming", "rendering", "checking")
-            or (percent is not None and (type(percent) is not int or not 0 <= percent <= 100))):
-        return previous
-    current = (phase, percent)
-    if current != previous:
-        media.progress(job, "edit_" + phase, percent=percent)
-    return current
-
-
-def run(context, files, script, output, *, language, timeout_sec, script_id):
-    jid = os.environ["XIAOBAI_MEDIA_JOB_ID"]
-    lease = os.environ["XIAOBAI_MEDIA_JOB_LEASE"]
-    with sandbox_step("configuration"):
-        template, opts = _configuration()
-    ttl = timeout_sec + configured("SANDBOX_TTL_BUFFER_SECONDS")
-    job = owned(jid, lease)
-    if job["phase"] == "queued":
-        media.progress(job, "sandbox_allocating")
-        job = owned(jid, lease, {"phase": "allocating", "allocation_deadline": int(time.time()) + configured("SANDBOX_PREPARATION_SECONDS")})
-        obs.event("sandbox.create.start", job_id=jid)
-        with sandbox_step("allocation"):
-            sandbox,job = create_sandbox(job,
-                template=template, timeout=ttl, secure=True,
-                network={"allow_public_traffic": False, "deny_out": ["0.0.0.0/0"]},
-                **opts,
-            )
-        obs.event("sandbox.create.end", job_id=jid, sandbox_id=sandbox.sandbox_id)
-    else:
-        if preparation_expired(job):
-            raise preparation_timeout()
-        while not job["sandbox_id"]:
-            with sandbox_step("allocation"):
-                matches = inventory(job, opts)
-            if matches:
-                job = owned(jid, lease, {"sandbox_id": matches[0]})
-                break
-            if time.time() >= job["allocation_deadline"]:
-                raise preparation_timeout()
-            time.sleep(4)
-            job = owned(jid, lease)
-        with sandbox_step("connection"):
-            sandbox = Sandbox.connect(job["sandbox_id"], **opts)
-
-    if job["phase"] == "allocating":
-        owned(jid, lease)
-        media.progress(job, "sandbox_probing")
-        with sandbox_step("capabilities"):
-            context["capabilities"] = stage_runner(sandbox, template)
-        media.progress(job, "sandbox_input_transfer")
-        with sandbox_step("input_transfer"):
-            stage(sandbox, context, files, script, output, language, timeout_sec)
-        job = owned(jid, lease, {"phase": "executing", "execution_deadline": int(time.time()) + timeout_sec + 45})
-    latest = None
-    running_reported = False
-    while True:
-        owned(jid, lease)
-        with sandbox_step("receipt"):
-            try:
-                receipt = record(json.loads(sandbox.files.read(RESULT, user=SANDBOX_USER)))
-            except FileNotFoundException:
-                if time.time() >= job["execution_deadline"]:
-                    raise OperationError(Failure("sandbox_receipt_timeout", "剪辑沙箱未在时限内返回执行结果",
-                                                 "sandbox_receipt", "使用排查编号检查沙箱进程和执行状态")) from None
-            else:
-                if (type(receipt.get("exit_code")) is not int or type(receipt.get("timed_out")) is not bool
-                        or not isinstance(receipt.get("stdout"), str) or not isinstance(receipt.get("stderr"), str)):
-                    raise ValueError("Invalid sandbox execution receipt")
-                break
-        with sandbox_step("launch"):
-            if not sandbox.files.exists(str(WORK_DIR / ".launched"), user=SANDBOX_USER):
-                owned(jid, lease)
-                obs.event("sandbox.command.start", job_id=jid, sandbox_id=sandbox.sandbox_id)
-                sandbox.commands.run(LAUNCH, background=True, user=SANDBOX_USER, cwd=str(WORK_DIR),
-                                     timeout=timeout_sec + 15)
-            if not running_reported:
-                media.progress(job, "sandbox_running")
-                running_reported = True
-        latest = stream_progress(sandbox, job, latest)
-        time.sleep(2)
-    delivery = {}
-    if receipt["exit_code"] == 0 and not receipt["timed_out"]:
-        media.progress(job, "sandbox_collecting")
-        with sandbox_step("collection"):
-            delivery = collect(sandbox, output, receipt)
-    return receipt["exit_code"], receipt["stdout"], receipt["stderr"], receipt["timed_out"], delivery
-
 
 def retire(job):
     _, opts = _configuration()

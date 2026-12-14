@@ -3,7 +3,7 @@
 - Flexible single-template & multi-template orchestration
 - Host-agnostic core billing gates, working memory & fault tolerance
 - Video QC/Whisper scoring, Post-assembly 1080p/>16 subs/overlay merge,
-  macOS OS-level edit_script sandbox, and Template Importer security/rollback.
+  and Template Importer security/rollback.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ if str(EXP_ROOT) not in sys.path:
 
 from core import (
     catalog,
-    edit_script,
     executor,
     loader,
     media_ops,
@@ -444,51 +443,6 @@ class TestQcPostSandboxAndImporter(unittest.TestCase):
         self.assertTrue({"libass", "png_subtitles(20)"} & set(rep["burned_overlays"]))
         self.assertEqual(sum(1 for line in ass_txt.splitlines() if line.startswith("Dialogue:")), 20)
 
-    def test_edit_script_os_sandbox_and_reuse_clean_archive(self) -> None:
-        st = orchestrator.init_run_plan(
-            blueprint_id="bp_trouble_maker",
-            variant_id="full_10shot",
-            topic="沙箱和reuse_clean测试",
-            slot_args={"Slot_Lead_A": "char_naiwa", "Slot_Lead_B": "char_doubao"},
-        )
-        self.runs.append(st["run_id"])
-        rid = st["run_id"]
-        # 1) Verify OS sandbox blocks ~/.updream and updream binary
-        probe_res = edit_script.run_edit_script(
-            run_id=rid,
-            code=(
-                "import os, pwd, shutil, json\n"
-                "home = pwd.getpwuid(os.getuid()).pw_dir\n"
-                "print('RES:' + json.dumps({'cli_exists': os.path.exists(os.path.join(home, '.updream', 'cli.json')), 'bin': shutil.which('updream')}))\n"
-            ),
-            title="sandbox_check",
-            output_target="artifact",
-            timeout_sec=15,
-        )
-        out_all = (probe_res.get("stdout_tail") or "") + (probe_res.get("stderr_tail") or "")
-        self.assertIn('"cli_exists": false', out_all)
-        self.assertIn('"bin": null', out_all)
-
-        # 2) Verify shot_take on reuse_clean shot archives v1 original source & initializes adapter_routes
-        reuse_shot = next(s for s in st["video_shots"] if s["shot_state"] == "reuse_clean")
-        res_tk = edit_script.run_edit_script(
-            run_id=rid,
-            code=(
-                "import edit_kit\n"
-                "out = edit_kit.output_path()\n"
-                "edit_kit.run_ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=320x180:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(out)])\n"
-            ),
-            title="重剪观众镜头",
-            output_target="shot_take",
-            target_shot_id=reuse_shot["shot_id"],
-            timeout_sec=30,
-        )
-        self.assertTrue(res_tk["ok"])
-        st_after = orchestrator.load_run_state(rid)
-        sh_after = next(s for s in st_after["video_shots"] if s["shot_id"] == reuse_shot["shot_id"])
-        self.assertEqual(len(sh_after["takes"]), 2)
-        self.assertTrue(sh_after["takes"][0].get("is_original_source"))
-        self.assertTrue(bool((sh_after.get("adapter_routes") or {}).get("primary")))
 
     def test_template_importer_cn_paths_and_traversal_block(self) -> None:
         bp_dir = self.tmp / "cn_bp"
