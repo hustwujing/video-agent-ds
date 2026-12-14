@@ -1,5 +1,7 @@
 # Video Agent DS
 
+当前版本记忆：用户于 2026-12-14 将当时已部署状态固定为 **V3**。版本基线、已验证能力、待观察事项和恢复边界见 [V3 版本记录](deploy/V3_BASELINE_20261214.md)，固定 Git 标签为 `v3`。后续开发不移动该标签。
+
 ## 开发与编码规范
 
 本项目的工程契约入口是 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md)。规范不是通用模板，而是从当前 API、导演 Worker、媒体 Worker、MySQL/Redis/Milvus/BOSS、素材缓存、SSE、前端和部署脚本反向整理而成，并明确区分“当前已实现”“新代码必须遵守”和“现存技术债”。
