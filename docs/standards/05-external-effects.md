@@ -86,3 +86,5 @@
 ## 测试
 
 至少注入：连接前失败、写后断连、响应超时、重复回执、迟到成功、取消竞态、结果回收失败、清理失败和进程重启。每种情况断言远端调用次数和本地状态，不只断言 HTTP 状态码。
+
+生成执行器必须在素材适配策略之前处理持久账本状态：SUBMISSION_UNKNOWN、PROVIDER_CAPACITY、GENERATION_NOT_SUBMITTED 不切换档位、不换幂等键；生图和生视频共用此规则。已有 task_id 的 PROVIDER_PENDING／COLLECTION_FAILED 继续查询／回收原请求；这些状态即使缺少 task_id 也不能降级为备用路由提交。未知原请求未完成对账时，失败真机 case 不重跑。

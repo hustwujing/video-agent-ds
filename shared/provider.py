@@ -5,7 +5,7 @@ import re
 from time import monotonic
 
 from . import db, media, telemetry as obs
-from .errors import record,Failure,OperationError
+from .errors import record,Failure,OperationError,safe_reason
 from .runtime_config import value
 
 UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
@@ -171,7 +171,9 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 remember(job, key, state="unknown" if unknown else "rejected",
                          error="SUBMISSION_UNKNOWN" if unknown else code)
                 obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                          status="unknown" if unknown else "rejected",error_code=code,duration_ms=round((monotonic()-submission_started)*1000))
+                          status="unknown" if unknown else "rejected",error_code=code,
+                          reason=safe_reason(record(reply.get('error')).get('message')),
+                          duration_ms=round((monotonic()-submission_started)*1000))
                 return response("SUBMISSION_UNKNOWN") if unknown else reply
             remember(job, key, task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
             media.progress(job, "provider_accepted", item_id=item_id)

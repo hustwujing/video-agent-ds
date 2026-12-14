@@ -13,6 +13,19 @@ from shared.errors import OPERATIONS
 
 
 class RemoteCliEnvironment(unittest.TestCase):
+    def test_generation_child_inherits_actual_provider_budgets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            captured={}
+            def execute(*args,**kwargs):
+                captured.update(kwargs['env'])
+                return SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
+            values={'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'17','XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'7',
+                    'XIAOBAI_PROVIDER_ASSET_RECOVERY_PAGES':'3'}
+            with patch.dict(os.environ,values),patch('shared.business.process.run',side_effect=execute):
+                _run_cli(['run-generation'],Path(folder),editing=True,
+                         job={'id':'a'*32,'lease':'b'*32,'kind':'run_generation'})
+            self.assertEqual({k:captured[k] for k in values},values)
+
     def test_every_queued_media_operation_has_a_result_contract(self):
         self.assertEqual(MEDIA-set(OPERATIONS),set())
 

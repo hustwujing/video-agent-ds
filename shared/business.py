@@ -75,6 +75,9 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     if job and job["kind"] in REMOTE_MEDIA:
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
+        if job['kind']=='run_generation':
+            for name in ('PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','PROVIDER_ASSET_RECOVERY_PAGES'):
+                env['XIAOBAI_'+name]=str(configured(name))
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
         env["XIAOBAI_MEDIA_JOB_LEASE"] = job["lease"]
         if job['kind'] in {'video_read','reference_discover','reference_analyze','image_search'}:

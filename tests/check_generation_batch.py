@@ -23,6 +23,52 @@ class GenerationBatch(unittest.TestCase):
     close_database = check_provider_deletion.ProviderDeletion.close_database
     fixture = check_provider_deletion.ProviderDeletion.fixture
 
+    def exercise_unresolved(self,kind,capacity=False):
+        job,_=self.fixture(state=None,running=True)
+        if capacity:self.fixture(state='unknown')
+        calls=[]
+        def upstream(command):
+            calls.append(command)
+            return {'ok':False,'error':{'code':'UPSTREAM_ERROR','message':'temporary upstream failure'}}
+        item={'prompt':'A quiet landscape','ref_images':[],
+              'adapter_routes':{tier:{'model':'fixture','params':{}} for tier in ('primary','fallback_1','fallback_2')}}
+        if kind=='video':item.update(shot_id='one',duration_sec=4,shot_state='generate')
+        else:item['design_id']='one'
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder, \
+                patch.object(orchestrator,'RUNS_ROOT',Path(folder)), \
+                patch.object(executor,'default_updream_runner',upstream), \
+                patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
+                                       'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1' if capacity else '30'}):
+            state={'schema_version':'video_agent.run_state/v2','shooting_ruleset':orchestrator.SHOOTING_RULESET,
+                   'run_id':'isolated-unresolved','video_shots':[item] if kind=='video' else [],
+                   'design_image_stage':[item] if kind=='image' else []}
+            executor.save_run_state(state)
+            # Even an adapter policy permitting retries/fallback cannot override the ledger.
+            policy={'error_handling_policy':{'switch_fallback_new_key':['SUBMISSION_UNKNOWN','PROVIDER_CAPACITY']}}
+            for _ in range(2):
+                if kind=='video':
+                    result=executor._execute_single_video_shot('isolated-unresolved',Path(folder),item,policy,'isolated',False,upstream)
+                else:
+                    result=executor._execute_single_design_image('isolated-unresolved',Path(folder),item,'16:9',policy,'isolated',False,upstream)
+                self.assertEqual(result['status'],'halted')
+                self.assertEqual(result['error']['code'],'PROVIDER_CAPACITY' if capacity else 'SUBMISSION_UNKNOWN')
+                self.assertEqual(len(result['attempts']),1)
+                self.assertEqual(result['attempts'][0]['route'],'primary')
+            self.assertEqual(len(calls),0 if capacity else 1)
+            with db.tx() as cur:
+                cur.execute('SELECT state,task_id FROM provider_attempts WHERE job_id=%s LIMIT 4',(job['id'],));rows=list(cur.fetchall())
+            self.assertEqual(rows,[] if capacity else [{'state':'unknown','task_id':None}])
+
+    def test_unknown_video_submission_never_switches_route_or_resubmits(self):
+        self.exercise_unresolved('video')
+
+    def test_unknown_image_submission_never_switches_route_or_resubmits(self):
+        self.exercise_unresolved('image')
+
+    def test_full_provider_budget_never_switches_video_or_image_route(self):
+        self.exercise_unresolved('video',capacity=True)
+        self.exercise_unresolved('image',capacity=True)
+
     def exercise_pending(self, *, collected=False, cancelled=False, preaccepted=True):
         names = ('harbor', 'garden', 'snowfield', 'station', 'orchard', 'island', 'forest')
         job, _ = self.fixture(state=None, running=True)

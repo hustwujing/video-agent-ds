@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 377,
-  "total_cases": 438,
+  "new_cases": 380,
+  "total_cases": 441,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -10192,6 +10192,75 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-PROVIDER-UNKNOWN-001",
+      "title": "unknown video submission never switches route or resubmits",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_unknown_video_submission_never_switches_route_or_resubmits",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-PROVIDER-UNKNOWN-002",
+      "title": "unknown image submission never switches route or resubmits",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_unknown_image_submission_never_switches_route_or_resubmits",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-PROVIDER-UNKNOWN-003",
+      "title": "full provider budget never switches video or image route",
+      "origin": "new",
+      "source": "owned MySQL, real file locks and bounded thread pools with controlled upstream",
+      "selector": "test_full_provider_budget_never_switches_video_or_image_route",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_batch.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "media_scheduler",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
     }
   ]
 }

@@ -1,6 +1,8 @@
 """Fault-tolerant updream CLI execution adapter with idempotency, fallback routing, takes & recovery.
 
 Key invariants enforced in code:
+0. Durable unknown submissions and capacity waits halt before any route change;
+   adapter policy cannot authorize a new request while acceptance is unresolved.
 1. Error-code matrix from ``adapter_overrides.json``:
    - NETWORK_ERROR / TASK_TIMEOUT -> replay SAME idempotency_key (or poll task_wait).
    - CONTENT_POLICY / INVALID_INPUT / UPSTREAM_ERROR / INVALID_ARGUMENT -> switch to next
@@ -475,6 +477,9 @@ def _resolve_task_result_url(
 def _classify_error(err_obj: dict[str, Any], policy: dict[str, Any]) -> str:
     ep = policy.get("error_handling_policy", {})
     code = str(err_obj.get("code") or "")
+    if code in {'SUBMISSION_UNKNOWN','PROVIDER_CAPACITY','GENERATION_NOT_SUBMITTED',
+                'PROVIDER_PENDING','COLLECTION_FAILED'}:
+        return 'halt'
     backend_code = str((err_obj.get("details") or {}).get("backend_code") or "")
     msg = str(err_obj.get("message") or "")
 
