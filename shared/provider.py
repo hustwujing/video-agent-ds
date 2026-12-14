@@ -2,10 +2,11 @@
 import hashlib
 import os
 import re
+import subprocess
 from time import monotonic
 
 from . import db, media, telemetry as obs
-from .errors import record,Failure,OperationError,safe_reason
+from .errors import record,Failure,OperationError,safe_reason,exception_site
 from .runtime_config import value
 
 UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
@@ -42,6 +43,54 @@ def receipt_fields(data):
             if value is not None and type(value) in (int, float, str) and len(str(value)) < 100:
                 receipt[key] = value
     return receipt
+
+
+def response_reason(reply):
+    """Read fixed error fields only; never serialize commands or response bodies."""
+    error=record(reply.get('error'))
+    data=record(reply.get('data'))
+    details=record(error.get('data'))
+    task=record(data.get('task')) or record(details.get('task')) or data or details
+    reasons=[]
+    for source in (record(task.get('error')),error,details,task):
+        for name in ('message','reason','detail'):
+            text=source.get(name)
+            if isinstance(text,str):
+                text=re.split(r'''(?i)\b(?:prompt|messages|input|output|stdout|stderr)["']?\s*[:=]''',text[:8192],maxsplit=1)[0]
+            reason=safe_reason(text)
+            if reason and reason not in reasons:reasons.append(reason)
+    return ' | '.join(reasons)[:280]
+
+
+def invoke(runner,command,phase,**fields):
+    started=monotonic()
+    try:
+        reply=runner(command)
+    except Exception as error:
+        # Subprocess exception strings include argv/stdout/stderr. Record only
+        # bounded types/sites and numeric diagnostics; preserve the exception.
+        details={}
+        if isinstance(error,subprocess.TimeoutExpired):details['timeout_seconds']=error.timeout
+        if isinstance(error,subprocess.CalledProcessError):details['exit_code']=error.returncode
+        if isinstance(error,OSError):details['errno']=error.errno
+        obs.event('provider.'+phase+'.end',status='unknown' if phase=='submit' else 'accepted',
+                  outcome='exception',error_code='PROVIDER_CALL_FAILED',error_type=type(error).__name__[:120],
+                  frames=exception_site(error),duration_ms=round((monotonic()-started)*1000),**fields,**details)
+        raise
+    if not isinstance(reply,dict):
+        obs.event('provider.response.invalid',phase=phase,error_code='PROVIDER_INVALID_RESPONSE',
+                  error_type=type(reply).__name__[:120],**fields)
+    return record(reply)
+
+
+def persist_receipt(job,key,*,project_id=None,provider_task_id=None,**fields):
+    try:
+        return remember(job,key,**fields)
+    except Exception as error:
+        obs.event('provider.receipt.failed',provider_project_id=project_id,phase='receipt_persistence',error_type=type(error).__name__[:120],
+                  provider_job_id=provider_task_id or fields.get('task_id'),
+                  frames=exception_site(error),status=fields.get('state'))
+        raise
 
 
 def recorded_project(job):
@@ -133,7 +182,8 @@ def submit_and_wait(cmd, item_id, tier, runner):
     project = cmd[cmd.index("--project") + 1] if "--project" in cmd else None
     # UpDream accepts at most 64 characters in an idempotency key.
     key = request_key(job['id'],kind,item_id,tier)
-    with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"]):
+    with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"],request_key=key,
+                  tier=str(tier)[:100],provider_project_id=project):
         capacity_reason=None;capacity_count=None;capacity_limit=None
         with db.tx() as cur:
             row = media.owned(cur, job, lock=True)
@@ -172,7 +222,7 @@ def submit_and_wait(cmd, item_id, tier, runner):
             submission[submission.index("--idempotency-key") + 1] = key
             submission_started=monotonic()
             obs.event("provider.submit.start",provider="updream",media_kind=kind,item_id=item_id)
-            reply = record(runner(submission))
+            reply = invoke(runner,submission,'submit',media_kind=kind,item_id=item_id)
             acceptance, task_id = task_data(reply)
             if not task_id:
                 details = record(record(reply.get("error")).get("data"))
@@ -188,25 +238,27 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                           status="unknown" if unknown else "rejected",error_code=code,
                           request_key=key,provider_node_id=submission_receipt.get('node_id'),
-                          reason=safe_reason(record(reply.get('error')).get('message')),
+                          reason=response_reason(reply),
                           duration_ms=round((monotonic()-submission_started)*1000))
                 try:
-                    remember(job, key, state="unknown" if unknown else "rejected",
+                    persist_receipt(job, key, project_id=project,state="unknown" if unknown else "rejected",
                              error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
                 except db.LeaseLost:
                     remember_partial(job,key,submission_receipt)
                     raise
                 return response("SUBMISSION_UNKNOWN") if unknown else reply
-            remember(job, key, task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
-            media.progress(job, "provider_accepted", item_id=item_id)
             obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                      status="accepted",provider_job_id=task_id,duration_ms=round((monotonic()-submission_started)*1000))
+                      status="accepted",provider_job_id=task_id,provider_node_id=receipt_fields(acceptance).get('node_id'),
+                      duration_ms=round((monotonic()-submission_started)*1000))
+            persist_receipt(job, key, project_id=project,task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
+            media.progress(job, "provider_accepted", item_id=item_id)
         # Accepted work is polled even after cancellation because UpDream has no cancel endpoint.
         poll = ["updream", *([] if not project else ["--project", project])]
         poll_started=monotonic();attempt_age_ms=int(recorded.get('attempt_age_ms') or 0) if recorded else round((monotonic()-submission_started)*1000)
-        obs.event('provider.wait.start',provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
+        obs.event('provider.wait.start',provider_project_id=project,provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
         collected = bool(recorded and recorded["state"] == "completed")
-        reply = record(runner([*poll, "task", "get", str(task_id)]))
+        reply = invoke(runner,[*poll, "task", "get", str(task_id)],'wait',provider_project_id=project,
+                       provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
         data, _ = task_data(reply)
         outer_error = record(reply.get("error"))
         details = record(outer_error.get("data"))
@@ -214,25 +266,26 @@ def submit_and_wait(cmd, item_id, tier, runner):
         status = str(task.get("status") or "").lower()
         outer_code = error_code(outer_error)
         code = error_code(task.get("error")) or error_code({"code": task.get("error_code")}) or outer_code
+        upstream_code=code
         if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
             if status in {"cancelled", "canceled"}:
                 code = "TASK_CANCELLED"
             elif not code or code in UNKNOWN:
                 code = "TASK_FAILED"
-            remember(job, key, state="failed", error=code, receipt=receipt_fields(data or details))
-            obs.event("provider.wait.end", provider_job_id=task_id, status="failed",error_code=code,media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+            obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+            persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))
             return response(code, str(task_id))
         if reply.get("ok") is not True or status not in SUCCESS:
-            obs.event("provider.wait.end", provider_job_id=task_id, status="accepted",
+            obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="accepted",reason=response_reason(reply) if code or reply.get('ok') is not True else '',
                       error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
             percent = task.get("progress")
             unavailable = not status or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
             media.progress(job, "provider_status_unavailable" if unavailable else "provider_waiting", item_id=item_id,
                            percent=percent if type(percent) in (int, float) and 0 <= percent <= 100 else None)
             return response("COLLECTION_FAILED" if collected else "PROVIDER_PENDING", str(task_id))
-        remember(job, key, state="completed", receipt=receipt_fields(data))
+        obs.event("provider.wait.end",provider_project_id=project,provider_job_id=task_id,status="completed",media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+        persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="completed", receipt=receipt_fields(data))
         media.progress(job, "artifact_downloading", item_id=item_id)
-        obs.event("provider.wait.end",provider_job_id=task_id,status="completed",media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
         return {**reply, "data": {**acceptance, **data, "task_id": str(task_id)}}
 
 

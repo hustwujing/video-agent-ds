@@ -62,6 +62,7 @@ def _forward_child_line(raw,operation,job=None):
         obs.capture("cli.child", "output", entry, fields={"operation": operation})
     elif isinstance(entry.get("event"), str) and entry["event"].startswith(("provider.","sandbox.","vision.")):
         allowed={"item_id","media_kind","provider_job_id","sandbox_id","status","error_code","duration_ms","attempt_age_ms","reason","current","limit","vision_request_id","vision_model","phase","previous_phase","previous_phase_ms","phase_durations_ms","first_signal_ms","first_content_ms","response_bytes","reasoning_chars","output_chars","gateway_request_id","outcome","elapsed_ms","error_type","frames"}
+        allowed.update({'request_key','provider_node_id','provider_project_id','tier','errno','timeout_seconds','exit_code','upstream_error_code'})
         obs.event(entry["event"],emitted_at=int(entry["ts"]*1000) if type(entry.get("ts")) in (int,float) else None,**{k:v for k,v in entry.items() if k in allowed})
 
 

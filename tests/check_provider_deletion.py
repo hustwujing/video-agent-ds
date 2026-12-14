@@ -1,6 +1,8 @@
 """Disposable MySQL deletion/receipt races; controlled executor, no external calls."""
 from concurrent.futures import ThreadPoolExecutor
 import os
+import json
+import subprocess
 from pathlib import Path
 from threading import Barrier, Lock
 import unittest
@@ -167,8 +169,15 @@ class ProviderDeletion(unittest.TestCase):
             calls.append(command)
             with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',(db.ident(),late['id']))
             return {'ok':False,'error':{'code':'UPSTREAM_ERROR','data':{'node_id':77,'token':'private'}}}
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':late['id'],'XIAOBAI_MEDIA_JOB_LEASE':late['lease']}):
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':late['id'],'XIAOBAI_MEDIA_JOB_LEASE':late['lease']}), \
+                self.assertLogs('xiaobai.events',level='INFO') as logged:
             with self.assertRaises(db.LeaseLost):self.submit('forest-shot',lost_lease)
+        events=[json.loads(row.getMessage()) for row in logged.records]
+        observed=next(row for row in events if row['event']=='provider.submit.end')
+        failed=next(row for row in events if row['event']=='provider.receipt.failed')
+        self.assertEqual(observed['provider_node_id'],77)
+        self.assertEqual(failed['error_type'],'LeaseLost')
+        self.assertEqual(failed['request_key'],observed['request_key'])
         self.assertEqual(len(calls),1)
         key=provider.request_key(late['id'],'video','forest-shot','standard')
         with db.tx() as cur:
@@ -184,6 +193,61 @@ class ProviderDeletion(unittest.TestCase):
         from shared.errors import OperationError
         with self.assertRaises(OperationError) as conflict:provider.remember_partial(late,key,{'node_id':88})
         self.assertEqual(conflict.exception.failure.code,'provider_receipt_conflict')
+        # Transport exceptions preserve the original ledger and never expose
+        # subprocess argv/output or authorize a second paid submission.
+        for phase in ('submit','wait'):
+            owned,_=self.fixture(state=None,running=True);calls=[]
+            key=provider.request_key(owned['id'],'video','city-shot','standard')
+            if phase=='wait':
+                with db.tx() as cur:
+                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id,project_id) VALUES(%s,%s,'video','city-shot',%s,'accepted','original-task','original-project')",
+                                (owned['id'],key,owned['conversation_id']))
+            error=subprocess.TimeoutExpired(['updream','--prompt','PRIVATE_PROMPT'],7,output=b'PRIVATE_OUTPUT')
+            def raises(command):calls.append(command);raise error
+            with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':owned['id'],'XIAOBAI_MEDIA_JOB_LEASE':owned['lease']}), \
+                    self.assertLogs('xiaobai.events',level='INFO') as logged:
+                with self.assertRaises(subprocess.TimeoutExpired) as caught:self.submit('city-shot',raises)
+                self.assertIs(caught.exception,error)
+                if phase=='submit':self.assertEqual(self.submit('city-shot',raises)['error']['code'],'SUBMISSION_UNKNOWN')
+            self.assertEqual(len(calls),1)
+            events=[json.loads(row.getMessage()) for row in logged.records]
+            end=next(row for row in events if row['event']=='provider.'+phase+'.end')
+            self.assertEqual((end['request_key'],end['timeout_seconds']),(key,7))
+            self.assertTrue(end['frames']);self.assertNotIn('PRIVATE',json.dumps(events))
+            if phase=='wait':self.assertEqual(end['provider_project_id'],'original-project')
+            if phase=='wait':
+                def late_completion(command):
+                    with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',(db.ident(),owned['id']))
+                    return {'ok':True,'data':{'status':'completed','task_id':'original-task'}}
+                with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':owned['id'],'XIAOBAI_MEDIA_JOB_LEASE':owned['lease']}), \
+                        self.assertLogs('xiaobai.events',level='INFO') as completion:
+                    with self.assertRaises(db.LeaseLost):self.submit('city-shot',late_completion)
+                events=[json.loads(row.getMessage()) for row in completion.records]
+                observed=next(row for row in events if row['event']=='provider.wait.end')
+                failed=next(row for row in events if row['event']=='provider.receipt.failed')
+                for row in (observed,failed):
+                    self.assertEqual((row['provider_project_id'],row['provider_job_id'],row['request_key']),
+                                     ('original-project','original-task',key))
+            with db.tx() as cur:
+                cur.execute('SELECT state,task_id FROM provider_attempts WHERE job_id=%s AND request_key=%s',(owned['id'],key))
+                self.assertEqual(cur.fetchone(),{'state':'accepted' if phase=='wait' else 'submitting',
+                                                'task_id':'original-task' if phase=='wait' else None})
+        # A terminal upstream failure keeps its original reason/code even when
+        # the durable/public classification is the generic TASK_FAILED.
+        owned,_=self.fixture(state=None,running=True);calls=[]
+        def terminal_error(command):
+            calls.append(command)
+            if 'generate' in command:return {'ok':True,'data':{'task_id':'terminal-task'}}
+            return {'ok':False,'error':{'code':'UPSTREAM_ERROR','data':{'task':{
+                'status':'failed','error':{'detail':'upstream decoder unavailable secret="PRIVATE VALUE"'}}}}}
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':owned['id'],'XIAOBAI_MEDIA_JOB_LEASE':owned['lease']}), \
+                self.assertLogs('xiaobai.events',level='INFO') as logged:
+            self.assertEqual(self.submit('harbor-take',terminal_error)['error']['code'],'TASK_FAILED')
+            self.assertEqual(self.submit('harbor-take',terminal_error)['error']['code'],'TASK_FAILED')
+        self.assertEqual(len(calls),2)
+        end=next(json.loads(row.getMessage()) for row in logged.records if json.loads(row.getMessage())['event']=='provider.wait.end')
+        self.assertEqual(end['upstream_error_code'],'UPSTREAM_ERROR')
+        self.assertIn('upstream decoder unavailable',end['reason']);self.assertNotIn('PRIVATE',end['reason'])
 
     def test_independent_connections_cannot_exceed_submission_rate(self):
         job,_=self.fixture(state=None,running=True);barrier=Barrier(2);lock=Lock();calls=[]

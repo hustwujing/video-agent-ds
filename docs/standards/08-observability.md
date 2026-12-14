@@ -128,6 +128,8 @@
 
 provider.submit.end 描述已收到的供应商响应，在租约校验和回执写入之前记录，避免迟到响应遇到 LeaseLost 时连节点证据也丢失；它不代表 SQL 状态提交成功。失租部分回执只补原账本缺失的白名单字段，不能覆盖最终计费证据或复活任务。
 
+供应商 submit/wait 日志须贯通子进程和父 Worker 的 INFO 转发：保留 request_key、provider_project_id、tier、任务/节点身份；恢复查询使用账本的原项目。响应失败只提取固定深度的 message/reason/detail 字符串，单项处理最多 8192 字符、合计公开到内部日志的 reason 最多 280 字符；不序列化响应、参数或模型正文。token/credential/access-key/signature 及带引号、含空格的凭证赋值必须脱敏。runner 抛异常仍记录对应 end、异常类型、最多八个位置、耗时及安全的 errno/timeout/exit_code 后原样抛出，不打印包含命令或 stdout/stderr 的异常字符串。accepted 与轮询终态同样先记录供应商观察结果，账本写入失败另记 provider.receipt.failed；观察日志不能当作 SQL 提交证明。未知结果不触发备用提交，诊断不增加 SQL、远程请求、轮询频率或日志事件的正常成功路径数量。
+
 MCP 工具失败在普通 mcp.end 日志保留归一化公开错误 message 经 safe_reason 处理后的 reason（最多 280 字符），不依赖 DEBUG 才能定位字段错误；仍保留 code/phase/trace/type/site，不记录原始参数、异常正文或模型推理。
 
 

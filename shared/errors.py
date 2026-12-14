@@ -80,7 +80,7 @@ def provider_failure(code):
 def safe_reason(value):
     if not isinstance(value, str):
         return ""
-    compact = " ".join(str(scrub(value)).split())
+    compact = " ".join(str(scrub(value[:8192])).split())
     return re.sub(r"(?:/[^ /]+){2,}", "[路径省略]", compact)[:280]
 
 

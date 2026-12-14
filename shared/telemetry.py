@@ -22,7 +22,7 @@ SECRET_FIELDS = re.compile(r"authorization|cookie|password|secret|credential|sig
 SENSITIVE_TEXT = re.compile(
     r"(?i)((?:bearer\s+)[\w.+/~=-]+|(?:sk|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{8,}"
     r"|(?:mysql|postgres(?:ql)?|redis)://\S+|https?://[^\s\"'<>?]+\?[^\s\"'<>]+"
-    r"|(?:password|secret|api[_-]?key|authorization|cookie|x-amz-signature)\s*[:=]\s*[^\s,]+)"
+    r'''|(?:password|secret|api[_-]?key|authorization|cookie|token|credential|access[_-]?key|(?:x-amz-)?signature)["']?\s*[:=]\s*(?:"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;]+))'''
 )
 
 

@@ -1,6 +1,8 @@
 """Remote media CLIs receive the credentials and ledger identity they need."""
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -30,6 +32,32 @@ class RemoteCliEnvironment(unittest.TestCase):
         self.assertEqual(emitted['exceptions'][0]['type'],'RuntimeError')
         self.assertTrue(emitted['exceptions'][0]['frames'])
         self.assertNotIn('private',str(emitted))
+        # A real INFO-only child must preserve reconciliation evidence through
+        # the parent whitelist, without exposing arbitrary response fields.
+        source='''from shared import telemetry as obs
+from shared.provider import response_reason
+with obs.bind(request_key='a'*64, provider_project_id='original-project', tier='primary'):
+    obs.event('provider.submit.end',provider_node_id=77,status='unknown',error_code='UPSTREAM_ERROR',
+        reason=response_reason({'error':{'data':{'detail':'upstream unavailable token=PRIVATE_TOKEN credential: "PRIVATE VALUE"'}}}),
+        prompt='PRIVATE_PROMPT',arbitrary='PRIVATE_BODY')
+'''
+        child=subprocess.run([sys.executable,'-c',source],cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ,'XIAOBAI_SERVICE':'edit-cli','XIAOBAI_LOG_LEVEL':'INFO'},
+            capture_output=True,text=True,check=True,timeout=10)
+        with self.assertLogs('xiaobai.events',level='INFO') as logged:
+            for line in child.stderr.splitlines():_forward_child_line(line,'run-generation')
+        emitted=json.loads(logged.records[0].getMessage())
+        self.assertEqual((emitted['request_key'],emitted['provider_project_id'],emitted['tier'],emitted['provider_node_id']),
+                         ('a'*64,'original-project','primary',77))
+        self.assertIn('upstream unavailable',emitted['reason']);self.assertNotIn('PRIVATE',json.dumps(emitted))
+        from shared.errors import safe_reason
+        for text in ('token=PRIVATE','credential: PRIVATE','{"secret": "PRIVATE VALUE"}',
+                     'access_key=PRIVATE','signature=PRIVATE','authorization="Bearer PRIVATE"',
+                     'credential="first\nPRIVATE"','secret="first\\"PRIVATE"','token="first PRIVATE'):
+            self.assertNotIn('PRIVATE',safe_reason(text))
+        self.assertLessEqual(len(safe_reason('x'*100000)),280)
+        from shared.provider import response_reason
+        self.assertEqual(response_reason({'error':{'detail':'service rejected prompt="PRIVATE_PROMPT"'}}),'service rejected')
 
     def test_generation_child_inherits_actual_provider_budgets(self):
         with tempfile.TemporaryDirectory() as folder:

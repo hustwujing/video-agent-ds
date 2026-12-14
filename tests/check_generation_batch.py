@@ -31,9 +31,10 @@ class GenerationBatch(unittest.TestCase):
         calls=[]
         def upstream(command):
             calls.append(command)
-            reply={'ok':False,'error':{'code':'UPSTREAM_ERROR','message':'temporary upstream failure'}}
+            reply={'ok':False,'error':{'code':'UPSTREAM_ERROR','message':'temporary upstream failure token=PRIVATE_TOKEN'}}
             receipt={'node_id':77,'billing':{'credits_charged':2},'token':'private-credential',
-                     'prompt':'private input','unexpected':'not a receipt field'}
+                     'prompt':'private input','unexpected':'not a receipt field',
+                     'detail':'nested cause credential: "PRIVATE VALUE"'}
             if kind=='video':reply['error']['data']=receipt
             else:reply['data']=receipt
             return reply
@@ -45,7 +46,8 @@ class GenerationBatch(unittest.TestCase):
                 patch.object(orchestrator,'RUNS_ROOT',Path(folder)), \
                 patch.object(executor,'default_updream_runner',upstream), \
                 patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
-                                       'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1' if capacity else '30'}):
+                                       'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1' if capacity else '30'}), \
+                self.assertLogs('xiaobai.events',level='INFO') as logged:
             state={'schema_version':'video_agent.run_state/v2','shooting_ruleset':orchestrator.SHOOTING_RULESET,
                    'run_id':'isolated-unresolved','video_shots':[item] if kind=='video' else [],
                    'design_image_stage':[item] if kind=='image' else []}
@@ -67,6 +69,13 @@ class GenerationBatch(unittest.TestCase):
             for row in rows:row['receipt']=db.decode(row['receipt']) or {}
             self.assertEqual(rows,[] if capacity else [{'state':'unknown','task_id':None,
                 'receipt':{'node_id':77,'credits_charged':2}}])
+            events=[json.loads(row.getMessage()) for row in logged.records]
+            if not capacity:
+                end=next(row for row in events if row['event']=='provider.submit.end')
+                self.assertEqual(end['request_key'],provider.request_key(job['id'],kind,'one','primary'))
+                self.assertEqual((end['provider_node_id'],end['tier']),(77,'primary'))
+                self.assertIn('nested cause',end['reason']);self.assertNotIn('PRIVATE',end['reason'])
+                self.assertLessEqual(len(end['reason']),280)
 
     def test_unknown_video_submission_never_switches_route_or_resubmits(self):
         self.exercise_unresolved('video')
