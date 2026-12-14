@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 380,
-  "total_cases": 441,
+  "new_cases": 382,
+  "total_cases": 443,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -10261,6 +10261,54 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-V4-OPTION-001",
+      "title": "declared option fields correct bad input then deliver real preview",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_declared_option_fields_correct_bad_input_then_deliver_real_preview",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-V4-OPTION-002",
+      "title": "missing media token is correctable without lookup or card write",
+      "origin": "new",
+      "source": "PreviewTools",
+      "selector": "test_missing_media_token_is_correctable_without_lookup_or_card_write",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_preview_tools.py",
+      "impacts": [
+        "v4",
+        "storage",
+        "mysql",
+        "api",
+        "media_preview",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
     }
   ]
 }

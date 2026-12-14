@@ -123,3 +123,5 @@
 执行详情默认收起，卡片突出最新通报；最近更新时间使用自然时间文案，不显示 00:00 前。阶段仍由 Worker 决定；验收、发布、终态不能被同修订迟到通报覆盖。宿主在原 lease/对话锁事务中核对 execution_revision，旧/未来修订不发布也不推进游标；取消和丢租约仍拒绝写入。新运行时按原 execution 固定下发，存量执行无通报时展示原真实阶段，不伪造内容。
 
 供应商未返回 task_id 的提交失败必须在普通 provider.submit.end 日志保留上游错误码及经过 safe_reason 脱敏、压缩空白并限制 280 字符的 reason。详细原因不能只依赖 DEBUG；公共用户错误仍用机器状态及排查编号，不回显上游正文。
+
+MCP 工具失败在普通 mcp.end 日志保留归一化公开错误 message 经 safe_reason 处理后的 reason（最多 280 字符），不依赖 DEBUG 才能定位字段错误；仍保留 code/phase/trace/type/site，不记录原始参数、异常正文或模型推理。

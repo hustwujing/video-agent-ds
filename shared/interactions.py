@@ -17,6 +17,22 @@ MAX_REFRESHES = 5
 TTL_SECONDS = 86400
 KINDS = {'catalog_assets', 'reference_select', 'style_select', 'script_confirm', 'clarify_choice'}
 ACTIVE = ('pending', 'refreshing')
+OPTION_SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'id': {'type': 'string', 'minLength': 1, 'maxLength': 128,
+               'description': '本卡片内唯一且稳定的选项编号；不是素材令牌字段。'},
+        'label': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                  'description': '给用户显示的选项标题。'},
+        'subtitle': {'type': 'string', 'maxLength': 1000},
+        'badge': {'type': 'string', 'maxLength': 80},
+        'ref_token': {'type': 'string', 'minLength': 1, 'maxLength': 160,
+                      'description': '图片/视频必填，使用工具实际返回的素材令牌，如 research_img:<id> 或 asset:<id>；不能填写网址或文件路径。'},
+        'default_selected': {'type': 'boolean'},
+    },
+    'required': ['id', 'label'],
+    'additionalProperties': False,
+}
 
 
 def _text(value, maximum, label, *, empty=False):
@@ -61,21 +77,23 @@ def normalize(spec, resolved=None):
         raise ValueError('卡片选项数量须为 1–12')
     clean = []
     seen = set()
-    for option in options:
-        if not isinstance(option, dict) or set(option) - {'id', 'label', 'subtitle', 'badge', 'ref_token', 'default_selected'}:
-            raise ValueError('选项只能使用素材令牌，不能提供路径或网址')
-        key = _text(option.get('id'), 128, '选项编号')
+    for index, option in enumerate(options):
+        field = f'options[{index}]'
+        if not isinstance(option, dict) or set(option) - set(OPTION_SCHEMA['properties']):
+            raise ValueError(field + ' 只能包含 id、label、subtitle、badge、ref_token、default_selected；'
+                             '标题使用 label，图片/视频使用 ref_token，不接受网址或路径')
+        key = _text(option.get('id'), 128, field + '.id（选项编号）')
         if key in seen:
             raise ValueError('选项编号重复')
         seen.add(key)
-        item = {'id': key, 'label': _text(option.get('label'), 200, '选项标题'),
-                'subtitle': _text(option.get('subtitle', ''), 1000, '选项说明', empty=True),
-                'badge': _text(option.get('badge', ''), 80, '选项标签', empty=True)}
+        item = {'id': key, 'label': _text(option.get('label'), 200, field + '.label（选项标题）'),
+                'subtitle': _text(option.get('subtitle', ''), 1000, field + '.subtitle', empty=True),
+                'badge': _text(option.get('badge', ''), 80, field + '.badge', empty=True)}
         if type(option.get('default_selected', False)) is not bool:
-            raise ValueError('选项默认值须为布尔值')
+            raise ValueError(field + '.default_selected 须为布尔值')
         item['default_selected'] = option.get('default_selected', False)
-        if option.get('ref_token'):
-            item['ref_token'] = _text(option['ref_token'], 160, '素材令牌')
+        if modality in {'image', 'video'} or 'ref_token' in option:
+            item['ref_token'] = _text(option.get('ref_token'), 160, field + '.ref_token（实际素材令牌）')
         if modality in {'image', 'video'}:
             media = resolved.get(key)
             if not isinstance(media, dict) or not media.get('media'):

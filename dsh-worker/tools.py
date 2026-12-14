@@ -11,6 +11,7 @@ from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, from_exception
 from shared.documents import DOCUMENT_TYPES, parse
+from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
 from shared.objects import ObjectStore, public
 from shared.settings import MAX_INPUT_FILES
 from shared.vision import recognize
@@ -69,9 +70,15 @@ def schema(name, description, properties, required=()):
 SCHEMAS = [
     schema('ask_user', '展示一张持久化选择卡片并等待用户。图片/视频仅使用实际 ref_token；目录素材须先 catalog_get 绑定。剧本确认须传 run_id，不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice']},
-            'title': STRING, 'description': STRING, 'media_modality': {'enum':['text','image','video','script']},
-            'selection_mode': {'enum':['single','multi','confirm']}, 'options': {'type':'array','items':OBJECT},
-            'allow_custom': BOOLEAN, 'allow_upload': BOOLEAN, 'allow_refresh': BOOLEAN,
+            'title': {'type':'string','minLength':1,'maxLength':160},
+            'description': {'type':'string','maxLength':2000},
+            'media_modality': {'enum':['text','image','video','script']},
+            'selection_mode': {'enum':['single','multi','confirm']},
+            'options': {'type':'array','maxItems':MAX_OPTIONS,'items':OPTION_SCHEMA,
+                        'description':'非剧本卡必填 1–12 项；每项必填 id 和 label；图片/视频还须 ref_token。剧本卡可省略。'},
+            'allow_custom': BOOLEAN,
+            'allow_upload': {'type':'boolean','description':'启用上传必须同时设置 allow_custom=true；附件可为任意类型。'},
+            'allow_refresh': BOOLEAN,
             'run_id': STRING, 'refresh_of': STRING, 'expected_revision': INTEGER}, ['gate_type','title']),
     schema("report_progress", "主动告诉用户你当前正在做什么。长任务开始和阶段切换时调用。",
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),

@@ -80,6 +80,59 @@ class PreviewTools(lab.RealMySQL):
         self.art.write_bytes(png(99))
         self.verify_bytes(card, original)
 
+    def test_declared_option_fields_correct_bad_input_then_deliver_real_preview(self):
+        from mcp import call_tool
+        from tools import BY_NAME
+        contract = BY_NAME['ask_user']['properties']['options']
+        self.assertEqual(contract['maxItems'], 12)
+        item = contract['items']
+        self.assertEqual(set(item['required']), {'id', 'label'})
+        self.assertFalse(item['additionalProperties'])
+        self.assertIn('ref_token', item['properties'])
+        self.assertEqual(item['properties']['label']['maxLength'], 200)
+        tool = self.tool('corrected-card')
+        spec = {'gate_type': 'reference_select', 'title': '选择参考', 'media_modality': 'image',
+                'options': [{'id': 'choice_1', 'title': '参考一', 'ref_token': 'char:char_test'}]}
+        with library_paths.bound(self.templates), patch('mcp.obs.event') as logged:
+            error = call_tool(tool, {'name': 'ask_user', 'arguments': spec})['__mcp_error__']
+            self.assertEqual((error['code'], error['side_effect_state']), ('invalid_input', 'none'))
+            self.assertIn('options[0]', error['message'])
+            self.assertIn('label', error['message'])
+            diagnostic = next(call.kwargs for call in logged.call_args_list
+                              if call.args == ('mcp.end',) and call.kwargs.get('error_code'))
+            self.assertIn('label', diagnostic['reason'])
+            self.assertLessEqual(len(diagnostic['reason']), 280)
+            self.assertNotIn('char:char_test', diagnostic['reason'])
+            with db.tx() as cur:
+                cur.execute('SELECT id FROM interaction_gates WHERE conversation_id=%s LIMIT 1', (self.cid,))
+                self.assertIsNone(cur.fetchone())
+            spec['options'][0]['label'] = spec['options'][0].pop('title')
+            card = call_tool(tool, {'name': 'ask_user', 'arguments': spec})
+        self.verify_bytes(card, self.art.read_bytes())
+        with db.tx() as cur:
+            cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1', (self.cid,))
+            self.assertIsNone(cur.fetchone())
+
+    def test_missing_media_token_is_correctable_without_lookup_or_card_write(self):
+        from mcp import call_tool
+        tool = self.tool('missing-media-token')
+        spec = {'gate_type': 'reference_select', 'title': '选择参考', 'media_modality': 'image',
+                'options': [{'id': 'choice_1', 'label': '参考一'}]}
+        before = fixture.PostAudioTools.workspace(self)
+        # A real dispatcher rejects before any CLI invocation or SQL card write.
+        with library_paths.bound(self.templates):
+            failure = call_tool(tool, {'name': 'ask_user', 'arguments': spec})['__mcp_error__']
+            self.assertEqual(failure['code'], 'invalid_input')
+            self.assertEqual(failure['side_effect_state'], 'none')
+            self.assertIn('options[0].ref_token', failure['message'])
+            self.assertEqual(fixture.PostAudioTools.workspace(self), before)
+            with db.tx() as cur:
+                cur.execute('SELECT id FROM interaction_gates WHERE conversation_id=%s LIMIT 1', (self.cid,))
+                self.assertIsNone(cur.fetchone())
+            spec['options'][0]['ref_token'] = 'char:char_test'
+            card = call_tool(tool, {'name': 'ask_user', 'arguments': spec})
+        self.verify_bytes(card, self.art.read_bytes())
+
     def test_inventory_keeps_frozen_previews_after_card_archival(self):
         from scripts.storage_inventory import referenced
         from shared.objects import ObjectStore
