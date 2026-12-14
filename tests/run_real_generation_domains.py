@@ -176,20 +176,32 @@ class Canary:
         self.save()
         if result['status'] != 'completed':
             raise RuntimeError('Original paid canary did not complete; retained for reconciliation')
+        self.verify_original(attempt)
+
+    def verify_original(self, attempt):
+        """Verify only an existing owned job; this path never submits generation."""
+        domain = attempt['domain']
+        selected = attempt['selected']
+        jid = attempt['job_id']
         with db.tx() as cur:
+            cur.execute('SELECT conversation_id,owner_id,status,run_id FROM media_jobs WHERE id=%s', (jid,))
+            job = cur.fetchone()
+            if (not job or job['conversation_id'] != self.case['cid'] or job['owner_id'] != self.case['uid']
+                    or job['run_id'] != self.report['run_id'] or job['status'] != 'completed'):
+                raise RuntimeError('Original canary identity or completion is not verified')
             cur.execute('SELECT media_kind,item_id,state,task_id FROM provider_attempts WHERE job_id=%s ORDER BY pk_id LIMIT 5',
-                        (submitted['job_id'],))
+                        (jid,))
             receipts = cur.fetchall()
             cur.execute('SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s '
                         'AND name LIKE %s AND is_deleted=0 ORDER BY pk_id LIMIT 33',
-                        (self.case['cid'], submitted['job_id'][:8] + '-%'))
+                        (self.case['cid'], jid[:8] + '-%'))
             assets = cur.fetchall()
         if (len(receipts) != len(selected) or {r['item_id'] for r in receipts} != set(selected)
                 or any(r['media_kind'] != domain or r['state'] != 'completed' for r in receipts)):
             raise RuntimeError('Paid canary escaped its exact target domain or produced duplicate requests')
         if self.name == 'image_parallel_chain':
             with self.workspace() as (root, manifest):
-                images = {d['design_id']: d for d in read_state(root, rid)['design_image_stage']}
+                images = {d['design_id']: d for d in read_state(root, self.report['run_id'])['design_image_stage']}
                 assert all(len(d.get('takes') or []) == 1 for d in images.values())
                 assert any(r.get('stage_ref') == 'design:parent' and r.get('uploaded_url') == images['parent']['result_url']
                            for r in images['child']['ref_images'])
@@ -210,11 +222,13 @@ class Canary:
                 path = Path(folder) / str(index)
                 self.store.get(db.decode(asset['object_ref']), path)
                 if domain == 'image':
-                    from PIL import Image
-                    with Image.open(path) as image:
-                        image.load()
-                        assert image.width > 0 and image.height > 0
-                        detail = {'width': image.width, 'height': image.height}
+                    run = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                        '-show_entries', 'stream=width,height', '-of', 'json', str(path)],
+                        check=True, capture_output=True, text=True, timeout=30)
+                    detail = json.loads(run.stdout)['streams'][0]
+                    assert detail['width'] > 0 and detail['height'] > 0
+                    subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-threads', '1', '-i', str(path),
+                        '-frames:v', '1', '-f', 'null', '-'], check=True, capture_output=True, timeout=30)
                 else:
                     run = subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-show_streams',
                         '-show_format', '-of', 'json', str(path)], check=True, capture_output=True, text=True, timeout=30)
