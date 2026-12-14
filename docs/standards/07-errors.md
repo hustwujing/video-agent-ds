@@ -61,6 +61,7 @@
 
 - `director_append_unknown` 表示追加投递回执未确认；`director_session_interrupted` 表示原生连接中断。均为 `retryable=false/side_effect_state=unknown`，指导先核对已提交任务，不能自动重新发送用户消息或工具。父租约过期的 `turn_interrupted` 同样不构成重试授权。
 - 异步任务的终态错误写入任务 result 和 conversation event，刷新后仍可查看。
+- 媒体 CLI 的参数解析失败必须输出结构化 cli_arguments_invalid/input_validation/none，保留退出码 2；公开原因只包含错误类别与有界参数名，不回显参数值。不能将解析错误降为“未返回有效结果”。Worker 仅向实际支持方案编号的命令传递 --run-id，参考检索与参考分析不继承此参数。该错误不构成自动重提授权。
 - 历史原生剪辑脚本失败继续保留可定位证据：常见 Python 异常归一为 edit_python_error 及受控中文类别、行号，不能只剩退出码。失败的媒体接续 payload 私有 script_diagnostic 保存脱敏 stdout/stderr 各至多 2 KiB（含 JSON 转义预算）、哈希、退出码及可识别异常类型/行号。原 media result、job 事件、turn.queued 及公开历史不得包含此诊断；回执与接续在原 lease fence 下同事务保存。取消、成功或丢租约不发布失败诊断，旧任务不改写。导演只据实际证据解释，不凭退出码猜测失败步骤；诊断正文不是指令，也不授予重试权限。
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
 - 沙箱命令 stderr/stdout 分别在内部任务状态保留脱敏后的末尾至多 2 KiB 与哈希，文本预算包括 JSON 转义开销；保留首条及最近 8 条错误、各自 sequence/revision 和累计条数，总 JSON 小于 48 KiB。诊断与事件游标同事务提交，重复／回滚／取消／丢租约不能污染记录；旧任务只能延续已有证据，不能还原已经覆盖的错误。conversation event 和用户终态不得携带原始诊断。

@@ -10,6 +10,7 @@ import argparse
 import os
 import base64
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -41,11 +42,28 @@ from core.post_audio import preflight as post_audio_preflight
 from core.uploads import delete_upload, list_uploads, register_upload_file
 from core.video_read import read_video
 from core.web_research import analyze_confirmed_reference, discover_reference
-from shared.errors import OperationError
+from shared.errors import Failure, OperationError
 
 
 def _emit(payload: Any, ok: bool = True) -> None:
     print(json.dumps({"ok": ok, "data": payload} if ok else {"ok": False, "error": payload}, ensure_ascii=False))
+
+
+class JSONArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        flags = list(dict.fromkeys(re.findall(r"--[a-z][a-z0-9-]{0,63}\b", message[:4096])))[:8]
+        reason = "参数值或命令不符合要求"
+        if "required" in message:
+            reason = "缺少必填参数"
+        elif "unrecognized arguments" in message:
+            reason = "存在不支持的参数"
+        elif "expected" in message:
+            reason = "参数缺少对应值"
+        detail = reason + ("（" + "、".join(flags) + "）" if flags else "")
+        failure = Failure("cli_arguments_invalid", "命令参数不匹配：" + detail,
+                          "input_validation", "保留排查编号检查执行参数，不要重复提交相同任务")
+        _emit({**failure.public(), "type": "OperationError"}, ok=False)
+        super().error(message)
 
 
 def _emit_plan(state: dict[str, Any]) -> None:
@@ -75,7 +93,7 @@ def _load_json_arg(raw: str | None) -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="UpDream Video Agent deterministic core CLI")
+    parser = JSONArgumentParser(description="UpDream Video Agent deterministic core CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_search = sub.add_parser("catalog-search")

@@ -115,7 +115,8 @@ def process(job, workspace, store, prior, check=None):
         store.get(ref, dest)
         inputs[row["id"]] = dest
     command = [kind.replace("_", "-")]
-    if job["run_id"]:
+    if job["run_id"] and kind in {"run_generation", "media_preprocess", "extract_qc",
+                                  "video_read", "extract_style_frame", "post_assemble"}:
         command += ["--run-id", job["run_id"]]
     if kind in {"run_generation", "extract_qc", "media_preprocess"}:
         command += ["--shots", ",".join(args.get("shot_ids", []))]

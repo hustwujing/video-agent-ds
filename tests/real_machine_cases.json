@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 259,
-  "total_cases": 320,
+  "new_cases": 262,
+  "total_cases": 323,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7436,6 +7436,69 @@
         "untrusted_origin_blocked"
       ],
       "evidence_scope": "actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim"
+    },
+    {
+      "id": "RM-CLI-CONTRACT-001",
+      "title": "real owner cli preserves argument diagnostic",
+      "origin": "new",
+      "source": "actual media CLI parsers and owner subprocess with controlled Worker staging",
+      "selector": "test_real_owner_cli_preserves_argument_diagnostic",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_contract.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "command_argument_scope",
+        "structured_argument_error",
+        "no_paid_request"
+      ],
+      "evidence_scope": "real parser and owner process; controlled staging, no provider/model execution"
+    },
+    {
+      "id": "RM-CLI-CONTRACT-002",
+      "title": "reference commands ignore incidental plan identity",
+      "origin": "new",
+      "source": "actual media CLI parsers and owner subprocess with controlled Worker staging",
+      "selector": "test_reference_commands_ignore_incidental_plan_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_contract.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "command_argument_scope",
+        "structured_argument_error",
+        "no_paid_request"
+      ],
+      "evidence_scope": "real parser and owner process; controlled staging, no provider/model execution"
+    },
+    {
+      "id": "RM-CLI-CONTRACT-003",
+      "title": "run scoped media commands keep their plan identity",
+      "origin": "new",
+      "source": "actual media CLI parsers and owner subprocess with controlled Worker staging",
+      "selector": "test_run_scoped_media_commands_keep_their_plan_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cli_contract.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "command_argument_scope",
+        "structured_argument_error",
+        "no_paid_request"
+      ],
+      "evidence_scope": "real parser and owner process; controlled staging, no provider/model execution"
     }
   ]
 }

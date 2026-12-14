@@ -365,8 +365,15 @@ def build():
         case.update(fidelity='browser_contract',
                     asserts=['nginx_api_policy_equal','trusted_image_load','untrusted_origin_blocked'],
                     evidence_scope='actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim')
+    add(cases,'RM-CLI-CONTRACT',methods('tests/check_cli_contract.py','CLIContract'),
+        'tests/check_cli_contract.py','actual media CLI parsers and owner subprocess with controlled Worker staging',
+        ['sandbox','input_contract','errors','user_visible'],'new')
+    for case in cases[-3:]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['command_argument_scope','structured_argument_error','no_paid_request'],
+                    evidence_scope='real parser and owner process; controlled staging, no provider/model execution')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,259,320):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,262,323):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 
