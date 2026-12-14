@@ -46,7 +46,7 @@ def compile_user_reshoot(case,items,video_id,image_id):
         if not user_refs:raise RuntimeError('User character image was not bound to the reshoot')
     with db.tx() as cur:
         cur.execute('SELECT workspace FROM conversations WHERE id=%s',(case['cid'],));manifest=db.decode(cur.fetchone()['workspace']) or {}
-    return {'run_id':run_id,'video_shots':[shot]},manifest,shot['shot_id'],user_refs
+    return state,manifest,shot['shot_id'],user_refs
 
 
 def main():
