@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from shared import db
+from shared.media_queue import CATEGORIES
 from shared.runtime_config import value
 from shared.storage_budget import require_data_path
 
@@ -55,7 +56,7 @@ def main():
     if not 30<=args.recent_seconds<=3600:raise ValueError('recent-seconds must be 30..3600')
     if not 10<=args.events_per_conversation<=200:raise ValueError('events-per-conversation must be 10..200')
     turn_limit=value('QUEUE_DIALOGUE_LIMIT')+value('CLUSTER_DIRECTOR_CONCURRENCY')+1
-    media_limit=sum(value('QUEUE_'+category+'_LIMIT') for category in ('GENERATION','EDITING','DISCOVERY'))+value('MEDIA_ADMISSION_SLOTS')+1
+    media_limit=sum(value('QUEUE_'+category.upper()+'_LIMIT') for category in CATEGORIES)+1
     recent_limit=max(100,media_limit);state_path=args.state or (args.output.parent/'cursor.json' if args.output else None)
     cursor=None;state={}
     if state_path and state_path.is_file():

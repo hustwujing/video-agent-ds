@@ -119,7 +119,11 @@ class V4Migration(unittest.TestCase):
         source.write_text(json.dumps({'schema_version': 'video_agent.run_state/v2', 'shooting_ruleset': SHOOTING_RULESET,
             'run_id': run_id, 'plan_version': 3, 'topic': title, 'video_shots': [], 'bound_characters': [],
             'script_confirmed': True, 'historical_task_id': 'original-paid-task', 'post_outputs': [{'output_video':'original.mp4'}]}))
-        store = ObjectStore(); store.local = root / 'objects'
+        # This fixture injects missing local objects and verifies original bytes.
+        # Do not inherit the runner's HTTP/S3 backend for these filesystem checks.
+        store = ObjectStore()
+        store.bucket = None
+        store.local = root / 'objects'
         ref = store.put(source); jid = self.job('video_read')
         manifest = {'runs/' + run_id + '/run_state.json': ref}
         with db.tx() as cur:

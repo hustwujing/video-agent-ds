@@ -86,7 +86,8 @@ class ObserverTerminals(RealMySQL):
 
     def test_backlog_pages_do_not_repeat_watched_terminal_ahead_of_cursor(self):
         self.observe()
-        page=max(100,value('QUEUE_GENERATION_LIMIT')+value('QUEUE_EDITING_LIMIT')+value('MEDIA_ADMISSION_SLOTS')+1)
+        from shared.media_queue import CATEGORIES
+        page=max(100,sum(value('QUEUE_'+category.upper()+'_LIMIT') for category in CATEGORIES)+1)
         for _ in range(page*2+1):
             jid=self.raw_job(self.uid,self.cid,self.tid); self.finish(jid)
         tail=self.raw_job(self.uid,self.cid,self.tid)

@@ -183,8 +183,6 @@ PROVIDER_VIDEO_INFLIGHT_LIMIT|视频供应商未决请求上限；与图片之�
 PROVIDER_IMAGE_REQUESTS_PER_MINUTE|图片供应商每分钟新提交上限；与视频之和不得超过全局速率，归档不释放额度；0 暂停新提交。
 PROVIDER_VIDEO_REQUESTS_PER_MINUTE|视频供应商每分钟新提交上限；与图片之和不得超过全局速率；0 暂停新提交。
 PROVIDER_ASSET_RECOVERY_PAGES|上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。
-MEDIA_ADMISSION_SLOTS|旧版兼容参数；当前线程数由各域 CLUSTER_*_ADMISSION_SLOTS 计算，此值不再用于线程分配。
-MEDIA_POLL_SLOTS|旧版兼容参数；当前线程数由各域 CLUSTER_*_POLL_SLOTS 计算，此值不再用于线程分配。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。
 MEDIA_CLAIM_SCAN_LIMIT|一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。
 GENERATION_CONCURRENCY|单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。
@@ -312,7 +310,6 @@ def scope(name, group):
     if name.startswith('BROWSER_'): return '浏览器页面'
     if name.startswith('LIVE_') or name.startswith('PRIORITY_'): return '共享 Redis 缓存／后台刷新'
     if name.startswith('EVENT_'): return '每次事件查询／每条运行中 SSE'
-    if name in {'MEDIA_ADMISSION_SLOTS','MEDIA_POLL_SLOTS'}: return '兼容解析，已不分配额度'
     if name.startswith('DSH_') and 'PROXY' not in name: return '导演 Worker／原生进程／轮次'
     if name.startswith('QUEUE_'): return '队列等待与重试'
     if group=='Ingress': return 'Nginx 入口'

@@ -179,8 +179,6 @@ GROUPS = {
         ("PROVIDER_IMAGE_REQUESTS_PER_MINUTE", 4, 0, 10000, "Image provider submissions per minute within global rate"),
         ("PROVIDER_VIDEO_REQUESTS_PER_MINUTE", 16, 0, 10000, "Video provider submissions per minute within global rate"),
         ("PROVIDER_ASSET_RECOVERY_PAGES", 20, 1, 200, "Maximum 500-item UpDream asset pages scanned only when reconciling an interrupted upload"),
-        ("MEDIA_ADMISSION_SLOTS", 2, 0, 128, "Legacy local admission cap; cluster allocation also applies"),
-        ("MEDIA_POLL_SLOTS", 4, 0, 128, "Legacy local observation cap; cluster allocation also applies"),
         ("MEDIA_OWNER_CONCURRENCY", 1, 1, 128, "Active media jobs per account"),
         ("MEDIA_CLAIM_SCAN_LIMIT", 8, 1, 64, "Bounded scheduler candidates checked per media claim"),
         ("GENERATION_CONCURRENCY", 2, 1, 64, "Concurrent shots per generation task"),

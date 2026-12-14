@@ -58,7 +58,7 @@ API 另用 `API_DEPLOYMENT_COUNT` 表示监听服务部署单元数；每个单�
 | API_TARGET_SECONDS / CLUSTER_API_RATE_BURST | 自动推导采用的请求处理秒数／API 额外突发额度；默认 2 秒／0 |
 | CLUSTER_DIRECTOR_CONCURRENCY | MySQL 保证的集群运行对话数；每个 Python Worker 按总量除以部署数计算并发，再分配给本地原生 Harness 池 |
 | CLUSTER_DSH_HARNESS_COUNT | 集群原生 Harness 总数；每 Worker 按总数除以 DSH_WORKER_COUNT 向下取整，内部自动分配会话，无实例编号 |
-| CLUSTER_MEDIA_ADMISSION_SLOTS / CLUSTER_MEDIA_POLL_SLOTS | 按相应媒体角色进程数分摊本地领取、观察线程；两个角色各自使用一份总量 |
+| CLUSTER_{IMAGE_GENERATION,GENERATION,EDITING,DISCOVERY}_{ADMISSION,POLL}_SLOTS | 四类新执行／续办线程分别按 MEDIA_WORKER_COUNT 向下均分；同类实例配置一致，余数不分配 |
 | SANDBOX_CAPACITY | 集群沙箱上限，保留现有 MySQL 占用计数 |
 | PROVIDER_INFLIGHT_LIMIT / PROVIDER_REQUESTS_PER_MINUTE | 集群上游在途总数、每分钟提交数；事务串行检查；未知受理意图保守占位 |
 | CLUSTER_LOGIN_RPS / CLUSTER_REGISTER_RPS / CLUSTER_SUBMIT_RPS / CLUSTER_SSE_CONNECT_RPS | API 自带限速，按 API 进程数分摊 |
@@ -67,7 +67,7 @@ API 另用 `API_DEPLOYMENT_COUNT` 表示监听服务部署单元数；每个单�
 | EVENT_POLL_SECONDS / EVENT_HEARTBEAT_SECONDS / EVENT_RECONNECT_SECONDS | SSE 丢通知补查、心跳、重新认证的间隔 |
 | BROWSER_ACTIVITY_POLL_MS | 会话列表刷新间隔；后台标签页停止刷新，前台加随机抖动 |
 
-旧的 MEDIA_ADMISSION_SLOTS / MEDIA_POLL_SLOTS 为兼容配置解析保留，线程数改由集群配置计算。
+媒体线程仅使用四类独立集群预算；旧通用本地线程配置已移除，不保留兼容解析。
 `/api/limits` 返回当前 API 的部署数、集群队列上限与本地参考份额。
 共享队列采用全局上限；本地参考份额不额外限制共享队列，避免空闲实例浪费容量。
 

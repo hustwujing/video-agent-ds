@@ -141,7 +141,7 @@ class Canary:
                 raise RuntimeError('Fixture confirmation is not pending')
             generation_scope.require_current(cur, self.case['cid'], rid, db.decode(row['scope']))
             cur.execute("UPDATE approvals SET status='approved' WHERE id=%s", (approval['approval_id'],))
-            db.event(cur, self.case['cid'], 'test.fixture_generation_confirmed',
+            db.event(cur, self.case['cid'], 'test.fixture_scope_confirmed',
                      {'id': approval['approval_id'], 'domain': domain, 'phase': phase, 'targets': selected})
         from run_real_material_shoot import submit_when_admitted
         args = {'phase': phase, 'shot_ids': selected, 'approval_id': approval['approval_id']}
