@@ -39,6 +39,7 @@ from shared.api_gate import Gate
 from shared.settings import DATA, MAX_INPUT_FILES, ROOT
 from shared.sql_budget import control_request
 from shared.storage_budget import require_space
+from shared.web_policy import content_security_policy
 
 validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -164,11 +165,7 @@ async def headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     boss = boss_public_origin()
-    response.headers["Content-Security-Policy"] = (
-        f"default-src 'self'; connect-src 'self' {boss}; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        f"img-src 'self' {boss} data: blob:; media-src 'self' {boss} blob: data:; font-src 'self' data:; "
-        "object-src 'none'; frame-ancestors 'none'"
-    )
+    response.headers["Content-Security-Policy"] = content_security_policy(boss)
     return response
 
 

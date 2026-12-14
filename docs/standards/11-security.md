@@ -25,6 +25,7 @@
 - ZIP 校验文件数、单路径字节、总展开字节、压缩包大小、清单和 SHA；防止 zip bomb。
 - JSON/文本/CLI/模型输出都有字节或 token 上限，解析失败不能进入成功状态。
 - 外部 URL 限制协议、重定向、目标 origin 和总大小；BOSS 公网 endpoint 只允许 HTTPS origin。
+- 浏览器图片 CSP 的参考素材 CDN 白名单是 HTTPS 的 `*.hdslb.com`；不信任拼接后缀域名、HTTP 或任意用户 URL。该白名单不授予脚本执行、fetch 或服务端抓取权限，Nginx 与 API 使用同一策略构造器。
 
 ## 沙箱与模型网关
 

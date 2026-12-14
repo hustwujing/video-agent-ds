@@ -357,8 +357,16 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['pending_not_terminal','single_cancel_event','quota_release','lease_owner_fence'],
                     evidence_scope='real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls')
+    names = methods('tests/check_preview_csp.py', 'PreviewCSP')
+    add(cases, 'RM-PREVIEW-CSP', names, 'tests/check_preview_csp.py',
+        'real Nginx and Chromium policy with controlled media responses',
+        ['browser','api','media_preview','security','ingress'], 'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='browser_contract',
+                    asserts=['nginx_api_policy_equal','trusted_image_load','untrusted_origin_blocked'],
+                    evidence_scope='actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,250,311):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,252,313):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

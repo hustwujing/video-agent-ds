@@ -33,7 +33,8 @@ def main():
         with patch.dict(os.environ,{'XIAOBAI_INGRESS_CACHE_ROOT':str(root/'cache'),
                                     'XIAOBAI_INGRESS_FRONTEND_ROOT':str(root/'frontend')}):
             http,server=render()
-        server=server.replace('http://127.0.0.1:3458',f'http://127.0.0.1:{dead_port}')
+        assert 'server 127.0.0.1:3458 ' in http
+        http=http.replace('server 127.0.0.1:3458 ',f'server 127.0.0.1:{dead_port} ')
         config=root/'nginx.conf'
         config.write_text(f'user root;\npid {root}/nginx.pid;\nerror_log {root}/error.log;\nevents {{worker_connections 128;}}\n'
                           f'http {{include /etc/nginx/mime.types; access_log off; {http}\n server {{listen 127.0.0.1:{port}; {server}\n}}}}')
@@ -53,8 +54,11 @@ def main():
                     response=client.get(base+path).raise_for_status()
                     assert mime in response.headers['content-type'],(path,response.headers['content-type'])
                     assert response.headers['content-security-policy']
-                assert client.get(base+'api/limits').status_code==502
-            env={**os.environ,'TEST_BASE':base}
+                unavailable=client.get(base+'api/limits')
+                assert unavailable.status_code==503
+                assert unavailable.json()['waiting'] is True
+                assert int(unavailable.headers['Retry-After'])>0
+            env={**os.environ,'TEST_BASE':base,'TEST_ENTRY_WAIT':'1'}
             subprocess.run(['node',str(Path(__file__).with_name('check_frontend_unavailable.cjs'))],env=env,check=True,timeout=30)
             print('PASS: static assets bypass full API budget; real Nginx serves a styled interactive homepage with the API upstream down')
         finally:

@@ -74,5 +74,6 @@
 - 前端修改必须运行 `scripts/publish_frontend.py` 到新目录，更新 `XIAOBAI_INGRESS_FRONTEND_ROOT`，render、`nginx -t`、reload。
 - 禁止覆盖当前正在服务的前端目录；回退只切回旧目录。
 - CSP、nosniff、referrer policy 和 no-cache 头必须保留。
+- Nginx 静态页与 API 的 CSP 必须由 `shared/web_policy.py` 同一策略生成。素材库公开参考图允许 `https://*.hdslb.com`，仅加入 `img-src`；BOSS origin、同源、data/blob 图片保持支持。不得为修复预览放开任意 HTTPS 域名或扩大脚本、连接、媒体权限。
 
 实现锚点：`api/main.py`、`api/pagination.py`、`frontend/backend.js`、`frontend/studio.js`、`scripts/publish_frontend.py`。

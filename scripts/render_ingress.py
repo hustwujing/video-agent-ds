@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from shared.runtime_config import api_capacity, value, validate
+from shared.web_policy import content_security_policy
 
 
 def render():
@@ -53,7 +54,7 @@ def render():
     parsed=urlsplit(boss)
     if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.path or parsed.query or parsed.fragment or any(c in boss for c in '";\n\r'):
         raise ValueError('BOSS public endpoint must be an HTTPS origin')
-    http=http.replace('https://boss-shjd.biliapi.net',boss)
+    http=http.replace('__XIAOBAI_FRONTEND_CSP__',content_security_policy(boss))
     return http, server
 
 

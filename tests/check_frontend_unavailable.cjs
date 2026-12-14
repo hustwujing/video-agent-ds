@@ -6,13 +6,24 @@ const assert=require('node:assert/strict');
     const page=await browser.newPage();
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto(process.env.TEST_BASE);
+    const draft='首页在 API 不可用时仍应可以输入';
     const input=page.locator('#opening-query');
-    await input.fill('首页在 API 不可用时仍应可以输入');
-    await input.press('Enter');
+    if(process.env.TEST_ENTRY_WAIT==='1') {
+      await page.waitForFunction(()=>S.bootstrapFailures>=1);
+      assert(await page.locator('#entry-wait').isVisible());
+      assert(await page.locator('#entry-wait-retry').isDisabled());
+      await page.locator('#entry-wait-write').click();
+      await page.locator('#entry-wait-draft').fill(draft);
+      assert.equal(await page.locator('#entry-wait-draft').inputValue(),draft);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('xiaobai:entry-draft')),draft);
+    } else {
+      await input.fill(draft);
+      await input.press('Enter');
+    }
     await page.waitForFunction(()=>document.querySelector('.opening-status')?.textContent.trim().length>0);
     assert.match(await page.locator('.opening-status').innerText(),/失败|暂不可用|稍后|无法/);
     assert(await input.isVisible());
-    assert.equal(await input.inputValue(),'首页在 API 不可用时仍应可以输入');
+    assert.equal(await input.inputValue(),draft);
     const styled=await page.locator('#homepage').evaluate(element=>getComputedStyle(element).fontFamily);
     assert(!styled.includes('Times New Roman'),styled);
     assert.deepEqual(errors,[]);

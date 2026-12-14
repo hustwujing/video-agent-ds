@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 250,
-  "total_cases": 311,
+  "new_cases": 252,
+  "total_cases": 313,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7254,6 +7254,50 @@
         "lease_owner_fence"
       ],
       "evidence_scope": "real tools and isolated SQL; injected expired lease and cancellation; no model/provider calls"
+    },
+    {
+      "id": "RM-PREVIEW-CSP-001",
+      "title": "invalid public origins rejected",
+      "origin": "new",
+      "source": "real Nginx and Chromium policy with controlled media responses",
+      "selector": "test_invalid_public_origins_rejected",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_preview_csp.py",
+      "impacts": [
+        "browser",
+        "api",
+        "media_preview",
+        "security",
+        "ingress"
+      ],
+      "asserts": [
+        "nginx_api_policy_equal",
+        "trusted_image_load",
+        "untrusted_origin_blocked"
+      ],
+      "evidence_scope": "actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim"
+    },
+    {
+      "id": "RM-PREVIEW-CSP-002",
+      "title": "preview policy in real nginx and chromium",
+      "origin": "new",
+      "source": "real Nginx and Chromium policy with controlled media responses",
+      "selector": "test_preview_policy_in_real_nginx_and_chromium",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_preview_csp.py",
+      "impacts": [
+        "browser",
+        "api",
+        "media_preview",
+        "security",
+        "ingress"
+      ],
+      "asserts": [
+        "nginx_api_policy_equal",
+        "trusted_image_load",
+        "untrusted_origin_blocked"
+      ],
+      "evidence_scope": "actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim"
     }
   ]
 }

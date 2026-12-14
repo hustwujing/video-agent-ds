@@ -15,7 +15,7 @@
 
 ## 真机 Case 集合与回归选择
 
-- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 306 条，区分原有 61 条和新增 245 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 41 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径、1 条任意类型直传附件→真实沙箱处理→下载字节验收，以及 1 条实际云端工具包输入选择→报告回收验收。任意附件用例同时逐像素核验去除低对比杂点、原色/不透明度保持和四边精确留白，不能只检查四角透明。这些用例覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和专用剪辑工具接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
+- `tests/real_machine_cases.json` 是真机 Case 的版本化 manifest；当前固定 313 条，区分原有 61 条和新增 252 条。每条必须有唯一 ID、suite、selector、`fidelity`、影响标签和用户／权威／投影或外部状态／日志断言。`end_to_end_no_mock` 当前 41 条：12 条真实付费／真实沙箱、10 条 V3 适配阶段、12 条真实 HTTP 用户行为、4 条 V3 分布式导演扩展、1 条部署 Chromium 主路径、1 条任意类型直传附件→真实沙箱处理→下载字节验收，以及 1 条实际云端工具包输入选择→报告回收验收。任意附件用例同时逐像素核验去除低对比杂点、原色/不透明度保持和四边精确留白，不能只检查四角透明。这些用例覆盖普通问答、复杂方案、冲突要求、模糊继续、反复改意图、快速连发、幂等、错误附件、损坏视频、取消恢复、DSH 全实例重启、刷新恢复、专用工具优先、QC 会话接续、精确参考图验收和专用剪辑工具接续。必须声明 `requires_env`，未授权时只记 skipped，不能冒充 passed。
 - Mock 用例仅用于纯逻辑、稀有故障和快速回归。跨 API、DB、BOSS、Milvus、Harness、VLM、生成供应商或沙箱的可用性结论，必须由 `end_to_end_no_mock` 或明确的真实依赖 Case 支撑。`tests/test_real_machine_fidelity.py` 阻止无 Mock 套件引入 `patch/Mock`；故障注入 Case 必须标记为 `real_dependency_with_fault_injection`，不得冒充端到端。
 - `scripts/build_real_machine_manifest.py` 生成并校验数量与唯一性；`scripts/run_real_machine_cases.py` 执行 suite 并输出逐 Case JSON 结果。不得手工把失败项改成通过。
 - `RM-PRIORITY-*` 覆盖缓存不回源、独立标记 OR、轮次结束不清视频、心跳／续办、TTL、版本防迟到、FIFO／取消、空类别回退、进程退出／多进程配额和无损幂等迁移。只测正常路径或伪造进程结果不得视作通过。
@@ -59,6 +59,8 @@
 12. 日志错误按结构化字段与事件名称共同识别，使用 [observe_logs.py](../../scripts/observe_logs.py) 的有界摘要；非法记录和采集失败必须可见。验证覆盖中性事件错误、不同操作、命令退出码、HTTP 中断、后续成功、样本脱敏、字节／基数边界及半行续读。纯逻辑单测、真实文件游标验证和私有原故障回放分别报告；它们不构成用户任务、供应商可用性或十万并发验收，不为制造错误重新提交付费任务。
 
 ## 最低验证要求
+
+图片策略使用 `tests/check_preview_csp.py` 在真实 Nginx 与 Chromium 验证：默认／自定义 BOSS origin、同源/data/blob/CDN 图片、无关与伪装域名拦截，以及 CDN 脚本/fetch 仍被拒绝；同时比较 API 和各静态入口响应头。图片与 API 响应为受控 fixture，必须标为 browser_contract；线上只读检查实际图片加载另行记录，不重提用户任务。
 
 原生剪辑的精确素材引用需通过 `tests/test_edit_selectors.py`、`tests/check_edit_script_inputs.py`、`tests/check_edit_kit_bundle.py` 与 `tests/check_edit_failure_diagnostics.py`：无执行预检、隔离 MySQL 入队拒绝与纠正、实际清单映射、两种真实 helper 子进程读取同名与任意类型输入、动态失败证据和各媒体终态的账单未知语义。记录静态检查覆盖范围，不能称为任意 Python 代码验证或真实模型正确率证明。
 
