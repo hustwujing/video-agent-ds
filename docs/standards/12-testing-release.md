@@ -150,3 +150,5 @@
 具体执行使用 [部署检查清单](../checklists/deployment.md)。
 
 V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 条实际登录、Nginx、API、Redis、Chromium 和编译器贯通的浏览器工作流（含六条交互路径）。这些 Case 使用受控导演、HTTP 对象服务或故障注入，标记为 `real_dependency_with_fault_injection`，不能当作真实云模型／付费供应商可用性证明。目录登记不等于通过；发布证据必须保留实际执行结果及未执行项。
+
+真机阶段夹具遇到明确准入拒绝时，最多等待 300 秒，每 5 秒使用原 approval、原 turn 和相同参数申请一次；只处理 `Overloaded`，其任务插入与授权消费事务已回滚，未知提交结果禁止重放。多 Case suite 提前失败时，没有 selector 执行证据的后续 Case 标为 `not_run`，不得算作已执行失败或通过。

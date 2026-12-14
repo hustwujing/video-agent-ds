@@ -90,6 +90,21 @@ def confirm_fixture_script(case,plan,manifest):
                  {'run_id':prepared['run_id'],'plan_version':prepared['content_hash']})
 
 
+def submit_when_admitted(case, run_id, args):
+    """Wait only for explicit transaction rollback; keep the original approval."""
+    from shared.admission import Overloaded
+    deadline=time.monotonic()+300
+    while True:
+        try:
+            return media.submit(case['cid'],case['lease'],case['tid'],'run_generation',run_id,args)
+        except Overloaded:
+            # admission.check runs before media insertion/external effects, and
+            # db.tx rolls back approval consumption with the rejected attempt.
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise
+            time.sleep(min(5,remaining))
+
+
 def submit(case,plan,manifest,shot_id='shot_03',*,replay=False):
     confirm_fixture_script(case,plan,manifest)
     shot_ids=[shot_id] if isinstance(shot_id,str) else list(shot_id)
@@ -102,7 +117,7 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False):
         materials.inherit(cur,'turn',case['tid'],'approval',approval,case['cid'])
     args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval,
           'title':'真机素材包拍摄'}
-    result=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
+    result=submit_when_admitted(case,plan['run_id'],args)
     if replay:
         duplicate=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
         if duplicate['job_id']!=result['job_id']:raise RuntimeError('Duplicate confirmation created another media job')

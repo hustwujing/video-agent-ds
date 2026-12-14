@@ -39,6 +39,8 @@ def selector_result(selector, suite):
             return False
         if selector in suite['output'] and 'Ran ' in suite['output']:
             return True
+    if not suite.get('passed') and len(suite.get('case_ids',[]))>1:
+        return None  # No evidence this selector ran before the suite stopped.
     return suite.get('passed')
 
 
