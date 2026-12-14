@@ -35,16 +35,27 @@ class Workflow:
         body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
         request = urllib.request.Request(target, data=body, method=method,
                                          headers={'Content-Type': 'application/json'})
-        try:
-            response = self.client.opener.open(request, timeout=45)
-        except urllib.error.HTTPError as error:
-            response = error
-        with response:
-            raw = response.read(2 * 1024 * 1024 + 1)
-            assert len(raw) <= 2 * 1024 * 1024, 'API response exceeds canary byte bound'
-            payload = json.loads(raw) if raw else {}
-            assert response.code in expected, (method, path, response.code, str(payload)[:1000])
-            return payload
+        for attempt in range(6):
+            try:
+                response = self.client.opener.open(request, timeout=45)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                raw = response.read(2 * 1024 * 1024 + 1)
+                assert len(raw) <= 2 * 1024 * 1024, 'API response exceeds canary byte bound'
+                payload = json.loads(raw) if raw else {}
+                waiting = response.code == 503 and payload.get('waiting') is True
+                if waiting and response.code not in expected and attempt < 5:
+                    # Explicit ingress rejection; preserve the exact request ID/body.
+                    # Transport failures and unknown outcomes are never replayed.
+                    delay = max(1, min(30, int(response.headers.get('Retry-After', '1') or 1)))
+                    self.report.setdefault('admission_waits', []).append({
+                        'path': path, 'attempt': attempt + 1, 'seconds': delay})
+                    self.save()
+                else:
+                    assert response.code in expected, (method, path, response.code, str(payload)[:1000])
+                    return payload
+            time.sleep(delay)
 
     def start(self):
         username = 'real-v4-' + db.ident()[:12]
