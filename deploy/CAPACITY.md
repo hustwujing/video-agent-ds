@@ -114,3 +114,11 @@ API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权
 新建请求仍先由 CLUSTER_SSE_CONNECT_RPS（默认 10/s）和总 API 并发保护。SQL 查询还受 API DB 连接预算保护；无空闲 SQL 名额或 DB 故障时拒绝建连。SSE 登记统计只读取小型 sse_connections 表，过期行在后续建连时分批清理，不扫描会话或事件历史。减少重连频率可调整 EVENT_RECONNECT_SECONDS，但故障占位窗口也会随之增大。
 
 本项目不部署或调参线上托管 Redis；原生 Cluster 用 REDIS_CLUSTER_MODE=1，代理入口用 0。状态／会话多键 Lua 的键有一致 hash tag，唤醒操作不使用跨 slot 事务。
+
+## 供应商在途额度 30
+
+`PROVIDER_INFLIGHT_LIMIT=30` 是所有 API、导演及媒体 Worker 共用的供应商未决请求总上限。它通过 `media_admission` 的 provider 行锁与 `ix_provider_state` 有界读取保护，单次最多读取 30 行；不是每个实例各 30 个。提交速率 `PROVIDER_REQUESTS_PER_MINUTE` 和单任务 `GENERATION_CONCURRENCY` 独立配置，不随此次扩容改变。SQL、Redis 和队列协议无变更，无数据库迁移。
+
+发布前备份正式配置并记录未决请求的原始标识、任务和有效租约；同步代码后将正式 runtime.env 的同名值设为 30，重启读取该额度的 API、导演和媒体 Worker，逐一核对进程实际值和同角色配置一致性。模型网关及 Indexer 不参与这个额度的读取，无需为此重启。保留回退配置；恢复旧额度只限制新提交，不能清除超过旧上限的原在途请求。部署后核对原请求标识、恢复查询、清理与服务健康。
+
+`check_distributed_faults.py` 的 8／30 基线用同样 32 次提交、两个独立进程、真实隔离 MySQL 与本机 HTTP 供应商替身验证总额度、超额等待、unknown 占位、释放后下一批准入和原请求只查询。每分钟额度在该测试中设为 100 以隔离在途约束。该证据不代表真实供应商的 30 并发吞吐认证；线上实际付费 case 继续独立执行。十万用户入口、线程及连接预算不提高，在途查询仍有界。

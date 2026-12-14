@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 375,
-  "total_cases": 436,
+  "new_cases": 377,
+  "total_cases": 438,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -10152,6 +10152,46 @@
         ".data/real-machine-results/v4-live-script.json"
       ],
       "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval"
+    },
+    {
+      "id": "RM-FAULT-014",
+      "title": "provider global budget 8 baseline",
+      "origin": "new",
+      "source": "multiprocess TCP/HTTP provider admission with owned MySQL",
+      "selector": "test_provider_global_budget_8_baseline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "capacity"
+      ],
+      "asserts": [
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-FAULT-015",
+      "title": "provider global budget 30 and release",
+      "origin": "new",
+      "source": "multiprocess TCP/HTTP provider admission with owned MySQL",
+      "selector": "test_provider_global_budget_30_and_release",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_distributed_faults.py",
+      "impacts": [
+        "mysql",
+        "multiprocess",
+        "provider",
+        "capacity"
+      ],
+      "asserts": [
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     }
   ]
 }

@@ -164,7 +164,7 @@ GROUPS = {
         ("DISCOVERY_MODEL_REQUESTS_PER_MINUTE", 12, 1, 1000, "Global discovery model submissions in the last minute"),
         ("DISCOVERY_TIMEOUT_SECONDS", 120, 30, 600, "Total wall-clock seconds per discovery job including capacity waits"),
         ("QUEUE_DISCOVERY_MAX_WAIT_SECONDS", 180, 30, 86400, "Maximum material discovery queue wait"),
-        ("PROVIDER_INFLIGHT_LIMIT", 8, 1, 10000, "Global pending upstream attempts including unknown submissions"),
+        ("PROVIDER_INFLIGHT_LIMIT", 30, 1, 10000, "Global pending upstream attempts including unknown submissions"),
         ("PROVIDER_REQUESTS_PER_MINUTE", 20, 1, 10000, "Global upstream submission rate"),
         ("PROVIDER_ASSET_RECOVERY_PAGES", 20, 1, 200, "Maximum 500-item UpDream asset pages scanned only when reconciling an interrupted upload"),
         ("MEDIA_ADMISSION_SLOTS", 2, 0, 128, "Legacy local admission cap; cluster allocation also applies"),

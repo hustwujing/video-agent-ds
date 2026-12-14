@@ -54,6 +54,23 @@ def worker(mode,args):
                 emit('recovered',turn_id=turn['id'],pid=os.getpid());return
             time.sleep(.05)
         raise AssertionError('Recovery timed out')
+    elif mode=='provider_budget':
+        import urllib.request
+        job=media.claim('generation',admission=True);assert job
+        os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
+        media.phase(job,'await_provider')
+        emit('budget_ready',job_id=job['id'],lease=job['lease'])
+        def runner(command):
+            if 'generate' in command:
+                key=command[command.index('--idempotency-key')+1]
+                request=urllib.request.Request(args[0]+'/submit',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
+            else:request=urllib.request.Request(args[0]+'/task/'+command[-1])
+            with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
+        command=['updream','generate','video','--wait','--idempotency-key','placeholder']
+        for line in sys.stdin:
+            items=json.loads(line);assert isinstance(items,list) and len(items)<=32
+            results=[provider.submit_and_wait(command,str(item),'primary',runner) for item in items]
+            emit('budget_results',results=results)
     elif mode in {'provider_submit','provider_recover','provider_submit_landlock'}:
         import urllib.request
         endpoint=args[0]
@@ -291,6 +308,52 @@ class DistributedFaults(unittest.TestCase):
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'run_fault','run_generation',%s,'{}',NOW(6),%s,1)",(jid,cid,uid,tid,jid,tid))
             cur.execute('SELECT id,owner_id,kind,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         return jid
+
+    def provider_budget_case(self,limit):
+        from shared import db
+        self.http.pending_provider=True
+        self.generation();self.generation()
+        settings={'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':str(limit),'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'100',
+                  'XIAOBAI_MEDIA_LEASE_SECONDS':'120'}
+        a=self.node('node-a','provider_budget',self.http.url,**settings)
+        b=self.node('node-b','provider_budget',self.http.url,**settings)
+        owned_a=a.receive('budget_ready');owned_b=b.receive('budget_ready')
+        a.send(json.dumps(list(range(16))));b.send(json.dumps(list(range(16))))
+        results=a.receive('budget_results')['results']+b.receive('budget_results')['results']
+        codes=[r['error']['code'] for r in results]
+        self.assertEqual(codes.count('PROVIDER_PENDING'),limit)
+        self.assertEqual(codes.count('PROVIDER_CAPACITY'),32-limit)
+        self.assertEqual(self.http.posts,limit)
+        with db.tx() as cur:
+            cur.execute('SELECT pk_id,item_id FROM provider_attempts WHERE job_id=%s ORDER BY pk_id LIMIT 2',(owned_a['job_id'],));records=cur.fetchall()
+            if len(records)<2:
+                a=b
+                cur.execute('SELECT pk_id,item_id FROM provider_attempts WHERE job_id=%s ORDER BY pk_id LIMIT 2',(owned_b['job_id'],));records=cur.fetchall()
+            self.assertEqual(len(records),2)
+            cur.execute("UPDATE provider_attempts SET state='unknown',task_id=NULL WHERE pk_id=%s",(records[0]['pk_id'],))
+        a.send(json.dumps([records[0]['item_id'],'new-after-full']))
+        results=a.receive('budget_results')['results']
+        self.assertEqual([r['error']['code'] for r in results],['SUBMISSION_UNKNOWN','PROVIDER_CAPACITY'])
+        self.assertEqual(self.http.posts,limit)
+        with db.tx() as cur:
+            cur.execute("UPDATE provider_attempts SET state='completed' WHERE pk_id=%s",(records[1]['pk_id'],))
+        b.send(json.dumps(['next-batch']))
+        self.assertEqual(b.receive('budget_results')['results'][0]['error']['code'],'PROVIDER_PENDING')
+        b.send(json.dumps(['next-batch']))
+        self.assertEqual(b.receive('budget_results')['results'][0]['error']['code'],'PROVIDER_PENDING')
+        self.assertEqual(self.http.posts,limit+1)
+        with db.tx() as cur:
+            cur.execute("SELECT pk_id FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') LIMIT 33")
+            self.assertEqual(len(cur.fetchall()),limit)
+        self.report(cluster_limit=limit,concurrent_requests=32,initial_submissions=limit,
+                    controlled_waits=32-limit,next_batch_admitted=True,unknown_not_resubmitted=True,
+                    repeated_accepted_request_polled_only=True)
+
+    def test_provider_global_budget_8_baseline(self):
+        self.provider_budget_case(8)
+
+    def test_provider_global_budget_30_and_release(self):
+        self.provider_budget_case(30)
 
     def test_http_acceptance_arrives_after_real_lease_takeover(self):
         from shared import db

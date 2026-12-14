@@ -69,6 +69,7 @@ class HTTPServices:
     """Actual HTTP transport with a tiny S3 test backend and metered fake provider."""
     def __init__(self):
         self.blobs={};self.requests=[];self.posts=0;self.polls=0
+        self.pending_provider=False
         self.lock=threading.Lock();self.accepted=threading.Event();self.release=threading.Event();self.release.set()
         owner=self
         class Handler(BaseHTTPRequestHandler):
@@ -112,11 +113,14 @@ class HTTPServices:
                     owner.posts+=1;owner.requests.append(request)
                 owner.accepted.set()
                 if not owner.release.wait(20):self.reply(504);return
-                self.reply(200,json.dumps({'ok':True,'data':{'task_id':'lab-original-task','node_id':'lab'}}).encode(),**{'Content-Type':'application/json'})
+                task_id=request['key'] if owner.pending_provider else 'lab-original-task'
+                self.reply(200,json.dumps({'ok':True,'data':{'task_id':task_id,'node_id':'lab'}}).encode(),**{'Content-Type':'application/json'})
             def do_GET(self):
                 if self.path.startswith('/task/'):
                     with owner.lock:owner.polls+=1
-                    self.reply(200,json.dumps({'ok':True,'data':{'task_id':'lab-original-task','task':{'id':'lab-original-task','status':'completed'}}}).encode(),**{'Content-Type':'application/json'})
+                    task_id=self.path.rsplit('/',1)[-1] if owner.pending_provider else 'lab-original-task'
+                    status='running' if owner.pending_provider else 'completed'
+                    self.reply(200,json.dumps({'ok':True,'data':{'task_id':task_id,'task':{'id':task_id,'status':status}}}).encode(),**{'Content-Type':'application/json'})
                 else:self.object()
         self.server=ThreadingHTTPServer(('127.0.0.1',0),Handler);self.server.daemon_threads=True
         self.url='http://127.0.0.1:'+str(self.server.server_port)
