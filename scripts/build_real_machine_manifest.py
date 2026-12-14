@@ -471,7 +471,7 @@ def build():
         add(cases, 'RM-V4-LIVE-' + name.upper(), ['live_v4_' + name],
             'tests/run_real_v4_workflows.py', 'deployed API, real director/model, discovery and object storage',
             ['v4', 'api', 'discovery', 'plan', 'storage', 'user_visible'], 'new')
-        cases[-1].update(fidelity='end_to_end_no_mock', execution_class='exclusive',
+        cases[-1].update(fidelity='end_to_end_no_mock', execution_class='parallel',
             requires_env=['XIAOBAI_RUN_REAL_V4'], requires_env_values={'XIAOBAI_RUN_REAL_V4':'1'},
             suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],

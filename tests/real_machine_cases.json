@@ -10101,7 +10101,7 @@
         "bounded_dependency_calls",
         "no_generation_request"
       ],
-      "execution_class": "exclusive",
+      "execution_class": "parallel",
       "requires_env": [
         "XIAOBAI_RUN_REAL_V4"
       ],
@@ -10138,7 +10138,7 @@
         "bounded_dependency_calls",
         "no_generation_request"
       ],
-      "execution_class": "exclusive",
+      "execution_class": "parallel",
       "requires_env": [
         "XIAOBAI_RUN_REAL_V4"
       ],

@@ -30,11 +30,24 @@ class Workflow:
         temporary.write_text(json.dumps(self.report, ensure_ascii=False, indent=2) + '\n')
         temporary.replace(self.output)
 
+    def request(self, method, target, *, data=None, headers=None):
+        request = urllib.request.Request(target, data=data, method=method, headers=headers or {})
+        base = urllib.parse.urlsplit(BASE)
+        destination = urllib.parse.urlsplit(target)
+        # Production cookies remain Secure/path scoped. Only the owned local
+        # acceptance connection bypasses browser transport/path restrictions.
+        if (base.scheme == 'http' and base.hostname in ('127.0.0.1', '::1', 'localhost')
+                and (destination.scheme, destination.netloc) == (base.scheme, base.netloc)):
+            cookie = '; '.join(item.name + '=' + item.value for item in self.client.cookies)
+            if cookie:
+                request.add_unredirected_header('Cookie', cookie)
+        return request
+
     def call(self, method, path, value=None, expected=(200, 201, 202)):
         target = urllib.parse.urljoin(BASE.rstrip('/') + '/', path.lstrip('./'))
         body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
-        request = urllib.request.Request(target, data=body, method=method,
-                                         headers={'Content-Type': 'application/json'})
+        request = self.request(method, target, data=body,
+                               headers={'Content-Type': 'application/json'})
         for attempt in range(6):
             try:
                 response = self.client.opener.open(request, timeout=45)
@@ -137,7 +150,7 @@ class Workflow:
         assert urllib.parse.urlsplit(target).netloc == urllib.parse.urlsplit(BASE).netloc
         results = {}
         for method, headers in (('HEAD', {}), ('GET', {'Range': 'bytes=0-127'}), ('GET', {})):
-            request = urllib.request.Request(target, method=method, headers=headers)
+            request = self.request(method, target, headers=headers)
             with self.client.opener.open(request, timeout=45) as response:
                 content = response.read(8 * 1024 * 1024 + 1)
                 assert len(content) <= 8 * 1024 * 1024
