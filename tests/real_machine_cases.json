@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 286,
-  "total_cases": 347,
+  "new_cases": 287,
+  "total_cases": 348,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -8020,6 +8020,31 @@
         "original_results_preserved"
       ],
       "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SYNC-EVIDENCE-001",
+      "title": "real Milvus SDK connection failure retains original RPC evidence",
+      "origin": "new",
+      "source": "owned local listener, actual Milvus SDK and private diagnostic storage",
+      "selector": "test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_material_sync_diagnostics.py",
+      "suite_args": [
+        "MaterialSyncDiagnostics.test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence"
+      ],
+      "impacts": [
+        "observability",
+        "material_sync",
+        "milvus",
+        "storage"
+      ],
+      "asserts": [
+        "original_exception_chain",
+        "bounded_private_evidence",
+        "no_production_fault_injection",
+        "no_paid_replay"
+      ],
+      "evidence_scope": "actual SDK connection to owned non-gRPC listener; index readiness is a fixture, no production Milvus mutation"
     }
   ]
 }

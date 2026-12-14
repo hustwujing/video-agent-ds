@@ -16,6 +16,7 @@ import uuid
 from . import db,materials,material_search,telemetry as obs
 from .library_paths import cache_root,cache_base
 from .runtime_config import value
+from .sync_diagnostics import SyncFailure, record as record_failure
 
 
 @contextmanager
@@ -48,9 +49,17 @@ def validate_candidate(descriptor):
 def sync_once():
     with sync_lock(blocking=False) as acquired:
         if not acquired:return None
-        state=material_search.ready_state()
-        if not state['ready']:raise RuntimeError('Milvus 素材索引尚未追平 MySQL：'+str(state.get('error') or '等待 material-indexer'))
-        if not material_search.health():raise RuntimeError('Milvus 素材检索服务不可用')
+        try:state=material_search.ready_state()
+        except Exception as error:
+            raise SyncFailure('material_index_state_unavailable','index_readiness','素材索引状态读取失败') from error
+        if not state['ready']:
+            raise SyncFailure('material_index_not_ready','index_readiness',
+                'Milvus 素材索引尚未追平 MySQL：'+str(state.get('error') or '等待 material-indexer'),
+                current_revision=state.get('current_revision'),applied_revision=state.get('applied_revision'))
+        try:
+            if not material_search.health(raise_errors=True):raise RuntimeError('Milvus health returned false')
+        except Exception as error:
+            raise SyncFailure('material_search_unavailable','search_health','Milvus 素材检索服务不可用') from error
         return {'revision':state['applied_revision'],'collection':state['active_collection']}
 
 
@@ -92,23 +101,38 @@ class Synchronizer:
                         (self.node,revision,self.service,os.getpid(),state,error,state=='ready',state=='ready'))
 
     def run(self):
+        previous_failure = None
         while not self.stop.is_set():
             failed=False
+            phase='sync_lock'
             try:
                 result=sync_once()
+                phase='status_report'
                 if result:
                     self.report('ready',revision=result['revision']);self.ready.set();self.failure=None
                     obs.event('library.sync.ready',**result)
                 else:self.report('skipped')
+                phase='abandoned_cache_cleanup'
                 collect_abandoned()
                 if time.time()>=self.next_cleanup:
                     from .material_cache import cleanup
+                    phase='cache_cleanup'
                     cleanup();self.next_cleanup=time.time()+value('LIBRARY_CACHE_CLEANUP_SECONDS')
+                if result and previous_failure:
+                    obs.event('library.sync.recovered',node=self.node,**previous_failure)
+                    previous_failure=None
             except Exception as error:
-                failed=True;self.failure=str(error)[:300]
-                obs.event('library.sync.failed',level=logging.WARNING,error_type=type(error).__name__)
+                failed=True
+                evidence=record_failure(error,phase=phase,node=self.node,service=self.service)
+                self.failure=f"{evidence['error_code']} ({evidence['error_type']}); trace_id={evidence['trace_id']}"
+                previous_failure={'trace_id':evidence['trace_id'],'recovered_phase':evidence['phase'],
+                                  'previous_error_code':evidence['error_code']}
+                obs.event('library.sync.failed',level=logging.WARNING,**evidence)
                 try:self.report('error',self.failure)
-                except Exception:pass
+                except Exception as report_error:
+                    report_evidence=record_failure(report_error,phase='error_status_report',node=self.node,
+                        service=self.service,trace_id=evidence['trace_id'])
+                    obs.event('library.sync.report_failed',level=logging.WARNING,**report_evidence)
             if failed and not self.ready.is_set():self.stop.wait(min(1,value('LIBRARY_SYNC_SECONDS')))
             else:self.stop.wait(value('LIBRARY_SYNC_SECONDS'))
 

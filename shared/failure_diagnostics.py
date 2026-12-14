@@ -31,14 +31,16 @@ def _open(directory, name, flags):
     return fd
 
 
-def _append(raw):
+def _append(raw, *, name=NAME):
+    if name not in {NAME, 'material-sync-failures.jsonl'}:
+        raise ValueError('Unknown private diagnostic sink')
     root=DATA/'diagnostics';root.mkdir(mode=0o700,exist_ok=True)
     directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
     try:
         info=os.fstat(directory)
         if info.st_uid!=os.getuid() or info.st_mode & 0o077:
             raise OSError('Invalid private diagnostic directory')
-        lock=_open(directory,NAME+'.lock',os.O_CREAT|os.O_RDWR)
+        lock=_open(directory,name+'.lock',os.O_CREAT|os.O_RDWR)
         try:
             deadline=time.monotonic()+0.05
             while True:
@@ -48,19 +50,19 @@ def _append(raw):
                 except BlockingIOError:
                     if time.monotonic()>=deadline:raise
                     time.sleep(0.002)
-            fd=_open(directory,NAME,os.O_CREAT|os.O_WRONLY|os.O_APPEND)
+            fd=_open(directory,name,os.O_CREAT|os.O_WRONLY|os.O_APPEND)
             try:
                 if os.fstat(fd).st_size+len(raw)>MAX_BYTES:
                     for suffix in range(BACKUPS,0,-1):
-                        source=NAME if suffix==1 else NAME+'.'+str(suffix-1)
+                        source=name if suffix==1 else name+'.'+str(suffix-1)
                         try:
                             prior=_open(directory,source,os.O_RDONLY)
                         except FileNotFoundError:
                             continue
                         os.close(prior)
-                        os.replace(source,NAME+'.'+str(suffix),src_dir_fd=directory,dst_dir_fd=directory)
+                        os.replace(source,name+'.'+str(suffix),src_dir_fd=directory,dst_dir_fd=directory)
                     os.close(fd);fd=None
-                    fd=_open(directory,NAME,os.O_CREAT|os.O_WRONLY|os.O_APPEND)
+                    fd=_open(directory,name,os.O_CREAT|os.O_WRONLY|os.O_APPEND)
                 remaining=memoryview(raw)
                 while remaining:
                     written=os.write(fd,remaining)

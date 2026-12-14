@@ -59,9 +59,12 @@ def reset_client():
 def timeout():return value('LIBRARY_SEARCH_TIMEOUT_SECONDS')
 
 
-def health():
+def health(*, raise_errors=False):
     try:client().list_collections(timeout=timeout());return True
-    except Exception:reset_client();return False
+    except Exception:
+        reset_client()
+        if raise_errors:raise
+        return False
 
 
 def server_version():return client().get_server_version(timeout=timeout())
