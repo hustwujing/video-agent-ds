@@ -2,6 +2,7 @@
 
 ## 发布前
 
+- [ ] 沿用[后续升级默认规则](../standards/12-testing-release.md#后续升级默认规则)：允许停机/改表/转换历史数据，保留历史与原外部任务身份，不引入无必要的旧代码兼容层；升级范围、时间、针对性 Case 和用户测试停止条件已记录。
 - [ ] 本次 commit 已通过目标测试，staged diff 不含用户无关修改。
 - [ ] GitHub push 成功并核对远端 main commit。
 - [ ] 列出受影响的 API、导演、编辑、生成、Indexer、网关、Nginx/前端。
