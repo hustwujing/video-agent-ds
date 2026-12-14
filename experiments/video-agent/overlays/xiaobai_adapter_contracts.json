@@ -21,7 +21,7 @@
     "reference-analyze": ["--ref-id", "--user-confirmed", "--creative-goal", "--max-shots", "--asset-path", "--conversation-id"],
     "extract-style-frame": ["--run-id", "--source", "--timestamp-sec", "--ratio", "--frame-id", "--label"],
     "video-read": ["--source", "--run-id", "--mode", "--expected-character-count"],
-    "post-assemble": ["--run-id", "--editing-preset", "--resolution", "--hook-title", "--fallback-source"],
-    "edit-script": ["--run-id", "--conversation-id", "--language", "--output-target", "report", "--target-shot-id", "--output-ext", "--timeout-sec"]
-  }
+    "post-assemble": ["--run-id", "--editing-preset", "--resolution", "--hook-title", "--fallback-source"]
+  },
+  "retired_cli_commands": ["edit-script"]
 }

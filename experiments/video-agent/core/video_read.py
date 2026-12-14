@@ -25,6 +25,7 @@ from .loader import LIBRARY_ROOT, TEMPLATES_ROOT,allowed_local_media_path
 from .media_ops import probe_media
 from .orchestrator import RUNS_ROOT, _BINDING_HEADER, _active_take, _now_iso, audit_ref_sources, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
+from .shot_compiler import build_qc_rubric
 
 VIDEO_MODEL=os.getenv("XIAOBAI_VIDEO_REVIEW_MODEL",os.getenv("XIAOBAI_VISION_MODEL","qwen3.8-flash"))
 VIDEO_ENGINE = f"bilibili-gateway/{VIDEO_MODEL}"
@@ -1507,7 +1508,11 @@ def _resolve_video_target(
                 ctx["ref_images"] = []
                 return chosen, ctx
 
-            ctx["qc_rubric"] = shot.get("qc_rubric") if isinstance(shot.get("qc_rubric"), dict) else None
+            spec = shot.get("shot_spec")
+            if isinstance(spec, dict):
+                ctx["qc_rubric"] = build_qc_rubric(shot, spec, state)
+            else:
+                ctx["qc_rubric"] = shot.get("qc_rubric") if isinstance(shot.get("qc_rubric"), dict) else None
             routes_map = shot.get("adapter_routes") or {}
             active_tier = str(shot.get("route_used") or "primary")
             active_route = routes_map.get(active_tier) or routes_map.get("primary") or {}

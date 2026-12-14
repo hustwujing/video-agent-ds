@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 279,
-  "total_cases": 340,
+  "new_cases": 286,
+  "total_cases": 347,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7866,6 +7866,160 @@
         "no_paid_replay"
       ],
       "evidence_scope": "real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests"
+    },
+    {
+      "id": "RM-SLOT-TYPES-001",
+      "title": "generated audit refreshes legacy rubric without rewriting history",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_generated_audit_refreshes_legacy_rubric_without_rewriting_history",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SLOT-TYPES-002",
+      "title": "invalid non character input is rejected before persistence",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_invalid_non_character_input_is_rejected_before_persistence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SLOT-TYPES-003",
+      "title": "legacy recompile preserves results but uses subject types",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_legacy_recompile_preserves_results_but_uses_subject_types",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SLOT-TYPES-004",
+      "title": "manual prompt and metadata fallback preserve intent",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_manual_prompt_and_metadata_fallback_preserve_intent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SLOT-TYPES-005",
+      "title": "object and scene descriptions never become characters",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_object_and_scene_descriptions_never_become_characters",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SLOT-TYPES-006",
+      "title": "replace slot rejects character binding and keeps atomic history",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_replace_slot_rejects_character_binding_and_keeps_atomic_history",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
+    },
+    {
+      "id": "RM-SLOT-TYPES-007",
+      "title": "upload objects keep their non character role",
+      "origin": "new",
+      "source": "real plan compiler and owned persisted plans with controlled template and upload metadata",
+      "selector": "test_upload_objects_keep_their_non_character_role",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_non_character_slots.py",
+      "impacts": [
+        "plan",
+        "video_review",
+        "input_contract",
+        "user_visible"
+      ],
+      "asserts": [
+        "declared_subject_types",
+        "no_character_pollution",
+        "atomic_patch",
+        "original_results_preserved"
+      ],
+      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim"
     }
   ]
 }

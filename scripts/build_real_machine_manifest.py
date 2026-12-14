@@ -405,8 +405,16 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     asserts=['private_failure_evidence','bounded_concurrent_storage','public_error_unchanged','no_paid_replay'],
                     evidence_scope='real local subprocesses/files/locks; injected exceptions and storage faults, no remote model requests')
+    names=methods('tests/check_non_character_slots.py','NonCharacterSlots')
+    add(cases,'RM-SLOT-TYPES',names,'tests/check_non_character_slots.py',
+        'real plan compiler and owned persisted plans with controlled template and upload metadata',
+        ['plan','video_review','input_contract','user_visible'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    asserts=['declared_subject_types','no_character_pollution','atomic_patch','original_results_preserved'],
+                    evidence_scope='real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim')
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
-    if (original,new,len(cases))!=(61,279,340):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
+    if (original,new,len(cases))!=(61,286,347):raise RuntimeError(f'Case catalog count differs: existing={original}, new={new}, total={len(cases)}')
     return {'schema_version':1,'existing_cases':original,'new_cases':new,'total_cases':len(cases),'cases':cases}
 
 

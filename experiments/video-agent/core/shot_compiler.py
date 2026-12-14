@@ -21,6 +21,22 @@ from pathlib import Path
 from typing import Any
 
 
+def slot_subject_kind(slot_id: str, spec: dict[str, Any], state: dict[str, Any] | None = None) -> str:
+    """Use declared layer semantics, including stored plans created before typed binding fixes."""
+    kind = (spec.get("layer_kinds") or {}).get(slot_id)
+    if not kind:
+        kind = (((state or {}).get("blueprint_layers") or {}).get(slot_id) or {}).get("kind")
+    return {"rewritable_prop": "prop", "fixed_prop": "prop", "environment": "scene"}.get(kind, "character")
+
+
+def _binding_name(entry: dict[str, Any], slot_id: str, spec: dict[str, Any], state: dict[str, Any] | None = None) -> str:
+    if slot_subject_kind(slot_id, spec, state) != "character":
+        override = (spec.get("slot_text_overrides") or {}).get(slot_id)
+        if override:
+            return str(override)
+    return str(entry.get("name") or slot_id)
+
+
 def is_concrete_ref(ref: dict[str, Any] | None) -> bool:
     """Return True if a ref dict points to a real local file, verified HTTPS URL, or pending design stage."""
     if not isinstance(ref, dict):
@@ -332,14 +348,16 @@ def _is_meta_slot_anchor(text: str) -> bool:
     return bool(_META_SLOT_ANCHOR_RE.search(str(text or "")))
 
 
-def _resolve_slot_placeholders(text: str, spec: dict[str, Any], ref_index_by_slot: dict[str, str]) -> str:
+def _resolve_slot_placeholders(
+    text: str, spec: dict[str, Any], ref_index_by_slot: dict[str, str], state: dict[str, Any] | None = None,
+) -> str:
     """Replace {{Slot_*}} placeholders purely from structured ``spec`` metadata (zero hardcoded slot names)."""
     out = str(text or "")
     slot_bindings = spec.get("slot_bindings") or {}
     for sl, entries in slot_bindings.items():
         if not entries:
             continue
-        names = "与".join(str(e.get("name") or sl) for e in entries)
+        names = "与".join(_binding_name(e, sl, spec, state) for e in entries)
         out = out.replace("{{" + sl + "}}", names)
     # Explicit text overrides per slot
     for sl, txt_val in (spec.get("slot_text_overrides") or {}).items():
@@ -481,7 +499,7 @@ def _extract_positive_intent_text(
         str(world.get("scene_override_desc") or ""),
         str(spec.get("visual_action_override") or ""),
         str(shot.get("title") or ""),
-        _resolve_slot_placeholders(str(spec.get("motion_and_camera") or ""), spec, {}),
+        _resolve_slot_placeholders(str(spec.get("motion_and_camera") or ""), spec, {}, state),
     ]
     if shot.get("custom_prompt_override") and shot.get("prompt"):
         custom_body = re.sub(r"^【当前实绑参考索引】(?:\n-[^\n]*)*\n*", "", str(shot.get("prompt") or "")).strip()
@@ -588,7 +606,7 @@ def build_qc_rubric(
         str(e.get("name") or sl).strip()
         for sl, entries in slot_bindings.items()
         for e in (entries or [])
-        if str(e.get("name") or sl).strip()
+        if slot_subject_kind(sl, spec, state) == "character" and str(e.get("name") or sl).strip()
     ]
     unbound_supporting_slots = {
         sl for sl in (spec.get("present_slots") or [])
@@ -608,7 +626,7 @@ def build_qc_rubric(
             sl in slot_bindings for sl in (spec.get("present_slots") or []) if layer_kinds.get(sl) == "supporting_cast" and sl not in ("Slot_NPC_1",)
         ):
             continue
-        resolved_mk = _resolve_slot_placeholders(mk_str, spec, {})
+        resolved_mk = _resolve_slot_placeholders(mk_str, spec, {}, state)
         if not resolved_mk or _is_meta_slot_anchor(resolved_mk):
             continue
         # Dynamically reconcile hardcoded headcount rubrics (e.g. "四人身份对应四个槽位") with actual bound cast count
@@ -637,9 +655,23 @@ def build_qc_rubric(
     expected_chars = 0
     for sl, entries in (spec.get("slot_bindings") or {}).items():
         for e in entries:
-            nm = e.get("name") or sl
-            must_replace.append(f"锁定角色「{nm}」的五官、发型、服饰与原始头身比")
-            expected_chars += 1
+            nm = _binding_name(e, sl, spec, state)
+            subject_kind = slot_subject_kind(sl, spec, state)
+            if subject_kind == "prop":
+                must_replace.append(f"道具「{nm}」的外形、颜色与结构符合设定，物理接触自然")
+            elif subject_kind == "scene":
+                must_replace.append(f"场景「{nm}」的布局、材质与光影符合设定")
+            else:
+                must_replace.append(f"锁定角色「{nm}」的五官、发型、服饰与原始头身比")
+                expected_chars += 1
+    for sl, description in (spec.get("slot_text_overrides") or {}).items():
+        if not description or sl in slot_bindings or sl not in (spec.get("present_slots") or []):
+            continue
+        subject_kind = slot_subject_kind(sl, spec, state)
+        if subject_kind == "prop":
+            must_replace.append(f"道具「{description}」的外形、颜色与结构符合设定，物理接触自然")
+        elif subject_kind == "scene":
+            must_replace.append(f"场景「{description}」的布局、材质与光影符合设定")
 
     if style_mode != "original_preserve" and (spec.get("target_style_name") or world.get("target_style_name")):
         sname = spec.get("target_style_name") or world.get("target_style_name")
@@ -843,22 +875,25 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
     for sl, entries in slot_bindings.items():
         for e in entries:
             pid = str(e.get("pack_id") or "")
-            nm = str(e.get("name") or sl)
+            nm = _binding_name(e, sl, spec, state)
+            subject_kind = slot_subject_kind(sl, spec, state)
+            subject_label = {"prop": "道具", "scene": "场景", "character": "角色"}[subject_kind]
             anchor = str(e.get("anchor") or "")
             p_idxs = idxs_by_pack.get(pid) or []
             tag = "、".join(f"[参考图{idx}]" for idx in p_idxs)
             referenced_indices.update(p_idxs)
             if tag:
                 ref_index_by_slot[sl] = tag
-            feat = _short_desc(e.get("features") or "", 120)
-            prop = _short_desc(e.get("proportions") or "", 120)
+            has_subject_override = subject_kind != "character" and (spec.get("slot_text_overrides") or {}).get(sl)
+            feat = "" if has_subject_override else _short_desc(e.get("features") or "", 120)
+            prop = _short_desc(e.get("proportions") or "", 120) if subject_kind == "character" else ""
             if has_clip and anchor:
-                rep_lbl = f"{tag}（{nm}）" if tag else f"角色「{nm}」"
+                rep_lbl = f"{tag}（{nm}）" if tag else f"{subject_label}「{nm}」"
                 subj_lines.append(f"- 将「{anchor}」替换为{rep_lbl}" + (f"，{feat}" if feat else "") + (f"，{prop}" if prop else ""))
             elif tag:
                 subj_lines.append(f"- {tag}（{nm}）" + (f"：{feat}" if feat else "") + (f"；{prop}" if prop else ""))
             else:
-                subj_lines.append(f"- 角色（{nm}）" + (f"：{feat}" if feat else "") + (f"；{prop}" if prop else ""))
+                subj_lines.append(f"- {subject_label}（{nm}）" + (f"：{feat}" if feat else "") + (f"；{prop}" if prop else ""))
 
     # Unreplaced fixed NPC kit refs (raw or stylized) & fixed prop kit refs (e.g. CH_NPC_01, PR_FILTER_BLUE_CLEAN_DESIGN)
     for i, r in enumerate(concrete_refs, start=1):
@@ -983,7 +1018,7 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
     if spec.get("visual_action_override"):
         action_parts.append(_short_desc(spec["visual_action_override"], 1200))
     else:
-        base_motion = _resolve_slot_placeholders(spec.get("motion_and_camera") or "", spec, ref_index_by_slot)
+        base_motion = _resolve_slot_placeholders(spec.get("motion_and_camera") or "", spec, ref_index_by_slot, state)
         if base_motion:
             action_parts.append(base_motion)
 
@@ -1012,7 +1047,7 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
             active_m = "replace_cast" if l_slot in slot_bindings else "keep_original"
         d_txt = mode_map.get(active_m)
         if d_txt:
-            resolved_d = _resolve_slot_placeholders(d_txt, spec, ref_index_by_slot)
+            resolved_d = _resolve_slot_placeholders(d_txt, spec, ref_index_by_slot, state)
             if resolved_d not in " ".join(action_parts):
                 action_parts.append(resolved_d)
 
@@ -1037,7 +1072,9 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
             ]
             # Compute non-speaking co-stars in the same frame so they react closed-mouth instead of lip-syncing/stealing lines
             present_names: list[str] = []
-            for entries in slot_bindings.values():
+            for sl, entries in slot_bindings.items():
+                if slot_subject_kind(sl, spec, state) != "character":
+                    continue
                 for e in entries:
                     nm_c = str(e.get("name") or "").strip()
                     if nm_c and nm_c not in present_names:

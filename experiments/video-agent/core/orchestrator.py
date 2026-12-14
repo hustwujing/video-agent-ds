@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from shared.errors import Failure,OperationError
+from shared.settings import MAX_INPUT_FILES
 
 SHOOTING_RULESET = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
 
@@ -51,6 +52,7 @@ from .shot_compiler import (
     deduplicate_superseded_refs,
     estimate_dialogue_timing,
     recompile_shot,
+    slot_subject_kind,
 )
 from .uploads import get_upload, resolve_user_character_spec
 
@@ -1513,7 +1515,7 @@ def _build_shot_spec_for_template(
         kept_descs.append(lbl)
 
     present = list(shot.get("present_slots") or [])
-    layer_kinds = {sl_id: str(lv.get("kind") or "") for sl_id, lv in comp_layers.items()}
+    layer_kinds = _blueprint_slot_kinds(bp)
     foreground_overlays = [
         {
             "slot_id": sl,
@@ -2117,6 +2119,66 @@ def _resolve_blueprint_flexible(blueprint_id: str) -> dict[str, Any] | None:
     )
 
 
+def _blueprint_slot_kinds(bp: dict[str, Any]) -> dict[str, str]:
+    layers = (bp.get("adaptability") or {}).get("composable_layers") or {}
+    kinds = {slot_id: str(layer.get("kind") or "") for slot_id, layer in layers.items()}
+    for meta in bp.get("slots") or []:
+        slot_id = meta["slot_id"]
+        kinds[slot_id] = str(kinds.get(slot_id) or meta.get("layer_kind")
+                            or {"场景": "environment", "核心道具": "rewritable_prop", "道具": "fixed_prop"}.get(meta.get("slot_type"), ""))
+    return kinds
+
+
+def _non_character_slot_input(spec: Any, subject_kind: str) -> tuple[str, list[dict[str, Any]]]:
+    """Resolve visual references and descriptions without constructing a character pack."""
+    description = ""
+    tokens: list[str] = []
+    if isinstance(spec, str):
+        text = spec.strip()
+        if text.startswith("upload:") or re.fullmatch(r"upl_[0-9a-f]{8,16}", text, re.I):
+            tokens = [text]
+        elif text.startswith(("char_", "squad_", "research_img:", "file:", "/")):
+            raise ValueError("道具/场景槽请提供文字描述或 upload_id，不接受人物包或文件路径；拟人角色请使用人物槽")
+        else:
+            description = text.removeprefix("adhoc:").removeprefix("text:").strip()
+    elif isinstance(spec, dict):
+        if any(key in spec for key in ("pack_id", "character", "research_img", "ref_token", "local_path", "id")):
+            raise ValueError("道具/场景槽请提供 name/description/appearance 或 upload_id/upload_ids，不接受人物绑定字段")
+        parts = []
+        for key in ("name", "canonical_name", "description", "appearance", "appearance_features"):
+            if key not in spec:
+                continue
+            if not isinstance(spec[key], str):
+                raise ValueError(f"道具/场景槽的 {key} 必须是文字")
+            text = spec[key].strip()
+            if text and text not in parts:
+                parts.append(text)
+        description = "，".join(parts)
+        if "upload_ids" in spec:
+            if not isinstance(spec["upload_ids"], list):
+                raise ValueError("道具/场景槽的 upload_ids 必须是附件 ID 列表")
+            tokens = list(spec["upload_ids"])
+        if spec.get("upload_id"):
+            tokens.insert(0, spec["upload_id"])
+    else:
+        raise ValueError("道具/场景槽必须是文字或包含 name/description/upload_id 的对象")
+    if len(description) > 4096 or len(tokens) > MAX_INPUT_FILES:
+        raise ValueError(f"道具/场景槽描述最多 4096 字，每槽最多 {MAX_INPUT_FILES} 个附件引用")
+    if not description and not tokens:
+        raise ValueError("道具/场景槽缺少文字描述或上传引用")
+    uploads = []
+    for token in tokens:
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("道具/场景槽的上传引用必须是非空附件 ID")
+        upload = dict(get_upload(token))
+        if upload.get("kind") != "image":
+            raise ValueError("道具/场景外观参考需要图片；其他类型附件请通过对应文件处理工具使用")
+        upload["role_tag"] = "场景参考图" if subject_kind == "scene" else "道具参考图"
+        if not any(item["upload_id"] == upload["upload_id"] for item in uploads):
+            uploads.append(upload)
+    return description, uploads
+
+
 def init_run_plan(
     blueprint_id: str = "",
     variant_id: str = "",
@@ -2283,6 +2345,7 @@ def init_run_plan(
     tl_variant = timeline["variants"][variant["timeline_variant_key"]]
     tl_seq_map = {item["shot_id"]: item for item in tl_variant["video_sequence"]}
     slot_meta_map = {s["slot_id"]: s for s in bp.get("slots", [])}
+    slot_kinds = _blueprint_slot_kinds(bp)
     aspect_ratio_eff = norm_ar_override or ASPECT_RATIO_MAP.get(bp["default_aspect_ratio"], "16:9")
     sound_mode = variant.get("sound_mode_override", bp["sound_mode"])
     if enable_audio is True and sound_mode == "纯音乐后期贴回":
@@ -2320,20 +2383,15 @@ def init_run_plan(
         if spec is None or (isinstance(spec, str) and not spec.strip()):
             continue
         explicit_slots.add(sid)
-        smeta_cur = slot_meta_map.get(sid, {})
-        stype_cur = str(smeta_cur.get("slot_type") or "")
-        sl_kind_cur = str(smeta_cur.get("layer_kind") or "")
-        # Non-character slots (场景 / 核心道具): upload refs attach as scene/prop custom uploads, NEVER as bound_characters!
-        if stype_cur in ("场景", "核心道具") or sl_kind_cur in ("environment", "rewritable_prop", "fixed_prop"):
-            if isinstance(spec, str) and (spec.strip().startswith("upload:") or re.fullmatch(r"upl_[0-9a-f]{8,16}", spec.strip(), re.I)):
-                u_env = dict(get_upload(spec.strip()))
-                u_env["role_tag"] = "场景参考图" if (stype_cur == "场景" or sl_kind_cur == "environment") else "道具参考图"
-                if not any(x.get("upload_id") == u_env["upload_id"] for x in resolved_custom_uploads):
-                    resolved_custom_uploads.append(u_env)
-                continue
-            if isinstance(spec, str) and not spec.strip().startswith(("char_", "squad_")):
-                slot_text_overrides[sid] = spec.strip()
-                continue
+        subject_kind = slot_subject_kind(sid, {"layer_kinds": slot_kinds})
+        if subject_kind != "character":
+            description, uploads = _non_character_slot_input(spec, subject_kind)
+            if description:
+                slot_text_overrides[sid] = description
+            for upload in uploads:
+                if not any(x.get("upload_id") == upload["upload_id"] and x.get("role_tag") == upload["role_tag"] for x in resolved_custom_uploads):
+                    resolved_custom_uploads.append(upload)
+            continue
         resolved_c = _resolve_slot_character_flexible(
             spec,
             target_visual_domain=target_vdom,
@@ -2345,6 +2403,8 @@ def init_run_plan(
     for slot in bp.get("slots", []):
         sid = slot["slot_id"]
         if sid not in slot_chars and slot.get("default_character_ref"):
+            if slot_subject_kind(sid, {"layer_kinds": slot_kinds}) != "character":
+                raise ValueError(f"非人物槽 {sid} 不能配置 default_character_ref，请使用道具或场景默认定义")
             slot_chars[sid] = _resolve_slot_character_flexible(
                 slot["default_character_ref"],
                 target_visual_domain=target_vdom,
@@ -2353,7 +2413,7 @@ def init_run_plan(
             )
     initial_scene_override_desc = ""
     for sid_txt, tval in slot_text_overrides.items():
-        if str(slot_meta_map.get(sid_txt, {}).get("slot_type") or "") == "场景" or "scene" in sid_txt.lower():
+        if slot_subject_kind(sid_txt, {"layer_kinds": slot_kinds}) == "scene":
             initial_scene_override_desc = tval
             break
     aspect_ratio = aspect_ratio_eff
@@ -2430,7 +2490,8 @@ def init_run_plan(
     all_persona = "\n".join(persona_lines) or "未预置角色人设卡（请结合本次主题与角色视觉设定自然演绎，勿强行编造固定口癖）"
 
     adapt_cfg = bp.get("adaptability") or {}
-    comp_layers_bp = adapt_cfg.get("composable_layers") or {}
+    comp_layers_bp = {sid: {**((adapt_cfg.get("composable_layers") or {}).get(sid) or {}), "kind": kind}
+                      for sid, kind in slot_kinds.items()}
     cast_policy_bp = adapt_cfg.get("cast_policy") or {}
     cast_mode_policy = adapt_cfg.get("cast_mode_policy") or {}
     req_by_cast = dict(cast_policy_bp.get("required_slots_by_cast_mode") or (bp.get("retrieval") or {}).get("required_slots_by_cast_mode") or {})
@@ -7829,15 +7890,6 @@ def _apply_patch_stage_in_memory(
         if not slot_id:
             raise ValueError("replace_slot requires 'slot_id'")
 
-        resolved_chars: list[dict[str, Any]] = []
-        for cspec in chars_raw:
-            for c in _resolve_slot_character_flexible(cspec):
-                _ensure_locked_view(c)
-                resolved_chars.append(c)
-                if not any(bc.get("pack_id") == c["pack_id"] for bc in state.get("bound_characters", [])):
-                    state.setdefault("bound_characters", []).append(_bound_char_summary(c))
-
-        label_names = "与".join(c["canonical_name"] for c in resolved_chars)
         target_shot_ids_opt = payload.get("shot_ids") or ([payload["shot_id"]] if payload.get("shot_id") else None)
         bp_layers_state = state.get("blueprint_layers") or {}
         bp_slot_meta: dict[str, Any] = {}
@@ -7864,6 +7916,25 @@ def _apply_patch_stage_in_memory(
                 if lk_probe:
                     slot_kind = str(lk_probe)
                     break
+        allowed_non_character_modes = {
+            "environment": {"keep_original", "replace_scene", "style_transfer_scene"},
+            "rewritable_prop": {"keep_original", "rewrite_prop"},
+            "fixed_prop": {"keep_original", "rewrite_prop"},
+        }.get(slot_kind)
+        if allowed_non_character_modes is not None and (chars_raw or mode not in allowed_non_character_modes):
+            raise ValueError(
+                "道具/场景槽不接受 characters 或人物替换模式；请用 scene_desc/note 描述，"
+                f"mode 请选择 {', '.join(sorted(allowed_non_character_modes))}；拟人角色请使用人物槽"
+            )
+        resolved_chars: list[dict[str, Any]] = []
+        for cspec in chars_raw:
+            for c in _resolve_slot_character_flexible(cspec):
+                _ensure_locked_view(c)
+                resolved_chars.append(c)
+                if not any(bc.get("pack_id") == c["pack_id"] for bc in state.get("bound_characters", [])):
+                    state.setdefault("bound_characters", []).append(_bound_char_summary(c))
+
+        label_names = "与".join(c["canonical_name"] for c in resolved_chars)
         is_env_slot = slot_kind == "environment"
         is_cutaway_slot = slot_kind == "reaction_cutaway"
         is_bg_cast_slot = slot_kind == "background_cast"

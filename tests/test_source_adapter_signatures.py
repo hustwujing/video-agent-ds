@@ -44,6 +44,10 @@ class SourceAdapterSignatures(unittest.TestCase):
             run=subprocess.run([sys.executable,'-m','core.cli',command,'--help'],cwd=ROOT,env=env,text=True,capture_output=True,timeout=20)
             self.assertEqual(run.returncode,0,(command,run.stderr[-1000:]))
             for option in options:self.assertIn(option,run.stdout,(command,option))
+        for command in self.contract.get('retired_cli_commands', []):
+            run=subprocess.run([sys.executable,'-m','core.cli',command,'--help'],cwd=ROOT,env=env,text=True,capture_output=True,timeout=20)
+            self.assertEqual(run.returncode, 2, command)
+            self.assertIn('invalid choice', run.stderr, command)
 
 
 if __name__=='__main__':unittest.main()
