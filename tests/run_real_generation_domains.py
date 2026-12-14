@@ -24,7 +24,8 @@ from run_real_material_shoot import create_case, select_items, require_enabled, 
 sys.path.insert(0, str(ROOT / 'dsh-worker'))
 from tools import Tools
 
-CASES = ('image', 'image_then_video', 'video', 'image_repair', 'video_repair', 'duration_audio')
+CASES = ('image', 'image_then_video', 'video', 'image_repair', 'video_repair', 'duration_audio',
+         'image_parallel_chain', 'native_bgm', 'native_subtitles', 'retimed_video')
 
 
 class Canary:
@@ -79,19 +80,40 @@ class Canary:
 
     def compile(self):
         duration = 22 if self.name == 'duration_audio' else 5
+        audio = self.name in {'duration_audio', 'native_bgm', 'native_subtitles'}
         shot = {'duration_sec': duration, 'prompt': '固定镜头，雨后窗边一只蓝色陶瓷花瓶，柔和自然光。',
-                'enable_audio': self.name == 'duration_audio', 'dialogue': '',
+                'enable_audio': audio, 'dialogue': '',
                 'voice_direction': '只有柔和钢琴和窗外雨声，无人声。'}
+        if self.name == 'native_bgm':
+            shot.update(native_bgm=True, native_subtitles=False)
+        elif self.name == 'native_subtitles':
+            shot.update(native_bgm=False, native_subtitles=True, dialogue='雨停了，天亮了。',
+                        voice_direction='自然轻声说话，画面下方显示与对白一致的字幕。')
         with self.workspace() as (root, previous):
             plan = run_cli(['plan-init', '--blueprint', 'free_create', '--max-shots', '1',
                             '--script-shots-json', json.dumps([shot], ensure_ascii=False),
-                            '--enable-audio', 'true' if self.name == 'duration_audio' else 'false'], root)
+                            '--enable-audio', 'true' if audio else 'false'], root)
             rid = plan['run_id']
             if self.name in {'image', 'image_then_video', 'image_repair'}:
                 plan = run_cli(['plan-patch', '--run-id', rid, '--stage', 'add_ref_image',
                     '--payload-json', json.dumps({'title': '蓝色陶瓷花瓶', 'prompt': 'A blue ceramic vase on a plain white table, soft daylight',
                                                  'bind_to_shots': 'all'})], root)
+            if self.name == 'image_parallel_chain':
+                for name, source, prompt in (
+                    ('parent', None, 'A blue ceramic vase on a white table, soft daylight'),
+                    ('sibling', None, 'An empty wooden table near a bright window'),
+                    ('child', 'parent', 'The same blue vase from [参考图1], viewed from the side')):
+                    run_cli(['plan-patch', '--run-id', rid, '--stage', 'add_ref_image', '--payload-json',
+                             json.dumps({'ref_id': name, 'title': name, 'prompt': prompt, 'bind_to_shots': 'all',
+                                         'source_refs': ['design:' + source] if source else []})], root)
+            if self.name == 'retimed_video':
+                duration = 8
+                run_cli(['plan-patch', '--run-id', rid, '--stage', 'shot_refs', '--payload-json',
+                         json.dumps({'shot_id': 'shot_01', 'duration_sec': duration})], root)
             state = read_state(root, rid)
+            if self.name == 'retimed_video':
+                assert state['script_doc']['video_specs']['duration_sec'] == duration
+                assert sum(row['target_duration_ms'] for row in state['post_assembly']['video_sequence']) == duration * 1000
             manifest = self.store.snapshot(root, portable=True, previous=previous)
             generation = generation_scope.prepare(state, manifest, root)
             creative = script_confirmation.prepare(state)
@@ -119,7 +141,8 @@ class Canary:
                     if row['script_confirmed']:
                         raise RuntimeError('Image-only canary unexpectedly has creative consent')
             state = read_state(root, rid)
-            selected = [state['design_image_stage'][0]['design_id']] if domain == 'image' else ['shot_01']
+            selected = ([d['design_id'] for d in state['design_image_stage']] if self.name == 'image_parallel_chain'
+                        else [state['design_image_stage'][0]['design_id']]) if domain == 'image' else ['shot_01']
             context = Tools({'id': self.case['cid'], 'lease': self.case['lease']},
                             {'id': self.case['tid']}, root, store=self.store)
             context.manifest = manifest
@@ -161,8 +184,16 @@ class Canary:
                         'AND name LIKE %s AND is_deleted=0 ORDER BY pk_id LIMIT 33',
                         (self.case['cid'], submitted['job_id'][:8] + '-%'))
             assets = cur.fetchall()
-        if len(receipts) != 1 or receipts[0]['media_kind'] != domain or receipts[0]['item_id'] != selected[0] or receipts[0]['state'] != 'completed':
-            raise RuntimeError('Paid canary escaped its exact one-target domain or produced multiple requests')
+        if (len(receipts) != len(selected) or {r['item_id'] for r in receipts} != set(selected)
+                or any(r['media_kind'] != domain or r['state'] != 'completed' for r in receipts)):
+            raise RuntimeError('Paid canary escaped its exact target domain or produced duplicate requests')
+        if self.name == 'image_parallel_chain':
+            with self.workspace() as (root, manifest):
+                images = {d['design_id']: d for d in read_state(root, rid)['design_image_stage']}
+                assert all(len(d.get('takes') or []) == 1 for d in images.values())
+                assert any(r.get('stage_ref') == 'design:parent' and r.get('uploaded_url') == images['parent']['result_url']
+                           for r in images['child']['ref_images'])
+                attempt['dependency_verified'] = True
         if len(assets) > 32:
             raise RuntimeError('Unexpected canary asset count')
         attempt['provider_receipts'] = receipts
@@ -193,7 +224,7 @@ class Canary:
                     assert int(video.get('nb_read_packets') or 0) > 0
                     assert abs(seconds - self.report['expected_duration']) < 1.0, (seconds, self.report['expected_duration'])
                     audio = [row for row in probe['streams'] if row['codec_type'] == 'audio']
-                    if self.name == 'duration_audio':
+                    if self.name in {'duration_audio', 'native_bgm', 'native_subtitles'}:
                         assert audio and all(int(row.get('nb_read_packets') or 0) > 0 for row in audio)
                     detail = {'duration': seconds, 'audio_streams': len(audio),
                               'width': video['width'], 'height': video['height'], 'semantic_audio_review': 'not_certified'}
@@ -223,9 +254,9 @@ def main():
     try:
         flow.start()
         flow.compile()
-        if args.case in {'image', 'image_then_video', 'image_repair'}:
+        if args.case in {'image', 'image_then_video', 'image_repair', 'image_parallel_chain'}:
             flow.generate('image', 'design')
-        if args.case in {'video', 'image_then_video', 'video_repair', 'duration_audio'}:
+        if args.case in {'video', 'image_then_video', 'video_repair', 'duration_audio', 'native_bgm', 'native_subtitles', 'retimed_video'}:
             flow.generate('video', 'smoke')
         if args.case == 'image_repair':
             flow.generate('image', 'repair')

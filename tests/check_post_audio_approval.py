@@ -40,8 +40,11 @@ print('{}')
         self.manifest = self.store.snapshot(self.fixture.run_root.parent.parent, portable=True)
         self.publish_workspace(self.manifest)
         state = json.loads((self.fixture.run_root / 'run_state.json').read_text())
+        from shared import generation_scope
+        prepared=generation_scope.prepare(state,self.manifest,self.fixture.run_root.parent.parent)
         with db.tx() as cur:
             lab.confirmed_script(cur, self.cid, self.run, state)
+            generation_scope.sync(cur,self.cid,prepared)
 
     def publish_workspace(self, manifest):
         with db.tx() as cur:

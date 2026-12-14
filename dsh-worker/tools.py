@@ -50,10 +50,16 @@ TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unboun
                         "material_runtime_dependencies_unavailable","sandbox_retry_requires_user"}
 CORRECTABLE_TOOL_ERRORS={"invalid_input"}
 TRANSIENT_TOOL_ERRORS={"catalog_busy","catalog_unavailable","database_unavailable","state_service_unavailable","vision_busy","vision_failed","vision_timeout"}
+SHOT_INPUT = {"type": "object", "properties": {
+    **{key: STRING for key in ('shot_id', 'title', 'prompt', 'visual_action', 'speaker', 'dialogue', 'voice_direction')},
+    'duration_sec': NUMBER,
+    'present_slots': {**IDS, 'maxItems': 100, 'description': '本镜出镜的 slots 名称；空数组为空镜，省略则使用全部绑定角色。画外音说话人单独填写。'},
+    **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
+}, "additionalProperties": True}
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
-        "script_shots": {"type":"array"}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING}
+        "script_shots": {"type":"array", "maxItems":100, "items":SHOT_INPUT}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}
@@ -99,9 +105,9 @@ SCHEMAS = [
             "direct_analyze":BOOLEAN,"task_type":STRING,"preferred_sites":IDS,"page":INTEGER}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
-    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。",
+    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。每镜可指定 present_slots、native_bgm、native_subtitles、requires_source_video（后三者只能为布尔值或 null）。",
            PLAN),
-    schema("plan_patch", "给当前计划添加创作内容。stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。",
+    schema("plan_patch", "给当前计划添加创作内容。stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
@@ -901,6 +907,11 @@ class Tools:
                      resolution=state.get('resolution') if domain!='image' else None,
                      enable_audio=state.get('enable_audio') if domain=='video' else None)
         if domain!='image':self.require_filled_script(state,args)
+        if domain=='video':
+            missing=set((state.get('summary') or {}).get('missing_reference_video_shot_ids') or []) & set(targets)
+            if missing:
+                raise ValueError('以下镜头要求原片动作或运镜，但缺少参考视频：'+', '.join(sorted(missing))+
+                                 '。请先绑定源视频，或明确改成独立创作，再确认生成')
         summary = args["summary"][:500].strip()
         if not summary:
             raise ValueError("需要说明这次生成的内容")

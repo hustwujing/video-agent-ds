@@ -1,0 +1,77 @@
+"""Actual director tools, compiler processes, owned SQL/object storage; no cloud calls."""
+import json
+import unittest
+
+import check_real_machine_expansion as lab
+import check_post_audio_tools as fixture
+from shared import db, generation_scope, library_paths
+from shared.errors import OperationError
+from tools import BY_NAME
+
+
+class SourcePlanTools(lab.RealMySQL):
+    def setUp(self):
+        fixture.PostAudioTools.setUp(self)
+        from core.loader import load_adapter_policy
+        (self.folder / 'templates/platform/model_adapter_policy.json').write_text(json.dumps(load_adapter_policy()))
+    tool = fixture.PostAudioTools.tool
+    workspace = fixture.PostAudioTools.workspace
+
+    def init(self, **shot):
+        result = self.tool('initial').call('plan_init', {
+            'blueprint': 'free_create', 'topic': '原创教室',
+            'script_shots': [{'prompt': '窗前的老师抬头。', 'dialogue': '早上好。', **shot}]})
+        return result.get('run_id') or result['view']['run_id']
+
+    def test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view(self):
+        with library_paths.bound(self.folder / 'templates'):
+            rid = self.init(requires_source_video=True)
+            view = self.tool('view').call('run_get', {'run_id': rid})
+            self.assertEqual(view['summary']['missing_reference_video_shot_ids'], ['shot_01'])
+            with self.assertRaisesRegex(ValueError, '缺少参考视频'):
+                self.tool('approval').call('request_approval', {'run_id': rid, 'phase': 'smoke', 'shot_ids': ['shot_01'], 'summary': '仅试拍'})
+            with db.tx() as cur:
+                cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
+                self.assertIsNone(cur.fetchone())
+                cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
+                self.assertIsNone(cur.fetchone())
+            self.tool('edit').call('plan_patch', {'run_id': rid, 'stage': 'shot_refs',
+                'payload': {'shot_id': 'shot_01', 'requires_source_video': False}})
+            self.assertEqual(self.tool('view-edited').call('run_get', {'run_id': rid})['summary']['missing_reference_video_shot_ids'], [])
+
+    def test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope(self):
+        with library_paths.bound(self.folder / 'templates'):
+            rid = self.init(native_bgm=False, native_subtitles=False)
+            with db.tx() as cur:
+                original = generation_scope.read(cur, self.cid, rid)
+                frozen = generation_scope.freeze(original, 'video', 'smoke', ['shot_01'])
+                aid = db.ident()
+                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
+                            "VALUES(%s,%s,%s,'smoke',%s,'owned consent',%s,'approved')",
+                            (aid, self.cid, rid, aid, db.encode(frozen)))
+            self.tool('edit-audio').call('plan_patch', {'run_id': rid, 'stage': 'shot_refs',
+                'payload': {'shot_id': 'shot_01', 'native_bgm': True, 'native_subtitles': True}})
+            with db.tx() as cur:
+                current = generation_scope.read(cur, self.cid, rid)
+                self.assertFalse(generation_scope.matches(current, frozen))
+                cur.execute('SELECT status,scope FROM approvals WHERE id=%s', (aid,)); row = cur.fetchone()
+                self.assertEqual(row['status'], 'invalidated')
+                self.assertEqual(db.decode(row['scope']), frozen)
+            view = self.tool('view-audio').call('run_get', {'run_id': rid})
+            self.assertTrue(view['video_shots'][0]['native_bgm'])
+            self.assertTrue(view['video_shots'][0]['native_subtitles'])
+
+    def test_declared_options_reject_string_boolean_without_publishing_workspace(self):
+        props = BY_NAME['plan_init']['properties']['script_shots']['items']['properties']
+        for key in ('native_bgm', 'native_subtitles', 'requires_source_video'):
+            self.assertEqual(props[key]['type'], ['boolean', 'null'])
+        self.assertEqual(props['present_slots']['type'], 'array')
+        with library_paths.bound(self.folder / 'templates'):
+            before = self.workspace()
+            with self.assertRaises((OperationError, ValueError)) as caught:
+                self.init(native_bgm='false')
+            self.assertIn('native_bgm', str(caught.exception))
+            self.assertEqual(before, self.workspace())
+
+
+if __name__ == '__main__':unittest.main(verbosity=2)

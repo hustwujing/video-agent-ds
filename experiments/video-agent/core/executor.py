@@ -28,6 +28,7 @@ import time
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -35,6 +36,8 @@ from typing import Any, Callable, Iterator
 from .loader import load_adapter_policy
 from shared.generation_receipts import committed_result,reuse_completion,reconcile_receipts
 from shared.errors import Failure,OperationError
+from shared.generation_scope import dependencies
+from shared.runtime_config import value as configured
 from .media_ops import preprocess_run_media, probe_media
 from .orchestrator import (
     _BINDING_HEADER,
@@ -42,6 +45,7 @@ from .orchestrator import (
     _align_named_image_tags,
     _is_concrete_ref,
     _sync_shot_ref_index_block,
+    _sync_design_prompt_refs,
     _collect_shot_design_deps,
     _duration_bounds,
     _recompute_summary,
@@ -52,7 +56,7 @@ from .orchestrator import (
     run_dir_of,
     save_run_state,
 )
-from .shot_compiler import deduplicate_superseded_refs, missing_dialogue
+from .shot_compiler import apply_submission_defaults, deduplicate_superseded_refs, missing_dialogue, needs_source_video
 
 CommandRunner = Callable[[list[str]], dict[str, Any]]
 
@@ -726,6 +730,8 @@ def _selected_image_refs(ref_images: list[dict[str, Any]]) -> list[dict[str, Any
 def _align_design_prompt_refs(design: dict[str, Any], selected_refs: list[dict[str, Any]]) -> str:
     """Align [参考图N] tags in design['prompt'] strictly to the submitted selected_refs order."""
     prompt_txt = str(design.get("prompt") or "")
+    if _BINDING_HEADER.match(prompt_txt):
+        return _sync_design_prompt_refs(prompt_txt, selected_refs)
     if not _IMAGE_TAG_WS.search(prompt_txt):
         return prompt_txt
     orig_refs = list(design.get("ref_images") or [])
@@ -1171,6 +1177,8 @@ def _submission_prompt(
 
     if not eff_has_video and _VIDEO_TAG.search(body):
         raise ValueError("本路由未提交参考视频，但正文仍引用了[参考视频N]")
+    if not eff_has_video and needs_source_video(shot):
+        raise ValueError("本镜要求沿用原片动作或运镜，但本路由未提交参考视频。请绑定源视频，或明确改为独立创作。")
 
     # Clear superseded_ref_images on the wire copy so _sync_shot_ref_index_block never mutates the already-frozen images list
     wire: dict[str, Any] = {
@@ -1189,7 +1197,7 @@ def _submission_prompt(
         # Strip any dangling [参考视频1] synthesized by shot_spec when no ref video is actually submitted
         wire["prompt"] = re.sub(r"参考\s*\[\s*参考视频\s*\d+\s*\][^，。；;]*[，。；;]?", "", wire["prompt"])
         wire["prompt"] = re.sub(r"^\s*-\s*\[\s*参考视频\s*\d+\s*\][^\n]*\n?", "", wire["prompt"], flags=re.MULTILINE)
-    return wire["prompt"]
+    return apply_submission_defaults(shot, wire["prompt"], images, bool(audio_enabled), state)
 
 
 def _execute_single_video_shot(
@@ -1624,6 +1632,63 @@ def _execute_single_video_shot(
     return {"shot_id": sid, "status": "failed", "attempts": attempts}
 
 
+def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> dict[str, Any]:
+    """Merge one receipt while preserving takes, cost dedupe and dependent URLs."""
+    with _run_state_lock(run_id):
+        live = load_run_state(run_id)
+        d_live = next((x for x in live.get("design_image_stage", []) if x["design_id"] == dres["design_id"]), None)
+        if d_live is not None:
+            if dres['status']=='completed':reuse_completion(d_live,dres)
+            d_live["status"] = dres["status"]
+            d_live.setdefault("attempts", []).extend(dres.get("attempts", []))
+            if dres.get("node_id"):
+                d_live["node_id"] = dres["node_id"]
+            if dres["status"] == "completed":
+                d_live["model_used"] = dres.get("model")
+                d_live["result_url"] = dres.get("result_url")
+                d_live["local_path"] = dres.get("local_path")
+                d_live.pop("repair_note", None)
+                d_live.pop("active_task_id", None)
+                if not dres.get('reused'):
+                    takes = list(d_live.get("takes") or [])
+                    ver_num = int(dres.get("version") or (len(takes) + 1))
+                    takes.append(
+                        {
+                            "take_id": f"{dres['design_id']}_v{ver_num}",
+                            "version": ver_num,
+                            "local_path": dres.get("local_path"),
+                            "result_url": dres.get("result_url"),
+                            "model": dres.get("model"),
+                            "task_id": dres.get("task_id"),
+                            "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+                            "estimated_credits": img_cost,
+                            "created_at": _now_iso(),
+                        }
+                    )
+                    d_live["takes"] = takes
+                    d_live["active_take_index"] = len(takes) - 1
+                    live["credits_spent"] = int(live.get("credits_spent", 0)) + img_cost
+                # Propagate bound URLs/paths to referencing shots & chained designs
+                stage_key = f"design:{dres['design_id']}"
+                for sh in live.get("video_shots", []):
+                    for ref in sh.get("ref_images", []):
+                        if ref.get("stage_ref") == stage_key:
+                            if dres.get("result_url"):
+                                ref["uploaded_url"] = dres["result_url"]
+                            if dres.get("local_path"):
+                                ref["local_path"] = dres["local_path"]
+                for d_other in live.get("design_image_stage", []):
+                    for ref in d_other.get("ref_images", []):
+                        if ref.get("stage_ref") == stage_key:
+                            if dres.get("result_url"):
+                                ref["uploaded_url"] = dres["result_url"]
+                            if dres.get("local_path"):
+                                ref["local_path"] = dres["local_path"]
+        _recompute_summary(live)
+        save_run_state(live)
+        return live
+
+
 def _resolve_generation_targets(
     state: dict[str, Any],
     phase: str,
@@ -1652,7 +1717,7 @@ def _resolve_generation_targets(
         target_shots: list[dict[str, Any]] = []
         if shot_ids:
             req_dids = set(shot_ids)
-            target_designs = [d for d in all_designs if d["design_id"] in req_dids]
+            target_designs = [d for d in all_designs if d["design_id"] in req_dids and d.get("status") != "completed"]
         else:
             target_designs = [
                 d
@@ -1936,93 +2001,72 @@ def _run_generation_locked(
                 "missing_local_assets": blocking_missing,
             }
 
-    # 1. Run design/reference images first and merge each completed image under exclusive lock
+    # Independent images share the existing per-task pool and SQL provider ledger.
+    # Keep every admitted sibling's receipt even when another future fails.
     design_results: list[dict[str, Any]] = []
     if target_designs:
-        for d in target_designs:
-            # Prior images can supply URLs to later ones. Recheck each refreshed task.
+        remaining = {d['design_id'] for d in target_designs}
+        completed_this_round: set[str] = set()
+        workers = max(1, min(max_concurrency, configured('GENERATION_CONCURRENCY'), len(remaining)))
+        while remaining:
             state = load_run_state(run_id)
-            d_live_snap = next((x for x in state["design_image_stage"] if x["design_id"] == d["design_id"]), None)
-            if d_live_snap is None:
-                raise PermissionError("PLAN_VERSION_STALE: 待生成的参考图已移除。")
-            _validate_generation_auth_and_isolation(run_id, state, phase, [d_live_snap], [], [], dry_run)
-            dres = _execute_single_design_image(
-                run_id,
-                rdir,
-                d_live_snap,
-                state["aspect_ratio"],
-                policy,
-                effective_project_id,
-                dry_run,
-                runner,
-                is_repair=(phase == "repair" or d_live_snap.get("status") == "pending_repair"),
-            )
-            design_results.append(dres)
-            if not dry_run:
-                with _run_state_lock(run_id):
-                    live = load_run_state(run_id)
-                    d_live = next((x for x in live.get("design_image_stage", []) if x["design_id"] == dres["design_id"]), None)
-                    if d_live is not None:
-                        if dres['status']=='completed':reuse_completion(d_live,dres)
-                        d_live["status"] = dres["status"]
-                        d_live.setdefault("attempts", []).extend(dres.get("attempts", []))
-                        if dres.get("node_id"):
-                            d_live["node_id"] = dres["node_id"]
-                        if dres["status"] == "completed":
-                            d_live["model_used"] = dres.get("model")
-                            d_live["result_url"] = dres.get("result_url")
-                            d_live["local_path"] = dres.get("local_path")
-                            d_live.pop("repair_note", None)
-                            d_live.pop("active_task_id", None)
-                            if not dres.get('reused'):
-                                takes = list(d_live.get("takes") or [])
-                                ver_num = int(dres.get("version") or (len(takes) + 1))
-                                takes.append(
-                                    {
-                                        "take_id": f"{dres['design_id']}_v{ver_num}",
-                                        "version": ver_num,
-                                        "local_path": dres.get("local_path"),
-                                        "result_url": dres.get("result_url"),
-                                        "model": dres.get("model"),
-                                        "task_id": dres.get("task_id"),
-                                        "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
-                                        "estimated_credits": img_cost,
-                                        "created_at": _now_iso(),
-                                    }
-                                )
-                                d_live["takes"] = takes
-                                d_live["active_take_index"] = len(takes) - 1
-                                live["credits_spent"] = int(live.get("credits_spent", 0)) + img_cost
-                            # Propagate bound URLs/paths to referencing shots & chained designs
-                            stage_key = f"design:{dres['design_id']}"
-                            for sh in live.get("video_shots", []):
-                                for ref in sh.get("ref_images", []):
-                                    if ref.get("stage_ref") == stage_key:
-                                        if dres.get("result_url"):
-                                            ref["uploaded_url"] = dres["result_url"]
-                                        if dres.get("local_path"):
-                                            ref["local_path"] = dres["local_path"]
-                            for d_other in live.get("design_image_stage", []):
-                                for ref in d_other.get("ref_images", []):
-                                    if ref.get("stage_ref") == stage_key:
-                                        if dres.get("result_url"):
-                                            ref["uploaded_url"] = dres["result_url"]
-                                        if dres.get("local_path"):
-                                            ref["local_path"] = dres["local_path"]
-                    _recompute_summary(live)
-                    save_run_state(live)
-                    state = live
-
-            if dres.get("status") in ("halted", "failed", "download_failed"):
-                return {
-                    "ok": False,
-                    "halted": dres.get("status") == "halted",
-                    "stage": "design",
-                    "design_results": design_results,
-                    "video_results": [],
-                    "results": design_results,
-                    "error": dres.get("error") or {"code": "DESIGN_FAILED", "message": f"上游必需定妆图 {dres.get('design_id')} 生成失败，已中止后续视频批次以保护积分。"},
-                }
+            designs = {d['design_id']: d for d in state.get('design_image_stage', [])}
+            if not remaining <= designs.keys():
+                raise PermissionError('PLAN_VERSION_STALE: 待生成的参考图已移除。')
+            completed = {key for key, d in designs.items() if d.get('status') == 'completed'} | completed_this_round
+            # A target scheduled for repair must finish its new take before dependents run.
+            completed -= remaining
+            ready = [d for key, d in designs.items() if key in remaining and set(dependencies(d)) <= completed][:workers]
+            if not ready:
+                if any(r.get('status') != 'completed' for r in design_results):
+                    break
+                return {'ok': False, 'blocked': True, 'stage': 'design', 'design_results': design_results,
+                        'video_results': [], 'results': design_results,
+                        'error': {'code': 'DESIGN_DEPENDENCY_NOT_READY',
+                                  'message': '参考图依赖尚未完成或存在循环，请检查依赖关系。'}}
+            _validate_generation_auth_and_isolation(run_id, state, phase, ready, [], [], dry_run)
+            fatal = False
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(copy_context().run, _execute_single_design_image, run_id, rdir, d, state['aspect_ratio'],
+                                       policy, effective_project_id, dry_run, runner,
+                                       phase == 'repair' or d.get('status') == 'pending_repair'): d['design_id']
+                           for d in ready}
+                for future in as_completed(futures):
+                    did = futures[future]
+                    try:
+                        dres = future.result()
+                    except Exception as exc:
+                        from shared import telemetry
+                        from shared.failure_diagnostics import exception_chain
+                        failure = (exc.failure if isinstance(exc, OperationError) else
+                                   Failure('WORKER_EXCEPTION', '图片执行中断，需要核对原请求', 'image_execution',
+                                           '保留排查编号，查询原任务后再决定下一步', False, 'unknown'))
+                        error = failure.public(reference=uuid.uuid4().hex)
+                        telemetry.event('generation.image_worker_failed', design_id=did,
+                                        error=error, exceptions=exception_chain(exc))
+                        dres = {'design_id': did, 'status': 'failed', 'attempts': [],
+                                'error': error}
+                    design_results.append(dres)
+                    remaining.remove(did)
+                    if not dry_run:
+                        state = _merge_design_result(run_id, dres, img_cost)
+                    if dres.get('status') == 'completed':
+                        completed_this_round.add(did)
+                    pending = bool(_durable_pending_task(dres.get('error')))
+                    fatal |= dres.get('status') != 'completed' and not pending
+                    waiting = sum(bool(_durable_pending_task(r.get('error'))) for r in design_results)
+                    done = sum(r.get('status') == 'completed' for r in design_results)
+                    failed = len(design_results) - done - waiting
+                    _emit_progress('design_progress', f'参考图：完成 {done}，等待 {waiting}，异常 {failed}',
+                                   done=done, waiting=waiting, failed=failed, total=len(target_designs))
+            if fatal:
+                break
+        unfinished = [r for r in design_results if r.get('status') != 'completed']
+        if unfinished:
+            result = next((r for r in unfinished if not _durable_pending_task(r.get('error'))), unfinished[0])
+            return {'ok': False, 'halted': result.get('status') == 'halted', 'stage': 'design',
+                    'design_results': design_results, 'video_results': [], 'results': design_results,
+                    'error': result.get('error') or {'code': 'DESIGN_FAILED', 'message': '参考图尚未完成，请查看具体错误。'}}
 
     # 2. Run video shots concurrently and merge each completed shot under exclusive lock
     video_results: list[dict[str, Any]] = []

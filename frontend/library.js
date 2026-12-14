@@ -3,7 +3,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const labels={blueprint:'视频模板',character:'角色设定',squad:'角色小队',shared:'共享资源'};
 const colors={blueprint:'#c7c0e8',character:'#f0d9c5',squad:'#bcd7d0',shared:'#c8d6e9'};
 const symbols={blueprint:'▤',character:'✳',squad:'♧',shared:'◫'};
-const roles={api:'API 服务','dsh-worker':'导演 Worker','edit-worker':'剪辑 Worker','generation-worker':'生成 Worker'};
+const roles={api:'API 服务','dsh-worker':'导演 Worker','media-worker':'媒体 Worker'};
 let pageSize=24,recordPageSize=10;
 let state={kind:'',q:'',readiness:'',page:1,cursors:{1:''}},rows=[],generation=0,uploading=false,uploadedItem=null,recordsQuery='',recordsMine=true;
 let detailCursors={},recordCursors={1:''};

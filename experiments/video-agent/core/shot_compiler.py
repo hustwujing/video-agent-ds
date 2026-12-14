@@ -21,6 +21,12 @@ from pathlib import Path
 from typing import Any
 
 
+_VIDEO_TAG = re.compile(r"\[\s*参考视频\s*(\d+)\s*\]")
+_BINDING_HEADER = re.compile(
+    r"(?m)^【当前实绑参考索引】(?:\n- 参考(?:视频|图|音频)（按提交顺序严格对应）：[^\n]*)*\n?"
+)
+
+
 def slot_subject_kind(slot_id: str, spec: dict[str, Any], state: dict[str, Any] | None = None) -> str:
     """Use declared layer semantics, including stored plans created before typed binding fixes."""
     kind = (spec.get("layer_kinds") or {}).get(slot_id)
@@ -56,13 +62,89 @@ def is_concrete_ref(ref: dict[str, Any] | None) -> bool:
     return False
 
 
+def image_binding_label(ref: dict[str, Any], *, include_description: bool = False) -> str:
+    """Avoid leaking search titles, repeated names or descriptions into the generation prompt."""
+    owner = str(ref.get("owner_name") or ref.get("pack_id") or "").strip()
+    role = str(ref.get("role_tag") or "参考图").strip()
+    desc = str(ref.get("desc") or "").strip()
+    if ref.get("kind") == "research_image" or ref.get("research_image_id"):
+        return str(ref.get("label") or ref.get("character_name") or role)
+    label = str(ref.get("label") or owner or role).strip()
+    if not ref.get("label") and role not in label:
+        label += f"·{role}"
+    if include_description and desc and desc not in label:
+        label += f"：{desc}"
+    return label
+
+
+def is_character_sheet(ref: dict[str, Any]) -> bool:
+    if ref.get("layer_role") in ("prop", "scene", "scene_anchor", "keyframe"):
+        return False
+    label = " ".join(str(ref.get(k) or "") for k in ("owner_name", "label", "role_tag", "desc"))
+    return any(word in label for word in ("三视图", "设定图", "角色设定", "角色转绘", "定妆图"))
+
+
+def _authored_visual(shot: dict[str, Any]) -> str:
+    if shot.get("custom_prompt_override"):
+        return _BINDING_HEADER.sub("", str(shot.get("prompt") or "")).strip()
+    spec = shot.get("shot_spec") or {}
+    return "\n".join(str(spec.get(key) or "") for key in ("motion_and_camera", "custom_instructions"))
+
+
+def needs_source_video(shot: dict[str, Any]) -> bool:
+    body = _authored_visual(shot)
+    if _VIDEO_TAG.search(body):
+        return True
+    if shot.get("requires_source_video") is not None:
+        return shot["requires_source_video"]
+    # Compatibility for unannotated manual prompts. Never match the generated binding header.
+    return bool(shot.get("custom_prompt_override") and re.search(
+        r"(?:按|沿用|延续|照搬|照着|复刻|参考|模仿|跟随|还原)(?:该|这段)?(?:原片|原视频|参考视频)",
+        _POSITIVE_NEG_CLAUSE_RE.sub("", body),
+    ))
+
+
+def apply_submission_defaults(shot: dict[str, Any], prompt: str, images: list[dict[str, Any]],
+                              audio_enabled: bool, state: dict[str, Any] | None = None) -> str:
+    """Compose against the director's inputs, never the compiler's own text or the project topic."""
+    cues = []
+    visual = _authored_visual(shot)
+    if shot.get("custom_prompt_override"):
+        designs = {d["design_id"]: d for d in (state or {}).get("design_image_stage", [])}
+        scenes, sheets = [], []
+        for i, ref in enumerate(images, 1):
+            role = _classify_ref_role(ref, designs)
+            if role == "scene":
+                scenes.append(f"[参考图{i}]")
+            elif is_character_sheet(ref):
+                sheets.append(f"[参考图{i}]")
+        if sheets and "排版" not in visual and "分屏" not in visual:
+            cues.append(f"{'、'.join(sheets)}只取角色外貌、服饰和比例，纯色背景和多视角排版不入画。")
+        if scenes and "机位" not in visual and "构图" not in visual:
+            cues.append(f"{'、'.join(scenes)}用于统一场景陈设和空间关系，机位以本镜描述为准。")
+
+    dialogue = bool(audio_enabled and shot.get("dialogue_text"))
+    bgm = shot.get("native_bgm")
+    subtitles = shot.get("native_subtitles")
+    # Older plans have no explicit options. Only honor direct instructions in authored fields.
+    authored = f"{visual}\n{shot.get('voice_direction') or ''}"
+    if audio_enabled and bgm is True:
+        cues.append("按本镜要求配乐。")
+    elif audio_enabled and (bgm is False or (dialogue and not any(
+            term in authored.casefold() for term in ("bgm", "配乐", "伴奏")))):
+        cues.append("无 BGM、无配乐。")
+    if subtitles is True:
+        cues.append("按本镜要求显示字幕。")
+    elif subtitles is False or (dialogue and "字幕" not in authored and "歌词" not in authored):
+        cues.append("无画面字幕。")
+    return "\n".join([prompt, *cues])
+
+
 def format_ref_image_binding(refs: list[dict[str, Any]]) -> str:
     concrete = [r for r in (refs or []) if is_concrete_ref(r)]
     parts: list[str] = []
     for i, r in enumerate(concrete, start=1):
-        owner = str(r.get("owner_name") or r.get("pack_id") or "素材").strip()
-        rtag = str(r.get("role_tag") or "参考图").strip()
-        label = str(r.get("label") or f"{owner}·{rtag}").strip()
+        label = image_binding_label(r)
         parts.append(f"[参考图{i}]（{label}）")
     return "、".join(parts)
 
@@ -330,7 +412,9 @@ def _classify_ref_role(ref: dict[str, Any], designs_by_id: dict[str, dict[str, A
     sr = str(ref.get("stage_ref") or "")
     d_obj = designs_by_id.get(sr.removeprefix("design:")) if sr.startswith("design:") else {}
     layer = str(ref.get("layer_role") or (d_obj or {}).get("layer_role") or "").strip().lower()
-    if layer in ("lead", "dancer_sheet", "crowd", "scene", "prop", "style"):
+    if layer == "scene_anchor":
+        return "scene"
+    if layer in ("lead", "dancer_sheet", "crowd", "scene", "prop", "style", "keyframe"):
         return layer
     role_tag = str(ref.get("role_tag") or (d_obj or {}).get("role_tag") or "")
     title = str(ref.get("owner_name") or (d_obj or {}).get("title") or "")
@@ -366,14 +450,8 @@ def _sync_manual_binding_header(
     if has_clip:
         idx_lines.append("- [参考视频1] = 原片参考视频（主体动作轨迹与运镜基准）")
     for i, r in enumerate(concrete_refs, start=1):
-        owner = str(r.get("owner_name") or r.get("canonical_name") or "").strip()
-        rtag = str(r.get("role_tag") or "").strip()
-        sr = str(r.get("stage_ref") or "")
-        if sr.startswith("design:"):
-            did = sr.removeprefix("design:")
-            d_obj = designs_by_id.get(did) or {}
-            owner = str(d_obj.get("title") or owner or did).strip()
-        label = f"{owner}（{rtag}）" if (owner and rtag and rtag not in owner) else (owner or rtag or "参考图")
+        design = designs_by_id.get(str(r.get("stage_ref") or "").removeprefix("design:")) or {}
+        label = image_binding_label({**r, "owner_name": design.get("title") or r.get("owner_name") or r.get("canonical_name")})
         idx_lines.append(f"- [参考图{i}] = {label}")
     for ai, a in enumerate(auds, start=1):
         aname = str(a.get("canonical_name") or a.get("pack_id") or "角色").strip()
@@ -1203,10 +1281,7 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
         if sb:
             style_parts.append(sb)
 
-    has_turnaround_ref = any(
-        any(k in f"{r.get('role_tag', '')} {r.get('desc', '')}" for k in ("三视图", "设定图", "角色设定", "角色转绘"))
-        for r in concrete_refs
-    )
+    has_turnaround_ref = any(is_character_sheet(r) for r in concrete_refs)
     if has_turnaround_ref:
         style_parts.append("仅参考角色图的外观服饰与比例，参考图的纯色背景与多视角排版布局绝不入画")
 

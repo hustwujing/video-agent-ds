@@ -42,6 +42,7 @@ main()
             with patch.object(worker, 'stage_workspace'), patch.object(worker.media, 'inputs', return_value=[]), \
                     patch.object(worker.media, 'progress'), patch.object(worker.media, 'phase'), \
                     patch.object(worker.provider, 'recorded_project', return_value=None), \
+                    patch('shared.generation_scope.stage_execution'), \
                     patch.object(worker, 'run_cli', side_effect=self.parse):
                 return worker.process({'id':'owned-job', 'kind':kind, 'conversation_id':'owned-conversation',
                     'payload':payload, 'run_id':run_id}, Path(directory), object(), {})

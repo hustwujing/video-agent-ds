@@ -13,6 +13,24 @@ from shared.errors import OPERATIONS
 
 
 class RemoteCliEnvironment(unittest.TestCase):
+    def test_image_thread_failure_is_forwarded_at_info(self):
+        import json
+        from shared.business import _forward_child_line
+        from shared.failure_diagnostics import exception_chain
+        try:
+            raise RuntimeError('owned failure token=private https://example.invalid/private')
+        except RuntimeError as error:
+            detail=exception_chain(error)
+        row={'service':'edit-cli','event':'generation.image_worker_failed',
+             'design_id':'owned','error':{'code':'WORKER_EXCEPTION','reference':'owned'},'exceptions':detail}
+        with patch('shared.business.obs.event') as logged:
+            _forward_child_line(json.dumps(row),'run-generation')
+        self.assertEqual(logged.call_args.args,('generation.image_worker_failed',))
+        emitted=logged.call_args.kwargs
+        self.assertEqual(emitted['exceptions'][0]['type'],'RuntimeError')
+        self.assertTrue(emitted['exceptions'][0]['frames'])
+        self.assertNotIn('private',str(emitted))
+
     def test_generation_child_inherits_actual_provider_budgets(self):
         with tempfile.TemporaryDirectory() as folder:
             captured={}
@@ -20,7 +38,7 @@ class RemoteCliEnvironment(unittest.TestCase):
                 captured.update(kwargs['env'])
                 return SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
             values={'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'17','XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'7',
-                    'XIAOBAI_PROVIDER_ASSET_RECOVERY_PAGES':'3'}
+                    'XIAOBAI_PROVIDER_ASSET_RECOVERY_PAGES':'3','XIAOBAI_GENERATION_CONCURRENCY':'5'}
             with patch.dict(os.environ,values),patch('shared.business.process.run',side_effect=execute):
                 _run_cli(['run-generation'],Path(folder),editing=True,
                          job={'id':'a'*32,'lease':'b'*32,'kind':'run_generation'})

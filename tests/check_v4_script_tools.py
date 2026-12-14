@@ -88,6 +88,8 @@ print('{}')
 
     def test_paid_stage_fixture_requires_owned_account_lease_and_current_workspace(self):
         from run_real_material_shoot import confirm_fixture_script
+        from unittest.mock import patch
+        self.enterContext(patch('run_real_material_shoot.ObjectStore',return_value=self.store))
         self.seed()
         state = json.loads((self.media_fixture.run_root / 'run_state.json').read_text())
         manifest = self.workspace()

@@ -185,7 +185,7 @@ PROVIDER_VIDEO_REQUESTS_PER_MINUTE|视频供应商每分钟新提交上限；与
 PROVIDER_ASSET_RECOVERY_PAGES|上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。
 MEDIA_CLAIM_SCAN_LIMIT|一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。
-GENERATION_CONCURRENCY|单个生成任务内部同时处理的镜头数；还受上游全局在途和提交速率约束。
+GENERATION_CONCURRENCY|单个生成任务内部同时处理的独立图片或镜头数；图片依赖完成后才放行子图，还受上游全局及域在途和提交速率约束。
 MEDIA_CLAIM_SECONDS|媒体 Worker 的 MySQL 兜底领取间隔秒数，默认 2；提交、取消和任务结束会通过 Redis Stream 立即唤醒所有同类实例。Redis 不可用或通知丢失时，任务仍在 MySQL，并在此间隔内被发现；远端任务到期复查最多额外等待这一间隔。
 DSH_CLAIM_SECONDS|导演 Worker 的 MySQL 兜底领取间隔秒数，默认 5；新轮次和前序轮次结束通过 Redis Stream 立即唤醒。Redis 不可用或通知丢失时，已入库轮次最多额外等待这一间隔。
 REDIS_WAKE_IO_SECONDS|导演和媒体 Worker 的 Redis 通知连接与写入操作基础超时秒数。通知失败只影响立即唤醒，MySQL 兜底领取仍然有效。

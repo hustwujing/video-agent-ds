@@ -71,12 +71,7 @@ def confirm_fixture_script(case,plan,manifest):
     Only the test-owned conversation and its exact current workspace may receive
     this fixture. Never infer consent from a historical plan or source flag.
     """
-    prepared=script_confirmation.prepare(plan)
-    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
-        source=Path(folder)/'run_state.json'
-        ObjectStore().get(manifest['runs/'+plan['run_id']+'/run_state.json'],source)
-        generation=generation_scope.prepare(json.loads(source.read_text()),manifest)
-    with db.tx() as cur:
+    def require_owned(cur):
         cur.execute('SELECT owner_id,workspace FROM conversations WHERE id=%s AND lease=%s '
                     'AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE',(case['cid'],case['lease']))
         row=cur.fetchone()
@@ -86,6 +81,14 @@ def confirm_fixture_script(case,plan,manifest):
         account=cur.fetchone()
         if not account or account['username']!='real-material-'+case['uid'][:12]:
             raise RuntimeError('Creative consent fixture is restricted to its test account')
+    with db.tx() as cur:require_owned(cur)
+    prepared=script_confirmation.prepare(plan)
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
+        source=Path(folder)/'run_state.json'
+        ObjectStore().get(manifest['runs/'+plan['run_id']+'/run_state.json'],source)
+        generation=generation_scope.prepare(json.loads(source.read_text()),manifest)
+    with db.tx() as cur:
+        require_owned(cur)
         script_confirmation.sync(cur,case['cid'],prepared)
         generation_scope.sync(cur,case['cid'],generation)
         cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s '

@@ -420,7 +420,10 @@ class ReferenceWorkflowCases(RealMySQL):
             confirmed_script(cur,cid,run)
         with self.assertRaisesRegex(ValueError,'需要用户确认'):
             media.submit(cid,lease,tid,'post_assemble',run,{'approval_id':db.ident()})
-        aid=db.ident();scope={'workspace':db.fingerprint(workspace),'shot_ids':[]}
+        from shared import generation_scope
+        prepared=generation_scope.prepare({'run_id':run,'plan_version':1},workspace)
+        with db.tx() as cur:generation_scope.sync(cur,cid,prepared)
+        aid=db.ident();scope=generation_scope.freeze(prepared,'post','post',['post'])
         with db.tx() as cur:cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,%s,'post',%s,'approved','进入后期',%s)",(aid,cid,run,'a'*64,db.encode(scope)))
         result=media.submit(cid,lease,tid,'post_assemble',run,{'approval_id':aid})
         with db.tx() as cur:cur.execute('SELECT status FROM approvals WHERE id=%s',(aid,));self.assertEqual(cur.fetchone()['status'],'consumed')
@@ -505,11 +508,17 @@ class PressureExpansionCases(RealMySQL):
         _,cid,tid,lease=self.conversation(lease=True);self.raw_turn(_,cid,tid,status='running')
         with db.tx() as cur:
             confirmed_script(cur,cid,'r')
-            for index in range(2):cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,f'{index:064x}'))
         from tools import Tools
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
-            state={'budget':{},'video_shots':[],'summary':{},'resolution':'720p'}
+            tool.manifest={}
+            state={'run_id':'r','plan_version':1,'budget':{},'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}],'summary':{},'resolution':'720p'}
+            from shared import generation_scope
+            prepared=generation_scope.prepare(state,{})
+            with db.tx() as cur:
+                generation_scope.sync(cur,cid,prepared)
+                for index in range(2):cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,f'{index:064x}'))
+            path=Path(folder)/'runs/r/run_state.json';path.parent.mkdir(parents=True);path.write_text(json.dumps(state))
             with patch.object(tool,'cli',return_value=state),patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
                 with self.assertRaisesRegex(ValueError,'确认记录较多.*修改方案'):tool.approval('r',{'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']})
 

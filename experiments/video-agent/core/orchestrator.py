@@ -51,6 +51,9 @@ from .shot_compiler import (
     build_qc_rubric,
     deduplicate_superseded_refs,
     estimate_dialogue_timing,
+    image_binding_label,
+    _BINDING_HEADER,
+    needs_source_video,
     recompile_shot,
     slot_subject_kind,
     replace_dialogue_cues,
@@ -454,7 +457,7 @@ def _resolve_video_routes(
     # When 原片视觉换角 explicitly requests character dialogue / audio (enable_audio=True),
     # Wan 3.0 video_edit has supports_audio_url=false & sound=false; route through Wan 3.0 ref2v
     # which supports ref_videos + ref_images + audio_urls + sound=true cleanly!
-    swap_with_audio = gen_mode == "原片视觉换角" and sound_mode == "用角色预装干声说新台词"
+    swap_with_audio = gen_mode == "原片视觉换角" and sound_mode in ("用角色预装干声说新台词", "原生配音")
     route_mode = "定妆图生视频" if gen_mode == "文生视频" else gen_mode
     mode_routes = policy["video_routes"][route_mode]
     risk_bucket = "high_risk" if safety_tier in ("high_tactical_ip", "high_copyright_ip", "medium_live_action") else "standard"
@@ -594,9 +597,7 @@ def _format_ref_image_binding(refs: list[dict[str, Any]]) -> str:
     concrete = [r for r in (refs or []) if _is_concrete_ref(r)]
     parts = []
     for i, r in enumerate(concrete, start=1):
-        label = r.get("label") or f"{r.get('owner_name', r.get('pack_id', '素材'))}·{r.get('role_tag', '参考图')}"
-        desc = r.get("desc", "")
-        parts.append(f"[参考图{i}]（{label}{('：' + desc) if desc else ''}）")
+        parts.append(f"[参考图{i}]（{image_binding_label(r, include_description=True)}）")
     return "、".join(parts)
 
 
@@ -612,10 +613,6 @@ def _format_ref_audio_binding(auds: list[dict[str, Any]]) -> str:
 
 _IMAGE_TAG = re.compile(r"\[参考图(\d+)\]")
 _AUDIO_TAG = re.compile(r"\[参考音频(\d+)\]")
-_BINDING_HEADER = re.compile(
-    r"(?m)^【当前实绑参考索引】(?:\n- 参考(?:视频|图|音频)（按提交顺序严格对应）：[^\n]*)*\n?"
-)
-
 _BGM_AUDIO_TAGS = ("bgm", "背景音乐", "完整对齐音轨", "配乐", "原曲", "背景音", "音乐轨")
 _VOICE_AUDIO_TAGS = ("干声", "角色干声", "配音", "人声", "说话", "对白", "voice", "vocal", "dub")
 
@@ -1840,8 +1837,11 @@ def build_default_script_doc(state: dict[str, Any], override: dict[str, Any] | N
         })
 
     topic = _script_text(state.get("topic"))
-    raw_title = override.get("title") or topic or state.get("hook_title") or state.get("blueprint_title")
-    title = (str(override['title']).strip() if override.get('title') else
+    short_topic = re.split(r"[。！？\n；]", topic, maxsplit=1)[0] if len(topic) > 32 else topic
+    if len(short_topic) > 32:
+        short_topic = re.split(r"[，,、]", short_topic, maxsplit=1)[0][:32]
+    raw_title = override.get("title") or short_topic or state.get("hook_title") or state.get("blueprint_title")
+    title = (str(override['title']) if override.get('title') else
              _clean_public_title(_script_text(raw_title)).replace("模板", "").strip()) or "视频"
     if not override.get("title") and not title.endswith("剧本"):
         title += "剧本"
@@ -1854,6 +1854,8 @@ def build_default_script_doc(state: dict[str, Any], override: dict[str, Any] | N
     }.get(category, ("片段视频", "用连贯的镜头动作呈现选题。"))
     if category == "纯视觉替换" and "热舞" in title:
         task_type = "热舞换角"
+    if state.get("blueprint_id") == "free_create" and outline:
+        highlight = " → ".join(r["title"] for r in outline[:3] if r["title"]) or highlight
     highlights = override.get("highlights") or []
     if isinstance(highlights, str):
         highlights = [highlights]
@@ -1863,7 +1865,7 @@ def build_default_script_doc(state: dict[str, Any], override: dict[str, Any] | N
              or state.get("style_bridge_desc") or "自然风格")
     return {
         "title": title,
-        "concept_direction": (str(override.get("concept_direction") or "").strip() or title.removesuffix("剧本"))[:1000],
+        "concept_direction": (str(override.get("concept_direction") or "").strip() or topic or title.removesuffix("剧本"))[:1000],
         "highlights": highlights,
         "video_specs": {
             "task_type": _script_text(specs.get("task_type")) or task_type,
@@ -1897,6 +1899,22 @@ def _set_shot_dialogue(shot: dict[str, Any], dialogue: str) -> None:
             continue
         if shot.get(key):
             shot[key] = replace_dialogue_cues(shot[key], old, dialogue, sound_only=(key == "voice_direction"))
+
+
+_SHOT_OPTIONS = ("native_bgm", "native_subtitles", "requires_source_video")
+
+
+def _set_shot_options(shot: dict[str, Any], values: dict[str, Any]) -> None:
+    for key in _SHOT_OPTIONS:
+        if key not in values:
+            continue
+        value = values[key]
+        if value is None:
+            shot.pop(key, None)
+        elif isinstance(value, bool):
+            shot[key] = value
+        else:
+            raise ValueError(f"{key} 请使用 true、false 或 null")
 
 
 def _set_voice_direction(shot: dict[str, Any], values: dict[str, Any]) -> None:
@@ -1964,6 +1982,52 @@ def _edit_script_dialogue(state: dict[str, Any], rows: list[dict[str, Any]]) -> 
             shot['stale_reason'] = '剧本台词已修改，原成品保留为历史版本，需确认后重拍或明确选择旧版'
 
 
+def _shot_windows(state: dict[str, Any]) -> dict[str, tuple[int, int]]:
+    windows = {}
+    cursor = 0
+    for shot in state["video_shots"]:
+        if shot["shot_state"] != "skip":
+            end = cursor + round(1000 * float(shot["duration_sec"]))
+            windows[shot["shot_id"]] = (cursor, end)
+            cursor = end
+    return windows
+
+
+def _sync_edited_durations(state: dict[str, Any], before: dict[str, tuple[int, int]],
+                           previous_subs: list[dict[str, Any]]) -> None:
+    after = _shot_windows(state)
+    if before == after:
+        return
+    shots = {sh["shot_id"]: sh for sh in state["video_shots"]}
+    for index, row in enumerate(state.get("script_output") or []):
+        sid = row.get("shot_id") or row.get("beat_id") or row.get("scene_id")
+        if not sid and index < len(shots):  # Legacy free_create scripts omitted shot_id.
+            sid = state["video_shots"][index]["shot_id"]
+            row["shot_id"] = sid
+        if sid in shots:
+            row["duration_sec"] = shots[sid]["duration_sec"]
+    for row in (state.get("post_assembly") or {}).get("video_sequence") or []:
+        sid = row.get("shot_id")
+        if sid in after:
+            row["target_duration_ms"] = after[sid][1] - after[sid][0]
+    # Newly rebuilt cues already use the edited timeline.
+    previous_ids = {id(cue) for cue in previous_subs}
+    for cue in state.get("subtitles") or []:
+        if id(cue) not in previous_ids:
+            continue
+        sid = cue.get("shot_id")
+        if sid not in before or sid not in after or "start_ms" not in cue or "end_ms" not in cue:
+            continue
+        old_start, old_end = before[sid]
+        start, end = after[sid]
+        if (cue["start_ms"], cue["end_ms"]) == (old_start + 250, old_end - 250):
+            cue.update(start_ms=start + 250, end_ms=end - 250)
+        elif old_end > old_start:
+            scale = (end - start) / (old_end - old_start)
+            for key in ("start_ms", "end_ms"):
+                cue[key] = start + round((cue[key] - old_start) * scale)
+
+
 def _refresh_shot_timing(state: dict[str, Any]) -> None:
     """Check authored durations and regenerate dialogue advice from the current shots."""
     timing_policy = {}
@@ -2019,6 +2083,15 @@ def _refresh_shot_timing(state: dict[str, Any]) -> None:
 
 
 def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
+    if state.get("blueprint_id") == "free_create":
+        speaking = [sh for sh in state["video_shots"] if sh.get("shot_state") == "generate"
+                    and (sh.get("shot_spec") or {}).get("audio_enabled")]
+        if speaking:
+            has_voice = any(_is_concrete_ref(a) and not a.get("inactive_for_shot")
+                            for sh in speaking for a in sh.get("ref_audios", []))
+            state["sound_mode"] = "用角色预装干声说新台词" if has_voice else "原生配音"
+        elif state.get("sound_mode") == "原生配音":
+            state["sound_mode"] = "纯音乐后期贴回"
     _sync_script(state, {})
     shots = state.get("video_shots", [])
     gen_cnt = sum(1 for s in shots if s["shot_state"] == "generate")
@@ -2041,6 +2114,14 @@ def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
             _shot_has_compiled_script(shot) for shot in shots if shot.get('shot_state')=='generate'),
         "hero_smoke_shot_id": smoke_id,
         "active_duration_ms": active_ms,
+        "video_cover_refs": list(dict.fromkeys(
+            r.get("ref_token") or _image_ref_token(r) for sh in shots if sh["shot_state"] == "generate"
+            for r in sh.get("ref_images", []) if r.get("source_kind") == "bilibili_cover"
+        )),
+        "missing_reference_video_shot_ids": [
+            sh["shot_id"] for sh in shots if sh["shot_state"] == "generate" and needs_source_video(sh)
+            and not (sh.get("source_clip_local") or sh.get("source_clip_asset_id") or sh.get("uploaded_clip_url"))
+        ],
     }
     state["budget"] = estimate_plan_credits(state)
     state["updated_at"] = _now_iso()
@@ -2201,17 +2282,19 @@ def _make_research_image_character(ref_token: str, canonical_name: str = "", app
     if rec is None:
         raise ValueError(f"未找到联网检索参考图 '{ref_token}'，请确认 ref_token 来自 reference_discover 的 preview_images")
     img_id = str(rec["image_id"])
-    raw_title = str(rec.get("title") or "").strip()
+    # A search result title identifies the source, not the depicted character.
     char_hint = str(rec.get("character_name") or "").strip()
-    inferred_name = char_hint or (raw_title if raw_title and raw_title not in _GENERIC_RESEARCH_IMAGE_TITLES else "")
-    cname = str(canonical_name or inferred_name or f"外部角色_{img_id[:6]}").strip()[:32]
+    cname = str(canonical_name or char_hint or f"外部角色_{img_id[:6]}").strip()[:32]
     view = {
         "view_id": f"research_{img_id}",
+        "source_kind": rec.get("source_kind"),
+        "research_image_id": img_id,
         "role_tag": "外部角色参考图",
         "path": Path(rec["local_path"]).name,
         "local_path": rec["local_path"],
         "ref_token": f"research_img:{img_id}",
-        "desc": rec.get("title") or f"{cname}外部参考图",
+        "desc": f"{cname}外部参考图",
+        "label": cname,
         "is_primary": True,
     }
     return {
@@ -2267,7 +2350,9 @@ def _resolve_slot_character_flexible(
             )
             return _attach_locked_views([rc])
         # 2) Explicit ad-hoc text character declaration
-        if spec.get("adhoc") or spec.get("text_only") or spec.get("is_adhoc"):
+        # A bare name + appearance describes an original character, even on a catalog name collision.
+        described = set(spec) == {"name", "appearance"} and bool(str(spec.get("appearance") or "").strip())
+        if described or spec.get("adhoc") or spec.get("text_only") or spec.get("is_adhoc"):
             nm = str(spec.get("name") or spec.get("canonical_name") or spec.get("character") or "").strip()
             if not nm:
                 raise ValueError("显式原创文本角色必须提供非空 'name'")
@@ -2302,7 +2387,11 @@ def _resolve_slot_character_flexible(
         adhoc_body = raw_text.split(":", 1)[1].strip()
         if not adhoc_body:
             raise ValueError(f"显式原创角色声明缺少角色名/外貌描述: '{raw_text}'")
-        return [_make_adhoc_text_character(adhoc_body, appearance=adhoc_body)]
+        # The free-text form often combines a quoted name, role and appearance.
+        prefix = re.split(r"——|[：:，,（(\n]", adhoc_body, maxsplit=1)[0].strip()
+        quoted = re.search(r"[「『“](.{1,32}?)[」』”]", prefix)
+        name = quoted.group(1) if quoted else prefix
+        return [_make_adhoc_text_character(name or adhoc_body, appearance=adhoc_body)]
 
     # Support explicit variant/view pin syntax: "char_doubao#style_2d" or "char_doubao@views/style_2d.png"
     lookup = raw_text
@@ -2524,6 +2613,7 @@ def init_run_plan(
             resolved_custom_frames.append(
                 {
                     "kind": "research_image",
+                    "source_kind": rec.get("source_kind"),
                     "frame_id": f"rimg_{rec['image_id']}",
                     "research_image_id": rec["image_id"],
                     "ref_token": rec["ref_token"],
@@ -4342,8 +4432,11 @@ def _init_free_create_plan(
     bound_chars: list[dict[str, Any]] = []
     seen_cids: set[str] = set()
     target_vdom = (world_style_override or {}).get("visual_domain")
-    for spec in (slot_args or {}).values():
+    slot_packs: dict[str, set[str]] = {}
+    for slot, spec in (slot_args or {}).items():
+        slot_packs[slot] = set()
         for c in _resolve_slot_character_flexible(spec, target_visual_domain=target_vdom):
+            slot_packs[slot].add(c["pack_id"])
             if c["pack_id"] not in seen_cids:
                 bound_chars.append(c)
                 seen_cids.add(c["pack_id"])
@@ -4366,14 +4459,14 @@ def _init_free_create_plan(
         if risk_order.get(cr, 0) > risk_order.get(free_effective_risk, 0):
             free_effective_risk = cr
 
-    norm_script_shots = [s for s in (script_shots or []) if isinstance(s, dict)]
+    norm_script_shots = [dict(s) for s in (script_shots or []) if isinstance(s, dict)]
     research_shots = list((research_analysis or {}).get("shots") or (research_analysis or {}).get("draft_shot_specs") or [])
 
     if enable_audio is None:
         if norm_script_shots and any(
             str(s.get("dialogue") or s.get("new_dialogue") or "").strip()
             or bool(s.get("dialogue_lines"))
-            or bool(s.get("voice_direction") or s.get("audio_prompt"))
+            or bool(s.get("native_bgm") is True or s.get("voice_direction") or s.get("audio_prompt"))
             or bool(s.get("speakers"))
             or bool(s.get("speaker"))
             for s in norm_script_shots
@@ -4382,7 +4475,7 @@ def _init_free_create_plan(
         elif research_analysis:
             ap = str(research_analysis.get("audio_profile") or "")
             has_dlg = any(str(rs.get("dialogue_suggestion") or "").strip() for rs in research_shots)
-            enable_audio = bool(ap in ("dialogue_driven", "mixed") and has_dlg)
+            enable_audio = bool(has_dlg and (not ap or ap in ("dialogue_driven", "mixed")))
 
     char_img_refs: list[dict[str, Any]] = []
     char_aud_refs: list[dict[str, Any]] = []
@@ -4397,7 +4490,6 @@ def _init_free_create_plan(
             local_auds = [a for a in c["preloaded_audio"] if _is_concrete_ref(a)]
             if local_auds:
                 char_aud_refs.append({"pack_id": c["pack_id"], "canonical_name": c["canonical_name"], **local_auds[0]})
-    char_desc = "；".join(f"{c['canonical_name']}（{c['appearance_features']}）" for c in bound_chars)
     sound_mode = "用角色预装干声说新台词" if enable_audio else "纯音乐后期贴回"
 
     shots = []
@@ -4449,6 +4541,8 @@ def _init_free_create_plan(
     for i in range(1, effective_max_shots + 1):
         sid = str((norm_script_shots[i - 1].get("shot_id") if i - 1 < len(norm_script_shots) else None) or f"shot_{i:02d}")
         sc_shot = norm_script_shots[i - 1] if i - 1 < len(norm_script_shots) else None
+        if sc_shot is not None:
+            sc_shot["shot_id"] = sid
         r_shot = research_shots[i - 1] if (not sc_shot and i - 1 < len(research_shots)) else None
         use_vid = vid_uploads[i - 1] if i - 1 < len(vid_uploads) else (vid_uploads[0] if ((r_shot or sc_shot) and len(vid_uploads) == 1) else None)
         if sc_shot and float(sc_shot.get("duration_sec") or 0) > 0:
@@ -4460,8 +4554,14 @@ def _init_free_create_plan(
         else:
             dur = 5.0
 
-        # Deduplicate custom image uploads against already-bound character upload_ids so [参考图N] never shifts!
-        user_img_refs = [dict(r) for r in char_img_refs]
+        # Visible cast is independent of speakers (including off-screen dialogue).
+        present = (sc_shot or {}).get("present_slots")
+        visible = seen_cids
+        if present is not None:
+            if not isinstance(present, list) or any(not isinstance(sl, str) or sl not in slot_packs for sl in present):
+                raise ValueError(f"{sid} 的 present_slots 须为 slots 中的槽位名列表，可用槽位 {list(slot_packs)}")
+            visible = {pid for sl in present for pid in slot_packs[sl]}
+        user_img_refs = [dict(r) for r in char_img_refs if r["pack_id"] in visible]
         seen_upl_in_shot = set(bound_upload_ids)
         for u in img_uploads:
             if u["upload_id"] in seen_upl_in_shot:
@@ -4523,6 +4623,7 @@ def _init_free_create_plan(
         explicit_sc_ref_audios = sc_shot.get("ref_audios") if (sc_shot and "ref_audios" in sc_shot) else None
         shot_has_dlg = bool(
             dlg_text_sc
+            or (sc_shot or {}).get("native_bgm") is True
             or (sc_shot or {}).get("voice_direction")
             or (sc_shot or {}).get("audio_prompt")
             or raw_speakers
@@ -4569,9 +4670,11 @@ def _init_free_create_plan(
                         existing_auds=voice_upload_auds,
                         speaker_audio_map=shot_speaker_audio_map,
                     )
+                elif (sc_shot or {}).get("native_bgm") is True and not dlg_text_sc and not (r_shot and str(r_shot.get("dialogue_suggestion") or "").strip()):
+                    shot_auds = []
                 else:
                     # No explicit speakers given: only bind audios when no per-shot speaker restriction exists
-                    shot_auds = [dict(a) for a in char_aud_refs] + [dict(a) for a in voice_upload_auds]
+                    shot_auds = [dict(a) for a in char_aud_refs if a["pack_id"] in visible] + [dict(a) for a in voice_upload_auds]
         else:
             shot_auds = []
 
@@ -4639,6 +4742,7 @@ def _init_free_create_plan(
         }
 
         if sc_shot:
+            _set_shot_options(shot_entry, sc_shot)
             shot_entry["duration_explicit"] = float(sc_shot.get("duration_sec") or 0) > 0
             explicit_full_prompt = str(sc_shot.get("prompt") or "").strip()
             vis_act = str(sc_shot.get("visual_action") or sc_shot.get("motion_prompt") or explicit_full_prompt or shot_title).strip()
@@ -4661,7 +4765,10 @@ def _init_free_create_plan(
                 "scene_override_desc": str(sc_shot.get("scene") or sc_shot.get("scene_desc") or ""),
                 "motion_and_camera": vis_act,
                 "base_must_keep": list(sc_shot.get("qc_must_keep") or []),
-                "slot_bindings": {k: [dict(x) for x in v] for k, v in slot_bindings_template.items()},
+                "slot_bindings": {
+                    slot: entries for slot, cast in slot_bindings_template.items()
+                    if (entries := [dict(x) for x in cast if x["pack_id"] in visible])
+                },
                 "audio_enabled": shot_audio_on,
                 "dialogue_mode": shot_dialogue_mode,
                 "dialogue_goal": dlg_text_sc,
@@ -4897,10 +5004,12 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
             resolved.append(
                 {
                     "kind": "research_image",
+                    "source_kind": rec.get("source_kind"),
                     "research_image_id": rec["image_id"],
                     "ref_token": rec["ref_token"],
                     "role_tag": "外部角色参考图",
-                    "owner_name": raw_title or rec.get("title") or rec["image_id"],
+                    "owner_name": raw_title or rec.get("character_name") or "外部参考图",
+                    "label": raw_title or rec.get("character_name"),
                     "local_path": rec["local_path"],
                     "desc": raw_title or rec.get("title") or f"外部参考图({rec['image_id']})",
                 }
@@ -4914,10 +5023,12 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
             resolved.append(
                 {
                     "kind": "research_image",
+                    "source_kind": rec.get("source_kind"),
                     "research_image_id": rec["image_id"],
                     "ref_token": rec["ref_token"],
                     "role_tag": "外部参考图",
-                    "owner_name": raw_title or rec.get("title") or rec["image_id"],
+                    "owner_name": raw_title or rec.get("character_name") or "外部参考图",
+                    "label": raw_title or rec.get("character_name"),
                     "local_path": rec["local_path"],
                     "desc": raw_title or rec.get("title") or f"外部参考图({rec['image_id']})",
                 }
@@ -5620,6 +5731,11 @@ def _apply_patch_stage_in_memory(
 ) -> None:
     run_id = str(state.get("run_id") or "")
 
+    retime = stage in ("shot_refs", "qc_repair", "script")
+    if retime:
+        previous_windows = _shot_windows(state)
+        previous_subs = list(state.get("subtitles") or [])
+
     if stage == "phase":
         new_phase = payload.get("phase")
         if new_phase not in VALID_PHASES:
@@ -5777,23 +5893,27 @@ def _apply_patch_stage_in_memory(
             non_char_role_cues = ("场景", "空镜", "道具", "首帧", "关键帧", "群像", "伴舞", "合图", "合影", "背景", "双人", "多人")
             role_and_title = f"{role_tag} {title}"
             is_non_char_ref = (
-                layer_role_val in ("scene", "prop", "dancer_sheet", "crowd", "keyframe", "scene_anchor")
+                (layer_role_val is not None and layer_role_val not in ("lead", "supporting"))
                 or any(k in role_and_title for k in non_char_role_cues)
             )
             if not is_non_char_ref:
-                char_targets: list[str] = []
-                for rr in resolved_refs:
-                    cid_r = str(rr.get("pack_id") or "").strip()
-                    if not cid_r:
-                        ac_r = str(rr.get("asset_code") or "").strip()
-                        if ac_r.startswith("CH_NPC_"):
-                            cid_r = ac_r
-                    if cid_r and cid_r not in char_targets:
-                        char_targets.append(cid_r)
+                # Resolve by identity, never by display title. A style source can be
+                # shared by many characters, so ambiguous bindings stay explicit.
+                source_ids = {r["research_image_id"] for r in resolved_refs if r.get("research_image_id")}
+                char_targets = {
+                    r["pack_id"] for sh in state["video_shots"] if sh["shot_id"] in bind_sids
+                    for r in sh.get("ref_images", [])
+                    if r.get("pack_id") and r.get("research_image_id") in source_ids
+                }
+                for ref in resolved_refs:
+                    asset = str(ref.get("asset_code") or "")
+                    if ref.get("pack_id"):
+                        char_targets.add(ref["pack_id"])
+                    elif asset.startswith("CH_NPC_"):
+                        char_targets.add(asset)
                 if len(char_targets) == 1:
-                    replaces_pid_val = char_targets[0]
-                    if layer_role_val is None:
-                        layer_role_val = "lead"
+                    replaces_pid_val = char_targets.pop()
+                    layer_role_val = layer_role_val or "lead"
 
         design_entry: dict[str, Any] = {
             "design_id": raw_did,
@@ -5945,8 +6065,7 @@ def _apply_patch_stage_in_memory(
             explicit_sr_ref_audios = payload.get("ref_audios") if "ref_audios" in payload else None
             auto_audio_from_refs = bool(
                 "enable_audio" not in payload
-                and isinstance(explicit_sr_ref_audios, list)
-                and len(explicit_sr_ref_audios) > 0
+                and (payload.get("native_bgm") is True or bool(explicit_sr_ref_audios))
             )
             if "enable_audio" in payload or payload.get("generation_mode") or auto_audio_from_refs:
                 en_a = True if auto_audio_from_refs else payload.get("enable_audio")
@@ -5978,8 +6097,9 @@ def _apply_patch_stage_in_memory(
                 )
                 if snd_mode == "用角色预装干声说新台词":
                     sh["prompt"] = re.sub(r"[，,；;。]?\s*无需生成背景音乐与对白[。.]?", "", sh.get("prompt", "")).strip()
-                    # Backfill audio strictly for declared speakers (if any), else present characters (unless LLM explicitly passes ref_audios)
-                    if explicit_sr_ref_audios is None and not ("speakers" in payload or sh.get("speakers")):
+                    # Backfill audio strictly for declared speakers (if any), else present characters (unless LLM explicitly passes ref_audios or only enables native_bgm without dialogue)
+                    pure_bgm_enable = payload.get("native_bgm") is True and "enable_audio" not in payload and not sh.get("dialogue_text")
+                    if explicit_sr_ref_audios is None and not ("speakers" in payload or sh.get("speakers")) and not pure_bgm_enable:
                         _backfill_shot_audios_from_present_chars(sh, state, all_chars_map)
                 elif en_a is False:
                     sh["ref_audios"] = []
@@ -6130,6 +6250,7 @@ def _apply_patch_stage_in_memory(
                 sh["dialogue_mode"] = dm_val
                 if isinstance(sh.get("shot_spec"), dict):
                     sh["shot_spec"]["dialogue_mode"] = dm_val
+            _set_shot_options(sh, payload)
             _set_voice_direction(sh, payload)
             if explicit_sr_ref_audios is not None and payload.get("enable_audio") is not False:
                 sh["ref_audios"] = _resolve_audio_ref_specs(state, list(explicit_sr_ref_audios or []), shot=sh, all_chars_map=all_chars_map)
@@ -6279,7 +6400,7 @@ def _apply_patch_stage_in_memory(
 
                 # Explicit audio enable toggle (NEVER silently mutate pure-music MV / template silent shots into dubbing!)
                 # On free_create (including blended_plan free_create segments) with no source clip, spoken dialogue/speakers/ref_audios auto-enable audio.
-                explicit_enable_audio = item.get("enable_audio")
+                explicit_enable_audio = item.get("enable_audio", True if item.get("native_bgm") is True else None)
                 explicit_item_ref_audios = item.get("ref_audios") if "ref_audios" in item else None
                 shot_bp_id = _shot_blueprint_id(state, sid)
                 auto_enable_free_audio = bool(
@@ -6309,7 +6430,7 @@ def _apply_patch_stage_in_memory(
                         and (
                             (shot.get("shot_spec") or {}).get("audio_enabled")
                             or shot.get("generation_mode") == "多图配干声重拍"
-                            or initial_state_sound_mode == "用角色预装干声说新台词"
+                            or initial_state_sound_mode in ("用角色预装干声说新台词", "原生配音")
                         )
                     )
                 )
@@ -6343,6 +6464,7 @@ def _apply_patch_stage_in_memory(
                     shot["dialogue_mode"] = dm_val
                     if isinstance(shot.get("shot_spec"), dict):
                         shot["shot_spec"]["dialogue_mode"] = dm_val
+                _set_shot_options(shot, item)
                 _set_voice_direction(shot, item)
 
                 # Optional explicit prop_refs / add_refs binding (replaces template-specific filter_visible hack)
@@ -6710,6 +6832,7 @@ def _apply_patch_stage_in_memory(
             has_structural = any(
                 k in payload
                 for k in (
+                    *_SHOT_OPTIONS,
                     "source_refs",
                     "ref_images",
                     "add_refs",
@@ -6828,8 +6951,9 @@ def _apply_patch_stage_in_memory(
                 shot["dialogue_mode"] = dm_val
                 if isinstance(shot.get("shot_spec"), dict):
                     shot["shot_spec"]["dialogue_mode"] = dm_val
+            _set_shot_options(shot, payload)
             _set_voice_direction(shot, payload)
-            explicit_rep_audio = payload.get("enable_audio") if "enable_audio" in payload else None
+            explicit_rep_audio = payload.get("enable_audio", True if payload.get("native_bgm") is True else None)
             has_explicit_rep_ref_audios = "ref_audios" in payload
             raw_rep_auds_in = list(payload.get("ref_audios") or []) if has_explicit_rep_ref_audios else None
             rep_speakers_in: list[Any] = []
@@ -7338,10 +7462,10 @@ def _apply_patch_stage_in_memory(
             explicit_add_ref_audios = list(item.get("ref_audios") or []) if has_explicit_add_ref_audios else None
             if "enable_audio" in item and item.get("enable_audio") is not None:
                 want_audio = bool(item["enable_audio"])
-            elif has_explicit_add_ref_audios and bool(explicit_add_ref_audios):
+            elif item.get("native_bgm") is True or (has_explicit_add_ref_audios and bool(explicit_add_ref_audios)):
                 want_audio = True
             elif (
-                state.get("sound_mode") == "用角色预装干声说新台词"
+                state.get("sound_mode") in ("用角色预装干声说新台词", "原生配音")
                 and item_dialogue_mode != "none"
                 and (bool(item_speakers_raw) or bool(item_dlg_txt))
             ):
@@ -7475,6 +7599,8 @@ def _apply_patch_stage_in_memory(
                         existing_auds=shot_char_auds,
                         speaker_audio_map=item.get("speaker_audios") if isinstance(item.get("speaker_audios"), dict) else None,
                     )
+                elif item.get("native_bgm") is True and not item_dlg_txt:
+                    vid_auds = []
                 else:
                     vid_auds = [dict(a) for a in shot_char_auds]
             else:
@@ -7520,6 +7646,7 @@ def _apply_patch_stage_in_memory(
             }
             if item_speakers:
                 new_shot_obj["speakers"] = item_speakers
+            _set_shot_options(new_shot_obj, item)
             _sync_shot_ref_index_block(new_shot_obj, state)
             new_shots.append(new_shot_obj)
             new_seq_items.append(
@@ -8488,7 +8615,7 @@ def _apply_patch_stage_in_memory(
                     shot_wants_aud = bool(
                         spec.get("audio_enabled")
                         or sh.get("generation_mode") == "多图配干声重拍"
-                        or state.get("sound_mode") == "用角色预装干声说新台词"
+                        or state.get("sound_mode") in ("用角色预装干声说新台词", "原生配音")
                     )
                     for c in resolved_chars:
                         if not any(r.get("pack_id") == c["pack_id"] for r in sh.get("ref_images", [])):
@@ -8516,6 +8643,10 @@ def _apply_patch_stage_in_memory(
 
     if stage in {"script", "script_doc", "shot_refs", "qc_repair", "add_shots", "remove_shots", "shot_states", "append_segment"}:
         _refresh_shot_timing(state)
+
+    if retime:
+        _sync_edited_durations(state, previous_windows, previous_subs)
+
 
 # ---------------------------------------------------------------------------
 # Host-Agnostic Structured ViewModel Builder (for Web GUI & future frontend-v1)
@@ -8695,7 +8826,10 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
                 actors.append(nm)
                 seen_a.add(nm)
     if not actors and not selected_refs and "ref_images" not in _active_take(sh):
-        for bc in state.get("bound_characters") or []:
+        spec = sh.get('shot_spec') or {}
+        cast = ([char for group in spec['slot_bindings'].values() for char in group]
+                if 'slot_bindings' in spec else state.get('bound_characters') or [])
+        for bc in cast:
             nm = _clean_short_title(bc.get("canonical_name") or "").strip()
             if _is_actor(nm) and nm not in seen_a:
                 actors.append(nm)
@@ -8859,6 +8993,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "local_path": lp if available(lp) else None,
                     "url": url,
                     "status": d.get("status", "pending"),
+                    "active_task_id": d.get("active_task_id"),
                     "optional": bool(d.get("optional")),
                     "enabled": bool(d.get("enabled", True)),
                     "prompt": d.get("prompt") or "",

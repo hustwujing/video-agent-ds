@@ -171,7 +171,11 @@ class PriorityDispatch(unittest.TestCase):
         with db.tx() as cur:
             from check_real_machine_expansion import confirmed_script
             confirmed_script(cur,self.cid,'priority')
-            scope={'workspace':db.fingerprint({}),'shot_ids':['shot_01']}
+            from shared import generation_scope
+            state={'run_id':'priority','plan_version':1,'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}]}
+            prepared=generation_scope.prepare(state,{})
+            generation_scope.sync(cur,self.cid,prepared)
+            scope=generation_scope.freeze(prepared,'video','smoke',['shot_01'])
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'priority','smoke',%s,'approved','controlled video',%s)",
                 (aid,self.cid,aid,db.encode(scope)))
         accepted=media.submit(self.cid,conversation['lease'],turn['id'],'run_generation','priority',
@@ -239,7 +243,7 @@ class PriorityDispatch(unittest.TestCase):
                     cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,execution_deadline,allocation_deadline,sandbox_id) "
                                 "VALUES(%s,%s,%s,%s,'',%s,%s,'{}','running',%s,%s,%s,'controlled')",
                                 (jid,cid,uid,tid,kind,jid,initial_phase,int(time.time())+600,int(time.time())+600))
-                    cur.execute('SELECT id,owner_id,kind,status,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+                    cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
                     media_queue.enqueue(cur,cur.fetchone())
                 job=media.claim('generation' if kind=='run_generation' else 'editing',admission=False)
                 self.assertEqual(job['id'],jid)

@@ -71,16 +71,16 @@ class GenerationBatch(unittest.TestCase):
         self.exercise_unresolved('video',capacity=True)
         self.exercise_unresolved('image',capacity=True)
 
-    def exercise_pending(self, *, collected=False, cancelled=False, preaccepted=True):
+    def exercise_pending(self, *, collected=False, cancelled=False, preaccepted=True, kind="video"):
         names = ('harbor', 'garden', 'snowfield', 'station', 'orchard', 'island', 'forest')
         job, _ = self.fixture(state=None, running=True)
         with db.tx() as cur:
             from generation_fixtures import authorize
-            authorize(cur,job['id'],list(names))
+            authorize(cur,job['id'],list(names),domain=kind,phase='design' if kind=='image' else 'batch')
             for name in names if preaccepted else ():
                 cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
-                            "VALUES(%s,%s,'video',%s,%s,%s,%s)",
-                            (job['id'], provider.request_key(job['id'], 'video', name, 'primary'),
+                            "VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                            (job['id'], provider.request_key(job['id'], kind, name, 'primary'), kind,
                              name, job['conversation_id'], 'completed' if collected else 'accepted', 'original-' + name))
             if cancelled:
                 cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s', (job['id'],))
@@ -94,7 +94,7 @@ class GenerationBatch(unittest.TestCase):
             if 'generate' in cmd:
                 self.assertFalse(preaccepted)
                 key = cmd[cmd.index('--idempotency-key') + 1]
-                name = next(name for name in names if provider.request_key(job['id'], 'video', name, 'primary') == key)
+                name = next(name for name in names if provider.request_key(job['id'], kind, name, 'primary') == key)
                 with lock:
                     submissions[name] += 1
                 return {'ok': True, 'data': {'task_id': 'original-' + name, 'status': 'running'}}
@@ -122,33 +122,44 @@ class GenerationBatch(unittest.TestCase):
                                      'status': 'pending', 'prompt': 'A quiet landscape', 'ref_images': [],
                                      'adapter_routes': {'primary': {'model': 'fixture', 'params': {}}}}
                                     for name in names], 'summary': {}, 'budget': {}}
+            if kind == 'image':
+                state['design_image_stage'] = [dict(item, design_id=item['shot_id']) for item in state['video_shots']]
+                for item in state['design_image_stage']:
+                    del item['shot_id']
+                state['video_shots'] = []
             executor.save_run_state(state)
-            orchestrator.authorize_run_generation('isolated-batch','batch',list(names))
-            with patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': job['id'], 'XIAOBAI_MEDIA_JOB_LEASE': job['lease']}):
+            phase = 'design' if kind == 'image' else 'batch'
+            orchestrator.authorize_run_generation('isolated-batch',phase,list(names))
+            with patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': job['id'], 'XIAOBAI_MEDIA_JOB_LEASE': job['lease'],
+                    'XIAOBAI_PROVIDER_IMAGE_INFLIGHT_LIMIT': '8' if kind == 'image' else '0',
+                    'XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT': '0' if kind == 'image' else '8',
+                    'XIAOBAI_PROVIDER_IMAGE_REQUESTS_PER_MINUTE': '20' if kind == 'image' else '0',
+                    'XIAOBAI_PROVIDER_VIDEO_REQUESTS_PER_MINUTE': '0' if kind == 'image' else '20'}):
                 for workers in (1, 2):
                     calls.clear()
                     peak = 0
                     progress = io.StringIO()
                     with redirect_stderr(progress):
-                        result = executor.run_generation('isolated-batch', phase='batch', shot_ids=list(names),
+                        result = executor.run_generation('isolated-batch', phase=phase, shot_ids=list(names),
                                                          runner=upstream, max_concurrency=workers)
                     self.assertEqual(calls, Counter({'original-' + name: 1 for name in names}))
                     self.assertLessEqual(peak, workers)
-                    self.assertEqual(len(result['video_results']), len(names))
+                    if kind == 'image':self.assertEqual(peak, workers)
+                    self.assertEqual(len(result['design_results' if kind=='image' else 'video_results']), len(names))
                     self.assertFalse(result['ok'])
                     events = [json.loads(line.removeprefix('[PROGRESS] ')) for line in progress.getvalue().splitlines()
                               if line.startswith('[PROGRESS] ')]
-                    batch = [event for event in events if event['stage'] == 'batch_progress'][-1]
+                    batch = [event for event in events if event['stage'] == ('design_progress' if kind=='image' else 'batch_progress')][-1]
                     self.assertEqual((batch['waiting'], batch['failed']), (len(names), 0))
                     self.assertNotIn('失败/中止', batch['message'])
                     self.assertTrue(all(r['error']['code'] == ('COLLECTION_FAILED' if collected else 'PROVIDER_PENDING')
-                                        for r in result['video_results']))
+                                        for r in result['design_results' if kind=='image' else 'video_results']))
                     # Resume under a different lease; old ownership cannot write or poll.
                     job['lease'] = db.ident()
                     with db.tx() as cur:
                         cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s', (job['lease'], job['id']))
                     with self.assertRaises(db.LeaseLost):
-                        provider.poll_existing(names[0], 'primary', 'video', upstream)
+                        provider.poll_existing(names[0], 'primary', kind, upstream)
                     os.environ['XIAOBAI_MEDIA_JOB_LEASE'] = job['lease']
                 with db.tx() as cur:
                     cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s ORDER BY item_id LIMIT 8', (job['id'],))
@@ -170,6 +181,19 @@ class GenerationBatch(unittest.TestCase):
 
     def test_approved_batch_starts_all_items_once_with_bounded_concurrency(self):
         self.exercise_pending(preaccepted=False)
+
+
+    def test_pending_images_do_not_starve_siblings_after_takeover(self):
+        self.exercise_pending(kind='image')
+
+    def test_image_collection_retries_original_receipts_without_resubmission(self):
+        self.exercise_pending(kind='image', collected=True)
+
+    def test_cancelled_image_job_reconciles_all_accepted_siblings(self):
+        self.exercise_pending(kind='image', cancelled=True)
+
+    def test_independent_images_submit_once_with_bounded_parallelism(self):
+        self.exercise_pending(kind='image', preaccepted=False)
 
 
 if __name__ == '__main__':

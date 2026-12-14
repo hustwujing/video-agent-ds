@@ -1529,7 +1529,7 @@ def _candidate_relevance_score(
 
 
 _VISUAL_QUERY_STRIP_RE = re.compile(
-    r"(?:外貌形象设定|外貌设定|形象设定|人物设定|角色设定|外貌|形象|设定|立绘|二创|拟人化?|原片|视频封面|封面图?|参考图|是什么意思|是什么|怎么拍|教程)",
+    r"(?:外貌形象设定|外貌设定|形象设定|人物设定|角色设定|外貌|形象|设定|立绘|二创|拟人化?|原视频|热梗|原片|视频封面|封面图?|参考图|是什么意思|是什么|怎么拍|教程)",
     re.IGNORECASE,
 )
 
@@ -1631,6 +1631,22 @@ def _run_stage1_search_once(
         if isinstance(opt, dict) and opt.get("title")
     ][:3]
 
+    # Only re-query for a distinct resolved title missing from the initial video results.
+    def title_key(value: str) -> str:
+        return re.sub(r"[^\w]+", "", str(value or "")).casefold()
+
+    canonical_key = title_key(canonical_title)
+    if (should_native_bili and eff_scope != "character" and not explicit_query_bvs
+            and len(canonical_key) >= 3 and canonical_key != title_key(initial_bili_kw)
+            and not any(title_key(hit.get("title")) == canonical_key for hit in native_bili_hits)):
+        try:
+            resolved_hits = search_bilibili_videos(
+                canonical_title, limit=max_cand + 3, page=page, http_fetcher=native_bili_fetcher,
+            )
+            native_bili_hits = (resolved_hits or []) + native_bili_hits
+        except Exception as error:
+            record('discovery_source_unavailable', 'resolved_title_search', error)
+
     # Collect unique BV IDs: explicit query BVs -> native Bilibili WBI search top hits -> model hints -> verified sources -> answer text
     hinted_bvs: set[str] = set(explicit_query_bvs)
     bvid_order: list[str] = []
@@ -1709,21 +1725,15 @@ def _run_stage1_search_once(
             if rel >= 1.5:
                 bili_details.append(cand)
 
-        # Rank strictly by exact title hit & relevance tier first, then short/medium duration (4s..180s), then views
-        cq_low = clean_query.strip().lower()
-        vk_low = initial_bili_kw.strip().lower()
+        # An explicit BV or exact title outranks a shorter remix, even for long originals.
+        exact_titles = {key for key in (title_key(clean_query), title_key(initial_bili_kw), canonical_key)
+                        if len(key) >= 3}
 
-        def _rank_key(d: dict[str, Any]) -> tuple[int, int, int, float, int]:
-            rel = float(d.get("_relevance_score") or 0.0)
-            t_low = str(d.get("title") or "").lower()
-            exact_hit = 1 if (
-                rel >= 4.0
-                and ((len(cq_low) >= 3 and cq_low in t_low) or (len(vk_low) >= 3 and vk_low in t_low))
-            ) else 0
-            rel_tier = 2 if rel >= 4.0 else (1 if rel >= 2.2 else 0)
-            dur = int(d.get("duration_sec") or 0)
-            good_len = 1 if (4 <= dur <= 180) else 0
-            return (exact_hit, rel_tier, good_len, rel, int(d.get("view_count") or 0))
+        def _rank_key(d: dict[str, Any]) -> tuple[bool, int, float, int, bool]:
+            title = title_key(d.get("title"))
+            exact = 2 if title in exact_titles else int(any(key in title for key in exact_titles))
+            return (d.get("bvid") in explicit_query_bvs, exact, float(d.get("_relevance_score") or 0),
+                    int(d.get("view_count") or 0), 4 <= int(d.get("duration_sec") or 0) <= 180)
 
         bili_details.sort(key=_rank_key, reverse=True)
         bili_details = bili_details[:max_cand]
@@ -2145,8 +2155,8 @@ def _finalize_preview_sheet(result: dict[str, Any]) -> dict[str, Any]:
                 p["index"] = idx
     subject = str(result.get("canonical_title") or result.get("clean_query") or result.get("title") or "参考图").strip()
     kind_label = "角色参考图" if result.get("status") == "character_needs_confirmation" else "联网参考图"
-    heading = f"{kind_label} · {subject}（共 {min(4, len(previews))} 张）"
-    sheet_path = _build_labeled_preview_sheet(previews[:4], heading=heading)
+    heading = f"{kind_label} · {subject}（共 {len(previews)} 张）"
+    sheet_path = _build_labeled_preview_sheet(previews, heading=heading)
     if sheet_path:
         result["preview_sheet_path"] = sheet_path
         if isinstance(brief, dict):
@@ -2587,63 +2597,61 @@ def _prepare_gallery_contact_sheet(
     return grid_path, downloaded[0]
 
 
+_AUDIO_PROFILES = ("music_beat_sync", "dialogue_driven", "mixed", "silent")
+_MOTION_DEPENDENCIES = ("high_exact_choreography", "medium_pose_and_blocking", "low_story_concept")
+
+
 def _build_decomposition_prompt(
     title: str,
     duration_sec: float,
-    creative_goal: str,
     max_shots: int,
     asr_transcript: str,
     valid_style_ids: list[str],
     valid_preset_ids: list[str],
     meta_desc: str = "",
+    *,
+    compact: bool = False,
 ) -> str:
-    return (
-        "你是 UpDream 视频创作系统的「目标视频结构化拆解引擎」。\n"
-        "请仔细观察视频（或时间序列关键帧网格图），将它拆解为可直接指导 AI 视频模型拍摄的结构化分镜支架。\n\n"
-        f"- 参考视频标题：{title}\n"
-        f"- 参考视频时长：{duration_sec:.1f}s\n"
-        + (f"- 简介/标签线索：{meta_desc}\n" if meta_desc else "")
-        + (f"- 用户的改编意图：{creative_goal}\n" if creative_goal else "")
-        + (f"- 本地 Whisper ASR 实听转写：{asr_transcript}\n" if asr_transcript else "- 音频状态：未检测到清晰对白转写（可能是纯音乐或需用户提供音频）\n")
-        + f"- 目标拆解镜数：2~{max_shots} 镜（每镜 3~8 秒，严禁超过 {max_shots} 镜）\n"
-        + f"- 可选画风 ID 白名单：{', '.join(valid_style_ids)}\n"
-        + f"- 可选后期预设 ID 白名单：{', '.join(valid_preset_ids)}\n\n"
-        "硬性写作规范：\n"
-        "1. 每个镜头只写 1 种明确运镜 + 1~2 个具体肉眼可见的肢体/表情动作（motion_primitive），严禁写“展现爱而不得的忧郁”之类抽象心理词，严禁夹带“AI换脸/绿幕”等词。\n"
-        "2. motion_primitive 必须去场景化（只写人物动作与运镜），原片背景环境单独放进 default_scene_detail。\n"
-        "3. scene_leak_guards 列出 3~5 个原片中容易残留穿帮的标志性元素（如特定舞台灯牌、原片路人、文字水印、特殊服装道具）。\n"
-        "4. 如实判定 motion_dependency：\n"
-        "   - high_exact_choreography：强卡点编舞、特定节奏踩点动作或复杂连贯绝技，无原片驱动难以 1:1 复刻；\n"
-        "   - medium_pose_and_blocking：标志性姿势、机位构图或 2~3 个清晰节拍动作，可借分镜结构用参考图重拍；\n"
-        "   - low_story_concept：偏剧情、对白、氛围或角色展示，可直接自由重拍。\n"
-        "5. 只输出合法 JSON，结构如下：\n"
-        "{\n"
-        '  "visual_style_summary": "一句话概括原片画风与光影质感",\n'
-        '  "recommended_style_id": "从白名单选1个最接近的画风ID",\n'
-        '  "recommended_editing_preset_id": "从白名单选1个后期预设ID",\n'
-        '  "aspect_ratio": "16:9" | "9:16" | "4:3" | "1:1",\n'
-        '  "audio_profile": "music_beat_sync" | "dialogue_driven" | "mixed" | "silent",\n'
-        '  "motion_dependency": "high_exact_choreography" | "medium_pose_and_blocking" | "low_story_concept",\n'
-        '  "detected_cast_slots": [{"slot_id": "Slot_Lead_A", "role_name": "主角A", "original_anchor": "原片主体外观锚点"}],\n'
-        '  "scene_env": "原片主环境概括",\n'
-        '  "scene_leak_guards": ["易残留元素1", "易残留元素2"],\n'
-        '  "recommended_scene_design_prompt": "若无原片重拍时建议先画的1张干净共享场景空镜提示词(<=90字，无人无文字)",\n'
-        '  "shots": [\n'
-        "    {\n"
-        '      "shot_id": "shot_01",\n'
-        '      "title": "镜头简短标题",\n'
-        '      "start_sec": 0.0,\n'
-        '      "end_sec": 4.0,\n'
-        '      "duration_sec": 4.0,\n'
-        '      "camera_movement": "单镜明确运镜",\n'
-        '      "motion_primitive": "去场景化的具象动作与运镜描述",\n'
-        '      "default_scene_detail": "原片该镜背景与光影",\n'
-        '      "dialogue_suggestion": "",\n'
-        '      "qc_must_keep": ["必保视觉点1", "必保视觉点2"]\n'
-        "    }\n"
-        "  ]\n"
-        "}\n"
-    )
+    # Both attempts use one output contract and the same evidence. On timeout
+    # shorten the instructions and optional recommendations, not the observation window.
+    instructions = [
+        f"按时间顺序拆解《{title}》（{duration_sec:.1f} 秒），选取 2~{max_shots} 个代表镜头。",
+        "只记录原片可见的主体与动作。台词须有原声或转写依据，无法确认的内容留空，不加入改编角色或新情节。",
+        "audio_profile 可选 " + "、".join(_AUDIO_PROFILES),
+        "motion_dependency 可选 " + "、".join(_MOTION_DEPENDENCIES),
+    ]
+    if asr_transcript:
+        instructions.append(f"本地 Whisper ASR 转写（仅供核对台词）\n{asr_transcript}")
+    shot = {
+        "shot_id": "shot_01", "title": "镜头标题", "start_sec": 0, "end_sec": 4, "duration_sec": 4,
+        "camera_movement": "运镜", "motion_primitive": "主体动作与姿态",
+        "default_scene_detail": "背景与光影", "dialogue_suggestion": "原声台词或空字符串",
+    }
+    schema = {
+        "visual_style_summary": "画风与光影", "aspect_ratio": "原片画幅",
+        "audio_profile": "", "motion_dependency": "",
+        "detected_cast_slots": [{"slot_id": "Slot_Lead_A", "role_name": "角色名", "original_anchor": "原片主体外观"}],
+        "scene_env": "主场景", "recommended_scene_design_prompt": "共享空镜描述，无人无文字",
+        "shots": [shot],
+    }
+    if compact:
+        instructions.append("每项只写短语，省去说明。")
+    else:
+        if meta_desc:
+            instructions.append(f"简介仅作线索\n{meta_desc}")
+        instructions.extend([
+            "每镜写一种明确运镜和一到两个能看见的动作，人物动作与环境分开描述。时间码取自原片。",
+            "判断动作依赖。精确编舞和复杂连贯动作需要原片驱动，标志性姿势与机位可以参考图重拍，概念剧情可以自由演绎。",
+            "列出换角换景时容易残留的标志性元素和各镜需保留的视觉细节。",
+        ])
+        schema["scene_leak_guards"] = ["原片特有的标志性元素"]
+        shot["qc_must_keep"] = ["必保视觉点"]
+        if valid_style_ids:
+            schema["recommended_style_id"] = "从以下画风中选择最接近的一项 " + "、".join(valid_style_ids)
+        if valid_preset_ids:
+            schema["recommended_editing_preset_id"] = "从以下剪辑预设中选择一项 " + "、".join(valid_preset_ids)
+    instructions.append("只输出符合以下结构的 JSON。\n" + json.dumps(schema, ensure_ascii=False))
+    return "\n".join(instructions)
 
 
 def _default_vlm_decompose(
@@ -2673,12 +2681,21 @@ def _default_vlm_decompose(
 
     try:
         if grid_to_use and grid_to_use.exists():
+            grid_prompt = prompt
             for model_id in (FALLBACK_GRID_VLM, VIDEO_MODEL):
                 try:
-                    parsed = _call_keyframe_grid_vlm(grid_to_use, prompt, [], model=model_id)
+                    parsed = _call_keyframe_grid_vlm(grid_to_use, grid_prompt, [], model=model_id, audit=False)
+                    if not parsed.get("shots"):
+                        raise ValueError("未返回分镜")
                     return parsed, f"bilibili-gateway/{model_id}:grid"
                 except Exception as exc:
                     errors.append(f"{model_id}_grid:{exc}")
+                    if model_id != VIDEO_MODEL and (isinstance(exc, TimeoutError) or re.search("timed? ?out", str(exc), re.I)):
+                        _emit_progress("reference_decompose", "关键帧拆解超时，改用精简分镜重试…")
+                        grid_prompt = _build_decomposition_prompt(
+                            meta.get("title", ""), meta.get("duration_sec", 0), meta.get("max_shots", 4),
+                            meta.get("asr_transcript", ""), [], [], compact=True,
+                        )
     finally:
         if tmp_dir_obj is not None:
             tmp_dir_obj.cleanup()
@@ -2694,6 +2711,8 @@ def _default_vlm_decompose(
                     int(meta.get("height") or 0),
                 )
                 parsed = _call_doubao_video_understand(v_url, prompt, [])
+                if not parsed.get("shots"):
+                    raise ValueError("未返回分镜")
                 return parsed, f"bilibili-gateway/{VIDEO_MODEL}:video"
         except Exception as exc:
             errors.append(f"video:{exc}")
@@ -2724,28 +2743,23 @@ def _normalize_analysis_output(
 ) -> dict[str, Any]:
     valid_styles = shared.get("styles") or {}
     valid_presets = shared.get("editing_presets") or {}
-    default_preset_id = (
-        "edit_mv_beat_sync" if "edit_mv_beat_sync" in valid_presets else next(iter(valid_presets.keys()), "")
-    )
-
     rec_style = str(raw_vlm.get("recommended_style_id") or "").strip()
     if rec_style not in valid_styles:
         rec_style = ""
     rec_preset = str(raw_vlm.get("recommended_editing_preset_id") or "").strip()
     if rec_preset not in valid_presets:
-        rec_preset = default_preset_id
+        rec_preset = ""
 
     ar = str(raw_vlm.get("aspect_ratio") or "16:9").strip()
     if ar not in ("16:9", "9:16", "4:3", "3:4", "1:1", "21:9"):
         ar = "16:9"
 
-    audio_profile = str(raw_vlm.get("audio_profile") or "music_beat_sync").strip()
-    if audio_profile not in ("music_beat_sync", "dialogue_driven", "mixed", "silent"):
-        audio_profile = "music_beat_sync"
-
-    motion_dep = str(raw_vlm.get("motion_dependency") or "medium_pose_and_blocking").strip()
-    if motion_dep not in ("high_exact_choreography", "medium_pose_and_blocking", "low_story_concept"):
-        motion_dep = "medium_pose_and_blocking"
+    audio_profile = raw_vlm.get("audio_profile")
+    if audio_profile not in _AUDIO_PROFILES:
+        audio_profile = None
+    motion_dep = raw_vlm.get("motion_dependency")
+    if motion_dep not in _MOTION_DEPENDENCIES:
+        motion_dep = None
 
     cast_slots: list[dict[str, str]] = []
     for idx, sl in enumerate((raw_vlm.get("detected_cast_slots") or [])[:4], start=1):
@@ -3258,7 +3272,6 @@ def analyze_confirmed_reference(
     prompt = _build_decomposition_prompt(
         title=title,
         duration_sec=duration_sec,
-        creative_goal=creative_goal,
         max_shots=shots_cap,
         asr_transcript=asr_text,
         valid_style_ids=list((shared.get("styles") or {}).keys()),
@@ -3271,7 +3284,8 @@ def analyze_confirmed_reference(
         video_path,
         sprite_path,
         prompt,
-        {"duration_sec": duration_sec, "width": width, "height": height, "title": title},
+        {"duration_sec": duration_sec, "width": width, "height": height, "title": title,
+         "asr_transcript": asr_text, "max_shots": shots_cap},
     )
 
     # Extract 1 representative reference frame into scratch frames when local video or gallery image is available

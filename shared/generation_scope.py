@@ -13,6 +13,20 @@ OBSERVATIONS = frozenset({'status','takes','receipt_replays','active_task_id','a
     'active_task_model','active_take_index','generated_local_path','preprocessed_clip_local','uploaded_clip_url'})
 
 
+def dependencies(item):
+    found=set(item.get('depends_on_design_ids') or [])
+    if item.get('depends_on_design_id'):found.add(item['depends_on_design_id'])
+    def visit(part):
+        if isinstance(part,dict):
+            for child in part.values():visit(child)
+        elif isinstance(part,list):
+            for child in part:visit(child)
+        elif isinstance(part,str) and part.startswith('design:'):
+            found.add(part[len('design:'):])
+    visit(item)
+    return sorted(found)
+
+
 def prepare(state, manifest, root=None):
     """Outside SQL transactions: canonical inputs plus immutable referenced objects."""
     run_id=checked_id(state.get('run_id'))
@@ -49,19 +63,6 @@ def prepare(state, manifest, root=None):
     videos=indexed(raw_videos,'shot_id')
     if set(images)&set(videos):raise ValueError('图片与视频编号不能重复')
     image_hashes={};visiting=set()
-
-    def dependencies(item):
-        found=set(item.get('depends_on_design_ids') or [])
-        if item.get('depends_on_design_id'):found.add(item['depends_on_design_id'])
-        def visit(part):
-            if isinstance(part,dict):
-                for child in part.values():visit(child)
-            elif isinstance(part,list):
-                for child in part:visit(child)
-            elif isinstance(part,str) and part.startswith('design:'):
-                found.add(part[len('design:'):])
-        visit(item)
-        return sorted(found)
 
     def authored(item):
         def source(part):

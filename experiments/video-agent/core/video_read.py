@@ -881,12 +881,15 @@ def _call_keyframe_grid_vlm(
     prompt: str,
     ref_images: list[tuple[str, Path]],
     model: str = VIDEO_MODEL,
+    *,
+    audit: bool = True,
 ) -> dict[str, Any]:
     """Fast L1.5 multimodal fallback: audit HD sequential keyframe grid + reference images (~4-12s)."""
     grid_note = (
         prompt
         + "\n\n【附加说明】本次视频以按时间顺序从左到右、从上到下排列的高清关键帧序列网格图提供，"
-        + "请严格对照参考图与验收红线清单，直接输出简洁合法的 JSON 验收结论与评分（总长度控制在 600 字以内）。"
+        + ("请严格对照参考图与验收红线清单，直接输出简洁合法的 JSON 验收结论与评分（总长度控制在 600 字以内）。"
+           if audit else "按上述分镜结构输出 JSON，勿将网格排版当作原片内容。")
     )
     content: list[dict[str, Any]] = [{"type": "text", "text": grid_note}]
     for label, path in ref_images[:12]:
@@ -894,7 +897,7 @@ def _call_keyframe_grid_vlm(
         url = f"data:{img['mime_type']};base64,{img['data']}"
         content.extend([{"type": "text", "text": f"参考图：{label}"}, {"type": "image_url", "image_url": {"url": url}}])
     g_img = _inline_image(grid_path)
-    content.append({"type": "text", "text": "待验收视频按时间顺序采样的高清关键帧网格图："})
+    content.append({"type": "text", "text": "按时间顺序采样的高清关键帧网格图："})
     content.append({"type": "image_url", "image_url": {"url": f"data:{g_img['mime_type']};base64,{g_img['data']}"}})
     answer=_shared_vision([{'role':'user','content':content}],model=model)
     if not answer:
@@ -1457,7 +1460,7 @@ def _resolve_video_target(
         ctx["expect_speech"] = (
             False
             if not ctx["expect_audio"] or state.get("sound_mode") in ("纯音乐后期贴回", "无声")
-            else bool(all_dlgs or state.get("sound_mode") == "用角色预装干声说新台词")
+            else bool(all_dlgs or state.get("sound_mode") in ("用角色预装干声说新台词", "原生配音"))
         )
         if ctx["expect_speech"] and all_dlgs:
             ctx["expected_dialogue"] = "\n".join(all_dlgs)

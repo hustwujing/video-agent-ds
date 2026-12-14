@@ -119,12 +119,18 @@ class FinalProtocol(unittest.TestCase):
             cur.execute("INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,expires_at) VALUES(%s,'test:',%s,%s,NOW(6)+INTERVAL 1 HOUR)",(token,uid,cid))
         with maintenance.offline(test_database=True),patch('scripts.backfill_v4_scripts.ObjectStore',return_value=store):
             before=migrate_final_protocol.authority_fingerprints();before.pop('creative_plans',None)
+            before.pop('generation_plans',None)  # New derived projection is backfilled below.
             migrate_final_protocol.apply();migrate_final_protocol.apply()
             after=migrate_final_protocol.authority_fingerprints(columns={table:row['columns'] for table,row in before.items()},
                                                                order_by={table:row['order'] for table,row in before.items()})
         changed={table:{'before':before[table],'after':after.get(table)} for table in before if after.get(table)!=before[table]}
         self.assertEqual(list(changed),[],changed)
         with db.tx() as cur:
+            cur.execute('SELECT run_id,plan_version,targets FROM generation_plans WHERE conversation_id=%s LIMIT 2',(cid,))
+            generated=cur.fetchall()
+            self.assertEqual(len(generated),1)
+            self.assertEqual((generated[0]['run_id'],generated[0]['plan_version']),('a',1))
+            self.assertEqual(db.decode(generated[0]['targets'])['image'],{})
             cur.execute('SHOW TRIGGERS');self.assertEqual(len(cur.fetchall()),12)
             cur.execute('SELECT origin_turn_id,root_turn_id,root_queued_at FROM turns WHERE id=%s',(tid,))
             self.assertEqual(cur.fetchone(),{'origin_turn_id':None,'root_turn_id':tid,'root_queued_at':queued_at})

@@ -125,3 +125,6 @@
 供应商未返回 task_id 的提交失败必须在普通 provider.submit.end 日志保留上游错误码及经过 safe_reason 脱敏、压缩空白并限制 280 字符的 reason。详细原因不能只依赖 DEBUG；公共用户错误仍用机器状态及排查编号，不回显上游正文。
 
 MCP 工具失败在普通 mcp.end 日志保留归一化公开错误 message 经 safe_reason 处理后的 reason（最多 280 字符），不依赖 DEBUG 才能定位字段错误；仍保留 code/phase/trace/type/site，不记录原始参数、异常正文或模型推理。
+
+
+图片内部执行器输出 design_progress 的本轮完成/等待/异常/目标计数，属于 CLI 有界进度，不宣称整项任务或前端百分比完成；用户阶段仍由既有供应商/Worker 状态提供。图片线程未捕获异常记录 generation.image_worker_failed，带目标编号、公开排查编号及最多 3 层异常/每层 8 个栈位置的脱敏诊断；父进程在 INFO 转发，不因 CLI 返回合法 JSON 吞掉内部错误。不向公共事件写异常正文，不据此重放未知请求。

@@ -50,6 +50,14 @@ def _forward_child_line(raw,operation,job=None):
         return
     if not isinstance(entry, dict) or entry.get("service") != "edit-cli":
         return
+    if entry.get('event') == 'generation.image_worker_failed':
+        # The child already restricts exception chains to three exceptions and
+        # eight stack sites, with credentials and URLs removed. Keep the safe
+        # failure observable at INFO even though the CLI returns a valid result.
+        obs.event('generation.image_worker_failed',
+                  design_id=str(entry.get('design_id') or '')[:100],
+                  error=entry.get('error'), exceptions=entry.get('exceptions'))
+        return
     if "direction" in entry:
         obs.capture("cli.child", "output", entry, fields={"operation": operation})
     elif isinstance(entry.get("event"), str) and entry["event"].startswith(("provider.","sandbox.","vision.")):
@@ -76,7 +84,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         if job['kind']=='run_generation':
-            for name in ('PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','PROVIDER_ASSET_RECOVERY_PAGES',
+            for name in ('GENERATION_CONCURRENCY','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','PROVIDER_ASSET_RECOVERY_PAGES',
                          'PROVIDER_IMAGE_INFLIGHT_LIMIT','PROVIDER_VIDEO_INFLIGHT_LIMIT',
                          'PROVIDER_IMAGE_REQUESTS_PER_MINUTE','PROVIDER_VIDEO_REQUESTS_PER_MINUTE'):
                 env['XIAOBAI_'+name]=str(configured(name))

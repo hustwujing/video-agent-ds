@@ -181,7 +181,7 @@ GROUPS = {
         ("PROVIDER_ASSET_RECOVERY_PAGES", 20, 1, 200, "Maximum 500-item UpDream asset pages scanned only when reconciling an interrupted upload"),
         ("MEDIA_OWNER_CONCURRENCY", 1, 1, 128, "Active media jobs per account"),
         ("MEDIA_CLAIM_SCAN_LIMIT", 8, 1, 64, "Bounded scheduler candidates checked per media claim"),
-        ("GENERATION_CONCURRENCY", 2, 1, 64, "Concurrent shots per generation task"),
+        ("GENERATION_CONCURRENCY", 2, 1, 64, "Concurrent images or shots per generation task"),
         ("MEDIA_CLAIM_SECONDS", 2., .05, 30., "Media queue fallback poll interval; Redis notifications wake workers sooner"),
         ("DSH_CLAIM_SECONDS", 5., .05, 30., "Director queue fallback poll interval; Redis notifications wake workers sooner"),
         ("REDIS_CLUSTER_MODE", 0, 0, 1, "Use RedisCluster routing for native managed Redis Cluster endpoints; 0 for proxy or standalone"),

@@ -492,6 +492,10 @@ def build():
         ('QUOTE','tests/test_generation_quote.py','GenerationQuote',None),
         ('DURATION','experiments/video-agent/tests/test_planned_duration.py','PlannedDurationTests',None),
         ('AUDIO','experiments/video-agent/tests/test_submission_audio.py','SubmissionAudioTests',None),
+        ('DEPENDENCIES','tests/check_image_dependencies.py','ImageDependencies',None),
+        ('RESEARCH','tests/check_source_research.py','SourceResearch',None),
+        ('PLAN-TOOLS','tests/check_source_plan_tools.py','SourcePlanTools',None),
+        ('PROMPT','experiments/video-agent/tests/test_prompt_contracts.py','PromptContracts',None),
     )
     for prefix,command,klass,selected in next_suites:
         names=selected or methods(command,klass)
@@ -504,7 +508,8 @@ def build():
         'tests/check_media_scope_client.cjs','Chromium scoped confirmation cards',
         ['next_generation','browser','approval','user_visible'],'new')
     cases[-1].update(fidelity='browser_contract',evidence_scope='actual Chromium, intercepted HTTP fixtures; backend verified separately')
-    for name in ('image','image_then_video','video','image_repair','video_repair','duration_audio'):
+    for name in ('image','image_then_video','video','image_repair','video_repair','duration_audio',
+                 'image_parallel_chain','native_bgm','native_subtitles','retimed_video'):
         add(cases,'RM-NEXT-PAID',['generation_domain_'+name],'tests/run_real_generation_domains.py',
             'owned session, deployed Media Worker, real supplier and object store',
             ['next_generation','media_scheduler','provider','approval','storage'],'new')

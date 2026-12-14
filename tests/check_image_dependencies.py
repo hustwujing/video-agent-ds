@@ -1,0 +1,126 @@
+"""Real SQL ledger, file locks and threads; controlled provider/download fault hooks."""
+from collections import Counter
+from contextvars import ContextVar
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from threading import Barrier, Lock
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
+from core import executor, orchestrator
+from shared import db, provider
+from shared.generation_scope import dependencies
+import check_provider_deletion as fixtures
+from generation_fixtures import authorize
+from test_v4_image_search import png
+
+
+class ImageDependencies(unittest.TestCase):
+    setUp = fixtures.ProviderDeletion.setUp
+    close_database = fixtures.ProviderDeletion.close_database
+    fixture = fixtures.ProviderDeletion.fixture
+
+    def exercise(self, *, failed=False, crash=False, external=False, explicit=False, repair=False):
+        job, _ = self.fixture(state=None, running=True)
+        names = ['parent', 'child', 'sibling']
+        items = [{'design_id': name, 'status': 'pending', 'prompt': name, 'ref_images': [],
+                  'adapter_routes': {'primary': {'model': 'fixture', 'params': {}}}} for name in names]
+        if explicit:
+            items[1]['depends_on_design_ids'] = ['parent']
+        else:
+            items[1]['ref_images'] = [{'stage_ref': 'design:parent'}]
+        if repair:
+            items[0].update(status='completed', result_url='https://example.invalid/old.png',
+                            takes=[{'task_id':'old-parent','version':1,'result_url':'https://example.invalid/old.png'}])
+            items[1]['ref_images'][0]['uploaded_url']='https://example.invalid/old.png'
+        state = {'schema_version': 'video_agent.run_state/v2', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
+                 'run_id': 'dependency-run', 'plan_version': 1, 'phase': 'PLAN', 'resolution': '720p',
+                 'aspect_ratio': '16:9', 'credits_spent': 0, 'updream_project_id': 'owned',
+                 'design_image_stage': items, 'video_shots': [], 'summary': {}, 'budget': {}}
+        targets = ['child'] if external else names
+        with db.tx() as cur:
+            authorize(cur, job['id'], targets, domain='image', phase='repair' if repair else 'design', state=state)
+        barrier = Barrier(2, timeout=8)
+        seen = Counter(); lock = Lock(); context = ContextVar('owned_material_marker'); context.set('owned')
+
+        def upstream(command):
+            self.assertEqual(context.get(), 'owned', 'thread lost its material/diagnostic context')
+            if 'generate' in command:
+                key = command[command.index('--idempotency-key') + 1]
+                name = next(n for n in names if provider.request_key(job['id'], 'image', n, 'primary') == key)
+                with lock:seen[name] += 1
+                if name != 'child':barrier.wait()
+                else:
+                    snapshot = orchestrator.load_run_state('dependency-run')
+                    self.assertEqual(snapshot['design_image_stage'][0]['status'], 'completed')
+                    if not explicit:
+                        params = json.loads(Path(command[command.index('--params-json') + 1]).read_text())
+                        self.assertIn('https://example.invalid/parent.png', str(params))
+                if name == 'parent' and crash:raise ConnectionResetError('owned loss before acknowledgement')
+                if name == 'parent' and failed:
+                    return {'ok': False, 'error': {'code': 'CONTENT_POLICY', 'message': 'owned rejection'}}
+                return {'ok': True, 'data': {'task_id': name, 'status': 'running'}}
+            name = command[-1]
+            return {'ok': True, 'data': {'task_id': name, 'status': 'succeeded',
+                                       'result_url': f'https://example.invalid/{name}.png'}}
+
+        def download(url, path):
+            path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(png(42)); return path
+
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder, \
+                patch.object(orchestrator, 'RUNS_ROOT', Path(folder)), \
+                patch.object(executor, 'preprocess_run_media', return_value={}), \
+                patch.object(executor, 'default_updream_runner', upstream), \
+                patch.object(executor, '_download_url', side_effect=download), \
+                patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': job['id'], 'XIAOBAI_MEDIA_JOB_LEASE': job['lease']}):
+            orchestrator.save_run_state(state)
+            phase='repair' if repair else 'design'
+            # DS stages image-domain compiler consent as design even for a
+            # repair job; the exact repair phase remains in the SQL scope.
+            orchestrator.authorize_run_generation('dependency-run', 'design', targets)
+            result = executor.run_generation('dependency-run', phase, targets, runner=upstream, max_concurrency=2)
+            current = orchestrator.load_run_state('dependency-run')
+            by_id = {d['design_id']: d for d in current['design_image_stage']}
+            if external:
+                self.assertFalse(result['ok']);self.assertFalse(seen)
+                self.assertEqual(result['error']['code'], 'DESIGN_DEPENDENCY_NOT_READY')
+                return
+            self.assertEqual(seen, Counter({'parent': 1, 'sibling': 1} if failed or crash else dict.fromkeys(names, 1)))
+            self.assertEqual(result['ok'], not (failed or crash))
+            self.assertEqual(by_id['sibling']['status'], 'completed')
+            self.assertEqual(len(by_id['sibling']['takes']), 1)
+            self.assertTrue(Path(by_id['sibling']['local_path']).is_file())
+            if failed or crash:
+                self.assertEqual(by_id['child']['status'], 'pending')
+            else:
+                self.assertTrue(all(len(d['takes']) == (2 if repair and key=='parent' else 1) for key,d in by_id.items()))
+                if repair:self.assertEqual(by_id['parent']['takes'][0]['task_id'],'old-parent')
+                repeated = executor.run_generation('dependency-run', 'design', targets, runner=upstream)
+                self.assertTrue(repeated['ok']);self.assertEqual(repeated['design_results'], [])
+                self.assertEqual(seen, Counter(dict.fromkeys(names, 1)))
+                self.assertEqual(orchestrator.load_run_state('dependency-run')['credits_spent'], current['credits_spent'])
+            with db.tx() as cur:
+                cur.execute('SELECT item_id,state,task_id FROM provider_attempts WHERE job_id=%s LIMIT 4', (job['id'],))
+                rows = {r['item_id']: r for r in cur.fetchall()}
+            self.assertEqual(rows['sibling']['state'], 'completed')
+            if crash:
+                # Abrupt execution before remember() keeps the original submitting reservation.
+                self.assertEqual(rows['parent']['state'], 'submitting')
+                again = executor.run_generation('dependency-run', 'design', targets, runner=upstream)
+                self.assertFalse(again['ok'])
+                self.assertEqual(seen, Counter({'parent': 1, 'sibling': 1}))
+            self.assertEqual(set(rows), set(seen))
+
+    def test_siblings_overlap_and_dependent_uses_committed_parent(self):self.exercise()
+    def test_explicit_dependency_orders_execution_without_image_reference(self):self.exercise(explicit=True)
+    def test_failed_parent_keeps_successful_sibling_and_blocks_child(self):self.exercise(failed=True)
+    def test_unknown_parent_keeps_original_ledger_and_blocks_child(self):self.exercise(crash=True)
+    def test_external_unfinished_dependency_cannot_expand_paid_scope(self):self.exercise(external=True)
+    def test_repair_waits_for_new_parent_take_and_preserves_old_take(self):self.exercise(repair=True)
+
+
+if __name__ == '__main__':unittest.main(verbosity=2)
