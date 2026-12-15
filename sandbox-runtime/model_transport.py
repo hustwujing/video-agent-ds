@@ -66,6 +66,10 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
                         "model_throttled" if status == 429 else
                         "model_request_unavailable" if status >= 500 else "model_request_rejected")
                     issue({"code": code})
+                    # A permanent task budget rejection cannot recover through native
+                    # client rate-limit retries. Preserve the issue, stop retrying.
+                    if status == 429 and code in {"model_budget_exhausted", "model_context_over_budget"}:
+                        status = 400
                 self.send_response(status)
                 self.send_header("Content-Type", upstream.headers.get("Content-Type", "application/json"))
                 self.send_header("Connection", "close")

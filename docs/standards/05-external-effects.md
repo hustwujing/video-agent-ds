@@ -61,7 +61,7 @@
 
 - 配置专属模板时，DeepSeek、Claude、Codex 均执行模板内置 Harness；不得上传本地旧客户端覆盖新镜像。模板升级必须核对真实版本、启动／安全参数、文件交付和回收，发布前后检查受理时冻结的模板引用；旧模板仍被非终态任务使用时不得删除。宿主导演 SDK 与云沙箱 SDK 独立固定和验证。
 
-- 模型能力令牌绑定 job、execution、harness、model、revision、过期时间和预算。
+- 模型能力令牌绑定 job、execution、harness、model、revision、过期时间和预算。Claude 使用原生提示缓存，网关仍按实际 usage 和统一缓存权重结算，不增加任务预算。沙箱桥接把网关明确标记的永久预算耗尽／上下文超预算 429 转为客户端不可重试的 400，保留原 issue；供应商临时限流 429 保持原状。Python 工具包通过任务 PYTHONPATH 提供，隔离解释器须显式加入受控 helper 路径，不能将忽略环境路径误判为镜像缺包。
 - 准备超时只有在 `execution_id` 为空时可重建沙箱；先删除或隔离旧 attempt。
 - 修订更新必须递增 revision；旧执行只能结算它已预留的预算，不能重新获得授权。
 - 沙箱任务必须声明 input mode、result mode 和 expected artifacts；宿主独立核验每个文件。
