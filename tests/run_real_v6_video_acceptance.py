@@ -403,6 +403,9 @@ def main():
             'stop_on_unknown': True, 'process_status': 'not_run'}))
         return
     require(args.output is not None, 'An explicit private invocation journal is required')
+    if args.action in {'start', 'observe'}:
+        require(bool(os.getenv('UPDREAM_API_KEY', '').strip()),
+                'Original media CLI credentials are missing: load UPDREAM_API_KEY from the actual media service environment; operator HOME credentials are not used')
     if args.action == 'start':
         from run_real_material_shoot import require_enabled
         require_enabled()

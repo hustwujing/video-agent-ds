@@ -106,3 +106,9 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 新观察文件在查询前记录原 journal SHA256、`observation_only`、未完成状态和零新提交；清除复制来的旧 `verified/business_passed/error` 判定。无论成功或异常都保存本次状态、准确阶段及已验证原 job/task 身份。已知素材阻断记录固定原因及 package_count/reporter_configured；原供应商完成判定保留安全 `ok/status/task_match`，未知状态只写固定分类。其他异常只记录异常类型、阶段与最多 8192 字节诊断前缀 SHA256/长度/截断标志，不保存异常正文或签名 URL；该摘要不是服务日志哈希。原 journal 字节不变，单次观察完成也不补造原过程证据。
 
 `test_v6_video_observation_binding.py` 使用开启 `XIAOBAI_LIBRARY_SYNC_ENABLED=1` 的真实本地包缓存、文件租约、ObjectStore 和 portable metadata hydrate；SQL 边界是拒绝所有非 SELECT 的离线夹具，不冒充真实 MySQL/云验证。覆盖准确版本不随 current revision 变化、缺引用/撤销/reporter 拒绝、异常清理、实际 workspace 接线和失败报告隐私/原 journal 保留。相邻离线视频契约共同回归，不执行生产 observe、不查询供应商、不新建云任务。
+
+### 原 CLI 凭据前置检查
+
+`start` 与 `observe` 在创建 fixture、journal、观察文件或提交/查询供应商之前要求非空 `UPDREAM_API_KEY`（空白字符同样拒绝），错误只说明缺少原媒体 CLI 凭据，不输出凭据值。执行时加载与实际 `media-worker` 完全相同的私有服务环境后再设置验收服务标识；不能借用操作者 HOME 中的登录账户。`external_reconciliation.query` 使用独立临时 HOME，原任务查询依赖显式环境凭据。`plan` 与 `close` 不新增此要求；已有付费授权、原身份核验及清理门槛保持不变。
+
+`b8f9e45` 后一次原父观察已完成素材 hydrate，但因验收进程未加载媒体服务凭据，原查询返回 `AUTH_INVALID`；该回复及失败报告保留。这是验收环境缺失，不能推断生产生成凭据故障，也不能覆盖原失败。新前置检查仅判断凭据是否存在，不发网络探测、不保证凭据有效。离线测试验证缺失/空串/空白在任何新文件或 fixture 前拒绝，且 plan/close 不被该检查阻断。

@@ -21,6 +21,8 @@ from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continua
 
 class VideoAcceptanceContract(unittest.TestCase):
     def setUp(self):
+        credentials = patch.dict(os.environ, {'UPDREAM_API_KEY': 'offline-contract-placeholder'})
+        credentials.start(); self.addCleanup(credentials.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)

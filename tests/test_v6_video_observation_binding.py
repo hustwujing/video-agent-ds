@@ -2,7 +2,8 @@
 
 The SQL boundary is a strict read-only fixture, not production/MySQL evidence.
 """
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -160,7 +161,8 @@ class ObservationMaterialBinding(unittest.TestCase):
                 raise RuntimeError('https://private.invalid/?token=do-not-persist')
         argv = ['entry', 'observe', '--case', 'continuation', '--output', str(original),
                 '--observation-output', str(output)]
-        with patch.object(entry, 'workflow_class', return_value=Flow), patch.object(sys, 'argv', argv):
+        with patch.dict(os.environ, {'UPDREAM_API_KEY': 'offline-contract-placeholder'}), \
+                patch.object(entry, 'workflow_class', return_value=Flow), patch.object(sys, 'argv', argv):
             with self.assertRaises(RuntimeError):entry.main()
         observed = json.loads(output.read_text())
         self.assertEqual(original.read_bytes(), before)
@@ -186,6 +188,40 @@ class ObservationMaterialBinding(unittest.TestCase):
         self.assertEqual(raised.exception.data, diagnostic)
         self.assertEqual(raised.exception.reason, 'original_provider_not_positively_completed')
         self.assertNotIn('private_text', json.dumps(diagnostic))
+
+
+class VideoCredentialPreflight(unittest.TestCase):
+    def test_missing_credentials_reject_start_and_observe_before_any_journal_or_fixture(self):
+        import run_real_v6_video_acceptance as entry
+        with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder:
+            root = Path(folder)
+            for action in ('start', 'observe'):
+                for credential in (None, '', ' \t\n'):
+                    with self.subTest(action=action, credential_state='absent' if credential is None else 'blank'), \
+                            patch.dict(os.environ), patch.object(entry, 'workflow_class') as workflow, \
+                            patch.object(entry, 'load_journal') as load, \
+                            patch.object(socket, 'create_connection', side_effect=AssertionError('No network')):
+                        if credential is None:os.environ.pop('UPDREAM_API_KEY', None)
+                        else:os.environ['UPDREAM_API_KEY'] = credential
+                        argv = ['entry', action, '--case', 'continuation', '--output', str(root / 'journal.json'),
+                                '--observation-output', str(root / 'observation.json')]
+                        with patch.object(sys, 'argv', argv), self.assertRaisesRegex(ValueError, 'Original media CLI credentials are missing'):
+                            entry.main()
+                        workflow.assert_not_called(); load.assert_not_called()
+                        self.assertEqual(list(root.iterdir()), [])
+
+    def test_plan_and_close_do_not_require_supplier_credentials(self):
+        import run_real_v6_video_acceptance as entry
+        with patch.dict(os.environ, {'UPDREAM_API_KEY': ''}):
+            output = io.StringIO()
+            with patch.object(sys, 'argv', ['entry', 'plan', '--case', 'duration45']), redirect_stdout(output):
+                entry.main()
+            self.assertEqual(json.loads(output.getvalue())['process_status'], 'not_run')
+            with patch.object(sys, 'argv', ['entry', 'close', '--case', 'continuation', '--output', '/unused.json']), \
+                    patch.object(entry, 'load_journal', side_effect=ValueError('close validation reached')) as load, \
+                    self.assertRaisesRegex(ValueError, 'close validation reached'):
+                entry.main()
+            load.assert_called_once()
 
 
 if __name__ == '__main__':unittest.main()
