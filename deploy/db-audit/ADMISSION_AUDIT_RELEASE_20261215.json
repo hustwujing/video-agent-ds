@@ -1,0 +1,232 @@
+{
+  "verified_at": "2026-12-15T08:34:08Z",
+  "code_commit": "e8726153cf471da622e36c21d2e37e94f78de6b2",
+  "merged_base_commit": "1781a32b1378ae4e9cd636b80de6289fb5593323",
+  "git_order": "Committed, pushed main and verified remote SHA before stop/sync/migration. Git HTTPS transient connection failures retried before any deployment.",
+  "deployment": {
+    "services_active": 9,
+    "same_role_configuration_equal": true,
+    "tracked_files_hash_checked": 644,
+    "http_checks": {
+      "/healthz": 200,
+      "/api/limits": 200,
+      "/api/admission": 200,
+      "index.html": {
+        "status": 200,
+        "sha256": "44df78e44fc945668a9fc2833172ec1ef0bf25a2fa6ff86fe4366e034f66dc10"
+      },
+      "library.html": {
+        "status": 200,
+        "sha256": "cd0ed0aa90f387e588650e52c4adb4df2a863e4eaaacdd05ac75f2a586a89d2f"
+      },
+      "library.js": {
+        "status": 200,
+        "sha256": "77396925cfccc70c5dfef69776f4688af19b00b95ca42abdf8665df5a68af97c"
+      },
+      "library.css": {
+        "status": 200,
+        "sha256": "cc9dcb09cb79fa18cc6117bd40518d351aba9cc85f270d984839969e81fd6b8e"
+      },
+      "library-exports.js": {
+        "status": 200,
+        "sha256": "a6bef48b9bda3d023a06877cce209abc219f47339aca165e3b08824bae3a561d"
+      },
+      "library-exports.css": {
+        "status": 200,
+        "sha256": "753391d7fd4c4582ba66b93d1924e211dd7bb72502c16e667d56c029599a6abd"
+      },
+      "login.html": {
+        "status": 200,
+        "sha256": "f5a2c089ce5b94ef5e6ee510f41ac6eeb62f4fb348c446c0d878b20790590faa"
+      },
+      "studio.js": {
+        "status": 200,
+        "sha256": "5a3e93c83d9088c9ca9a08a2a4ce5624d264eef00829b622862e8ce11c537037"
+      }
+    },
+    "frontend_unchanged": true,
+    "index_revision": 1439
+  },
+  "database": {
+    "backup_tables": 76,
+    "backup_rows": 110783,
+    "backup_sha256": "61298b2bc6ee5ccc30b137a2707b76509dbb0ef59e9be2b46928840844a9cc3c",
+    "original_business_tables": 75,
+    "original_business_rows": 110782,
+    "all_original_fingerprints_equal": true,
+    "empty_database_restore_verified": true,
+    "added_tables": [
+      "admission_audit_control",
+      "admission_audit_results"
+    ],
+    "added_index_columns": [
+      "audit_category",
+      "active_count",
+      "category",
+      "owner_id"
+    ],
+    "offline_exclusion": "Nine writers stopped; host lock + MySQL session advisory lock + renewable database maintenance barrier; streaming full backup and original-column comparison."
+  },
+  "actual_configuration": {
+    "api": {
+      "ADMISSION_AUDIT_INTERVAL_SECONDS": "default:86400",
+      "ADMISSION_AUDIT_GAP_SECONDS": "default:5",
+      "ADMISSION_AUDIT_POLL_SECONDS": "default:30",
+      "ADMISSION_AUDIT_RETRY_SECONDS": "default:60",
+      "ADMISSION_AUDIT_RETRY_MAX_SECONDS": "default:3600",
+      "ADMISSION_AUDIT_QUERY_MS": "default:2000",
+      "ADMISSION_AUDIT_LEASE_SECONDS": "default:60"
+    },
+    "dsh-worker": {
+      "ADMISSION_AUDIT_INTERVAL_SECONDS": "default:86400",
+      "ADMISSION_AUDIT_GAP_SECONDS": "default:5",
+      "ADMISSION_AUDIT_POLL_SECONDS": "default:30",
+      "ADMISSION_AUDIT_RETRY_SECONDS": "default:60",
+      "ADMISSION_AUDIT_RETRY_MAX_SECONDS": "default:3600",
+      "ADMISSION_AUDIT_QUERY_MS": "default:2000",
+      "ADMISSION_AUDIT_LEASE_SECONDS": "default:60"
+    },
+    "media-worker": {
+      "ADMISSION_AUDIT_INTERVAL_SECONDS": "default:86400",
+      "ADMISSION_AUDIT_GAP_SECONDS": "default:5",
+      "ADMISSION_AUDIT_POLL_SECONDS": "default:30",
+      "ADMISSION_AUDIT_RETRY_SECONDS": "default:60",
+      "ADMISSION_AUDIT_RETRY_MAX_SECONDS": "default:3600",
+      "ADMISSION_AUDIT_QUERY_MS": "default:2000",
+      "ADMISSION_AUDIT_LEASE_SECONDS": "default:60"
+    },
+    "material-indexer": {
+      "ADMISSION_AUDIT_INTERVAL_SECONDS": "default:86400",
+      "ADMISSION_AUDIT_GAP_SECONDS": "default:5",
+      "ADMISSION_AUDIT_POLL_SECONDS": "default:30",
+      "ADMISSION_AUDIT_RETRY_SECONDS": "default:60",
+      "ADMISSION_AUDIT_RETRY_MAX_SECONDS": "default:3600",
+      "ADMISSION_AUDIT_QUERY_MS": "default:2000",
+      "ADMISSION_AUDIT_LEASE_SECONDS": "default:60"
+    },
+    "model-gateway": {
+      "ADMISSION_AUDIT_INTERVAL_SECONDS": "default:86400",
+      "ADMISSION_AUDIT_GAP_SECONDS": "default:5",
+      "ADMISSION_AUDIT_POLL_SECONDS": "default:30",
+      "ADMISSION_AUDIT_RETRY_SECONDS": "default:60",
+      "ADMISSION_AUDIT_RETRY_MAX_SECONDS": "default:3600",
+      "ADMISSION_AUDIT_QUERY_MS": "default:2000",
+      "ADMISSION_AUDIT_LEASE_SECONDS": "default:60"
+    }
+  },
+  "online_audit": {
+    "ready": true,
+    "categories": [
+      {
+        "category": "dialogue",
+        "status": "ok",
+        "last_success_at": "2026-12-15 08:30:32.620277",
+        "last_checked_at": "2026-12-15 08:30:32.620277",
+        "failure_count": 0,
+        "diagnostic": {
+          "reason_code": "consistent",
+          "task_count": 0,
+          "recorded_total": 0,
+          "total_delta": 0,
+          "checked_counter_rows": 0,
+          "mismatch_count": 0,
+          "duration_ms": 3,
+          "totals_complete": true
+        }
+      },
+      {
+        "category": "generation",
+        "status": "ok",
+        "last_success_at": "2026-12-15 08:31:02.621121",
+        "last_checked_at": "2026-12-15 08:31:02.621121",
+        "failure_count": 0,
+        "diagnostic": {
+          "reason_code": "consistent",
+          "task_count": 0,
+          "recorded_total": 0,
+          "total_delta": 0,
+          "checked_counter_rows": 0,
+          "mismatch_count": 0,
+          "duration_ms": 1,
+          "totals_complete": true
+        }
+      },
+      {
+        "category": "image_generation",
+        "status": "ok",
+        "last_success_at": "2026-12-15 08:31:32.627403",
+        "last_checked_at": "2026-12-15 08:31:32.627403",
+        "failure_count": 0,
+        "diagnostic": {
+          "reason_code": "consistent",
+          "task_count": 0,
+          "recorded_total": 0,
+          "total_delta": 0,
+          "checked_counter_rows": 0,
+          "mismatch_count": 0,
+          "duration_ms": 1,
+          "totals_complete": true
+        }
+      },
+      {
+        "category": "editing",
+        "status": "ok",
+        "last_success_at": "2026-12-15 08:32:02.630322",
+        "last_checked_at": "2026-12-15 08:32:02.630322",
+        "failure_count": 0,
+        "diagnostic": {
+          "reason_code": "consistent",
+          "task_count": 0,
+          "recorded_total": 0,
+          "total_delta": 0,
+          "checked_counter_rows": 0,
+          "mismatch_count": 0,
+          "duration_ms": 1,
+          "totals_complete": true
+        }
+      },
+      {
+        "category": "discovery",
+        "status": "ok",
+        "last_success_at": "2026-12-15 08:32:32.634799",
+        "last_checked_at": "2026-12-15 08:32:32.634799",
+        "failure_count": 0,
+        "diagnostic": {
+          "reason_code": "consistent",
+          "task_count": 0,
+          "recorded_total": 0,
+          "total_delta": 0,
+          "checked_counter_rows": 0,
+          "mismatch_count": 0,
+          "duration_ms": 1,
+          "totals_complete": true
+        }
+      },
+      {
+        "category": "invalid",
+        "status": "ok",
+        "last_success_at": "2026-12-15 08:33:02.637345",
+        "last_checked_at": "2026-12-15 08:33:02.637345",
+        "failure_count": 0,
+        "diagnostic": {
+          "reason_code": "consistent",
+          "task_count": 0,
+          "recorded_total": null,
+          "total_delta": null,
+          "checked_counter_rows": 0,
+          "mismatch_count": 0,
+          "duration_ms": 1,
+          "totals_complete": true
+        }
+      }
+    ],
+    "control": {
+      "category": null,
+      "leased": 0,
+      "lease_until": null,
+      "next_at": "2026-12-15 08:33:07.637625"
+    }
+  },
+  "validation": "ADMISSION_AUDIT_VALIDATION_20261215.json",
+  "rollback": "Private code/config/Nginx/full SQL backups retained. Additive tables/column/index may remain during old-code rollback; old code reads historical queue_corrupt markers again. No original counter repair or history deletion performed."
+}
