@@ -10,7 +10,7 @@ CHAPTERS = [ROOT / "docs" / "standards" / f"{index:02d}-{name}.md" for index, na
     "security", "testing-release",
 ), 1)]
 CHECKLISTS = [ROOT / "docs" / "checklists" / name for name in (
-    "code-review.md", "database-change.md", "deployment.md",
+    "code-review.md", "database-change.md", "deployment.md", "task-extension.md",
 )]
 
 
