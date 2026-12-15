@@ -1,0 +1,229 @@
+{
+  "code_commit": "dc95d242ad7de1114aa4cf983bf9a90f23a4d120",
+  "previous_commit": "683515dbf59a0821663d5c69552e3682dc1de709",
+  "workflow": "Integrated other-window documentation commit 683515d, preserved tested runtime hashes, validated, committed and pushed exact dc95d24 via Git Data API before deployment. Remote main and every live parent file checked before backup and again before stop/copy. Main workspace fast-forwarded.",
+  "backup": "Private .data/releases/sql-scheduling-dc95d242ad7d/before; code archive, environment files and Nginx configuration.",
+  "ddl": false,
+  "database_global_settings_changed": false,
+  "configuration_changed": false,
+  "frontend_republished": false,
+  "nginx_test": "passed; existing duplicate text/html MIME warning in unrelated updream-lab.conf",
+  "tracked_files_verified": 663,
+  "services": {
+    "updream-video-ds-api.service": {
+      "state": "active",
+      "role": "api"
+    },
+    "updream-video-ds-dsh-worker.service": {
+      "state": "active",
+      "role": "dsh-worker"
+    },
+    "updream-video-ds-dsh-worker@2.service": {
+      "state": "active",
+      "role": "dsh-worker"
+    },
+    "updream-video-ds-dsh-worker@3.service": {
+      "state": "active",
+      "role": "dsh-worker"
+    },
+    "updream-video-ds-media-worker.service": {
+      "state": "active",
+      "role": "media-worker"
+    },
+    "updream-video-ds-media-worker@2.service": {
+      "state": "active",
+      "role": "media-worker"
+    },
+    "updream-video-ds-material-indexer@1.service": {
+      "state": "active",
+      "role": "material-indexer"
+    },
+    "updream-video-ds-material-indexer@2.service": {
+      "state": "active",
+      "role": "material-indexer"
+    },
+    "updream-video-ds-model-gateway.service": {
+      "state": "active",
+      "role": "model-gateway"
+    }
+  },
+  "same_role_configuration_equal": true,
+  "indexer": {
+    "ready": true,
+    "current_revision": 1465,
+    "applied_revision": 1465,
+    "state": "ready"
+  },
+  "http_checks": {
+    "/healthz": 200,
+    "/api/limits": 200,
+    "/api/admission": 200,
+    "index.html": {
+      "status": 200,
+      "sha256": "44df78e44fc945668a9fc2833172ec1ef0bf25a2fa6ff86fe4366e034f66dc10"
+    },
+    "library.html": {
+      "status": 200,
+      "sha256": "cd0ed0aa90f387e588650e52c4adb4df2a863e4eaaacdd05ac75f2a586a89d2f"
+    },
+    "library.js": {
+      "status": 200,
+      "sha256": "6824175745e26645bf79aed0327aa239e53f3228f9407daa8d6e539c0861e72b"
+    },
+    "library.css": {
+      "status": 200,
+      "sha256": "cc9dcb09cb79fa18cc6117bd40518d351aba9cc85f270d984839969e81fd6b8e"
+    },
+    "library-exports.js": {
+      "status": 200,
+      "sha256": "a6bef48b9bda3d023a06877cce209abc219f47339aca165e3b08824bae3a561d"
+    },
+    "library-exports.css": {
+      "status": 200,
+      "sha256": "753391d7fd4c4582ba66b93d1924e211dd7bb72502c16e667d56c029599a6abd"
+    },
+    "login.html": {
+      "status": 200,
+      "sha256": "f5a2c089ce5b94ef5e6ee510f41ac6eeb62f4fb348c446c0d878b20790590faa"
+    },
+    "studio.js": {
+      "status": 200,
+      "sha256": "217c02434df0a31ea32f9a81b7520ca434900d22b42753e2874b34bc72f037ec"
+    }
+  },
+  "initial_online_verification": "First readiness sample caught indexer building revision 1464 with 1463 applied and no error. Bounded readiness wait confirmed revision 1465 fully ready; no runtime change or forced state repair.",
+  "live_task": {
+    "passed": true,
+    "scope": "Owned live HTTP account/conversation; actual director and sandbox Agent environment task; no generation/clip throughput claim",
+    "idempotent_request": true,
+    "job_kind": "agent_edit",
+    "job_status": "completed",
+    "turns": [
+      {
+        "source": "user",
+        "status": "completed"
+      },
+      {
+        "source": "media",
+        "status": "completed"
+      }
+    ],
+    "director_model_states": [
+      "completed",
+      "completed"
+    ],
+    "gateway_model_states": [
+      "completed",
+      "completed",
+      "completed"
+    ],
+    "completed_events": 1,
+    "media_callback": true,
+    "elapsed_seconds": 34.211,
+    "delete_http_status": 200,
+    "owned_account_archived": true
+  },
+  "active_after_acceptance": {
+    "turns": 0,
+    "media": 0,
+    "cleanup": 0,
+    "exports": 0,
+    "transfer": 0,
+    "provider": 0,
+    "sandbox": 0,
+    "director_models": 0,
+    "gateway_models": 0
+  },
+  "bounded_log_check": {
+    "scope": "At most 4 MiB per role log; structured events after restart, not historical free-form log certification",
+    "roles": {
+      "api": {
+        "structured_events": {
+          "library.sync.ready": 6,
+          "http.server.end": 80,
+          "object.put.start": 18,
+          "object.put.end": 18,
+          "turn.enqueued": 1
+        },
+        "error_or_failure_events": {},
+        "http_status": {
+          "200": 53,
+          "201": 11,
+          "202": 2,
+          "307": 14
+        }
+      },
+      "dsh-worker": {
+        "structured_events": {
+          "library.sync.ready": 9,
+          "dsh.worker.capacity": 3,
+          "dsh.shared.ready": 12,
+          "redis.turn_ready.received": 6,
+          "turn.start": 2,
+          "dsh.run.start": 2,
+          "model.http.start": 2,
+          "director.model_result": 2,
+          "model.http.end": 2,
+          "mcp.start": 1,
+          "job.enqueued": 1,
+          "mcp.end": 1,
+          "turn.job_handoff": 1,
+          "assistant.message.suppressed": 1,
+          "dsh.run.end": 2,
+          "object.put.start": 2,
+          "object.put.end": 2,
+          "turn.end": 2,
+          "turn.cleanup.end": 2,
+          "turn.processing.end": 2,
+          "object.get.start": 3,
+          "object.get.end": 3
+        },
+        "error_or_failure_events": {},
+        "http_status": {}
+      },
+      "media-worker": {
+        "structured_events": {
+          "library.sync.ready": 6,
+          "media.worker.ready": 2,
+          "media.category.ready": 8,
+          "redis.media_ready.received": 16,
+          "job.start": 5,
+          "job.queue_wait": 5,
+          "object.get.start": 4,
+          "object.get.end": 4,
+          "job.phase": 5,
+          "sandbox.capabilities": 1,
+          "job.deferred": 4,
+          "job.execution_elapsed": 5,
+          "job.result.prepared": 1,
+          "turn.enqueued": 1,
+          "job.end": 1,
+          "sandbox.reconciliation.end": 1
+        },
+        "error_or_failure_events": {},
+        "http_status": {}
+      },
+      "material-indexer": {
+        "structured_events": {
+          "material.index.rebuilt": 8
+        },
+        "error_or_failure_events": {},
+        "http_status": {}
+      },
+      "model-gateway": {
+        "structured_events": {
+          "sandbox.model_upstream": 3,
+          "sandbox.model_result": 3
+        },
+        "error_or_failure_events": {},
+        "http_status": {}
+      }
+    }
+  },
+  "limitations": [
+    "Actual live sandbox task checks Python/FFmpeg environment and director callback; no generated-media quality, rendered-clip or cloud throughput claim.",
+    "100k HTTP arrivals use controlled executors/provider and are reported separately; catalog opt-in cases remain skipped, this live task is additional acceptance.",
+    "Bounded COUNT has documented empty-ledger overhead; no claim that every path is faster.",
+    "No schema/index/global database tuning; no frontend change or republish."
+  ]
+}
