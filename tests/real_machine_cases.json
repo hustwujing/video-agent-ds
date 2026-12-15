@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 655,
-  "total_cases": 716,
+  "new_cases": 658,
+  "total_cases": 719,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -17221,6 +17221,87 @@
         "local_client_restoration"
       ],
       "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-018",
+      "title": "installed cli terminal string error is logged without changing outcome",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_installed_cli_terminal_string_error_is_logged_without_changing_outcome",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-019",
+      "title": "installed cli worker poll preserves bounded string error diagnostics",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_installed_cli_worker_poll_preserves_bounded_string_error_diagnostics",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-020",
+      "title": "query error string cannot prove original terminal or rejection",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_query_error_string_cannot_prove_original_terminal_or_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
     }
   ]
 }

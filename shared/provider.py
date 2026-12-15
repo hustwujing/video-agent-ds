@@ -83,7 +83,9 @@ def response_reason(reply):
     details=record(error.get('data'))
     task=record(data.get('task')) or record(details.get('task')) or data or details
     reasons=[]
-    for source in (record(task.get('error')),error,details,task):
+    # Task queries also expose a string error, unlike submission error objects.
+    # This is diagnostic text only and must never decide rejection or replay.
+    for source in ({'message':task.get('error')} if isinstance(task.get('error'),str) else record(task.get('error')),error,details,task):
         for name in ('message','reason','detail'):
             text=source.get(name)
             if isinstance(text,str):

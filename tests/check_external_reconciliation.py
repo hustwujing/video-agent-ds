@@ -38,7 +38,7 @@ class ExternalReconciliation(unittest.TestCase):
             cur.execute('SELECT * FROM provider_attempts WHERE job_id=%s LIMIT 1',(job['id'],))
             return cur.fetchone()
 
-    def installed_query_server(self, task):
+    def installed_query_server(self, task, *, result=None):
         binary=fixtures.ROOT/'.data/bin/updream'
         self.assertTrue(binary.is_file(),'Installed UpDream CLI required')
         calls=[]
@@ -46,7 +46,7 @@ class ExternalReconciliation(unittest.TestCase):
             def log_message(self,*args):pass
             def do_GET(self):
                 calls.append(self.path)
-                body=json.dumps({'task_id':task,'status':'failed','error':{'code':'SERVICE_UNAVAILABLE'}}).encode()
+                body=json.dumps(result if result is not None else {'task_id':task,'status':'failed','error':{'code':'SERVICE_UNAVAILABLE'}}).encode()
                 self.send_response(200);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         Thread(target=server.serve_forever,daemon=True).start()
@@ -69,6 +69,51 @@ class ExternalReconciliation(unittest.TestCase):
         row=self.read(job)
         self.assertEqual((row['state'],row['task_id']),('failed',task))
         self.assertEqual(len(calls),1);self.assertIn(task,calls[0])
+
+    def test_installed_cli_terminal_string_error_is_logged_without_changing_outcome(self):
+        job,_,task=self.pending()
+        result={'task_id':task,'status':'failed','error_code':'SERVICE_UNAVAILABLE',
+                'error':'controlled unavailable token="owned secret" prompt: private input'}
+        environment,calls=self.installed_query_server(task,result=result)
+        with patch.dict(os.environ,environment),patch.object(recovery.obs,'event') as event:
+            self.assertTrue(recovery.reconcile_provider())
+        row=self.read(job);self.assertEqual((row['state'],row['task_id']),('failed',task))
+        fields=event.call_args.kwargs
+        self.assertIn('controlled unavailable',fields['terminal_reason'])
+        self.assertEqual(fields['upstream_error_code'],'SERVICE_UNAVAILABLE')
+        self.assertNotIn('owned secret',str(fields));self.assertNotIn('private input',str(fields))
+        self.assertEqual(len(calls),1);self.assertIn(task,calls[0])
+        self.assertNotIn('controlled unavailable',str(row))
+        with db.tx() as cur:self.assertIsNone(blocked(cur,'video'))
+
+    def test_installed_cli_worker_poll_preserves_bounded_string_error_diagnostics(self):
+        job,key,task=self.pending()
+        result={'task_id':task,'status':'failed','error_code':'SERVICE_UNAVAILABLE',
+                'error':'controlled terminal detail '+('x'*20000)}
+        environment,calls=self.installed_query_server(task,result=result)
+        with db.tx() as cur:
+            cur.execute("UPDATE provider_attempts SET state='accepted',task_id=%s WHERE job_id=%s",(task,job['id']))
+            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",(job['lease'],job['id']))
+        with patch.dict(os.environ,{**environment,'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}),patch.object(provider,'request_key',return_value=key),patch.object(provider.obs,'event') as event:
+            reply=self.submit('historical-shot',recovery.query)
+            self.assertEqual(self.submit('historical-shot',lambda _:self.fail('No replay')),reply)
+        self.assertEqual(reply['error']['code'],'TASK_FAILED')
+        records=[c.kwargs for c in event.call_args_list if c.args[0]=='provider.wait.end']
+        self.assertEqual(len(records),1);self.assertIn('controlled terminal detail',records[0]['reason'])
+        self.assertLessEqual(len(records[0]['reason']),280)
+        self.assertNotIn('controlled terminal detail',str(reply));self.assertEqual(len(calls),1)
+        self.assertEqual(self.read(job)['state'],'failed')
+
+    def test_query_error_string_cannot_prove_original_terminal_or_rejection(self):
+        job,_,task=self.pending()
+        result={'task_id':'different-original','status':'failed','error':'queue full'}
+        environment,calls=self.installed_query_server(task,result=result)
+        with patch.dict(os.environ,environment),patch.object(recovery.obs,'event') as event:
+            recovery.reconcile_provider()
+        self.assertEqual(self.read(job)['state'],'unknown')
+        self.assertNotIn('terminal_reason',event.call_args.kwargs)
+        self.assertEqual(event.call_args.kwargs['reason'],'provider_lookup_identity_mismatch')
+        self.assertEqual(len(calls),1)
 
     def test_query_ignores_inherited_operator_cli_configuration(self):
         job,_,task=self.pending();environment,calls=self.installed_query_server(task)

@@ -105,6 +105,9 @@ def finish_provider(row, reply=None, *, lookup_error=None):
                               else error_code(reply.get('error')) or 'provider_lookup_unavailable')
     error_details = record(reply.get('error'))
     diagnostics = {}
+    if confirmed and status in TERMINAL_ERROR:
+        diagnostics['terminal_reason'] = response_reason(reply)
+        diagnostics['upstream_error_code'] = error_code(task.get('error')) or error_code({'code':task.get('error_code')})
     if not confirmed:
         code = error_code(error_details)
         backend = error_code({'code': record(error_details.get('details')).get('backend_code')})
