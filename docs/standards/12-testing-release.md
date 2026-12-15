@@ -180,3 +180,5 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 模型请求身份/期限变更必须覆盖两个独立网关进程共享 SQL 名额、持续心跳/慢响应头、断流、原生重试阻断、进程退出、归档、迟到结算与重复迁移。短期限注入须标为 real_dependency_with_fault_injection，不冒充云供应商可用性。
 
 BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 SQL／子进程和受控 HTTP multipart：本地先可用、全量校验、损坏不切换、未知 complete 对账、原 multipart 回收、父进程退出、租约/截止/回滚、多实例限额、独立命名空间、下载清理竞态、302、签名与撤销。浏览器集合验证直接链接及过期刷新。原 selected/all 无 mock Case 同时验证真实 BOSS 全量下载 SHA、旧入口 302、新链接直达与宿主副本删除。
+
+外部拒绝分类使用 tests/check_provider_outcomes.py：真实 MySQL、已安装 UpDream CLI 与 loopback HTTP 验证结构化拒绝、跨图片／视频的已知拒绝、未知新码、冲突回执、迟到拒绝、对账 token 失效及强制释放后证据补充；断言原请求只提交一次、拒绝释放在途、提交速率仍保留。导演 tests/check_director_model_relay.py 新增错误体／原生 SDK 验证，覆盖原错误含义保留、脱敏、慢流／超大／畸形／深层 JSON、日志失败及未知禁止自动付费重放。故障均仅注入隔离夹具，不重放生产失败请求。

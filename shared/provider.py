@@ -9,7 +9,11 @@ from . import db, media, telemetry as obs
 from .errors import record,Failure,OperationError,safe_reason,exception_site
 from .runtime_config import value
 
-UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
+# UpDream CLI error contracts, not a generic rule for arbitrary providers or HTTP 4xx.
+# Unknown/new codes must not silently authorize another paid submission.
+REJECTIONS = {"AUTH_INVALID", "PERMISSION_DENIED", "INVALID_ARGUMENT", "INSUFFICIENT_CREDIT",
+              "CONTENT_POLICY", "FACE_AUDIT_REJECTED", "REFERENCE_MISMATCH", "RATE_LIMITED", "UPGRADE_REQUIRED"}
+QUERY_UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
 SUCCESS = {"completed", "succeeded", "success", "done"}
 TERMINAL_ERROR = {"failed", "error", "cancelled", "canceled"}
 
@@ -27,6 +31,33 @@ def task_data(reply):
 def error_code(error):
     code = record(error).get("code")
     return code if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,47}", code) else None
+
+
+def submission_error(reply):
+    """Normalize an unaccepted UpDream submission using structured evidence only.
+
+    Call only after checking for an original task ID. A task receipt wins over
+    rejection metadata. Text, missing IDs and an HTTP status alone prove nothing.
+    """
+    error=record(reply.get('error'));code=error_code(error)
+    status=error.get('http_status')
+    backend=error_code({'code':record(error.get('details')).get('backend_code')})
+    evidence={}
+    if type(status) is int and 100<=status<=599:evidence['http_status']=status
+    if backend:evidence['backend_code']=backend
+    if evidence and code:evidence['cli_code']=code
+    for data in (record(reply.get('data')),record(error.get('data'))):
+        task=record(data.get('task')) or data
+        if str(task.get('status') or '').lower() in SUCCESS | TERMINAL_ERROR | {'pending','queued','running','processing','creating'}:
+            return None,evidence
+    if reply.get('ok') is not False:return None,evidence
+    # The provider rejects this request before dispatch and exposes no task ID.
+    # The installed CLI deliberately maps 429 to UPSTREAM_ERROR, retaining this code.
+    if code=='UPSTREAM_ERROR' and backend=='VIDEO_QUEUE_FULL' and status==429:
+        return 'PROVIDER_QUEUE_FULL',evidence
+    if code in REJECTIONS and (status is None or type(status) is int and (status==0 or 400<=status<500)):
+        return code,evidence
+    return None,evidence
 
 
 def request_key(job_id,kind,item_id,tier):
@@ -114,6 +145,30 @@ def unresolved_for_conversation(cur, conversation_id):
 
 def remember(job, key, *, task_id=None, state, error=None, receipt=None):
     with db.tx() as cur:
+        if state=='rejected':
+            # A late definitive refusal settles the original external request;
+            # it cannot advance the parent or require its now-expired lease.
+            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE',
+                        (job['id'],key))
+            original=cur.fetchone()
+            if not original:raise db.LeaseLost()
+            if original['task_id'] is not None or original['state']=='accepted':
+                raise OperationError(Failure('provider_receipt_conflict','生成回执与原请求记录不一致','reconciliation',
+                    '核对原请求和上游任务，不能覆盖原任务或重新提交',False,'unknown'))
+            if original['state'] in {'closed_unknown','expired_unknown'}:
+                previous=record(db.decode(original['receipt']))
+                evidence={k:v for k,v in (receipt or {}).items() if k not in previous}
+                if 'late_submission_rejection' not in previous:
+                    evidence['late_submission_rejection']={'code':error}
+                cur.execute('UPDATE provider_attempts SET receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) '
+                            'WHERE job_id=%s AND request_key=%s',(db.encode(evidence),job['id'],key))
+                return
+            if original['state'] not in {'submitting','unknown'}:return
+            cur.execute('UPDATE provider_attempts SET state=%s,error_code=%s,'
+                        'receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s),'
+                        'reconcile_token=NULL,reconcile_at=NULL WHERE job_id=%s AND request_key=%s',
+                        ('rejected',error,db.encode(receipt or {}),job['id'],key))
+            return
         if state=='accepted' and task_id:
             # Acceptance is a receipt for the original durable request, not
             # authorization for the expired worker to advance the current job.
@@ -247,13 +302,17 @@ def submit_and_wait(cmd, item_id, tier, runner):
             if type(task_id) not in (str, int) or not str(task_id).strip() or len(str(task_id)) > 128:
                 task_id = None
             if not task_id:
-                code = error_code(reply.get("error"))
+                upstream_code = error_code(reply.get("error"))
+                code,evidence = submission_error(reply)
                 # A response carrying no definitive rejection cannot authorize another submit.
-                unknown = not code or code in UNKNOWN
+                unknown = code is None
                 submission_receipt={**receipt_fields(record(reply.get('data'))),
                                     **receipt_fields(acceptance)}
+                if evidence:submission_receipt['submission_error']=evidence
                 obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                          status="unknown" if unknown else "rejected",error_code=code,
+                          status="unknown" if unknown else "rejected",error_code=code or upstream_code,
+                          upstream_error_code=upstream_code,backend_code=evidence.get('backend_code'),
+                          http_status=evidence.get('http_status'),
                           request_key=key,provider_node_id=submission_receipt.get('node_id'),
                           reason=response_reason(reply),
                           duration_ms=round((monotonic()-submission_started)*1000))
@@ -263,7 +322,8 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 except db.LeaseLost:
                     remember_partial(job,key,submission_receipt)
                     raise
-                return response("SUBMISSION_UNKNOWN") if unknown else reply
+                if unknown:return response("SUBMISSION_UNKNOWN")
+                return {**reply,'error':{**record(reply.get('error')),'code':code}}
             obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                       status="accepted",provider_job_id=task_id,provider_node_id=receipt_fields(acceptance).get('node_id'),
                       duration_ms=round((monotonic()-submission_started)*1000))
@@ -287,7 +347,7 @@ def submit_and_wait(cmd, item_id, tier, runner):
         if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
             if status in {"cancelled", "canceled"}:
                 code = "TASK_CANCELLED"
-            elif not code or code in UNKNOWN:
+            elif not code or code in QUERY_UNKNOWN:
                 code = "TASK_FAILED"
             obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
             persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))

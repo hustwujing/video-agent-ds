@@ -148,3 +148,5 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 导演原生 turn/end 失败在 INFO 保留实际 inputTurnId、native_reason、native_error_code 和 evidence_saved；不再只记录 finish_reason=error。只将选取的错误码及脱敏、最多 280 字符的错误消息写入私有 director-failures.jsonl，复用 16 KiB 单条、4 MiB×3 轮换及 50ms 锁预算；不保存整个通知、工具参数或模型正文。诊断失败不能更改原业务终态、重复模型请求或阻断会话释放。
 
 沙箱创建子进程失败记录 `sandbox.create.failed`，携带原 job_id/allocation_token、异常类型；SDK 明确错误增加脱敏 reason 和有界 frames。超时/输出超限只记录类型，不记录捕获的 stdout/stderr、API key 或 envd token；原 SQL 分配身份保留用于对账，不将进程失败解释为供应商未受理。
+
+外部提交失败必须同时保留规范化错误码、原 CLI／供应商码、HTTP 状态及判定证据。UpDream 固定保存 submission_error 的 cli_code/backend_code/http_status，不保存任意 details、提示词或凭证。导演上游拒绝诊断沿用私有 director-failures.jsonl（0600、4 MiB×3、有界锁），保存原请求号、HTTP 状态、capture_state、截取字节数与哈希及脱敏原因；哈希仅代表实际截取片段，不能冒充完整响应。INFO 不含原错误正文。诊断写入失败不改变拒绝／未知结算，也不能恢复历史已经丢弃的错误内容。

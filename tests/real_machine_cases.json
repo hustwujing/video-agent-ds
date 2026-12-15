@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 630,
-  "total_cases": 691,
+  "new_cases": 643,
+  "total_cases": 704,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -16609,6 +16609,318 @@
         "local_client_restoration"
       ],
       "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-022",
+      "title": "error body trickle does not delay known rejection or reclassify unknown",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_error_body_trickle_does_not_delay_known_rejection_or_reclassify_unknown",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-023",
+      "title": "error evidence storage failure keeps provider detail and outcome",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_error_evidence_storage_failure_keeps_provider_detail_and_outcome",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-024",
+      "title": "known error preserves safe detail and private original identity",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_known_error_preserves_safe_detail_and_private_original_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-025",
+      "title": "malformed and oversize error bodies never escape to client",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_malformed_and_oversize_error_bodies_never_escape_to_client",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-026",
+      "title": "native sdk receives provider rejection detail without repost",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_native_sdk_receives_provider_rejection_detail_without_repost",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-027",
+      "title": "unknown error detail does not enable native paid retry",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_unknown_error_detail_does_not_enable_native_paid_retry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-001",
+      "title": "installed cli queue refusal releases slot and keeps original receipt",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_installed_cli_queue_refusal_releases_slot_and_keeps_original_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-002",
+      "title": "known rejections apply to images and videos without message matching",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_known_rejections_apply_to_images_and_videos_without_message_matching",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-003",
+      "title": "late reconciliation cannot reopen definitively rejected request",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_late_reconciliation_cannot_reopen_definitively_rejected_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-004",
+      "title": "late rejection settles only original request after parent lease loss",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_late_rejection_settles_only_original_request_after_parent_lease_loss",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-005",
+      "title": "new codes http status and rejection text alone remain unknown",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_new_codes_http_status_and_rejection_text_alone_remain_unknown",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-006",
+      "title": "original task receipt wins over rejection metadata",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_original_task_receipt_wins_over_rejection_metadata",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-PROVIDER-OUTCOME-007",
+      "title": "refusal after forced release keeps release state and adds original evidence",
+      "origin": "new",
+      "source": "isolated SQL and installed provider CLI against controlled HTTP",
+      "selector": "test_refusal_after_forced_release_keeps_release_state_and_adds_original_evidence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
     }
   ]
 }

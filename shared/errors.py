@@ -42,6 +42,7 @@ OPERATIONS = {
 PROVIDER = {
     "INSUFFICIENT_CREDIT": Failure("insufficient_credit", "生成积分不足", "submission", "补充积分后重新提交"),
     "AUTH_INVALID": Failure("provider_auth_invalid", "生成服务认证失败", "authorization", "检查生成服务凭证"),
+    "UPGRADE_REQUIRED": Failure("provider_client_upgrade_required", "生成服务要求更新连接工具，本次请求未受理", "submission", "联系管理员更新后再提交"),
     "PERMISSION_DENIED": Failure("provider_permission_denied", "生成服务拒绝访问", "authorization", "检查模型访问权限"),
     "CONTENT_POLICY": Failure("provider_content_rejected", "上游内容审核未通过", "validation", "调整提示词或参考素材后重新提交"),
     "FACE_AUDIT_REJECTED": Failure("provider_content_rejected", "上游人脸素材审核未通过", "validation", "更换参考素材后重新提交"),
@@ -52,6 +53,7 @@ PROVIDER = {
     "SUBMISSION_UNKNOWN": Failure("provider_submission_unknown", "正在核实上游是否受理生成及扣费", "reconciliation", "保留排查编号，核对原任务后再决定是否补拍", False, "unknown"),
     "PROVIDER_PENDING": Failure("provider_task_pending", "上游已受理，仍在等待结果", "status", "继续查询原生成任务", True, "accepted"),
     "PROVIDER_CAPACITY": Failure("provider_capacity", "生成服务繁忙，此项尚未提交", "submission", "已有任务完成后重新提交", True),
+    "PROVIDER_QUEUE_FULL": Failure("provider_queue_full", "上游生成队列已满，本次生成未受理", "submission", "等待上游已有任务完成后，再决定是否重新提交"),
     "TASK_TIMEOUT": Failure("provider_task_pending", "上游已受理，等待结果超时", "status", "继续查询原生成任务", True, "accepted"),
     "TASK_FAILED": Failure("provider_task_failed", "上游生成任务执行失败", "execution", "查看上游任务记录和排查编号", False, "accepted"),
     "TASK_CANCELLED": Failure("provider_task_cancelled", "上游生成任务已取消", "cancellation", "核对原任务和积分记录后重新提交", False, "accepted"),

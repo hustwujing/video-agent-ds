@@ -484,7 +484,7 @@ def _resolve_task_result_url(
 def _classify_error(err_obj: dict[str, Any], policy: dict[str, Any]) -> str:
     ep = policy.get("error_handling_policy", {})
     code = str(err_obj.get("code") or "")
-    if code in {'SUBMISSION_UNKNOWN','PROVIDER_CAPACITY','GENERATION_NOT_SUBMITTED',
+    if code in {'SUBMISSION_UNKNOWN','PROVIDER_CAPACITY','PROVIDER_QUEUE_FULL','GENERATION_NOT_SUBMITTED',
                 'PROVIDER_PENDING','COLLECTION_FAILED'}:
         return 'halt'
     backend_code = str((err_obj.get("details") or {}).get("backend_code") or "")

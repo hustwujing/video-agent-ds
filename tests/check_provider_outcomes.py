@@ -1,0 +1,148 @@
+"""Real SQL and installed CLI/TCP rejection contracts; no paid calls."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import unittest
+from unittest.mock import patch
+
+import check_provider_deletion as fixtures
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
+from shared import db, provider, external_reconciliation as recovery
+from shared.errors import provider_failure
+
+
+class ProviderOutcomes(unittest.TestCase):
+    setUp=fixtures.ProviderDeletion.setUp
+    close_database=fixtures.ProviderDeletion.close_database
+    fixture=fixtures.ProviderDeletion.fixture
+    submit=fixtures.ProviderDeletion.submit
+
+    def read(self,job):
+        with db.tx() as cur:
+            cur.execute('SELECT state,error_code,task_id,receipt FROM provider_attempts WHERE job_id=%s LIMIT 1',(job['id'],))
+            return cur.fetchone()
+
+    def environment(self,job):
+        return patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']})
+
+    def test_installed_cli_queue_refusal_releases_slot_and_keeps_original_receipt(self):
+        binary=Path(os.getenv('XIAOBAI_TEST_UPDREAM_BINARY',str(fixtures.ROOT/'.data/bin/updream')))
+        self.assertTrue(binary.is_file(),'Installed UpDream CLI required')
+        calls=[]
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get('Content-Length','0')))
+                calls.append(self.path)
+                body=json.dumps({'detail':{'code':'VIDEO_QUEUE_FULL','message':'controlled queue refusal'}}).encode()
+                self.send_response(429);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
+        job,_=self.fixture(state=None,running=True)
+        def run(command):
+            env={k:v for k,v in os.environ.items() if not k.startswith('UPDREAM_')}
+            env.update(UPDREAM_API_KEY='sk-owned-test-only',UPDREAM_BASE_URL=f'http://127.0.0.1:{server.server_port}/api',
+                       UPDREAM_PROJECT='1',UPDREAM_NO_TELEMETRY='1')
+            result=subprocess.run([str(binary),*command[1:],'--prompt','test coast','--model','sed2'],
+                                  env=env,capture_output=True,text=True,timeout=8)
+            self.assertEqual(result.returncode,1)
+            return json.loads(result.stdout)
+        with self.environment(job),patch.dict(os.environ,{'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1'}):
+            reply=self.submit('mountain-take',run)
+            self.assertEqual(reply['error']['code'],'PROVIDER_QUEUE_FULL')
+            self.assertEqual(self.submit('mountain-take',run)['error']['code'],'PROVIDER_QUEUE_FULL')
+            self.assertEqual(len(calls),1)
+            row=self.read(job);self.assertEqual(row['state'],'rejected')
+            self.assertEqual(db.decode(row['receipt'])['submission_error'],
+                             {'http_status':429,'backend_code':'VIDEO_QUEUE_FULL','cli_code':'UPSTREAM_ERROR'})
+            failure=provider_failure(reply['error']['code'])
+            self.assertEqual(failure.side_effect_state,'none');self.assertIn('未受理',failure.message)
+            self.assertFalse(failure.retryable)
+            from core import executor
+            self.assertEqual(executor._classify_error(reply['error'],{'error_handling_policy':{
+                'switch_fallback_new_key':['PROVIDER_QUEUE_FULL'],
+                'replay_same_idempotency_key':['PROVIDER_QUEUE_FULL']}}),'halt')
+            self.assertIsNone(recovery.claim_provider())
+            self.submit('harbor-take',run);self.assertEqual(len(calls),2)
+
+    def test_known_rejections_apply_to_images_and_videos_without_message_matching(self):
+        from generation_fixtures import authorize
+        for kind in ('image','video'):
+            job,_=self.fixture(state=None,running=True)
+            with db.tx() as cur:authorize(cur,job['id'],['landscape'],domain=kind,phase='design' if kind=='image' else 'smoke')
+            calls=[]
+            def run(command):
+                calls.append(command)
+                return {'ok':False,'error':{'code':'INSUFFICIENT_CREDIT','http_status':402,'message':'different locale and subject'}}
+            with self.environment(job):
+                command=['updream','generate',kind,'--idempotency-key','owned','--wait']
+                reply=provider.submit_and_wait(command,'landscape','primary',run)
+                provider.submit_and_wait(command,'landscape','primary',run)
+            self.assertEqual(len(calls),1);self.assertEqual(self.read(job)['state'],'rejected')
+            self.assertEqual(provider_failure(reply['error']['code']).side_effect_state,'none')
+
+    def test_new_codes_http_status_and_rejection_text_alone_remain_unknown(self):
+        errors=[{'code':'UNRECOGNIZED_NEW_CODE'},
+                {'code':'UPSTREAM_ERROR','http_status':429,'message':'queue full'},
+                {'code':'UPSTREAM_ERROR','message':'视频任务排队已满，请等待已有任务完成后再试'},
+                {'code':'UPSTREAM_ERROR','http_status':503,'details':{'backend_code':'VIDEO_QUEUE_FULL'}},
+                {'code':'INVALID_ARGUMENT','http_status':502}]
+        for error in errors:
+            job,_=self.fixture(state=None,running=True);calls=[]
+            def run(command):calls.append(command);return {'ok':False,'error':error}
+            with self.environment(job):
+                self.assertEqual(self.submit('mountain-take',run)['error']['code'],'SUBMISSION_UNKNOWN')
+                self.submit('mountain-take',run)
+            self.assertEqual(len(calls),1);self.assertEqual(self.read(job)['state'],'unknown')
+
+    def test_original_task_receipt_wins_over_rejection_metadata(self):
+        job,_=self.fixture(state=None,running=True);calls=[]
+        def run(command):
+            calls.append(command)
+            if 'generate' in command:
+                return {'ok':False,'data':{'task_id':'original-owned'},'error':{'code':'UPSTREAM_ERROR',
+                    'http_status':429,'details':{'backend_code':'VIDEO_QUEUE_FULL'}}}
+            return {'ok':True,'data':{'task_id':'original-owned','status':'running'}}
+        with self.environment(job):reply=self.submit('mountain-take',run)
+        self.assertEqual(reply['error']['code'],'PROVIDER_PENDING')
+        self.assertEqual(self.read(job)['state'],'accepted')
+        self.assertEqual(sum('generate' in c for c in calls),1)
+        self.assertEqual(calls[-1][-3:],['task','get','original-owned'])
+
+    def test_late_rejection_settles_only_original_request_after_parent_lease_loss(self):
+        job,_=self.fixture(state=None,running=True)
+        def run(command):
+            with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',('replacement',job['id']))
+            return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
+        with self.environment(job):self.submit('mountain-take',run)
+        self.assertEqual(self.read(job)['state'],'rejected')
+        with db.tx() as cur:
+            cur.execute('SELECT status,lease FROM media_jobs WHERE id=%s',(job['id'],))
+            self.assertEqual(cur.fetchone(),{'status':'running','lease':'replacement'})
+
+    def test_late_reconciliation_cannot_reopen_definitively_rejected_request(self):
+        job,key=self.fixture(state='unknown');old=recovery.claim_provider()
+        # Legacy fixture is not scheduled; explicitly schedule this owned row.
+        if old is None:
+            with db.tx() as cur:cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6) WHERE job_id=%s',(job['id'],))
+            old=recovery.claim_provider()
+        self.assertIsNotNone(old)
+        provider.remember(job,key,state='rejected',error='INVALID_ARGUMENT')
+        self.assertFalse(recovery.finish_provider(old,{'ok':False,'error':{'code':'NETWORK_ERROR'}}))
+        self.assertEqual(self.read(job)['state'],'rejected')
+
+    def test_refusal_after_forced_release_keeps_release_state_and_adds_original_evidence(self):
+        job,key=self.fixture(state='expired_unknown')
+        provider.remember(job,key,state='rejected',error='PROVIDER_QUEUE_FULL',
+                          receipt={'submission_error':{'http_status':429,'backend_code':'VIDEO_QUEUE_FULL'}})
+        row=self.read(job)
+        self.assertEqual(row['state'],'expired_unknown')
+        self.assertEqual(db.decode(row['receipt'])['late_submission_rejection']['code'],'PROVIDER_QUEUE_FULL')
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

@@ -102,3 +102,5 @@ model_outcome_unknown 对用户明确结果尚未确认、停止自动重试；r
 导出转存的后台错误使用 export_delivery 阶段、机器 code、retryable 与 unknown 副作用状态，不能把已可下载的 completed 改成 failed。上传／校验失败保留本地下载，清理失败保留 BOSS 下载；重试耗尽保留原引用，运维修复依赖后只能显式重试原传输。不得在记录或日志中包含签名 URL 和凭证。
 
 导演模型 POST 后未确认使用 director_model_outcome_unknown/model_request，retryable=false、side_effect_state=unknown；按原会话租约覆盖实际追加输入，不能降级为普通执行失败或允许 SDK 自动重发。原请求与脱敏堆栈位置保留在内部日志，用户提示保留参考号。
+
+明确拒绝必须显示受控、具体且可行动的原因，不能显示为“正在核实是否受理”。provider_queue_full/submission/none 表示上游队列拒绝本次生成，retryable=false 阻止自动循环或切换付费路线；用户可等待后显式决定重试。不将本系统容量等待、上游容量拒绝、已受理排队与结果未知混用。供应商原始自由文本不直接公开；优先稳定业务码映射，私有日志保留有界脱敏原因和结构化原码。

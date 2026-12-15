@@ -46,11 +46,20 @@ class Provider(BaseHTTPRequestHandler):
                     self.connection.sendall(part);time.sleep(.4)
                 return
             if mode=='block':self.server.release.wait(4)
-            status=429 if mode=='reject' else 503 if mode=='unknown_status' else 200
+            status=429 if mode=='reject' else 503 if mode in {'unknown_status','unknown_detail'} else 400 if mode.startswith('reject_') else 200
             self.send_response(status);self.send_header('request-id','original-owned-id')
             stream=body.get('stream') is True or mode in {'heartbeat','partial'}
             self.send_header('Content-Type','text/event-stream' if stream else 'application/json');self.end_headers()
-            if status!=200:return
+            if status!=200:
+                raw=json.dumps({'type':'error','error':{'type':'invalid_request_error','code':'invalid_context',
+                    'message':'owned context rejected; token="owned-secret"', 'prompt':'DO_NOT_COPY_PROMPT'}}).encode()
+                if mode=='reject_slow':
+                    for byte in raw:self.wfile.write(bytes([byte]));self.wfile.flush();time.sleep(.08)
+                elif mode=='reject_large':self.wfile.write(b'x'*65536)
+                elif mode=='reject_invalid':self.wfile.write(b'<html>DO_NOT_COPY_HTML</html>')
+                elif mode=='reject_nested':self.wfile.write(b'['*2000+b']'*2000)
+                elif mode in {'reject_detail','unknown_detail'}:self.wfile.write(raw)
+                return
             if mode=='heartbeat':
                 for _ in range(60):self.wfile.write(b': heartbeat\n\n');self.wfile.flush();time.sleep(.08)
             elif mode=='partial':self.wfile.write(b'event: message_start\ndata: {"type":"message_start"}\n\n')
@@ -172,6 +181,76 @@ class DirectorModelRelay(unittest.TestCase):
         with self.relay('reject') as (relay,server):
             self.assertEqual(self.call(relay,scope)[0],429);self.assertEqual(self.settled()[0]['state'],'rejected')
             server.mode='normal';self.assertEqual(self.call(relay,scope)[0],200);self.assertEqual(len(server.calls),2)
+
+    def test_known_error_preserves_safe_detail_and_private_original_identity(self):
+        from shared import failure_diagnostics
+        scope=self.scope()
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as temp,patch.object(failure_diagnostics,'DATA',Path(temp)):
+            with self.relay('reject_detail') as (relay,server):
+                status,body,_=self.call(relay,scope)
+                self.assertEqual(status,400);self.assertIn(b'owned context rejected',body)
+                self.assertNotIn(b'owned-secret',body);self.assertNotIn(b'DO_NOT_COPY_PROMPT',body)
+                self.assertEqual(self.settled()[0]['state'],'rejected');self.assertEqual(len(server.calls),1)
+            raw=(Path(temp)/'diagnostics/director-failures.jsonl').read_text();row=json.loads(raw)
+            self.assertEqual(row['http_status'],400);self.assertEqual(row['provider_request_id'],'original-owned-id')
+            self.assertEqual(row['model_request_id'],self.rows()[0]['request_id'])
+            self.assertIn('owned context rejected',row['provider_message'])
+            self.assertNotIn('owned-secret',raw);self.assertNotIn('DO_NOT_COPY_PROMPT',raw)
+
+    def test_error_body_trickle_does_not_delay_known_rejection_or_reclassify_unknown(self):
+        scope=self.scope()
+        with self.relay('reject_slow',XIAOBAI_DSH_PROXY_TOTAL_SECONDS='5') as (relay,server):
+            status,body,elapsed=self.call(relay,scope)
+            self.assertEqual(status,400);self.assertLess(elapsed,3)
+            self.assertIn(b'director_model_rejected',body)
+            self.assertEqual(self.settled()[0]['state'],'rejected');self.assertEqual(len(server.calls),1)
+
+    def test_unknown_error_detail_does_not_enable_native_paid_retry(self):
+        scope=self.scope()
+        with self.relay('unknown_detail') as (relay,server):
+            status,body,_=self.call(relay,scope)
+            self.assertEqual(status,400);self.assertNotIn(b'owned context rejected',body)
+            self.assertEqual(self.settled()[0]['state'],'unknown')
+            self.call(relay,scope);self.assertEqual(len(server.calls),1)
+
+    def test_malformed_and_oversize_error_bodies_never_escape_to_client(self):
+        for mode in ('reject_invalid','reject_large','reject_nested'):
+            scope=self.scope()
+            with self.relay(mode) as (relay,server):
+                status,body,_=self.call(relay,scope)
+                self.assertEqual(status,400);self.assertIn(b'director_model_rejected',body)
+                self.assertLess(len(body),512);self.assertNotIn(b'DO_NOT_COPY_HTML',body)
+                self.assertEqual(len(server.calls),1)
+
+    def test_error_evidence_storage_failure_keeps_provider_detail_and_outcome(self):
+        from shared import failure_diagnostics
+        scope=self.scope()
+        with patch.object(failure_diagnostics,'_append',side_effect=OSError('owned sink failed')):
+            with self.relay('reject_detail') as (relay,server):
+                status,body,_=self.call(relay,scope)
+                self.assertEqual(status,400);self.assertIn(b'owned context rejected',body)
+                self.assertEqual(self.settled()[0]['state'],'rejected');self.assertEqual(len(server.calls),1)
+
+    def test_native_sdk_receives_provider_rejection_detail_without_repost(self):
+        from shared_runtime import Pool
+        scope=self.scope();server=Upstream('reject_detail')
+        Thread(target=server.serve_forever,daemon=True).start()
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as temp,patch.dict(os.environ,{
+                'DEEPSEEK_BASE_URL':f'http://127.0.0.1:{server.server_port}',
+                'DEEPSEEK_API_KEY':'owned','XIAOBAI_DSH_MODEL':'controlled',
+                'XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'5'}):
+            pool=Pool(Path(temp),str(Path(temp)/'unused.sock'))
+            runtime=pool.turn({'session_id':scope[0],'lease':scope[1]})
+            try:
+                session=runtime.session(scope[0],None,Store(),input_id=scope[2])
+                result=session.run('owned model explicit rejection')
+                self.assertEqual(result.finish_reason,'error')
+                self.assertIn('owned context rejected',repr(result.events))
+                self.assertNotIn('owned-secret',repr(result.events))
+                self.assertEqual(len(server.calls),1)
+                self.assertEqual(self.settled()[0]['state'],'rejected')
+            finally:
+                runtime.close();pool.close();server.shutdown();server.server_close()
 
     def test_upstream_503_is_not_exposed_as_retryable(self):
         scope=self.scope()

@@ -12,7 +12,7 @@ from threading import BoundedSemaphore, Event, Lock, Thread, Timer
 from time import monotonic
 from urllib.parse import urlsplit
 
-from shared import director_model_requests as ledger, telemetry as obs
+from shared import director_diagnostics, director_model_requests as ledger, telemetry as obs
 from shared.errors import exception_site
 from shared.runtime_config import allocation, value as configured
 
@@ -132,8 +132,8 @@ class Relay:
                     raise TimeoutError('Director model deadline exceeded')
                 return remaining
 
-            def reply(self, status, code):
-                raw = json.dumps({'type': 'error', 'error': {'type': 'invalid_request_error', 'message': code}}).encode()
+            def reply(self, status, code, detail=None):
+                raw = json.dumps({'type': 'error', 'error': detail or {'type': 'invalid_request_error', 'message': code}}).encode()
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(raw)))
@@ -144,6 +144,31 @@ class Relay:
                 self.response_started = True
                 self.wfile.write(raw)
                 self.wfile.flush()
+
+            def upstream_error(self, response, provider_id):
+                raw, capture_state = bytearray(), 'complete'
+                expired = Event()
+                def stop_read():
+                    expired.set()
+                    shutdown(self.wire)
+                # A slow error body must not consume the remaining model budget.
+                # Close only the upstream socket; keep the SDK connection usable
+                # for the already-known rejection response.
+                timer = Timer(min(2., self.remaining()), stop_read)
+                timer.daemon = True; timer.start()
+                try:
+                    while len(raw) <= 16384:
+                        block = response.read1(min(4096, 16385 - len(raw)))
+                        if not block: break
+                        raw.extend(block)
+                    if len(raw) > 16384: capture_state = 'truncated'
+                    elif response.length not in (None, 0): capture_state = 'incomplete'
+                except Exception as error:
+                    capture_state = type(error).__name__[:80]
+                finally: timer.cancel()
+                if expired.is_set(): capture_state = 'timeout'
+                return director_diagnostics.record_upstream(bytes(raw[:16384]), status=response.status,
+                    request_id=self.request_id, provider_id=provider_id, capture_state=capture_state), len(raw)
 
             def do_POST(self):
                 if self.expired.is_set(): return
@@ -245,12 +270,14 @@ class Relay:
                     self.wire.settimeout(min(configured('DSH_PROXY_READ_SECONDS'), self.remaining()))
                     response = connection.getresponse()
                     status = response.status
-                    ledger.record_identity(self.request_id, response.getheader('request-id') or response.getheader('x-request-id'))
+                    provider_id = response.getheader('request-id') or response.getheader('x-request-id')
+                    ledger.record_identity(self.request_id, provider_id)
                     if status >= 400:
                         known = status in {400, 401, 403, 404, 422, 429}
                         state = 'rejected' if known else 'unknown'
                         code = 'director_model_throttled' if status == 429 else 'director_model_rejected' if known else 'director_model_outcome_unknown'
-                        self.reply(status if known else 400, code)
+                        detail, total = self.upstream_error(response, provider_id)
+                        self.reply(status if known else 400, code, detail if known else None)
                         return
                     kind = response.getheader('content-type', 'application/json')
                     is_sse = 'text/event-stream' in kind

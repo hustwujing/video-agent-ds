@@ -659,6 +659,13 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',
                 evidence_scope='isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim')
+    names=methods('tests/check_provider_outcomes.py','ProviderOutcomes')
+    add(cases,'RM-PROVIDER-OUTCOME',names,'tests/check_provider_outcomes.py',
+        'isolated SQL and installed provider CLI against controlled HTTP',
+        ['provider','generation','mysql','reconciliation','capacity','user_visible'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            evidence_scope='actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries')
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')
