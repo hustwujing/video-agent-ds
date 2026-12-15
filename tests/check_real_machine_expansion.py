@@ -560,12 +560,19 @@ class DependencyFailureCases(RealMySQL):
             with self.assertRaises(HTTPException) as caught:api_materials.listing(q='角色',uid='u')
         self.assertEqual(caught.exception.status_code,503);self.assertIn('检索暂不可用',caught.exception.detail)
 
-    def test_reconciliation_marker_fails_closed(self):
+    def test_stale_marker_does_not_block_but_negative_counter_does(self):
         uid,cid,_,_=self.conversation()
         with db.tx() as cur:cur.execute("INSERT INTO media_admission(resource) VALUES('queue_corrupt:dialogue') ON DUPLICATE KEY UPDATE is_deleted=0")
         from shared import admission
-        with self.assertRaises(RuntimeError):
-            with db.tx() as cur:admission.check(cur,'dialogue',uid)
+        with db.tx() as cur:
+            admission.check(cur,'dialogue',uid)
+            cur.execute("SELECT is_deleted FROM media_admission WHERE resource='queue_corrupt:dialogue'")
+            self.assertEqual(cur.fetchone()['is_deleted'],0,'read path removed historical evidence')
+        with self.assertRaisesRegex(RuntimeError,'offline reconciliation'):
+            with db.tx() as cur:
+                cur.execute("UPDATE queue_admission_usage SET active_count=-1 WHERE category='dialogue' AND owner_id=''")
+                admission.check(cur,'dialogue',uid)
+        with db.tx() as cur:admission.check(cur,'dialogue',uid)
 
     def test_data_disk_budget_failure_is_user_actionable(self):
         from shared.storage_budget import require_space

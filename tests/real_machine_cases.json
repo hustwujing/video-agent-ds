@@ -2120,10 +2120,10 @@
     },
     {
       "id": "RM-DEPENDENCY-002",
-      "title": "reconciliation marker fails closed",
+      "title": "stale marker does not block but negative counter does",
       "origin": "new",
       "source": "DependencyFailureCases",
-      "selector": "test_reconciliation_marker_fails_closed",
+      "selector": "test_stale_marker_does_not_block_but_negative_counter_does",
       "fidelity": "real_dependency",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
