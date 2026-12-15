@@ -187,7 +187,7 @@ class VideoAudit:
         self.pool = pool
         if pool is not None:
             (self.directory / 'media-pool-before.json').write_text(json.dumps(pool.before, indent=2) + '\n')
-        self.collector = ProcessCollector()
+        self.collector = ProcessCollector(observation_limit=16384)
         self.collector.add_source('audit_assertions', 'sql_receipts')
         self.capture = FileLogCapture(logs, self.collector)
         if self.collector.missing:
@@ -228,13 +228,17 @@ class VideoAudit:
         self.finished = True
         raw_records = []
         budget = 4 * 1024**2
-        for source_id, path, fd, start, anchor in self.capture.files:
-            size = max(0, os.fstat(fd).st_size - start.st_size)
-            raw = os.pread(fd, min(size, budget), start.st_size)
+        self.capture.finish(directory=self.directory)
+        for source_id, source in self.collector.sources.items():
+            if source['kind'] != 'journal':
+                continue
+            path = self.directory / (source_id + '.raw.log')
+            if not path.exists():
+                self.collector.missing.add('raw_service_evidence_missing')
+                continue
+            with path.open('rb') as stream:
+                raw = stream.read(budget)
             budget -= len(raw)
-            # Private original bytes; retain even malformed/irrelevant lines. Collector
-            # independently checks inode, offset, truncation and full source hashes.
-            (self.directory / (source_id + '.raw.log')).write_bytes(raw)
             for line in raw.splitlines(keepends=True):
                 try:
                     row = json.loads(line)
@@ -242,7 +246,6 @@ class VideoAudit:
                     continue
                 if isinstance(row, dict):
                     raw_records.append({**row, '_line_sha256': hashlib.sha256(line).hexdigest()})
-        self.capture.finish()
         violations = []
         try:
             wire = wire_evidence(raw_records, expected)

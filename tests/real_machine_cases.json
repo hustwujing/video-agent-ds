@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 949,
-  "total_cases": 1010,
+  "new_cases": 952,
+  "total_cases": 1013,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -43880,6 +43880,120 @@
         "log_phases": [
           "execution",
           "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EVIDENCE-RETENTION-001",
+      "title": "evicted rotation origin is explicitly incomplete",
+      "origin": "new",
+      "source": "owned local child processes, production role rotation locks and private raw evidence files",
+      "selector": "test_evicted_rotation_origin_is_explicitly_incomplete",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_evidence_retention.py",
+      "impacts": [
+        "acceptance_evidence",
+        "observability",
+        "multiprocess"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real local processes/files/locks; bounded stdout and evicted rotation injection; no cloud or Agent availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EVIDENCE-RETENTION-002",
+      "title": "long child preserves two rotations and original output",
+      "origin": "new",
+      "source": "owned local child processes, production role rotation locks and private raw evidence files",
+      "selector": "test_long_child_preserves_two_rotations_and_original_output",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_evidence_retention.py",
+      "impacts": [
+        "acceptance_evidence",
+        "observability",
+        "multiprocess"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real local processes/files/locks; bounded stdout and evicted rotation injection; no cloud or Agent availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EVIDENCE-RETENTION-003",
+      "title": "stdout budget does not repeat or interrupt child",
+      "origin": "new",
+      "source": "owned local child processes, production role rotation locks and private raw evidence files",
+      "selector": "test_stdout_budget_does_not_repeat_or_interrupt_child",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_evidence_retention.py",
+      "impacts": [
+        "acceptance_evidence",
+        "observability",
+        "multiprocess"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real local processes/files/locks; bounded stdout and evicted rotation injection; no cloud or Agent availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
         ],
         "expected_errors": [],
         "agent_required": false,

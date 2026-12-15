@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 
 from shared.errors import safe_reason
 
@@ -204,7 +203,10 @@ class ProcessCollector:
     Unknown output is hashed but not persisted as content. A malformed/oversized
     structured line or exhausted budget makes coverage incomplete.
     """
-    def __init__(self):
+    def __init__(self, *, observation_limit=MAX_OBSERVATIONS):
+        if type(observation_limit) is not int or not 1 <= observation_limit <= 16384:
+            raise ValueError('Observation budget must be 1..16384')
+        self.observation_limit = observation_limit
         self.sources = {}
         self.observations = []
         self.claims = {}
@@ -297,7 +299,7 @@ class ProcessCollector:
             signals.append('unstructured_error')
         if not event and not signals:
             return
-        if len(self.observations) >= MAX_OBSERVATIONS:
+        if len(self.observations) >= self.observation_limit:
             source['complete'] = False
             self.missing.add('observation_count_limit')
             return
@@ -379,52 +381,80 @@ class FileLogCapture:
     def __init__(self, paths, collector):
         if len(paths) > 31:
             raise ValueError('At most 31 additional log sources are allowed')
-        self.files, self.collector = [], collector
+        from scripts.process_evidence_files import error_code, open_start
+        self.files, self.collector, self.gates = [], collector, {}
         for index, path in enumerate(paths):
             source_id = 'service_log_' + str(index)
             fd = None
             try:
-                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode): raise OSError('not_regular')
+                fd, info, anchor, gate = open_start(path)
                 collector.add_source(source_id, 'journal', inode=info.st_ino, device=info.st_dev,
                                      start_offset=info.st_size,
                                      path_sha256=hashlib.sha256(os.fsencode(os.path.abspath(path))).hexdigest())
-                anchor = os.pread(fd, min(128, info.st_size), max(0, info.st_size - 128))
-                self.files.append((source_id, Path(path), fd, info, hashlib.sha256(anchor).digest()))
-            except OSError:
+                self.gates[source_id] = gate
+                self.files.append((source_id, Path(path), fd, info, anchor))
+            except OSError as error:
                 if fd is not None: os.close(fd)
-                collector.add_source(source_id, 'journal', start_offset=None)
+                collector.add_source(source_id, 'journal', start_offset=None, capture_error_code=error_code(error))
                 collector.finish_source(source_id, False)
                 collector.missing.add('unreadable_service_log')
 
-    def finish(self):
+    def finish(self, *, directory=None):
+        from scripts.process_evidence_files import RawEvidence, error_code, rotation_snapshot
         budget = MAX_SCAN_BYTES
         for source_id, path, fd, start, anchor in self.files:
-            complete = True
+            complete, sink, segments = True, None, []
+            source = self.collector.sources[source_id]
             try:
-                end, current = os.fstat(fd), path.stat()
-                size = max(0, end.st_size - start.st_size)
-                complete = (end.st_size >= start.st_size and (current.st_dev, current.st_ino) ==
-                            (start.st_dev, start.st_ino) and size <= budget and
-                            hashlib.sha256(os.pread(fd, min(128, start.st_size), max(0, start.st_size - 128))).digest() == anchor)
-                source = self.collector.sources[source_id]
-                source['end_offset'] = end.st_size
+                segments = rotation_snapshot(path, fd, start, anchor, self.gates[source_id])
+                size = sum(item['info'].st_size - item['start'] for item in segments)
+                complete = size <= budget
+                if not complete: source['capture_error_code'] = 'service_log_byte_budget_exceeded'
+                source['end_offset'] = segments[-1]['info'].st_size
                 source['available_bytes'] = size
-                offset, remaining = start.st_size, min(size, budget)
-                budget -= remaining
-                while remaining:
-                    chunk = os.pread(fd, min(65536, remaining), offset)
-                    if not chunk:
+                source['rotation_segments'] = []
+                if len(segments) > 1:
+                    source['rotation_protocol'] = 'locked_role_numeric_chain_v1'
+                    source['rotation_gate_identity'] = list(self.gates[source_id])
+                if directory is not None:
+                    sink = RawEvidence(Path(directory) / (source_id + '.raw.log'), MAX_SCAN_BYTES)
+                for item in segments:
+                    info, offset = item['info'], item['start']
+                    segment_hash = hashlib.sha256()
+                    available = info.st_size - offset
+                    remaining = min(available, budget)
+                    budget -= remaining
+                    while remaining:
+                        chunk = os.pread(item['fd'], min(65536, remaining), offset)
+                        if not chunk:
+                            complete = False
+                            break
+                        if sink is not None: sink.feed(chunk)
+                        segment_hash.update(chunk)
+                        self.collector.feed(source_id, chunk)
+                        remaining -= len(chunk)
+                        offset += len(chunk)
+                    if offset != info.st_size or os.fstat(item['fd']).st_size < info.st_size:
                         complete = False
-                        break
-                    self.collector.feed(source_id, chunk)
-                    remaining -= len(chunk)
-                    offset += len(chunk)
-                source['captured_end_offset'] = offset
-            except OSError:
+                    if len(segments) > 1 and available and os.pread(item['fd'], 1, info.st_size - 1) != b'\n':
+                        complete = False
+                        self.collector.missing.add('rotation_segment_partial_line')
+                    source['rotation_segments'].append({'device': info.st_dev, 'inode': info.st_ino,
+                        'start_offset': item['start'], 'end_offset': info.st_size, 'captured_end_offset': offset,
+                        'bytes': offset - item['start'], 'sha256': segment_hash.hexdigest(),
+                        'path_sha256': hashlib.sha256(os.fsencode(str(item['path'].absolute()))).hexdigest()})
+                    source['captured_end_offset'] = offset
+            except OSError as error:
                 complete = False
+                source['capture_error_code'] = error_code(error)
             finally:
+                if sink is not None:
+                    source['raw_snapshot'] = sink.finish(stream_complete=complete)
+                    if not source['raw_snapshot']['complete']:
+                        complete = False
+                        self.collector.missing.add('raw_service_evidence_incomplete')
+                for item in segments:
+                    if item['fd'] != fd: os.close(item['fd'])
                 os.close(fd)
                 self.collector.finish_source(source_id, complete)
                 if not complete: self.collector.missing.add('service_log_gap_or_limit')

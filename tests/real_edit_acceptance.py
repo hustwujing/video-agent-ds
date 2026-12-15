@@ -70,10 +70,10 @@ def sql_snapshot(cid):
             connection.rollback()
 
 
-def _save(path, value):
+def _save(path, value, *, limit=4 * 1024**2):
     data = (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode()
-    if len(data) > 4 * 1024**2:
-        raise ValueError('Process audit artifact exceeds four MiB')
+    if len(data) > limit:
+        raise ValueError('Process audit artifact exceeds byte budget')
     with Path(path).open('xb') as stream:
         stream.write(data)
     return hashlib.sha256(data).hexdigest()
@@ -90,7 +90,7 @@ class EditCapture:
         self.selector = selector
         self.emit_stdout = emit_stdout
         self.roles = {'service_log_' + str(i): role for i, (role, _) in enumerate(logs)}
-        self.collector = ProcessCollector()
+        self.collector = ProcessCollector(observation_limit=16384)
         self.capture = FileLogCapture([path for _, path in logs], self.collector)
         self.collector.add_source('audit_assertions', 'sql_receipts')
         self.assertions = self.directory / 'assertions.ndjson'
@@ -119,7 +119,7 @@ class EditCapture:
         if self.finished:
             raise RuntimeError('Process capture may be finalized only once')
         self.finished = True
-        self.capture.finish()
+        self.capture.finish(directory=self.directory)
         cid = snapshot.get('conversation_id', '')
         missing, violations = set(), set()
         if snapshot_error:
@@ -395,7 +395,7 @@ class EditCapture:
                   'sandbox_calls': sum(map(len, sandbox_calls.values())), 'director_calls': len(director_calls),
                   'director_model_requests': director_models,
                   'owned_error_count': len(owned_errors), 'owned_error_refs': [row['sha256'] for row in owned_errors[:100]],
-                  'collection_sha256': _save(self.directory / 'collection.json', collection),
+                  'collection_sha256': _save(self.directory / 'collection.json', collection, limit=16 * 1024**2),
                   'claim_sha256': _save(self.directory / 'claim.json', claim)}
         _save(self.directory / 'review.json', report)
         return report, claim

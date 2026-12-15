@@ -67,6 +67,12 @@ def preserve_case_ids(cases):
     merged=[]
     for prior in previous:
         updated=current[identity(prior)]
+        # Some reviewed fault policies are curated in the catalog. An empty
+        # generator default cannot silently erase their original assertions.
+        prior_errors=prior.get('acceptance_policy',{}).get('expected_errors',[])
+        policy=updated.get('acceptance_policy',{})
+        if prior_errors and not policy.get('expected_errors'):
+            updated={**updated,'acceptance_policy':{**policy,'expected_errors':prior_errors}}
         merged.append({**updated,'id':prior['id'],'origin':prior['origin']})
     for case in cases:
         if identity(case) in old:continue
@@ -817,6 +823,13 @@ def build():
                     case['title']='中文 ASR 机器边界与过程：'+case['title']
                     case['requires_env']=['ASR_CHINESE_REAL_TEST']
                     case['requires_env_values']={'ASR_CHINESE_REAL_TEST':'1'}
+    names=methods('tests/check_evidence_retention.py','EvidenceRetentionMachine')
+    add(cases,'RM-EVIDENCE-RETENTION',names,'tests/check_evidence_retention.py',
+        'owned local child processes, production role rotation locks and private raw evidence files',
+        ['acceptance_evidence','observability','multiprocess'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            evidence_scope='real local processes/files/locks; bounded stdout and evicted rotation injection; no cloud or Agent availability claim')
     # Apply the same acceptance contract to every historical and new identity.
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:

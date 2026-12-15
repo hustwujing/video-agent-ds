@@ -13,6 +13,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -68,7 +69,7 @@ def command_argv(command,extra):
     raise ValueError('Unsupported suite command: '+command)
 
 
-def capture(argv, environment, *, timeout, output_limit, collector=None):
+def capture(argv, environment, *, timeout, output_limit, collector=None, raw_sink=None):
     """Drain bounded output without interrupting paid work merely for noisy logs."""
     if timeout <= 0 or output_limit < 2:
         raise ValueError('Suite timeout and capture budget must be positive')
@@ -92,6 +93,7 @@ def capture(argv, environment, *, timeout, output_limit, collector=None):
                         if not chunk:
                             selector.unregister(key.fileobj)
                             continue
+                        if raw_sink is not None: raw_sink.feed(chunk)
                         if collector is not None: collector.feed('process_output', chunk)
                         total += len(chunk)
                         count = min(max(0, head_limit - len(head)), len(chunk))
@@ -113,6 +115,7 @@ def capture(argv, environment, *, timeout, output_limit, collector=None):
             kill_group(proc, signal.SIGKILL)
             proc.wait(timeout=1)
     if collector is not None: collector.finish_source('process_output', not timed_out)
+    if raw_sink is not None: raw_sink.finish(stream_complete=not timed_out)
     truncated = total > output_limit
     marker = b'\n[CAPTURE TRUNCATED: acceptance evidence incomplete]\n' if truncated else b''
     return {'returncode': proc.returncode, 'timed_out': timed_out, 'output_bytes': total,
@@ -120,21 +123,39 @@ def capture(argv, environment, *, timeout, output_limit, collector=None):
             'output': (head + marker + tail).decode(errors='replace')}
 
 
-def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, process_logs=()):
+def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, process_logs=(),
+             observation_limit=16384, evidence_root=None):
+    from scripts.process_evidence_files import RawEvidence
     started=datetime.now(timezone.utc);clock=time.monotonic();started_clock=time.time()
-    collector=acceptance.ProcessCollector()
+    collector=acceptance.ProcessCollector(observation_limit=observation_limit)
     collector.add_source('process_output')
-    logs=acceptance.FileLogCapture(process_logs,collector)
+    root=Path(evidence_root) if evidence_root is not None else ROOT/'.data/real-machine-evidence'
+    root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    info=root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
+        raise ValueError('Evidence root must be an owned private directory')
+    directory=Path(tempfile.mkdtemp(prefix='suite-',dir=root))
+    sink=RawEvidence(directory/'process_output.raw.log',output_limit)
+    logs=None
     try:
+        logs=acceptance.FileLogCapture(process_logs,collector)
         run=capture(command_argv(unit['command'],unit['args']), environment, timeout=timeout,
-                    output_limit=output_limit,collector=collector)
+                    output_limit=output_limit,collector=collector,raw_sink=sink)
     finally:
-        logs.finish()
+        try:
+            if logs is not None: logs.finish(directory=directory)
+        finally: raw_snapshot=sink.finish()
+    collector.sources['process_output']['raw_snapshot']=raw_snapshot
+    if not raw_snapshot['complete']:
+        collector.finish_source('process_output',False)
+        collector.missing.add('raw_process_output_incomplete')
+        run['output_complete']=False
     finished_clock=time.time();combined=run['output']
     row={**run, 'passed':run['returncode']==0 and not run['timed_out'], 'started_at':started.isoformat(),
                 'finished_at':datetime.now(timezone.utc).isoformat(),'started_epoch':started_clock,'finished_epoch':finished_clock,
                 'duration_seconds':round(time.monotonic()-clock,3),'output':combined,
-                'execution_class':unit['execution_class'],'case_ids':unit['case_ids'],'argv':command_argv(unit['command'],unit['args'])}
+                'execution_class':unit['execution_class'],'case_ids':unit['case_ids'],'argv':command_argv(unit['command'],unit['args']),
+                'evidence_directory':str(directory.absolute()),'observation_limit':observation_limit}
     row['collection']={**collector.report(), 'process_exit_code':run['returncode'], 'process_timed_out':run['timed_out'],
         'case_scopes':{case['selector']:acceptance._identities(collector.claims[case['selector']].get('identities',{}))
             for case in unit['cases'] if isinstance(collector.claims.get(case['selector']),dict)}}
@@ -223,14 +244,20 @@ def main():
     parser.add_argument('--case-concurrency',type=int,default=1)
     parser.add_argument('--suite-timeout-seconds',type=int,default=21600)
     parser.add_argument('--suite-output-bytes',type=int,default=1048576)
+    parser.add_argument('--suite-observation-limit',type=int,default=16384)
     parser.add_argument('--process-log',action='append',type=Path,default=[],
                         help='Explicit service log to capture by inode and appended byte cursor; repeat at most 31 times')
     parser.add_argument('--output',type=Path,required=True);args=parser.parse_args()
     if not 1<=args.case_concurrency<=32:raise ValueError('case concurrency must be between 1 and 32')
     if not 1<=args.suite_timeout_seconds<=86400:raise ValueError('suite timeout must be 1..86400 seconds')
     if not 4096<=args.suite_output_bytes<=4194304:raise ValueError('suite capture must be 4096..4194304 bytes')
+    if not 64<=args.suite_observation_limit<=16384:raise ValueError('suite observations must be 64..16384')
     if len(args.process_log)>31:raise ValueError('at most 31 additional process logs')
-    limits={'timeout':args.suite_timeout_seconds,'output_limit':args.suite_output_bytes,'process_logs':args.process_log}
+    if args.output.exists():raise ValueError('Refusing to overwrite an existing acceptance report')
+    evidence_root=args.output.parent/(args.output.stem+'.evidence')
+    if evidence_root.exists():raise ValueError('Refusing to reuse an existing evidence directory')
+    limits={'timeout':args.suite_timeout_seconds,'output_limit':args.suite_output_bytes,'process_logs':args.process_log,
+            'observation_limit':args.suite_observation_limit,'evidence_root':evidence_root}
     if args.exclude_exclusive and args.only_exclusive:raise ValueError('exclusive filters are mutually exclusive')
     manifest=json.loads(args.manifest.read_text());selected=[]
     for case in manifest['cases']:
@@ -250,6 +277,9 @@ def main():
         unit['case_ids'].append(case['id'])
         unit['cases'].append(case)
         if case.get('execution_class')=='exclusive':unit['execution_class']='exclusive'
+    # Reserve the run before any suite can create external side effects.
+    from scripts.process_evidence_files import reserve_run_directory
+    reserve_run_directory(evidence_root,len(units),args.suite_output_bytes,bool(args.process_log))
     overall_started=datetime.now(timezone.utc);results={};environment={**os.environ,'PYTHONPATH':str(ROOT)}
     normal=[item for item in units.items() if item[1]['execution_class']!='exclusive']
     exclusive=[item for item in units.items() if item[1]['execution_class']=='exclusive']
@@ -296,9 +326,10 @@ def main():
             'affected':args.affected,'execution_mode':'serial' if args.case_concurrency==1 else 'parallel',
             'case_concurrency':args.case_concurrency,'max_observed_parallel_units':observed_parallel(results),
             'suite_timeout_seconds':args.suite_timeout_seconds,'suite_output_bytes':args.suite_output_bytes,
+            'suite_observation_limit':args.suite_observation_limit,
             'suites':results,'cases':case_results}
     args.output.parent.mkdir(parents=True,exist_ok=True)
-    with os.fdopen(os.open(args.output,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600),'w') as target:
+    with os.fdopen(os.open(args.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'w') as target:
         os.fchmod(target.fileno(),0o600)
         target.write(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps({key:report[key] for key in ('selected_cases','passed','failed','skipped','not_run','needs_review')},ensure_ascii=False))
