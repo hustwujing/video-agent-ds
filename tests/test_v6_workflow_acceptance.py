@@ -1,0 +1,302 @@
+"""Offline contracts: local log fixtures are not cloud/agent acceptance."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from v6_workflow_acceptance import WorkflowCapture, inspect_receipts, snapshot
+from run_real_v6_workflows import Workflow, atomic_save
+
+CID, UID, TID, TASK, MID, JID, AID, GID, GROUP = (c * 32 for c in 'abcdef012')
+
+
+def storyboard_receipts():
+    return {'conversation_id': CID, 'kind': 'storyboard',
+        'turns': [{'id': TID, 'conversation_id': CID, 'status': 'completed'}], 'jobs': [], 'providers': [],
+        'tasks': [{'task_id': TASK, 'conversation_id': CID, 'status': 'completed', 'revision': 1, 'request_count': 1}],
+        'operations': [{'task_id': TASK, 'revision': 1, 'conversation_id': CID, 'input_id': TID,
+                        'action': 'create', 'state': 'completed', 'side_effect_state': 'completed', 'model_request_id': MID}],
+        'models': [{'request_id': MID, 'conversation_id': CID, 'input_id': TID, 'state': 'completed'}]}
+
+
+def reference_receipts():
+    result = {'conversation_id': CID, 'kind': 'reference',
+        'turns': [{'id': TID, 'conversation_id': CID, 'status': 'completed'}], 'providers': [],
+        'jobs': [{'id': jid, 'conversation_id': CID, 'turn_id': TID, 'kind': kind, 'phase': 'done',
+                  'status': 'completed', 'ref_id': 'actual_ref' if kind == 'reference_analyze' else None}
+                 for jid, kind in ((JID, 'reference_discover'), (AID, 'reference_analyze'))],
+        'candidates': [{'conversation_id': CID, 'ref_id': 'actual_ref', 'discovery_job_id': JID,
+                       'discovery_turn_id': TID, 'analysis_job_id': AID, 'state': 'analyzed', 'direct_confirmed': 0}],
+        'groups': [{'conversation_id': CID, 'group_id': GROUP, 'discovery_job_id': JID, 'modality': 'video',
+                    'state': 'selected', 'confirmation_gate_id': GID, 'confirmation_revision': 1}],
+        'selected': [{'conversation_id': CID, 'group_id': GROUP, 'ref_token': 'research_ref:actual_ref', 'selected': 1, 'usable': 1}],
+        'models': [{'conversation_id': CID, 'job_id': AID, 'request_key': MID, 'kind': 'reference_analysis', 'state': 'completed'}]}
+    return result
+
+
+class WorkflowContracts(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.paths = {role: self.root / (role + '.log') for role in ('api', 'dsh', 'media', 'gateway')}
+        for path in self.paths.values():
+            path.write_text('previous bytes\n')
+        self.capture = WorkflowCapture(list(self.paths.items()), self.root / 'process', 'live_v6_storyboard', emit_stdout=False)
+        self.addCleanup(lambda: self.capture.capture.finish() if not self.capture.finished else None)
+        self.capture.preflight()
+        self.receipts = storyboard_receipts()
+        self.business = {'business_passed': True}
+        def call(name, identity):
+            return [{'event': 'mcp.' + suffix, 'operation': name, 'call_id': identity,
+                     'conversation_id': CID, 'turn_id': TID, 'outcome': outcome}
+                    for suffix, outcome in (('start', 'started'), ('end', 'completed'))]
+        self.events = {'api': [{'event': 'http.server.end', 'status': 202, 'conversation_id': CID}],
+            'dsh': [{'event': 'turn.start', 'conversation_id': CID, 'turn_id': TID},
+                    *call('director_storyboard_a2a', 'actual-call'),
+                    {'event': 'director.model_result', 'conversation_id': CID, 'turn_id': TID,
+                     'call_id': 'actual-call', 'model_request_id': MID, 'status': 'completed'},
+                    *call('plan_init', 'plan-call'),
+                    {'event': 'turn.end', 'conversation_id': CID, 'turn_id': TID}], 'media': [], 'gateway': []}
+
+    def finish(self):
+        for role, events in self.events.items():
+            with self.paths[role].open('a') as stream:
+                for event in events:
+                    stream.write(json.dumps(event) + '\n')
+        return self.capture.finish(self.receipts, self.business)
+
+    def test_original_task_revision_binds_actual_model_and_mcp_call(self):
+        report, claim = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual(report['task_call_bindings'][0]['call_id'], 'actual-call')
+        self.assertEqual(report['task_call_bindings'][0]['revision'], 1)
+        self.assertEqual(claim['tool_routing']['mode'], 'agent')
+        self.assertEqual(report['service_observation_counts']['media'], 0)
+        self.assertNotIn('reply_coverage', report)
+
+    def test_outer_collector_independently_reads_service_bytes_and_assertions(self):
+        from scripts.real_machine_acceptance import FileLogCapture, ProcessCollector, evaluate_collected
+        from v6_workflow_acceptance import POLICY, runner_claim
+        outer = ProcessCollector()
+        files = FileLogCapture(list(self.paths.values()), outer)
+        report, claim = self.finish()
+        files.finish()
+        outer.add_source('process_output', 'process_output')
+        outer.feed('process_output', (self.root / 'process/assertions.ndjson').read_bytes())
+        outer.finish_source('process_output')
+        review = evaluate_collected({'selector':'live_v6_storyboard','acceptance_policy':POLICY}, runner_claim(claim), outer.report())
+        self.assertEqual(review['status'], 'passed', review)
+        collection = json.loads((self.root / 'process/collection.json').read_text())
+        self.assertEqual([r['sha256'] for r in collection['sources'][:4]], [r['sha256'] for r in outer.report()['sources'][:4]])
+
+    def test_final_success_without_original_model_call_cannot_pass(self):
+        self.events['dsh'][3]['call_id'] = 'other-call'
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'needs_review')
+        self.assertIn('missing_task_revision_model_call_binding', report['reasons'])
+
+    def test_foreign_turn_even_matching_conversation_fails(self):
+        self.events['dsh'][2]['turn_id'] = 'f' * 32
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'failed')
+
+    def test_unknown_original_model_and_error_are_not_erased(self):
+        self.receipts['models'][0]['state'] = 'unknown'
+        self.events['dsh'].append({'event': 'storyboard.request_failed', 'conversation_id': CID,
+            'model_request_id': MID, 'error_code': 'model_timeout', 'error_phase': 'model_request'})
+        report, claim = self.finish()
+        self.assertEqual(report['status'], 'failed')
+        self.assertGreater(report['observed_errors'], 0)
+        self.assertIsNone(claim['tool_routing']['checks']['no_duplicate_side_effects']['passed'])
+
+    def test_wrong_tool_route_and_unscoped_error_are_reviewable(self):
+        self.events['dsh'][4]['operation'] = 'run_sandbox_task'
+        self.events['dsh'][5]['operation'] = 'run_sandbox_task'
+        self.events['gateway'].append({'event': 'upstream.failed', 'error_code': 'unknown_gateway_error'})
+        report, _ = self.finish()
+        self.assertIn('unexpected_tool_route', report['reasons'])
+        self.assertIn('unattributed_process_errors', report['reasons'])
+
+    def test_missing_role_rejected_before_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            capture = WorkflowCapture(list(self.paths.items())[:3], Path(directory) / 'process', 'live_v6_reference', emit_stdout=False)
+            with self.assertRaisesRegex(RuntimeError, 'gateway'):
+                capture.preflight()
+
+    def test_reference_exact_selection_and_wrong_version(self):
+        receipts = reference_receipts()
+        business = {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:actual_ref'}}
+        self.assertEqual(inspect_receipts(receipts, business), (set(), set()))
+        business['selection']['revision'] = 2
+        self.assertIn('selected_reference_identity_mismatch', inspect_receipts(receipts, business)[0])
+
+    def test_reference_foreign_receipt_and_unselected_analysis_fail(self):
+        receipts = reference_receipts()
+        business = {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:actual_ref'}}
+        receipts['jobs'][1]['ref_id'] = 'not_selected'
+        receipts['selected'][0]['conversation_id'] = 'f' * 32
+        issues, _ = inspect_receipts(receipts, business)
+        self.assertIn('selected_reference_identity_mismatch', issues)
+        self.assertIn('foreign_receipt_selected', issues)
+
+    def test_reference_actual_dispatch_calls_and_original_jobs(self):
+        self.receipts = reference_receipts()
+        self.business = {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:actual_ref'}}
+        self.events['dsh'] = [{'event': 'turn.start', 'conversation_id': CID, 'turn_id': TID}]
+        for name, jid in (('reference_discover', JID), ('ask_user', None), ('reference_analyze', AID)):
+            base = {'conversation_id': CID, 'turn_id': TID, 'call_id': name + '-original', 'operation': name}
+            self.events['dsh'].append({**base, 'event': 'mcp.start', 'outcome': 'started'})
+            if jid:
+                self.events['dsh'].append({**base, 'event': 'job.enqueued', 'job_id': jid})
+            self.events['dsh'].append({**base, 'event': 'mcp.end', 'outcome': 'completed'})
+        self.events['dsh'].append({'event':'turn.end','conversation_id':CID,'turn_id':TID})
+        self.events['media'] = [{'event':'job.' + suffix,'conversation_id':CID,'turn_id':TID,'job_id':jid}
+                               for jid in (JID,AID) for suffix in ('start','end')]
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+
+    def test_interrupted_post_has_durable_original_identity_and_no_retry(self):
+        flow = Workflow('reference', self.root / 'interrupted', 'http://127.0.0.1:1', 60)
+        class InterruptedTransport:
+            attempts = 0
+            def open(self, request, timeout):
+                self.attempts += 1
+                raise TimeoutError('Controlled offline transport fixture')
+        transport = InterruptedTransport()
+        flow.opener = transport
+        with self.assertRaises(TimeoutError):
+            flow.submit('/api/conversations/' + CID + '/messages', {'text':'fixed acceptance input'})
+        self.assertEqual(transport.attempts, 1)
+        durable = json.loads((self.root / 'interrupted/report.json').read_text())
+        original = durable['requests'][0]['request_id']
+        body = json.loads((self.root / ('interrupted/' + original + '.request.json')).read_text())
+        self.assertEqual(body['body']['request_id'], original)
+        self.assertNotIn('turn_id', durable['requests'][0])
+        self.assertFalse(durable['passed'])
+
+    def test_output_is_exclusive_and_private_before_submission(self):
+        flow = Workflow('storyboard', self.root / 'run', 'http://127.0.0.1:1', 60)
+        self.assertEqual(flow.report['requests'], [])
+        self.assertEqual((self.root / 'run/report.json').stat().st_mode & 0o777, 0o600)
+        with self.assertRaises(FileExistsError):
+            Workflow('storyboard', self.root / 'run', 'http://127.0.0.1:1', 60)
+        self.assertFalse(flow.report['business_passed'])
+
+    def test_default_preflight_does_not_create_output_or_call_api(self):
+        result = subprocess.run([sys.executable, 'tests/run_real_v6_workflows.py', '--case', 'reference',
+            '--output', str(self.root / 'unused'), '--api', 'http://127.0.0.1:1'], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['network_calls'], 0)
+        self.assertFalse((self.root / 'unused').exists())
+
+
+
+
+# This class creates/drops only RealMySQL's random xiaobai_claim_check_* DB.
+from check_real_machine_expansion import RealMySQL
+
+
+class WorkflowReceiptSQL(RealMySQL):
+    def seed(self, kind):
+        from shared import db
+        uid, cid, tid, _ = self.conversation()
+        self.raw_turn(uid, cid, tid)
+        task, mid, jid, aid, group, gate = [db.ident() for _ in range(6)]
+        with db.tx() as cur:
+            if kind == 'storyboard':
+                cur.execute("INSERT INTO storyboard_tasks(task_id,conversation_id,status,revision,request_count) "
+                            "VALUES(%s,%s,'completed',1,1)", (task, cid))
+                cur.execute("INSERT INTO storyboard_operations(task_id,revision,conversation_id,input_id,lease_token,call_key,"
+                            "action,state,side_effect_state,model_request_id,input_ref) "
+                            "VALUES(%s,1,%s,%s,%s,%s,'create','completed','completed',%s,'{}')",
+                            (task, cid, tid, db.ident(), '0'*64, mid))
+                cur.execute("INSERT INTO director_model_requests(request_id,conversation_id,input_id,lease_token,request_hash,"
+                            "state,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,'completed',NOW(6))",
+                            (mid, cid, tid, db.ident(), '0'*64))
+            else:
+                for job, job_kind in ((jid, 'reference_discover'), (aid, 'reference_analyze')):
+                    cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase) "
+                                "VALUES(%s,%s,%s,%s,'',%s,%s,%s,'completed','done')",
+                                (job, cid, uid, tid, job_kind, job, db.encode({'ref_id':'actual_ref'})))
+                cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,state,analysis_job_id) "
+                            "VALUES(%s,'actual_ref',%s,%s,'analyzed',%s)", (cid, jid, tid, aid))
+                cur.execute("INSERT INTO research_selection_groups(group_id,conversation_id,discovery_job_id,discovery_turn_id,"
+                            "modality,state,confirmation_gate_id,confirmation_revision) VALUES(%s,%s,%s,%s,'video','selected',%s,1)",
+                            (group, cid, jid, tid, gate))
+                cur.execute("INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token,selected) "
+                            "VALUES(%s,%s,'research_ref:actual_ref',1)", (cid, group))
+                cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget) "
+                            "VALUES(%s,%s,%s,%s,'reference_analysis','completed',1)", (cid, aid, '0'*64, mid))
+        return uid, cid, tid, gate
+
+    def test_actual_bounded_queries_and_explain_for_both_workflows(self):
+        from contextlib import contextmanager
+        import hashlib
+        import os
+        from unittest.mock import patch
+        from shared import db
+        from run_real_v6_workflows import owner_id
+        original = db.connect
+        queries = []
+        class Cursor:
+            def __init__(self, cursor): self.cursor = cursor
+            def execute(self, query, args=()):
+                queries.append((query, args))
+                return self.cursor.execute(query, args)
+            def __getattr__(self, name): return getattr(self.cursor, name)
+            def __enter__(self): return self
+            def __exit__(self, *args): self.cursor.close()
+        class Connection:
+            def __init__(self, connection): self.connection = connection
+            def cursor(self): return Cursor(self.connection.cursor())
+            def rollback(self): return self.connection.rollback()
+        @contextmanager
+        def measured(*args, **kwargs):
+            with original(*args, **kwargs) as connection:
+                yield Connection(connection)
+        for kind in ('storyboard', 'reference'):
+            uid, cid, tid, gate = self.seed(kind)
+            foreign, foreign_cid, _, _ = self.conversation()
+            with patch.object(db, 'connect', measured):
+                result = snapshot(cid, uid, kind)
+                self.assertEqual(owner_id('expand-' + uid), uid)
+            self.assertNotIn(foreign_cid, json.dumps(result))
+            business = {'business_passed': True, 'selection': {'gate_id':gate,'revision':1,'ref_token':'research_ref:actual_ref'}}
+            self.assertEqual(inspect_receipts(result, business), (set(), set()))
+            with self.assertRaisesRegex(ValueError, 'Owned conversation'):
+                snapshot(cid, foreign, kind)
+        plans = []
+        with original() as connection, connection.cursor() as cur:
+            for query, args in queries:
+                if not query.startswith('SELECT '):
+                    continue
+                cur.execute('EXPLAIN ' + query, args)
+                plan = list(cur.fetchall())
+                self.assertTrue(all(row['type'] in ('const', 'ref', 'range') for row in plan), plan)
+                self.assertTrue(all(row['key'] for row in plan), plan)
+                plans.append({'query_sha256':hashlib.sha256(query.encode()).hexdigest(), 'query':query,
+                              'plan':[{k:r[k] for k in ('table','type','key','rows','Extra')} for r in plan]})
+            connection.rollback()
+        root = Path(os.environ.get('XIAOBAI_DATA', '.data/source-migration')) / 'v6-live-workflows-local'
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        atomic_save(root / 'sql-plans.json', {'scope':'isolated_actual_mysql_no_cloud', 'plans':plans})
+        self.assertEqual(len(plans), 17)
+
+    def test_overflow_sentinel_rejects_without_mutating_business_rows(self):
+        from shared import db
+        uid, cid, _, _ = self.seed('storyboard')
+        for _ in range(16):
+            self.raw_turn(uid, cid, db.ident())
+        with self.assertRaisesRegex(ValueError, 'turns'):
+            snapshot(cid, uid, 'storyboard')
+        with db.tx() as cur:
+            cur.execute('SELECT id FROM turns WHERE conversation_id=%s LIMIT 18', (cid,))
+            self.assertEqual(len(cur.fetchall()), 17)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

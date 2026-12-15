@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 943,
-  "total_cases": 1004,
+  "new_cases": 945,
+  "total_cases": 1006,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -43389,6 +43389,120 @@
         ],
         "expected_errors": [],
         "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-STORYBOARD-001",
+      "title": "live v6 storyboard",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_storyboard",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "api",
+        "storyboard",
+        "discovery",
+        "tool_routing",
+        "observability"
+      ],
+      "asserts": [
+        "real_director",
+        "original_request_identity",
+        "persisted_exact_selection_or_storyboard",
+        "no_generation_request",
+        "four_role_process_logs",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "storyboard",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-storyboard"
+      ],
+      "evidence_scope": "actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-REFERENCE-001",
+      "title": "live v6 reference",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_reference",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "api",
+        "storyboard",
+        "discovery",
+        "tool_routing",
+        "observability"
+      ],
+      "asserts": [
+        "real_director",
+        "original_request_identity",
+        "persisted_exact_selection_or_storyboard",
+        "no_generation_request",
+        "four_role_process_logs",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "reference",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-reference"
+      ],
+      "evidence_scope": "actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"

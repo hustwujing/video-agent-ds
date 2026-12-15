@@ -1,0 +1,69 @@
+# V6 主导演分镜与视频参考真机入口
+
+本次只实现入口和本地契约／隔离 MySQL 验证。**未执行真实 API 写入、DSH、云模型、外部搜索或分析**。两个新 Case 的业务与过程均为 `not_run`，不能算入已有 61 项通过。入口为 `tests/run_real_v6_workflows.py`，审计为 `tests/v6_workflow_acceptance.py`；稳定 ID 由根负责人整合 manifest：
+
+| ID / selector | 参数 | 授权与边界 |
+| --- | --- | --- |
+| RM-V6-LIVE-STORYBOARD-001 / live_v6_storyboard | `--case storyboard` | 原创多角色方案由真实主导演自主选择工具；要求真实分镜工具与 plan_init、原模型请求和 task/revision/call 绑定。可能产生主导演、分镜模型费用，不授权媒体生成 |
+| RM-V6-LIVE-REFERENCE-001 / live_v6_reference | `--case reference` | 实际搜索最多两个视频候选，API 点击准确卡片版本与选项，再由主导演分析该 ref。可能产生主导演、搜索、分析费用，不授权媒体生成 |
+
+分镜初次完成后若持久 task 是 `input-required`，最多回复一次原卡或原会话；不要求模型故意提出问题。已观察原 input-required 与随后同 task、下一 revision 的 completed reply 才标记该覆盖。主导演自行答复导致采样前已完成时，保留实际 reply 操作，但明确 `reply_observed_prior_input_required_not_captured`。无 reply 则 `not_observed`，不冒充澄清通过。case 的委派／建方案主断言与条件 reply 覆盖分别报告；真实产物内容质量和计划是否直接注入原 artifact 不由最终文案推断。
+
+视频参考以 `reference_candidates` 的 discovery_job_id、analysis_job_id、ref_id 和实际选项 token 绑定；研究组要求真实 confirmation_gate_id/revision、selected 状态与准确候选。直接上传分析、不同候选、直接链接确认、重复搜索／分析、额外生图生视频不能替代此链路。
+
+## 运行与恢复
+
+默认不带 `--execute` 只检查参数、输出前提说明，不连接 API/DB、不创建目录。根负责人在部署成功、核对版本／四类日志和费用范围后执行；两个 case 串行，各一个全新私有输出目录：
+
+```bash
+PYTHONPATH=.:tests:dsh-worker .venv/bin/python tests/run_real_v6_workflows.py \
+  --case storyboard --output .data/real-machine-results/<new-run>/storyboard
+
+XIAOBAI_RUN_REAL_V6_WORKFLOWS=1 PYTHONPATH=.:tests:dsh-worker \
+.venv/bin/python tests/run_real_v6_workflows.py --case storyboard \
+  --output .data/real-machine-results/<new-run>/storyboard --execute \
+  --api http://127.0.0.1:3458 \
+  --process-log api=.data/logs/api.log --process-log dsh=.data/logs/dsh-worker.log \
+  --process-log media=.data/logs/media-worker.log --process-log gateway=.data/logs/model-gateway.log
+```
+
+reference 使用相同命令改 `--case reference` 与新的输出目录。凭证由已核验运行配置加载，不写入命令。运行前原输出目录必须不存在；四类日志必须完整可读，发生在账号注册前。私有 owned-account.json 为本次随机账号恢复凭据，权限 0600；固定测试请求正文在 POST 前 fsync，报告保存请求 ID、正文 SHA 和返回的原 turn ID。Cookie、原模型正文、签名 URL 不进入过程报告。HTTP 仅允许同源，远程必须 HTTPS，不跟随重定向。
+
+没有 POST 自动重试，包括 503；网络异常不改变 request ID，不新建身份重试。脚本进程中断、未知模型／任务、业务失败均保留原目录、会话、账号和任务；成功也保留供复核。**没有自动删除、自动取消或整脚本 resume**。再次换目录执行属于新增有费用验收，不是恢复；原任务只允许按其身份对账。没有改产品／数据库协议、任务调度、预算或生产配置。
+
+## 证据与上限
+
+复用 `V6_HARNESS_ACCEPTANCE.md` 的 `FileLogCapture`、`ProcessCollector`、原行 SHA、双 collector claim 映射；四角色最多 24 文件／合计 4 MiB、4096 观察／单行 128 KiB。外层 runner 必须以相同顺序传全部 `--process-log`，独立读取原字节；内层 claim 把真实 stdout assertion 引用映射到 `process_output`，不信自报 PASS。POLICY 为 agent_required=true、execution/verification、无预期错误豁免。正常业务错误／未知结果阻断，无归属错误保留 needs_review；不按 suite 放行。
+
+最多 128 个真实工具调用／claim 96 KiB；HTTP 响应每次 2 MiB、单请求 socket 超时最多 30 秒、整业务 SIGALRM 默认 1200 秒上限 1800 秒。activity 每 2 秒最多 600 次，只在专属验收会话；没有新在线轮询。最后只读快照和日志落盘在业务截止后有界收尾，SQL 使用现有连接／读取超时，不再提交任务。报告最多 1 MiB，SQL／采集产物各最多 4 MiB。
+
+分镜实际位于 DSH 内部，无媒体任务；本地 gateway 属于沙箱模型链，不是分镜外部端点。四角色均捕获，安静角色保留实际零观察，不伪造媒体／gateway 生命周期；外部模型网关内部日志不在此采集范围。参考流程必须有原媒体 job.start/end。两者都要求 DSH 原 turn.start/end、MCP start/end 与模型／job 的原身份对应。工具白名单仅包含此 case 的专用工具和有限读取，意外沙箱或新路径保留待核查。
+
+## 只读 SQL 审查
+
+owner_id 仅在本次注册后按账号 username 唯一键读取一次。snapshot 先以 conversations 的准确 cid+owner 校验，在 REPEATABLE READ / READ ONLY 事务中读同一原会话；无写入、无行锁、无 JOIN、无循环逐任务查询。完成、失败收尾各自的快照互不拼接成伪一致状态；文件 I/O 与网络均在事务外。
+
+| 表／目的 | 索引范围 | 返回硬界（含溢出哨兵） |
+| --- | --- | --- |
+| accounts / 本次 owner | username 唯一键 | 1 |
+| conversations / owner fence | id 唯一键 | 1 |
+| turns | uk_turn_dedupe，cid 前缀，按 dedupe_key 顺序 | 17 |
+| media_jobs | uk_media_dedupe，cid 前缀，按 dedupe_key 顺序 | 5 |
+| provider_attempts / 禁止额外生成 | ix_provider_conversation，cid 前缀 | 1 |
+| storyboard_tasks | idx_storyboard_conversation，cid+is_deleted | 3 |
+| storyboard_operations | idx_storyboard_operation_conversation，cid+is_deleted | 5 |
+| director_model_requests | 最多 4 个准确 request_id 的唯一键 IN | 5 |
+| reference_candidates | uk_reference_candidate，cid 前缀 | 5 |
+| research_selection_groups | idx_research_group_page，cid+is_deleted | 3 |
+| research_selection_candidates | idx_research_candidate_page，cid+is_deleted | 5 |
+| discovery_model_attempts | idx_discovery_delete，cid+is_deleted | 17 |
+
+一次 storyboard snapshot 7 SELECT，reference 8 SELECT，外加一次只读事务配置和 rollback；无逐任务 MySQL 查询。分镜正常最多初次／收尾两次快照，参考仅收尾一次。所有列表拒绝哨兵溢出，不能截断后断言成功。JSON 仅从 job.payload 提取 ref_id，不读取用户正文或完整响应。维护数据、DDL、运行索引与租约不变。
+
+真实隔离 MySQL 测试捕获实际执行 SQL 后逐条 EXPLAIN；计划保存在私有 `.data/source-migration/v6-live-workflows-local/sql-plans.json`。本次只证明专属小规模夹具访问路径与 owner 隔离／17 行越界拒绝，不冒充生产规模或十万用户容量。初版查询按 media_jobs.pk_id 排序被实际 EXPLAIN 发现全索引扫描，已改用准确 cid 前缀索引顺序，原失败日志保留。
+
+## 本地验证结果
+
+`tests/test_v6_workflow_acceptance.py` 最终 **15 项通过**：13 项本地文件／契约测试，2 项随机专属 MySQL 库测试；没有外部模型或生产写入。双 collector 独立重读四日志及真实 assertion 原字节，原 task/revision/model/call 绑定、错身份、未知结果、意外工具、无归属错误、缺角色、准确视频选择和错版本、请求中断后身份落盘与零自动重试均覆盖。默认预检指向不可用 loopback API 仍零请求、零输出目录。真实 SQL 共执行并 EXPLAIN 17 条 SELECT（12 个唯一查询文本），均为 const/ref；两条候选／发现查询最终使用准确 page/delete 索引，无额外 filesort。
+
+最终日志 `.data/source-migration/v6-live-workflows-local-tests-final-indexed.log`；专项源文件 SHA、查询计划 SHA、索引／行数边界及未执行范围在 `.data/source-migration/v6-live-workflows-local/review.json`。`py_compile` 和 `git diff --check` 通过。全局 `scripts/inventory_sql.py` 明确排除 tests/，因此没有新增 FINAL_SQL_REVIEW key；本专项独立保存原执行计划，不伪造公共审批。新增验收脚本并未执行线上自主委派、条件 reply 或真实搜索分析，不能用上述本地夹具给两个云端 Case 计 passed。

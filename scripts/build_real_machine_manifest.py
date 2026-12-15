@@ -28,6 +28,7 @@ def literal_policy(path, name):
 
 
 REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
+V6_WORKFLOW_POLICY=literal_policy('tests/v6_workflow_acceptance.py','POLICY')
 MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
@@ -617,6 +618,17 @@ def build():
             suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
             evidence_scope='real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval')
+    for name in ('storyboard', 'reference'):
+        add(cases, 'RM-V6-LIVE-' + name.upper(), ['live_v6_' + name],
+            'tests/run_real_v6_workflows.py', 'deployed API and DSH, original model and research identities',
+            ['v6', 'api', 'storyboard', 'discovery', 'tool_routing', 'observability'], 'new')
+        cases[-1].update(fidelity='end_to_end_no_mock', execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_REAL_V6_WORKFLOWS'],
+            requires_env_values={'XIAOBAI_RUN_REAL_V6_WORKFLOWS':'1'},
+            suite_args=['--case', name, '--execute', '--output', '.data/real-machine-results/v6-live-' + name],
+            asserts=['real_director', 'original_request_identity', 'persisted_exact_selection_or_storyboard',
+                     'no_generation_request', 'four_role_process_logs'],
+            evidence_scope='actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review')
     next_suites=(
         ('SCOPE','tests/check_generation_scope.py','GenerationScope',
          ['test_per_target_invalidation_preserves_original_approval_history',
@@ -804,6 +816,8 @@ def build():
             case['acceptance_policy']['expected_errors']=MILVUS_EXPECTED_ERRORS[case['selector']]
         if case['suite_command']=='tests/run_pagination_check.py':
             case['acceptance_policy']['expected_errors']=PAGINATION_EXPECTED_ERRORS[case['selector']]
+        if case['suite_command']=='tests/run_real_v6_workflows.py':
+            case['acceptance_policy'].update(V6_WORKFLOW_POLICY)
         if case['suite_command']=='tests/run_real_upload_edit.py':
             case['acceptance_policy'].update(REAL_EDIT_POLICY)
             if 'video' in case.get('suite_args',[]):
