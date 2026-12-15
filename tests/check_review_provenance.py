@@ -19,8 +19,9 @@ class ReviewProvenance(unittest.TestCase):
 from unittest.mock import patch
 from core import video_read as review
 shared_default=review._shared_vision.__defaults__[0]
-def reply(messages, model=None):
+def reply(messages, model=None, *, request_id=None, max_tokens=None):
  assert (model or shared_default) == args['model']
+ assert request_id is None and max_tokens is None
  if not args['rubric']:return json.dumps({'verdict':'pass','summary':'受控叙述检查结果','issues':[]})
  questions=json.loads(messages[0]['content'][-1]['text'].rsplit('\\n',1)[-1])
  answers={key:{'noul':.1 if key.startswith('has_') else .9} for key in questions}

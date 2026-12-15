@@ -13,6 +13,10 @@ V6_GUARD_ERRORS=runpy.run_path(str(ROOT/'tests/v6_final_guard_policies.py'))['EX
 if V6_EXPECTED_ERRORS.keys() & V6_GUARD_ERRORS.keys():
     raise ValueError('Duplicate V6 fault declarations')
 V6_EXPECTED_ERRORS.update(V6_GUARD_ERRORS)
+V6_REVIEW_ERRORS=runpy.run_path(str(ROOT/'tests/v6_video_review_policy.py'))['EXPECTED_ERRORS']
+if V6_EXPECTED_ERRORS.keys() & V6_REVIEW_ERRORS.keys():
+    raise ValueError('Duplicate V6 video review fault declarations')
+V6_EXPECTED_ERRORS.update(V6_REVIEW_ERRORS)
 CAPACITY_POLICY=runpy.run_path(str(ROOT/'tests/capacity_acceptance_policy.py'))['CAPACITY_POLICY']
 
 def literal_policy(path, name):
@@ -24,6 +28,8 @@ def literal_policy(path, name):
 
 
 REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
+MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
+PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
 
 def methods(path,class_name=None):
@@ -761,6 +767,7 @@ def build():
         ('SEARCH-CANCEL','tests/check_v6_search_cancel.py','SearchWaveCancellation','owned SQL and real HTTP search-wave cancellation, sibling drain and bounded query counts'),
         ('SANDBOX-TOOL-SQL','tests/check_v6_sandbox_tool_events.py','SandboxToolSQL','owned SQL lease/cursor and post-commit tool telemetry; injected sandbox events, no cloud Agent'),
         ('EDIT-PROCESS-SQL','tests/test_real_edit_acceptance.py','EditProcessSQL','actual local MCP and Journal through owned SQL and process collectors; controlled service lifecycle, no cloud Agent'),
+        ('VIDEO-REVIEW','tests/check_v6_video_review_requests.py','VideoReviewRequests','owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery'),
     ):
         names=methods(file,klass)
         add(cases,'RM-V6-'+prefix,names,file,scope,
@@ -772,8 +779,10 @@ def build():
             elif prefix in {'REFERENCE-TOKEN','STORYBOARD-EXISTING','ASR-CHINESE',
                             'RESEARCH-SELECTION','RESEARCH-PLAN','RESEARCH-MIGRATION','RESEARCH-SQL-BOUNDS','HISTORICAL-MIGRATION',
                             'RESEARCH-DESIGN-GUARD','SEARCH-CANCEL',
-                            'SANDBOX-TOOL-SQL','EDIT-PROCESS-SQL'}:
+                            'SANDBOX-TOOL-SQL','EDIT-PROCESS-SQL','VIDEO-REVIEW'}:
                 case['suite_args']=[klass]
+                if prefix=='VIDEO-REVIEW':
+                    case['impacts']=list(dict.fromkeys([*case['impacts'],'video_review','discovery','mysql','provider','admission']))
                 if prefix=='EDIT-PROCESS-SQL':
                     case['selector']=klass+'.'+case['selector']
                 if prefix=='ASR-CHINESE':
@@ -791,6 +800,10 @@ def build():
         case['asserts']=list(dict.fromkeys([*case['asserts'],'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']))
         if case['selector']=='ultimate_100k_arrival_turnover':
             case['acceptance_policy'].update(CAPACITY_POLICY)
+        if case['suite_command']=='tests/run_real_machine_expansion.py' and case['selector'] in MILVUS_EXPECTED_ERRORS:
+            case['acceptance_policy']['expected_errors']=MILVUS_EXPECTED_ERRORS[case['selector']]
+        if case['suite_command']=='tests/run_pagination_check.py':
+            case['acceptance_policy']['expected_errors']=PAGINATION_EXPECTED_ERRORS[case['selector']]
         if case['suite_command']=='tests/run_real_upload_edit.py':
             case['acceptance_policy'].update(REAL_EDIT_POLICY)
             if 'video' in case.get('suite_args',[]):

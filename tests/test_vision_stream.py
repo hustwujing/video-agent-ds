@@ -48,7 +48,7 @@ class Streaming(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.server.shutdown();cls.server.server_close()
 
-    def call(self,case,*,env=None,timeout=None,connect_failures=0):
+    def call(self,case,*,env=None,timeout=None,connect_failures=0,responses=False):
         self.server.case=case;self.server.requests=0
         phases=[];logs=[]
         failures=[connect_failures]
@@ -63,7 +63,9 @@ class Streaming(unittest.TestCase):
         def setting(name):return timeout if name=='VISION_TIMEOUT_SECONDS' and timeout is not None else original(name)
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as root,patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'test-secret-only',**(env or {})}),patch('shared.vision.HTTPSConnection',side_effect=connection),patch('shared.vision.value',side_effect=setting),patch('shared.vision.obs.event',side_effect=lambda name,**fields:logs.append({'event':name,**fields})):
             path=Path(root)/'test.jpg';path.write_bytes(b'fixture')
-            try:result=vision.recognize(path,'private image question',progress=report,request_id='own-request')
+            try:
+                result=(vision.responses({'model':'owned-model','input':'private image question'},timeout=timeout,request_id='own-request')
+                        if responses else vision.recognize(path,'private image question',progress=report,request_id='own-request'))
             except OperationError as error:result=error.failure
         return result,phases,logs
 
@@ -114,9 +116,22 @@ class Streaming(unittest.TestCase):
         self.assertEqual(result.code,'vision_failed');self.assertEqual(logs[-1]['outcome'],'failed');self.assertEqual(self.server.requests,1)
 
     def test_upstream_error_and_output_limit_are_explicit(self):
-        for case,code in [({'parts':[b'data: {"error":{"message":"private upstream error"}}\n\n']},'vision_stream_failed'),({'parts':[frame({'content':'partial'},finish='length')]},'vision_output_truncated'),({'status':429},'vision_busy')]:
+        truncated=json.dumps({'choices':[{'message':{'content':'PRIVATE_PARTIAL'},'finish_reason':'length'}]}).encode()
+        for case,code,effect in [
+            ({'parts':[b'data: {"error":{"message":"private upstream error"}}\n\n']},'vision_stream_failed','unknown'),
+            ({'parts':[frame({'content':'PRIVATE_PARTIAL'},finish='length')]},'vision_output_truncated','completed'),
+            ({'content_type':'application/json','parts':[truncated]},'vision_output_truncated','completed'),
+            ({'status':429},'vision_busy','none')]:
             result,_,logs=self.call(case);self.assertEqual(result.code,code);self.assertEqual(logs[-1]['error_code'],code)
-            self.assertNotIn('private upstream error',json.dumps(logs))
+            self.assertEqual(result.side_effect_state,effect)
+            if effect!='none':self.assertFalse(result.retryable)
+            self.assertEqual(self.server.requests,1)
+            self.assertEqual(logs[-1]['side_effect_state'],effect)
+            if code=='vision_output_truncated':
+                self.assertEqual(logs[-1]['finish_reason'],'length')
+                self.assertGreater(logs[-1]['response_bytes'],0)
+                self.assertEqual(logs[-1]['output_chars'],len('PRIVATE_PARTIAL'))
+            self.assertNotIn('private upstream error',json.dumps(logs));self.assertNotIn('PRIVATE_PARTIAL',json.dumps(logs))
 
     def test_stream_event_and_total_response_are_bounded(self):
         for case,env in [({'parts':[b'data: '+b'x'*2000+b'\n\n']},{'XIAOBAI_VISION_MAX_EVENT_BYTES':'1024'}),({'parts':[b':'+b'x'*900+b'\n\n']*100},{'XIAOBAI_VISION_MAX_RESPONSE_BYTES':'65536'})]:
@@ -125,8 +140,24 @@ class Streaming(unittest.TestCase):
     def test_timeout_reports_the_phase_and_never_retries(self):
         result,_,logs=self.call({'headers_delay':.2},timeout=.08)
         self.assertEqual(result.code,'vision_timeout');self.assertEqual(result.side_effect_state,'unknown');self.assertEqual(logs[-1]['phase'],'waiting_response');self.assertEqual(self.server.requests,1)
+        self.assertFalse(result.retryable)
         result,_,logs=self.call({'parts':[frame({'reasoning_content':'r'}),.2,frame({'content':'late'},finish='stop')]},timeout=.08)
         self.assertEqual(result.code,'vision_timeout');self.assertEqual(result.side_effect_state,'unknown');self.assertEqual(logs[-1]['phase'],'inference');self.assertEqual(self.server.requests,1)
+        self.assertFalse(result.retryable)
+
+    def test_responses_timeout_and_transport_failure_never_allow_unknown_replay(self):
+        for case,timeout in (({'headers_delay':.2},.08),({'parts':[b'invalid JSON']},None)):
+            with self.subTest(case=case):
+                failure,_,logs=self.call(case,timeout=timeout,responses=True)
+                self.assertEqual(failure.side_effect_state,'unknown')
+                self.assertFalse(failure.retryable)
+                self.assertIn('不自动重发',failure.guidance)
+                self.assertEqual(self.server.requests,1)
+                self.assertEqual(logs[-1]['error_code'],failure.code)
+                self.assertEqual(logs[-1]['error_phase'],failure.phase)
+        failure,_,_=self.call({},responses=True,connect_failures=1)
+        self.assertEqual(failure.side_effect_state,'none')
+        self.assertEqual(self.server.requests,0)
 
     def test_connect_jitter_retries_only_before_request_is_sent(self):
         result,_,logs=self.call({'parts':[frame({'content':'answer'},finish='stop')]},connect_failures=1)
@@ -134,6 +165,34 @@ class Streaming(unittest.TestCase):
         self.assertEqual(sum(row['event']=='vision.connect_retry' for row in logs),1)
         result,_,logs=self.call({'parts':[frame({'content':'unused'},finish='stop')]},connect_failures=3)
         self.assertEqual(result.code,'vision_failed');self.assertEqual(result.side_effect_state,'none');self.assertEqual(self.server.requests,0)
+
+    def test_http_failure_preserves_exact_rejection_or_unknown_for_both_apis(self):
+        for responses in (False,True):
+            for status in (401,403,404,429,400,408,500,502,503):
+                with self.subTest(responses=responses,status=status):
+                    failure,_,logs=self.call({'status':status,'parts':[b'PRIVATE_UPSTREAM_RESPONSE']},responses=responses)
+                    effect='none' if status in {401,403,404,429} else 'unknown'
+                    self.assertEqual(failure.side_effect_state,effect)
+                    if effect=='unknown':self.assertFalse(failure.retryable)
+                    self.assertEqual(self.server.requests,1)
+                    headers=next(row for row in logs if row['event']=='vision.headers')
+                    self.assertEqual(headers['status'],status)
+                    terminal=next(row for row in reversed(logs) if row['event'] in {'vision.end','vision.responses.end'})
+                    for row in (headers,terminal):
+                        self.assertEqual(row['error_code'],failure.code)
+                        self.assertEqual(row['error_phase'],failure.phase)
+                        self.assertEqual(row['side_effect_state'],effect)
+                        self.assertEqual(row['reason'],failure.code)
+                    self.assertNotIn('PRIVATE_UPSTREAM_RESPONSE',json.dumps(logs))
+
+    def test_known_rejection_is_not_lost_to_slow_error_body(self):
+        for responses in (False,True):
+            with self.subTest(responses=responses):
+                failure,_,_=self.call({'status':429,'parts':[.2,b'PRIVATE_UPSTREAM_RESPONSE']},
+                                     timeout=.08,responses=responses)
+                self.assertEqual(failure.code,'vision_busy')
+                self.assertEqual(failure.side_effect_state,'none')
+                self.assertEqual(self.server.requests,1)
 
 
 if __name__=='__main__':unittest.main()

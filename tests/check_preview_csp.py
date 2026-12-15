@@ -2,6 +2,8 @@
 
 import os
 from pathlib import Path
+import secrets
+import signal
 import socket
 import subprocess
 import tempfile
@@ -10,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+import redis
 from fastapi.testclient import TestClient
 
 from api.main import app
@@ -29,6 +32,47 @@ class PreviewCSP(lab.RealMySQL):
             'AWS_DEFAULT_REGION': 'us-east-1', 'AWS_EC2_METADATA_DISABLED': 'true'})
         storage.start(); self.addCleanup(storage.stop)
         (DATA / 'tmp').mkdir(parents=True, exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='preview-csp-redis-')
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        with socket.socket() as reserved:
+            reserved.bind(('127.0.0.1', 0))
+            redis_port = reserved.getsockname()[1]
+        log = (folder / 'redis.log').open('w')
+        self.addCleanup(log.close)
+        process = subprocess.Popen(['redis-server', '--bind', '127.0.0.1', '--port', str(redis_port),
+            '--save', '', '--appendonly', 'no', '--maxmemory', '64mb', '--maxmemory-policy', 'noeviction',
+            '--dir', str(folder)], stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        def stop_redis():
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+        self.addCleanup(stop_redis)
+        redis_url = f'redis://127.0.0.1:{redis_port}/0'
+        probe = redis.Redis.from_url(redis_url, socket_connect_timeout=.2, socket_timeout=.2)
+        try:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                self.assertIsNone(process.poll(), 'Owned Redis exited before readiness')
+                try:
+                    if probe.ping():
+                        self.assertEqual(probe.info('server')['process_id'], process.pid)
+                        break
+                except redis.RedisError:
+                    pass
+                time.sleep(.05)
+            else:
+                self.fail('Owned Redis readiness timed out')
+        finally:
+            probe.close()
+        cache_environment = patch.dict(os.environ, {'XIAOBAI_REDIS_URL': redis_url,
+            'XIAOBAI_REDIS_PREFIX': 'preview-csp:' + secrets.token_hex(8) + ':',
+            'XIAOBAI_REDIS_CLUSTER_MODE': '0'})
+        cache_environment.start(); self.addCleanup(cache_environment.stop)
 
     def test_preview_policy_in_real_nginx_and_chromium(self):
         for boss in ('https://boss-shjd.biliapi.net', 'https://objects.example.test'):
@@ -48,6 +92,8 @@ class PreviewCSP(lab.RealMySQL):
                         response = client.get('/')
                         self.assertEqual(response.status_code, 200)
                         api_policy = response.headers['content-security-policy']
+                    self.assertFalse(app.state.priority_refresher.thread.is_alive(),
+                                     'API refresher must stop before its owned Redis')
                 config = root / 'nginx.conf'
                 config.write_text(
                     f'user root; pid {root}/nginx.pid; error_log {root}/error.log; '

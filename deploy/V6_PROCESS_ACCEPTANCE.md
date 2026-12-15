@@ -113,3 +113,15 @@
 队列拒绝还需严格请求配对：只有`admission.rejected`的dialogue/queue_count_or_age、实际total/limit，与相同32hex trace_id和request_id的完整POST消息路由`http.server.end`503相符，才将两条真实观察规范化为queue_admission_rejected/admission/queue_admission_backpressure。两条记录互带related_observation_ref原始行SHA；数值各来自自身事件（admission的total/limit、HTTP的status）。跨文件反向读取可配对；缺配对、重复身份、其他路由、响应未完成或客户端断开保留缺口/错误，不概括放行503。容量套件仍需独立提供真实任务完成和后续准入证据。
 
 现存容量会话可通过 `scripts/run_real_machine_cases.py::verify_recorded_session(case, claim, log_paths, owned_root=..., execution_id=...)` 独立复核。调用者按原顺序提供两份 API、executor 0/1/2、capacity-events 共六份日志；接口不读取原 collection JSON，只重读 owned_root/原执行身份目录的普通文件，拒绝符号链接、路径越界、重复文件、错误顺序和读取期间变更。总读取上限 4MiB，逐源重新计算原字节 SHA 并规范化观察。返回 business_execution_verified=False，表示这是原执行的独立过程复核，不是重跑或伪造业务退出码。1000 预检会话 828b202bd29d 六源 144402 字节全部 SHA 一致，156 项明确反压与38项工具事件复核通过；这不替代十万到达容量报告。
+
+## 发布前浏览器回归发现的设施顺序错误
+
+2026-12-15 非付费浏览器组的六个套件均业务退出成功，但统一采集器准确拒绝了 `run_v4_browser_e2e.py`：首张卡片在自有 Redis 启动前创建，真实产生一条 `redis.turn_ready.event_publish_failed`。该错误没有被列为预期故障，也没有用最终成功覆盖；原报告保留在私有 `.data/source-migration/v6-nonpaid-coverage/frontend-run_v4_browser_e2e-process.json`。
+
+修复仅调整测试设施顺序：先启动随机 loopback 端口的独占 Redis，在十秒启动预算内确认可连接且服务 PID 等于本次子进程 PID，再创建会发布事件的首张卡片。连接和读取各一秒超时，临时探测连接及原全部子进程继续在异常路径回收。登录、冻结预览 GET/HEAD/Range、刷新与选择接续、任意附件、真实编译修改、确认恢复、其他 owner 拒绝、零媒体任务和零付费提交断言全部保留。
+
+精确重跑用时 120.7 秒，五段接续和六项浏览器检查通过，付费提交为零，自有进程全部退出；采集器观察错误从一条降为零，结果单独保存到 `frontend-run_v4_browser_e2e-fixed-process.json`。旧 Case 尚未接入完整过程 hook，因此最终仍为 `needs_review`，缺失日志阶段及工具身份没有被放行。隔离浏览器／本地对象服务的通过不代表线上或真实云模型通过。
+
+后续将基础浏览器的十一份脚本逐份独立执行、扩展五项原 `REAL_CASE` 输出准确映射为业务结果，并用真实 unittest 回调补齐 CSP 方法的输出后，27 项均具有逐 selector 业务证据。精确采集同时发现 CSP 夹具的两条 `priority.refresh_failed`：原隔离 SQL 夹具清空 Redis 地址，而真实 TestClient 启动了优先级刷新线程。`check_preview_csp.py` 现为每个测试创建随机 loopback Redis，五秒内验证 PING 与本次 PID，连接/读取各 0.2 秒；API 退出并断言刷新线程结束后，才回收 Redis 进程组。保留全部真实 Nginx/Chromium、默认与自定义 BOSS origin、允许/禁止域和静态响应头断言，没有 mock 后台生命周期或声明错误为预期。
+
+CSP 两项针对性重跑业务通过、采集错误为零，原失败与修复报告分别保留为 `frontend-selector-RM-PREVIEW-CSP-002-process.json` 和 `frontend-check_preview_csp-fixed-process.json`。当前浏览器组 27 项业务证据完整，但过程 hook 缺口仍使全部 27 项为 `needs_review`；汇总 `frontend-final-summary.json` 明确区分这两层结论。

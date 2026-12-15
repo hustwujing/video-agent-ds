@@ -61,7 +61,7 @@ VISION_MAX_RESPONSE_BYTES|单次 VLM 响应流累计字节上限，默认 2 MiB�
 VISION_MAX_EVENT_BYTES|单条 VLM 流式事件／未结束行的字节上限，默认 64 KiB；防止单行无限增长。
 VISION_PROGRESS_LOG_SECONDS|持续识别时的日志采样间隔秒数，默认 30；阶段切换立即记录，重复片段只周期打印统计；不为每个 token 查库或写进度。
 VISION_REVIEW_BATCH_LIMIT|首次 read_file 可声明的图片清单最大数量，默认 16；每项需属于本对话且为图片，同内容别名不重复计数。总数已验证才显示第几／共几张，未知时仅显示本轮读取序号。每张仍独立调用，不合并成超长工具请求。
-VIDEO_REVIEW_TIMEOUT_SECONDS|视频画面识别的单次请求总时限秒数，默认 120；不含前面的 FFmpeg 技术检查和视频压缩。流式持续输出也受总时限控制；图片仍用 VISION_TIMEOUT_SECONDS。
+VIDEO_REVIEW_TIMEOUT_SECONDS|视频审片从原 job.started_at 起计算的总时限秒数，默认 120；包含 FFmpeg 技术检查、视频压缩和模型请求，模型只使用剩余额度。流式持续输出也受总时限控制；图片仍用 VISION_TIMEOUT_SECONDS。
 VIDEO_REVIEW_MAX_OUTPUT_TOKENS|视频检查结构化报告的输出额度，默认 8192 token；可能包含模型推理用量，与单图默认 2048 分开配置。响应仍受 VISION_MAX_RESPONSE_BYTES 的内存预算限制。
 CLI_MAX_OUTPUT_BYTES|可信任务 CLI 子进程 stdout 与 stderr 合计捕获上限，默认 16 MiB；日志边运行边转发，JSON 结果仍保留到完整解析。超限终止本次子进程并标明结果未完整读取，要求按原任务编号核对，避免盲目重复生成。
 LIBRARY_TOTAL_CACHE_MAX_BYTES|本机所有进程素材缓存总预算，默认 200 GiB；下载前通过共享锁和持久预留文件原子核算并发峰值，包含旧进程目录和 staging。活跃预留保守计费，进程退出后自动识别回收；不删除在用版本。

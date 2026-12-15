@@ -246,7 +246,13 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(contract.delivery_error(spec,receipt['task_result'],receipt['artifacts']))
         reports=[row for row in self.runtime_events if row.get('activity',{}).get('reports')]
         self.assertTrue(reports)
-        self.assertEqual(self.runtime_events[-1]['stage'],'agent_checking')
+        stages=[row for row in self.runtime_events if row.get('kind')=='stage']
+        self.assertEqual(stages[-1]['stage'],'agent_checking')
+        summary=self.runtime_events[-1]
+        self.assertEqual(summary['kind'],'sandbox.tool_summary')
+        self.assertEqual(summary['execution_id'],spec['execution_id'])
+        self.assertEqual(summary['outcome'],'completed')
+        self.assertGreater(summary['sequence'],stages[-1]['sequence'])
 
     def test_real_helper_and_file_receipt_complete(self):
         def execute(spec,prompt,gateway,journal):

@@ -217,15 +217,16 @@ class PromptContracts(unittest.TestCase):
         full = research._build_decomposition_prompt(**meta, valid_style_ids=[], valid_preset_ids=[])
         payload = {"shots": [{"title": "起立", "start_sec": 0, "end_sec": 6},
                              {"title": "坐下", "start_sec": 6, "end_sec": 15}]}
-        with patch.object(research, "_call_keyframe_grid_vlm", side_effect=[TimeoutError(), payload]) as invoke:
-            raw, engine = research._default_vlm_decompose(None, grid, full, meta)
-        short = invoke.call_args.args[1]
-        self.assertLess(len(short), len(full))
-        for field in ("老师好。", "2~5", "audio_profile", "motion_dependency", "shot_id", "duration_sec",
+        with patch.object(research, "_call_keyframe_grid_vlm", side_effect=TimeoutError()) as invoke:
+            with self.assertRaises(TimeoutError):
+                research._default_vlm_decompose(None, grid, full, meta)
+        self.assertEqual(invoke.call_count, 1, 'Unknown model outcome must not trigger a new request')
+        self.assertEqual(invoke.call_args.args[1], full)
+        for field in ("老师好。", "audio_profile", "motion_dependency", "shot_id", "duration_sec",
                       "recommended_scene_design_prompt"):
-            self.assertIn(field, short)
-        analysis = research._normalize_analysis_output(raw, **meta, research_ref_id="sample", source_url="",
-            platform="bilibili", media_ownership="external_reference_only", creative_goal="", engine_used=engine,
+            self.assertIn(field, full)
+        analysis = research._normalize_analysis_output(payload, **meta, research_ref_id="sample", source_url="",
+            platform="bilibili", media_ownership="external_reference_only", creative_goal="", engine_used='owned-result-fixture',
             style_frame=None, preview_image_path=None, user_upload_id=None, shared={})
         self.assertIsNone(analysis["audio_profile"])
         self.assertIsNone(analysis["motion_dependency"])

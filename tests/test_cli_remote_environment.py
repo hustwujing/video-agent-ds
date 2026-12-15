@@ -58,6 +58,37 @@ with obs.bind(request_key='a'*64, provider_project_id='original-project', tier='
         self.assertLessEqual(len(safe_reason('x'*100000)),280)
         from shared.provider import response_reason
         self.assertEqual(response_reason({'error':{'detail':'service rejected prompt="PRIVATE_PROMPT"'}}),'service rejected')
+        source='''from shared import telemetry as obs
+obs.event('video_review.receipt_unconfirmed',job_id='untrusted-child-identity',request_key='b'*32,
+    error_code='video_review_receipt_unconfirmed',error_phase='result_storage',
+    side_effect_state='completed',reason='original receipt failed token=PRIVATE_TOKEN',
+    model_completed=True,used=1,limit=1,remaining_ms=1234,output_budget=8192,
+    result_count=0,failed_attempt=2,retry_limit=1,response='PRIVATE_RESPONSE',prompt='PRIVATE_PROMPT')
+obs.event('video_review.request_reserved',used=True,limit=-1,remaining_ms=2**64,
+    output_budget={'private':'PRIVATE_BODY'},model_completed='PRIVATE_BODY')
+obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_truncated',
+    error_phase='image_analysis',side_effect_state='completed',finish_reason='length',response='PRIVATE_RESPONSE')
+'''
+        child=subprocess.run([sys.executable,'-c',source],cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ,'XIAOBAI_SERVICE':'edit-cli','XIAOBAI_LOG_LEVEL':'INFO'},
+            capture_output=True,text=True,check=True,timeout=10)
+        from shared import telemetry as obs
+        with obs.bind(job_id='host-original-job'),self.assertLogs('xiaobai.events',level='INFO') as logged:
+            for line in child.stderr.splitlines():_forward_child_line(line,'video-read')
+        self.assertEqual(len(logged.records),3)
+        self.assertEqual(logged.records[0].levelname,'ERROR')
+        failure,invalid,vision_failure=[json.loads(record.getMessage()) for record in logged.records]
+        self.assertEqual(failure['job_id'],'host-original-job')
+        self.assertEqual((failure['request_key'],failure['error_phase'],failure['side_effect_state']),
+                         ('b'*32,'result_storage','completed'))
+        self.assertEqual({k:failure[k] for k in ('used','limit','remaining_ms','output_budget','result_count','failed_attempt','retry_limit')},
+                         {'used':1,'limit':1,'remaining_ms':1234,'output_budget':8192,'result_count':0,'failed_attempt':2,'retry_limit':1})
+        self.assertIs(failure['model_completed'],True)
+        self.assertNotIn('PRIVATE',json.dumps([failure,invalid,vision_failure]))
+        self.assertTrue({'used','limit','remaining_ms','output_budget','model_completed'}.isdisjoint(invalid))
+        self.assertEqual((vision_failure['vision_request_id'],vision_failure['error_phase'],vision_failure['side_effect_state']),
+                         ('b'*32,'image_analysis','completed'))
+        self.assertEqual(vision_failure['finish_reason'],'length')
 
     def test_generation_child_inherits_actual_provider_budgets(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -74,6 +105,24 @@ with obs.bind(request_key='a'*64, provider_project_id='original-project', tier='
 
     def test_every_queued_media_operation_has_a_result_contract(self):
         self.assertEqual(MEDIA-set(OPERATIONS),set())
+
+    def test_remote_model_cli_timeout_does_not_claim_request_was_unsent(self):
+        from shared.errors import OperationError
+        from shared.settings import DATA
+        for kind in ('video_read','reference_analyze','reference_discover','image_search','extract_qc'):
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
+                timeout=subprocess.TimeoutExpired('owned-child',.01)
+                with patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'owned-fixture'}),\
+                     patch('shared.business.process.run',side_effect=timeout) as execute:
+                    with self.assertRaises(OperationError) as raised:
+                        _run_cli([kind.replace('_','-')],Path(folder),editing=True,
+                                 job={'id':'a'*32,'lease':'b'*32,'kind':kind})
+                failure=raised.exception.failure
+                self.assertEqual(failure.code,'cli_timeout')
+                self.assertEqual(failure.phase,'execution')
+                self.assertFalse(failure.retryable)
+                self.assertEqual(failure.side_effect_state,'none' if kind=='extract_qc' else 'unknown')
+                self.assertEqual(execute.call_count,1)
 
     def test_reference_jobs_receive_real_gateway_and_database_environment(self):
         for kind,command in (
@@ -102,6 +151,30 @@ with obs.bind(request_key='a'*64, provider_project_id='original-project', tier='
                 self.assertEqual(captured['BILIBILI_LLM_GATEWAY_API_KEY'],'real-test-credential')
                 self.assertEqual(captured['XIAOBAI_VISION_MODEL'],'qwen3.8-flash')
                 self.assertEqual(captured['XIAOBAI_DB_HOST'],'mysql.test')
+
+    def test_child_interpreter_reads_host_asr_and_reference_budgets(self):
+        import json
+        from shared.settings import DATA,ROOT
+        from shared.runtime_config import value
+        budgets={'ASR_TIMEOUT_SECONDS':121,'ASR_MAX_DURATION_SECONDS':321,
+                 'ASR_MEMORY_BYTES':1024**3,'ASR_CPU_THREADS':2,
+                 'ASR_OUTPUT_BYTES':131072,'ASR_SEGMENT_LIMIT':123,
+                 'REFERENCE_ANALYSIS_MODEL_CALL_LIMIT':2,'REFERENCE_ANALYSIS_TIMEOUT_SECONDS':1200}
+        for kind in ('video_read','reference_analyze','post_assemble'):
+            names=[name for name in budgets if name.startswith('ASR_') or kind=='reference_analyze']
+            script='from shared.runtime_config import value; import json; print(json.dumps({"ok":True,"data":{n:value(n) for n in '+repr(names)+'}}))'
+            def child(*args,**kwargs):
+                return subprocess.run([sys.executable,'-c',script],cwd=ROOT,env=kwargs['env'],
+                                      capture_output=True,check=True,timeout=10)
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
+                with patch.dict(os.environ,{'XIAOBAI_'+key:str(raw) for key,raw in budgets.items()}),\
+                     patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'owned-fixture'}),\
+                     patch('shared.business.process.run',side_effect=child) as execute:
+                    received=_run_cli([kind.replace('_','-')],Path(folder),editing=True,
+                                      job={'id':'a'*32,'lease':'b'*32,'kind':kind})
+                    self.assertEqual(received,{name:value(name) for name in names})
+                    self.assertEqual(received,{name:budgets[name] for name in names})
+                    self.assertEqual(execute.call_count,1)
 
 
 if __name__=='__main__':unittest.main()

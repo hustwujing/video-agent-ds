@@ -33,6 +33,7 @@ sys.path.insert(0,str(ROOT/'edit-worker'))
 sys.path.insert(0,str(ROOT/'experiments'/'video-agent'))
 import aliyun
 from distributed_lab import HTTPServices
+from v6_milvus_hooks import owned_milvus_evidence
 
 
 def execute_schema(cur):
@@ -365,6 +366,7 @@ class MaterialVersionCases(RealMySQL):
             cur.execute('SELECT active_count FROM material_version_usage WHERE item_id=%s AND item_version=1',(item_id,));self.assertEqual(cur.fetchone()['active_count'],0)
             cur.execute('SELECT active,is_deleted FROM material_task_refs WHERE id=%s',(ref_id,));self.assertEqual(cur.fetchone(),{'active':0,'is_deleted':1})
 
+    @owned_milvus_evidence
     def test_two_indexers_and_real_milvus_candidate_publish(self):
         first=material_indexer.Indexer();second=material_indexer.Indexer()
         collection='xiaobai_case_'+db.ident();alias='xiaobai_case_alias_'+db.ident()

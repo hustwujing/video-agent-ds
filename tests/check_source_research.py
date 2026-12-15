@@ -33,14 +33,19 @@ class SourceResearch(unittest.TestCase):
     def test_grid_decomposition_has_no_audit_or_adaptation_instructions(self):
         grid = self.root / "grid.jpg"
         grid.touch()
-        with patch.object(research, "_call_keyframe_grid_vlm", side_effect=[
-            TimeoutError(), {"shots": [{"title": "起立"}, {"title": "回答"}]},
-        ]) as invoke:
+        with patch.object(research, "_call_keyframe_grid_vlm", return_value={
+            "shots": [{"title": "起立"}, {"title": "回答"}],
+        }) as invoke:
             prompt = research._build_decomposition_prompt("上课", 15, 5, "老师好", [], [])
             research._default_vlm_decompose(None, grid, prompt, {"duration_sec": 15})
         self.assertNotIn("改编意图", prompt)
         self.assertTrue(all(not c.kwargs["audit"] for c in invoke.call_args_list))
-        self.assertLess(len(invoke.call_args_list[1].args[1]), len(prompt))
+        self.assertEqual(invoke.call_count, 1)
+        self.assertEqual(invoke.call_args.args[1], prompt)
+        with patch.object(research, "_call_keyframe_grid_vlm", side_effect=TimeoutError()) as invoke:
+            with self.assertRaises(TimeoutError):
+                research._default_vlm_decompose(None, grid, prompt, {"duration_sec": 15})
+        self.assertEqual(invoke.call_count, 1, 'Unknown model outcome must not trigger a new request')
 
     def test_fifth_preview_is_rendered_in_real_bounded_ffmpeg_sheet(self):
         previews = []

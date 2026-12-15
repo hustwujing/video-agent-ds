@@ -142,3 +142,9 @@ SDK 超时、断流、进程退出、HTTP 5xx 或无法解析响应不能单独�
 原供应商查询不能依赖交互终端环境：UpDream CLI 每次只读查询在数据盘独立临时 HOME 内运行，显式沿用服务凭证和原查询身份，关闭 CLI 遥测，退出后清理。不得读取运维人员 CLI 配置或修改父 Worker 环境。查询自身的 401/429/参数错误只证明查询失败，不能将原生成请求转为 rejected；原任务身份匹配后的终态才可结算。
 
 固定 E2B SDK 的沙箱创建必须在独立创建子进程中观察实际 POST /sandboxes 回执：400/401/429 且无实例身份才是已知创建拒绝；SDK 异常类型本身不足以判定，因为创建成功后的初始化/清理也可能抛认证错误。原 allocation 以既有 retired 关闭，cleanup_receipt.remote_outcome=rejected；不能谎称删除了实例。迟到拒绝只关闭原身份，不推进父任务，expired_unknown 保留释放状态并补证据。拒绝不可自动重建，进程在拒绝入库后退出，恢复/准备超时路径也必须读取原证据并保留具体拒绝提示。真正未知仍查询原 metadata，不重提。
+
+## 定向视频审片
+
+用户明确触发的 `video_read` 复用 `discovery_model_attempts(kind=video_review)`，准确原 job/lease/取消围栏及全局发现模型名额/速率必须在发送前生效。单 job 最多一个原模型请求；相同输入 completed 只读取原文本，unknown/started/expired_unknown、改输入和切模型均不能发起新请求。期限从原 job.started_at 计算，不因预处理或恢复重置。完整文本先落账再解析；无效 JSON 不能拼成语义 pass/warn，也不能触发模型回退。完整响应落库失败最多一次按同 request_key/同文本重落 SQL，仍失败保留原围栏和明确诊断，不重发网络。参考分析共享 transport 只继承其活跃原 request_key，不凭字符串参数跳账。取消后回执仅保存原外部事实。详见[定向审片原请求保护](../../deploy/V6_VIDEO_REVIEW_REQUESTS.md)。
+
+审片 rubric 必须校验原响应中每个实际请求问题与有限范围数值；原 verdict 仅允许 pass/warn/fail，缺失项不得用默认分数制造通过。POST前进度检查失败按明确 none 保存；POST已尝试后的进度失败须记录原身份与原因并继续回收原请求结果，旧 lease 不得发布父产物。未知HTTP状态保留unknown；输出截断保留completed副作用与失败原因，不认作完整可用结果。

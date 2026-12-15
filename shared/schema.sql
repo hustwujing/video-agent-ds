@@ -165,10 +165,10 @@ CREATE TABLE IF NOT EXISTS media_jobs (
 CREATE TABLE IF NOT EXISTS discovery_model_attempts (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
  conversation_id CHAR(32) NOT NULL COMMENT '原请求会话，用于删除与未决对账',
- job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现或参考分析任务',
+ job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现、参考分析或视频审片任务',
  call_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '操作与规范化输入摘要',
  request_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '不可变外部请求编号',
- kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis',
+ kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis/video_review',
  state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'started/completed/failed/unknown',
  output_budget INT NOT NULL COMMENT '单次模型输出token上限，不是实际账单',
  response JSON DEFAULT NULL COMMENT '有界完整回执供原任务恢复',

@@ -6,7 +6,9 @@ import base64
 import ctypes
 import ctypes.util
 import functools
+import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -965,7 +967,8 @@ def _inline_video_url(
 
 
 def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL, *, request_id=None, max_tokens=None) -> str:
-    from shared.discovery_models import remaining_timeout
+    from shared import discovery_models
+    tokens = max_tokens if max_tokens is not None else configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS')
     reported=None
     def report(stage,**_details):
         nonlocal reported
@@ -979,10 +982,66 @@ def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL, *, requ
         from shared import media
         labels={'video_preparing':'正在准备视频画面检查','video_analyzing':'正在查看视频内容和细节',
                 'video_inference':'推理中，正在分析视频画面','video_reviewing':'正在整理视频检查结果'}
-        media.progress({'id':job_id,'lease':lease},phase,message=labels[phase])
-    return vision_complete(messages,model=model,max_tokens=max_tokens if max_tokens is not None else configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS'),
-                           timeout=remaining_timeout(configured('VIDEO_REVIEW_TIMEOUT_SECONDS')),progress=report,endpoint=GATEWAY_ENDPOINT,
-                           request_id=request_id)
+        try:
+            media.progress({'id':job_id,'lease':lease},phase,message=labels[phase])
+        except Exception as error:
+            if _details.get('request_sent') is not True:
+                raise OperationError(Failure('video_review_progress_failed',
+                    '视频审片发送前的任务检查失败，模型请求未发送','progress_storage',
+                    '保留原任务与失败原因，不自动重新发送',False,'none')) from error
+            original=discovery_models.active_request()
+            obs.event('video_review.progress_failed',level=logging.ERROR,job_id=job_id,
+                request_key=original[1] if original else None,error_code='video_review_progress_failed',
+                error_phase='progress_storage',reason='sent_request_progress_unavailable',
+                error_type=type(error).__name__,side_effect_state='unknown',failed_attempt=1)
+    def send(original_request_id):
+        return vision_complete(messages,model=model,max_tokens=tokens,
+            timeout=discovery_models.remaining_timeout(configured('VIDEO_REVIEW_TIMEOUT_SECONDS')),
+            progress=report,endpoint=GATEWAY_ENDPOINT,request_id=original_request_id)
+    if request_id is not None:
+        # Reference decomposition owns a separate, already-reserved request.
+        # A string argument alone is never authority to bypass the ledger.
+        if discovery_models.active_request() != ('reference_analysis', request_id):
+            raise OperationError(Failure('video_review_request_scope', '视觉请求与原任务身份不匹配', 'authorization'))
+        return send(request_id)
+    digest = hashlib.sha256()
+    request = {'messages':messages,'model':model,'max_tokens':tokens,'endpoint':GATEWAY_ENDPOINT,
+               'stream':bool(configured('VISION_STREAM_ENABLED'))}
+    for part in json.JSONEncoder(sort_keys=True,separators=(',',':'),ensure_ascii=False).iterencode(request):
+        digest.update(part.encode())
+    # Large media stays outside SQL. The exact request digest and raw response
+    # bind retries to the original invocation; decoding never submits a model.
+    return discovery_models.invoke('video_review',
+        {'request_sha256':digest.hexdigest(),'model':model,'max_tokens':tokens}, send)
+
+
+def _review_result(decode):
+    try:
+        result = decode()
+        if not isinstance(result, dict):
+            raise ValueError('Review response is not an object')
+        return result
+    except (ValueError, TypeError, KeyError, IndexError, RuntimeError, OverflowError) as error:
+        raise _invalid_review_result(type(error).__name__) from error
+
+
+def _invalid_review_result(error_type):
+    from shared import discovery_models
+    original=discovery_models.completed_request()
+    obs.event('video_review.result_invalid',level=logging.ERROR,job_id=original[0] if original else os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+        request_key=original[2] if original else None,error_code='video_review_result_invalid',
+        error_phase='result_validation',reason='completed_response_validation_failed',
+        error_type=error_type,side_effect_state='completed',model_completed=True,result_count=0)
+    return OperationError(Failure('video_review_result_invalid', '原审片模型已返回，但结果无法解析',
+        'result_validation', '保留原回执供核查，不自动重发或切换模型', False, 'completed'))
+
+
+def _parse_review_json(answer):
+    # A truncated/free-text response is an invalid completed result. Recovering
+    # a regex verdict from it would manufacture semantic review evidence.
+    result=json.loads(_strip_json_fence(answer))
+    if not isinstance(result,dict):raise ValueError('Review response must be a JSON object')
+    return result
 
 
 def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]], *, request_id=None, max_tokens=None) -> dict[str, Any]:
@@ -993,9 +1052,7 @@ def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[
         content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
     content.append({"type": "video_url", "video_url": {"url": video_url}})
     answer=_shared_vision([{'role':'user','content':content}], request_id=request_id, max_tokens=max_tokens)
-    if not answer:
-        raise RuntimeError("视频理解服务未返回验收正文")
-    return _parse_json_lenient(answer)
+    return _review_result(lambda: _parse_review_json(answer))
 
 
 def _call_keyframe_grid_vlm(
@@ -1026,9 +1083,7 @@ def _call_keyframe_grid_vlm(
     content.append({"type": "text", "text": "按时间顺序采样的高清关键帧网格图："})
     content.append({"type": "image_url", "image_url": {"url": f"data:{g_img['mime_type']};base64,{g_img['data']}"}})
     answer=_shared_vision([{'role':'user','content':content}],model=model,request_id=request_id,max_tokens=max_tokens)
-    if not answer:
-        raise RuntimeError(f"{model} 未返回关键帧验收正文")
-    return _parse_json_lenient(answer)
+    return _review_result(lambda: _parse_review_json(answer))
 
 
 def _compact_video_for_decision(video_path: Path, work: Path, duration_sec: float) -> bytes:
@@ -1332,11 +1387,39 @@ def _call_gemini_decision_audit(
         elif item['type']=='image':content.append({'type':'image_url','image_url':{'url':'data:'+item['mime_type']+';base64,'+item['data']}})
         elif item['type']=='video':content.append({'type':'video_url','video_url':{'url':'data:'+item['mime_type']+';base64,'+item['data']}})
     content.append({'type':'text','text':'请逐项回答以下验收问题，只输出 JSON：{"answers":{...}}。noul 为0~1概率，score为0~4，verdict包含 choice(pass/warn/fail)、confidence 与 probabilities。\n'+json.dumps(questions,ensure_ascii=False)})
-    raw=_parse_json_lenient(_shared_vision([{'role':'user','content':content}],model=VIDEO_MODEL))
+    answer = _shared_vision([{'role':'user','content':content}],model=VIDEO_MODEL)
+    return _review_result(lambda: _decision_analysis(answer, questions, q_meta))
+
+
+def _decision_analysis(answer, questions, q_meta):
+    raw = _parse_review_json(answer)
 
     answers = raw.get("answers") or {}
     if not isinstance(answers,dict) or not answers:
         raise RuntimeError(f"{VIDEO_MODEL} 未返回 answers 字段")
+
+    # Every requested rubric item must carry actual evidence. Missing answers,
+    # boolean/string scores and out-of-range values cannot become default passes.
+    for qid, question in questions.items():
+        field=question['type']
+        item=_decision_answer(answers.get(qid),field)
+        if field=='choice':
+            if item.get('choice') not in {'pass','warn','fail'}:
+                raise ValueError('Invalid review verdict')
+            if 'confidence' in item and (type(item['confidence']) not in (int,float)
+                    or not math.isfinite(item['confidence']) or not 0 <= item['confidence'] <= 1):
+                raise ValueError('Invalid review confidence')
+            if 'probabilities' in item:
+                probs=item['probabilities']
+                if not isinstance(probs,dict) or set(probs)!={'pass','warn','fail'} or any(
+                        type(v) not in (int,float) or not math.isfinite(v) or not 0 <= v <= 1 for v in probs.values()):
+                    raise ValueError('Invalid review probabilities')
+        elif field in {'score','noul'}:
+            value=item.get(field)
+            if type(value) not in (int,float) or not math.isfinite(value) or not 0 <= value <= (4 if field=='score' else 1):
+                raise ValueError('Missing or invalid review answer')
+        else:
+            raise ValueError('Unsupported review question')
 
     def _prob(qid: str) -> float | None:
         a = _decision_answer(answers.get(qid),'noul')
@@ -1355,7 +1438,7 @@ def _call_gemini_decision_audit(
     vis_score = _score10("visual_score", 7)
     mot_score = _score10("motion_score", 7)
     v_ans = _decision_answer(answers.get("verdict"),'choice')
-    raw_verdict = str(v_ans.get("choice") or "warn").lower()
+    raw_verdict = v_ans['choice']
     v_conf = float(v_ans.get("confidence") or 0.0)
     probabilities=v_ans.get('probabilities') if isinstance(v_ans.get('probabilities'),dict) else {}
 
@@ -1830,49 +1913,21 @@ def read_video(
             )
             want_doubao = provider in ("auto", "", VIDEO_MODEL, VIDEO_ENGINE, "doubao")
 
-            # Primary qc_audit uses the configured shared vision model and structured rubric.
+            # One original request per explicit review task. Unknown results,
+            # known rejection and invalid completed output never select a new
+            # model or silently downgrade to a technical-only report.
             if want_decision:
-                try:
-                    analysis = _call_gemini_decision_audit(video_path, tdir, ref_images, ctx, tech, focus)
-                    engine_used = VIDEO_ENGINE+':decision_rubric'
-                except Exception as exc:
-                    engine_errors.append(f"{VIDEO_ENGINE}:decision_rubric: {exc}")
-
-            # Tier 1B / Narrative Mode (understand/compare or fallback): Bilibili Gateway Doubao -> HY4 keyframe grid
-            if analysis is None and want_doubao:
+                analysis = _call_gemini_decision_audit(video_path, tdir, ref_images, ctx, tech, focus)
+                engine_used = VIDEO_ENGINE+':decision_rubric'
+            elif want_doubao:
                 prompt_text = _build_audit_prompt(mode, ctx, tech, focus)
-                if engine_errors:
-                    prompt_text += "\n" + "\n".join(engine_errors) + "。请说明缺失对照的素材。"
-                try:
-                    video_url = _inline_video_url(
-                        video_path,
-                        tdir,
-                        tech["duration_sec"],
-                        tech.get("width", 0),
-                        tech.get("height", 0),
-                        fps=float(tech.get("fps") or 0.0),
-                    )
-                    analysis = _call_doubao_video_understand(video_url, prompt_text, ref_images)
-                    engine_used = VIDEO_ENGINE
-                except Exception as exc:
-                    engine_errors.append(f"{VIDEO_ENGINE}: {exc}")
-                    # Tier 1.5 fast multimodal keyframe-grid fallback (4-10s instead of 120s hang -> score:null!)
-                    try:
-                        rdir_g = run_dir_of(run_id) if run_id else (RUNS_ROOT / "_scratch_qc")
-                        grid_dir_g = rdir_g / "qc"
-                        safe_tag_g = re.sub(r"[^0-9A-Za-z_-]+", "_", ctx.get("shot_id") or video_path.stem)[:40]
-                        grid_dst_g = grid_dir_g / f"vread_{safe_tag_g}_{int(time.time())}.jpg"
-                        grid_meta_g = _build_hd_keyframe_grid(video_path, grid_dst_g, max_frames=6)
-                        fallback_grid_path = grid_meta_g["grid_path"]
-                        for fb_model in (VIDEO_MODEL, "hy4-flash"):
-                            try:
-                                analysis = _call_keyframe_grid_vlm(Path(fallback_grid_path), prompt_text, ref_images, model=fb_model)
-                                engine_used = f"bilibili-gateway/{fb_model}:keyframe_grid"
-                                break
-                            except Exception as fb_exc:
-                                engine_errors.append(f"{fb_model}:keyframe_grid: {fb_exc}")
-                    except Exception as g_exc:
-                        engine_errors.append(f"keyframe_grid_build: {g_exc}")
+                video_url = _inline_video_url(
+                    video_path, tdir, tech["duration_sec"], tech.get("width", 0), tech.get("height", 0),
+                    fps=float(tech.get("fps") or 0.0))
+                analysis = _call_doubao_video_understand(video_url, prompt_text, ref_images)
+                engine_used = VIDEO_ENGINE
+            if not isinstance(analysis, dict) or analysis.get('verdict') not in {'pass','warn','fail'}:
+                raise _invalid_review_result('MissingReviewVerdict')
 
             if analysis is not None:
                 if asr_res and asr_res.get("ok"):

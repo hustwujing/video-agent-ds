@@ -164,3 +164,7 @@ V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个
 - V6分镜与研究选择迁移在历史阶段之外独立执行。原历史业务列摘要包含interaction_gates，不能为了跨阶段通过而排除整张业务表或所有控制字段。
 - 研究选择允许变化按迁移开始时准确gate/conversation与素材item/version集合确定；非目标行、原卡content/response/revision、零释放计数行mtime必须保持原摘要。缺行、额外行、无关控制变化或错误释放量均阻止ready。失败报告仅携带有界身份、字段名、计数和hash。
 - 离线一次性SQLite摘要索引是明确维护例外：MySQL和正式原始备份保持权威；索引不保存正文、不进入服务运行、不复用断点，256MiB文件/4MiB缓存硬界。原卡正文读取前检查单行1MiB、每批100行且8MiB；纯标量表每批100行。每批MySQL事务必须关闭后才进行SQLite/文件I/O。PK点查、顺序扫描、无排序聚合在固定磁盘界内；资源失败和进程中断必须停在未ready，保留正式备份。详见[历史阶段与迁移校验](../../deploy/V6_HISTORICAL_MIGRATION.md)。
+
+定向视频审片复用 `discovery_model_attempts` 现有业务唯一键与索引，不增加第二套模型容量。`video_read/video_review` 的原请求列表最多 2 行（协议 1 次 + 越界探测），与发现/参考分析共用全局有界 state/ctime 查询。摘要计算与 HTTPS 在 SQL 锁外；原 raw 文本回执有 256 KiB 持久化边界，解析失败不降级 completed 或清除原行。已知 V5/前一 V6 的列注释通过停写 `migrate_storyboards` 精确校验后更新，未知漂移拒绝，不在线兼容或迁移重发模型。见[审片迁移与SQL边界](../../deploy/V6_VIDEO_REVIEW_REQUESTS.md)。
+
+审片共享账本原job读取使用idx_discovery_job准确范围；会话未决检查以同一SQL中started/unknown两个等值LIMIT1分支查询，不能以state IN加LIMIT或FORCE INDEX自行宣称有界。10k实测旧IN路径扫10001行，新等值分支各读1行；证据见定向审片专项。

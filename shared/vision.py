@@ -40,6 +40,7 @@ class Progress:
         self.first_signal=None;self.first_content=None;self.sent=None
         self.reasoning_chars=0;self.output_chars=0
         self.response_bytes=0;self.frames=0;self.last_log=self.start;self.outcome='failed';self.error_code=None;self.error_type=None
+        self.error_phase=None;self.side_effect_state=None
 
     def change(self,phase,*,evidence=None,**fields):
         now=monotonic();self.meta.update(fields)
@@ -48,7 +49,8 @@ class Progress:
         if previous:self.durations[previous]=self.durations.get(previous,0)+(now-self.since)*1000
         self.phase=phase;self.since=now
         details={'vision_request_id':self.request_id,'phase':phase,'phase_started_at':int(time()*1000),
-                 'elapsed_ms':round((now-self.start)*1000),'phase_evidence':evidence,**self.meta}
+                 'elapsed_ms':round((now-self.start)*1000),'phase_evidence':evidence,
+                 'request_sent':self.sent is not None,**self.meta}
         obs.event('vision.phase',previous_phase=previous,previous_phase_ms=round(self.durations.get(previous,0)),**details)
         self.callback(phase,**details)
 
@@ -73,6 +75,7 @@ class Progress:
         now=monotonic()
         if self.phase:self.durations[self.phase]=self.durations.get(self.phase,0)+(now-self.since)*1000
         obs.event('vision.end',vision_request_id=self.request_id,outcome=self.outcome,error_code=self.error_code,error_type=self.error_type,
+                  error_phase=self.error_phase,side_effect_state=self.side_effect_state,reason=self.error_code,
                   elapsed_ms=round((now-self.start)*1000),phase=self.phase,
                   phase_durations_ms={name:round(duration) for name,duration in self.durations.items()},
                   first_signal_ms=round((self.first_signal-self.start)*1000) if self.first_signal else None,
@@ -165,7 +168,8 @@ def _stream(response,client,deadline,progress):
         if not isinstance(data,dict):raise ValueError('invalid vision event')
         progress.frames+=1
         if data.get('error') or event=='error':
-            raise OperationError(Failure('vision_stream_failed','图片识别过程中断，尚未得到完整结果','image_analysis','请稍后重试',True))
+            raise OperationError(Failure('vision_stream_failed','图片识别过程中断，原请求结果尚未确认',
+                'image_analysis','保留原请求身份，先核对原结果，不自动重发',False,'unknown'))
         for choice in data.get('choices') or []:
             if not isinstance(choice,dict):raise ValueError('invalid vision choice')
             delta=choice.get('delta') or {}
@@ -183,7 +187,9 @@ def _stream(response,client,deadline,progress):
         progress.heartbeat()
         if finish_reason:break
     if finish_reason=='length':
-        raise OperationError(Failure('vision_output_truncated','图片识别达到输出上限，尚未完成','image_analysis','缩小识别问题后重试，或联系管理员检查识别输出额度',True))
+        progress.meta['finish_reason']='length'
+        raise OperationError(Failure('vision_output_truncated','图片识别原请求已结束，但输出被截断',
+            'image_analysis','保留原请求记录，不将截断内容作为完整结果，不自动重发',False,'completed'))
     if not terminal:raise ValueError('vision stream ended without a terminal event')
     return ''.join(parts)
 
@@ -209,33 +215,52 @@ def responses(body,*,timeout=None,request_id=None):
     key=os.getenv('BILIBILI_LLM_GATEWAY_API_KEY');host=os.getenv('XIAOBAI_VISION_HOST',HOST)
     if not key:raise OperationError(Failure('vision_unavailable','当前服务未配置参考检索模型','reference_research'))
     ident=request_id or uuid.uuid4().hex;started=monotonic();duration=timeout or value('VISION_TIMEOUT_SECONDS')
-    deadline=started+duration;client=HTTPSConnection(host,timeout=duration)
+    deadline=started+duration;client=HTTPSConnection(host,timeout=duration);sent=False
     with obs.bind(vision_request_id=ident,vision_model=model,job_id=obs.context.get().get('job_id') or os.getenv('XIAOBAI_MEDIA_JOB_ID')):
         obs.event('vision.responses.start',host=host,request_bytes=len(raw))
         try:
             with _connection_deadline(client,deadline) as observed:
                 _remaining(client,deadline);client.connect();_remaining(client,deadline)
+                sent=True
                 client.request('POST','/v1/responses',body=raw,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json',
                                'Content-Length':str(len(raw)),'X-Client-Request-Id':ident})
                 _remaining(client,deadline)
                 with client.getresponse() as response:
                     observed[0]=response
-                    result=_read_bounded(response,client,deadline)
                     if response.status!=200:
-                        raise OperationError(Failure('vision_busy' if response.status==429 else 'vision_request_failed',
-                            '参考检索模型暂时无法返回结果','reference_research','请稍后重试',response.status==429 or response.status>=500,
-                            'unknown'))
+                        rejected=response.status in {401,403,404,429}
+                        failure=Failure('vision_busy' if response.status==429 else 'vision_request_failed',
+                            '参考检索模型暂时无法返回结果','reference_research',
+                            '请稍后重试' if rejected else '保留原请求身份，先核对原结果，不自动重发',
+                            response.status==429,'none' if rejected else 'unknown')
+                        obs.event('vision.headers',status=response.status,error_code=failure.code,error_phase=failure.phase,
+                                  side_effect_state=failure.side_effect_state,reason=failure.code,
+                                  elapsed_ms=round((monotonic()-started)*1000))
+                        raise OperationError(failure)
+                    result=_read_bounded(response,client,deadline)
             decoded=json.loads(result)
             if not isinstance(decoded,dict):raise ValueError('Invalid responses reply')
             obs.event('vision.responses.end',outcome='completed',duration_ms=round((monotonic()-started)*1000),response_bytes=len(result))
             return decoded
-        except OperationError:raise
+        except OperationError as error:
+            failure=error.failure
+            obs.event('vision.responses.end',outcome='failed',error_code=failure.code,error_phase=failure.phase,
+                      side_effect_state=failure.side_effect_state,reason=failure.code,
+                      duration_ms=round((monotonic()-started)*1000))
+            raise
         except TimeoutError:
-            obs.event('vision.responses.end',outcome='failed',error_code='vision_timeout',side_effect_state='unknown',duration_ms=round((monotonic()-started)*1000))
-            raise OperationError(Failure('vision_timeout','参考检索模型等待超时','reference_research','请稍后重试',True,'unknown')) from None
+            effect='unknown' if sent else 'none'
+            obs.event('vision.responses.end',outcome='failed',error_code='vision_timeout',error_phase='reference_research',
+                      side_effect_state=effect,reason='vision_timeout',duration_ms=round((monotonic()-started)*1000))
+            raise OperationError(Failure('vision_timeout','参考检索模型等待超时','reference_research',
+                '保留原请求身份，先核对原结果，不自动重发' if sent else '请求尚未发送，请稍后重试',not sent,effect)) from None
         except (OSError,HTTPException,ValueError,json.JSONDecodeError) as error:
-            obs.event('vision.responses.end',outcome='failed',error_type=type(error).__name__,duration_ms=round((monotonic()-started)*1000))
-            raise OperationError(Failure('vision_failed','参考检索模型暂时无法返回完整结果','reference_research','请稍后重试',True,'unknown')) from error
+            effect='unknown' if sent else 'none'
+            obs.event('vision.responses.end',outcome='failed',error_type=type(error).__name__,error_code='vision_failed',
+                      error_phase='reference_research',side_effect_state=effect,reason='vision_failed',
+                      duration_ms=round((monotonic()-started)*1000))
+            raise OperationError(Failure('vision_failed','参考检索模型暂时无法返回完整结果','reference_research',
+                '保留原请求身份，先核对原结果，不自动重发' if sent else '请求尚未发送，请稍后重试',not sent,effect)) from error
         finally:client.close()
 
 
@@ -297,13 +322,18 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                             gateway_arrive_at=_number(response.getheader('X-Llmgw-Req-Arrive-Time')),
                             gateway_response_at=_number(response.getheader('X-Llmgw-Resp-Start-Time')),
                             gateway_upstream_headers_ms=_number(response.getheader('X-Llmgw-Upstream-Time')))
-                        obs.event('vision.headers',status=response.status,elapsed_ms=round((monotonic()-tracker.start)*1000),**tracker.meta)
+                        failure=None
                         if response.status!=200:
                             failures={401:Failure('vision_access_denied','图片识别服务暂不可用','image_analysis','请联系管理员检查识别权限'),
                                       403:Failure('vision_access_denied','图片识别服务暂不可用','image_analysis','请联系管理员检查识别权限和模型配置'),
                                       404:Failure('vision_model_unavailable','当前图片识别模型暂不可用','image_analysis','请联系管理员检查模型配置'),
                                       429:Failure('vision_busy','图片识别服务繁忙','image_analysis','请稍后重试',True)}
-                            raise OperationError(failures.get(response.status,Failure('vision_request_failed','图片识别请求暂未完成','image_analysis','请稍后重试或联系管理员检查识别服务',response.status>=500)))
+                            failure=failures.get(response.status,Failure('vision_request_failed','图片识别请求结果尚未确认',
+                                'image_analysis','保留原请求身份，先核对原结果，不自动重发',False,'unknown'))
+                        obs.event('vision.headers',status=response.status,elapsed_ms=round((monotonic()-tracker.start)*1000),
+                                  **({'error_code':failure.code,'error_phase':failure.phase,'side_effect_state':failure.side_effect_state,
+                                      'reason':failure.code} if failure else {}),**tracker.meta)
+                        if failure:raise OperationError(failure)
                         media=(response.getheader('Content-Type') or '').split(';',1)[0].strip().lower()
                         tracker.meta['response_mode']='sse' if media=='text/event-stream' else 'json'
                         if media=='text/event-stream':
@@ -313,22 +343,33 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                             tracker.response_bytes=len(raw)
                             if len(raw)>value('VISION_MAX_RESPONSE_BYTES'):raise ValueError('vision response byte budget exceeded')
                             result=json.loads(raw);choice=result['choices'][0]
-                            if choice.get('finish_reason')=='length':raise ValueError('truncated vision output')
+                            if choice.get('finish_reason')=='length':
+                                tracker.meta['finish_reason']='length'
+                                content=choice['message'].get('content') if isinstance(choice.get('message'),dict) else None
+                                if isinstance(content,str):tracker.output_chars=len(content)
+                                raise OperationError(Failure('vision_output_truncated','图片识别原请求已结束，但输出被截断',
+                                    'image_analysis','保留原请求记录，不将截断内容作为完整结果，不自动重发',False,'completed'))
                             answer=choice['message']['content']
                             if isinstance(answer,str):tracker.output_chars=len(answer)
             if not isinstance(answer,str) or not answer.strip() or len(answer)>16384:raise ValueError('empty or oversized vision answer')
             tracker.change('reviewing',evidence='complete_answer');tracker.change('completed');tracker.outcome='completed'
             return answer
         except OperationError as error:
-            tracker.error_type=type(error).__name__;tracker.error_code=error.failure.code;raise
+            tracker.error_type=type(error).__name__;tracker.error_code=error.failure.code
+            tracker.error_phase=error.failure.phase;tracker.side_effect_state=error.failure.side_effect_state
+            raise
         except TimeoutError:
             tracker.error_type='TimeoutError'
             tracker.error_code='vision_timeout'
-            raise OperationError(Failure('vision_timeout','图片识别等待超时','image_analysis','请稍后重试',True,
+            tracker.error_phase='image_analysis';tracker.side_effect_state='unknown' if tracker.sent else 'none'
+            raise OperationError(Failure('vision_timeout','图片识别等待超时','image_analysis',
+                                         '保留原请求身份，先核对原结果，不自动重发' if tracker.sent else '请求尚未发送，请稍后重试',not bool(tracker.sent),
                                          'unknown' if tracker.sent else 'none')) from None
         except (OSError,HTTPException,ValueError,IndexError,KeyError,TypeError) as error:
             tracker.error_type=type(error).__name__
             tracker.error_code='vision_failed'
-            raise OperationError(Failure('vision_failed','图片识别服务暂时无法返回完整结果','image_analysis','请稍后重试',True,
+            tracker.error_phase='image_analysis';tracker.side_effect_state='unknown' if tracker.sent else 'none'
+            raise OperationError(Failure('vision_failed','图片识别服务暂时无法返回完整结果','image_analysis',
+                                         '保留原请求身份，先核对原结果，不自动重发' if tracker.sent else '请求尚未发送，请稍后重试',not bool(tracker.sent),
                                          'unknown' if tracker.sent else 'none')) from None
         finally:tracker.finish()

@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import subprocess
@@ -60,9 +61,29 @@ def _forward_child_line(raw,operation,job=None):
         return
     if "direction" in entry:
         obs.capture("cli.child", "output", entry, fields={"operation": operation})
+    elif isinstance(entry.get('event'),str) and re.fullmatch(r'video_review\.[a-z_]{1,64}',entry['event']):
+        # Original review receipts and failures must survive the CLI boundary.
+        # Accept only diagnostic scalars; never forward model response bodies.
+        fields={}
+        for key in ('request_key','error_code','error_type','error_phase','side_effect_state'):
+            item=entry.get(key)
+            if isinstance(item,str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,100}',item):
+                fields[key]=item
+        for key in ('used','limit','remaining_ms','output_budget','result_count','failed_attempt','retry_limit'):
+            item=entry.get(key)
+            if type(item) is int and 0<=item<=2**63-1:
+                fields[key]=item
+        if type(entry.get('model_completed')) is bool:
+            fields['model_completed']=entry['model_completed']
+        if isinstance(entry.get('reason'),str):
+            fields['reason']=safe_reason(entry['reason'])
+        obs.event(entry['event'],level=logging.ERROR if fields.get('error_code') else logging.INFO,**fields)
     elif isinstance(entry.get("event"), str) and entry["event"].startswith(("provider.","sandbox.","vision.")):
         allowed={"item_id","media_kind","provider_job_id","sandbox_id","status","error_code","duration_ms","attempt_age_ms","reason","current","limit","vision_request_id","vision_model","phase","previous_phase","previous_phase_ms","phase_durations_ms","first_signal_ms","first_content_ms","response_bytes","reasoning_chars","output_chars","gateway_request_id","outcome","elapsed_ms","error_type","frames"}
-        allowed.update({'request_key','provider_node_id','provider_project_id','tier','errno','timeout_seconds','exit_code','upstream_error_code'})
+        allowed.update({'request_key','provider_node_id','provider_project_id','tier','errno','timeout_seconds','exit_code','upstream_error_code',
+                        'error_phase','side_effect_state'})
+        if entry.get('finish_reason') in {'length','stop','content_filter','tool_calls'}:
+            allowed.add('finish_reason')
         obs.event(entry["event"],emitted_at=int(entry["ts"]*1000) if type(entry.get("ts")) in (int,float) else None,**{k:v for k,v in entry.items() if k in allowed})
 
 
@@ -81,6 +102,15 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         "XIAOBAI_DATA": str(DATA),
         "VIDEO_AGENT_TEMPLATES_ROOT": str(current()),
     })
+    # Every CLI uses the same validated local-ASR budgets as its host. This
+    # covers review/reference analysis and post-processing without copying
+    # arbitrary environment values or relying on matching defaults.
+    for name in CONFIG_OPTIONS:
+        if name.startswith('ASR_'):
+            env['XIAOBAI_'+name]=str(configured(name))
+    if job and job['kind']=='reference_analyze':
+        for name in ('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT','REFERENCE_ANALYSIS_TIMEOUT_SECONDS'):
+            env['XIAOBAI_'+name]=str(configured(name))
     if arguments[0] == 'storyboard-protocol':
         # Host and pure protocol child share identical byte/round bounds.
         env.update({key: raw for key, raw in os.environ.items() if key.startswith('XIAOBAI_STORYBOARD_')
@@ -135,7 +165,8 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     except subprocess.TimeoutExpired as error:
         raise OperationError(Failure("cli_timeout", f"{label}执行超时", "execution",
                                      "使用排查编号确认任务状态", False,
-                                     'unknown' if job and job['kind'] in {'image_search', 'reference_discover'} else 'none')) from error
+                                     'unknown' if job and job['kind'] in {'image_search', 'reference_discover',
+                                                                        'reference_analyze', 'video_read'} else 'none')) from error
     finally:
         obs.event("cli.end", operation=operation, exit_code=completed.returncode if completed else None,
                   duration_ms=round((perf_counter()-clock)*1000),diagnostic_forward_errors=forward_errors)

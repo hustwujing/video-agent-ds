@@ -9,8 +9,10 @@ from shared.settings import ROOT
 
 TABLES = ('storyboard_tasks', 'storyboard_operations')
 DISCOVERY = 'discovery_model_attempts'
-COMMENTS = (('原素材发现任务', '原素材发现或参考分析任务'),
-            ('responses/image_filter', 'responses/image_filter/reference_analysis'))
+COMMENTS = (('原素材发现任务', '原素材发现、参考分析或视频审片任务'),
+            ('原素材发现或参考分析任务', '原素材发现、参考分析或视频审片任务'),
+            ('responses/image_filter', 'responses/image_filter/reference_analysis/video_review'),
+            ('responses/image_filter/reference_analysis', 'responses/image_filter/reference_analysis/video_review'))
 
 
 def apply():
@@ -56,9 +58,9 @@ def apply():
         if update_comments:
             cur.execute("ALTER TABLE discovery_model_attempts "
                         "MODIFY job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL "
-                        "COMMENT '原素材发现或参考分析任务', "
+                        "COMMENT '原素材发现、参考分析或视频审片任务', "
                         "MODIFY kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL "
-                        "COMMENT 'responses/image_filter/reference_analysis'")
+                        "COMMENT 'responses/image_filter/reference_analysis/video_review'")
 
 
 def main():

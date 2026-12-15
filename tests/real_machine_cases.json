@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 912,
-  "total_cases": 973,
+  "new_cases": 938,
+  "total_cases": 999,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -2348,7 +2348,58 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "pagination_rejected",
+            "phase": "pagination",
+            "injection_point": "page_size_over_limit",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 422
+            }
+          },
+          {
+            "code": "pagination_rejected",
+            "phase": "pagination",
+            "injection_point": "invalid_conversation_cursor",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 422
+            }
+          },
+          {
+            "code": "pagination_rejected",
+            "phase": "pagination",
+            "injection_point": "invalid_workspace_cursor",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 422
+            }
+          },
+          {
+            "code": "pagination_rejected",
+            "phase": "pagination",
+            "injection_point": "absent_conversation_files",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 404
+            }
+          },
+          {
+            "code": "pagination_rejected",
+            "phase": "pagination",
+            "injection_point": "absent_conversation_runs",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -3327,7 +3378,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_two_indexers_and_real_milvus_candidate_publish",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -41303,6 +41366,1812 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-001",
+      "title": "actual https 500 keeps unknown occupancy",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_500_keeps_unknown_occupancy",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "vision_request_failed",
+            "phase": "image_analysis",
+            "injection_point": "https_unknown_status",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "vision.headers": {
+                "status": 500
+              },
+              "vision.end": {
+                "response_bytes": 0
+              }
+            }
+          },
+          {
+            "code": "video_review_request_failed",
+            "phase": "video_review",
+            "injection_point": "https_unknown_status",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "unknown_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-002",
+      "title": "actual https 502 keeps unknown occupancy",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_502_keeps_unknown_occupancy",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "vision_request_failed",
+            "phase": "image_analysis",
+            "injection_point": "https_unknown_status",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "vision.headers": {
+                "status": 502
+              },
+              "vision.end": {
+                "response_bytes": 0
+              }
+            }
+          },
+          {
+            "code": "video_review_request_failed",
+            "phase": "video_review",
+            "injection_point": "https_unknown_status",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "unknown_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-003",
+      "title": "actual https completed reuse and changed input cannot resubmit",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_completed_reuse_and_changed_input_cannot_resubmit",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_request_exists",
+            "phase": "video_review",
+            "injection_point": "changed_completed_input",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-004",
+      "title": "actual https rubric invalid choice is not pass",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_rubric_invalid_choice_is_not_pass",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_rubric_answer",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-005",
+      "title": "actual https rubric missing answer is not pass",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_rubric_missing_answer_is_not_pass",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_rubric_answer",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-006",
+      "title": "actual https timeout keeps unknown and blocks all fallbacks",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_timeout_keeps_unknown_and_blocks_all_fallbacks",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "vision_timeout",
+            "phase": "image_analysis",
+            "injection_point": "https_slow_headers",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "response_bytes": 0
+            }
+          },
+          {
+            "code": "video_review_timeout",
+            "phase": "video_review",
+            "injection_point": "https_slow_headers",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "unknown_replay",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-007",
+      "title": "actual https truncated output preserves completed failure",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_truncated_output_preserves_completed_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "vision_output_truncated",
+            "phase": "image_analysis",
+            "injection_point": "truncated_original_response",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "response_bytes": 147
+            }
+          },
+          {
+            "code": "video_review_output_truncated",
+            "phase": "video_review",
+            "injection_point": "truncated_original_response",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_output_truncated",
+            "phase": "video_review",
+            "injection_point": "truncated_original_repeat",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-008",
+      "title": "actual https valid rubric preserves actual answers",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_valid_rubric_preserves_actual_answers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-009",
+      "title": "both receipt writes fail then original receipt reconciles without resend",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_both_receipt_writes_fail_then_original_receipt_reconciles_without_resend",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_receipt_failed",
+            "phase": "result_storage",
+            "injection_point": "both_receipt_writes_failed",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_receipt_unconfirmed",
+            "phase": "result_storage",
+            "injection_point": "both_receipt_writes_failed",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 2,
+              "retry_limit": 1
+            }
+          },
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "unsettled_original_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-010",
+      "title": "cancel before send and late receipt never reopen parent",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_cancel_before_send_and_late_receipt_never_reopen_parent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_lease_lost",
+            "phase": "authorization",
+            "injection_point": "cancelled_parent",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-011",
+      "title": "cancel during actual https keeps receipt without parent publication",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_cancel_during_actual_https_keeps_receipt_without_parent_publication",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-012",
+      "title": "cancelled running job cannot reserve first request",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_cancelled_running_job_cannot_reserve_first_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_cancelled",
+            "phase": "cancellation",
+            "injection_point": "cancel_before_request",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-013",
+      "title": "completed response storage failure recovers original without https replay",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_completed_response_storage_failure_recovers_original_without_https_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_receipt_failed",
+            "phase": "result_storage",
+            "injection_point": "original_receipt_storage_failure",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-014",
+      "title": "concurrent connections share one original request",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_concurrent_connections_share_one_original_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "concurrent_original_request",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 1,
+              "limit": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-015",
+      "title": "default decision invalid result never tries narrative model",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_default_decision_invalid_result_never_tries_narrative_model",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_decision_result",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-016",
+      "title": "expired unknown keeps identity after late receipt",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_expired_unknown_keeps_identity_after_late_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "expired_original_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-017",
+      "title": "explicit read video valid response and cached report",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_explicit_read_video_valid_response_and_cached_report",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-018",
+      "title": "explicit video review invalid completed json never falls back",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_explicit_video_review_invalid_completed_json_never_falls_back",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_completed_json",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-019",
+      "title": "lease expiry during https preserves complete original receipt",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_lease_expiry_during_https_preserves_complete_original_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_progress_failed",
+            "phase": "progress_storage",
+            "injection_point": "lease_expired_after_send",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          },
+          {
+            "code": "video_review_lease_lost",
+            "phase": "authorization",
+            "injection_point": "stale_parent_publish",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-020",
+      "title": "missing job and forged reference request never send",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_missing_job_and_forged_reference_request_never_send",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_job_required",
+            "phase": "authorization",
+            "injection_point": "missing_original_job",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          },
+          {
+            "code": "video_review_request_scope",
+            "phase": "authorization",
+            "injection_point": "forged_reference_request",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-021",
+      "title": "offline exact comment migration preserves rows and rejects drift",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_offline_exact_comment_migration_preserves_rows_and_rejects_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "schema_drift",
+            "phase": "schema_validation",
+            "injection_point": "unknown_comment_drift",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-022",
+      "title": "original deadline and expired lease reject before https",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_original_deadline_and_expired_lease_reject_before_https",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_deadline",
+            "phase": "video_review",
+            "injection_point": "original_deadline_expired",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "limit": 120
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_lease_lost",
+            "phase": "authorization",
+            "injection_point": "original_lease_expired",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-023",
+      "title": "pre send progress failure records none without https",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_pre_send_progress_failure_records_none_without_https",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_progress_failed",
+            "phase": "progress_storage",
+            "injection_point": "pre_send_progress_failure",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "vision.end": {
+                "response_bytes": 0
+              },
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_progress_failed",
+            "phase": "progress_storage",
+            "injection_point": "pre_send_failure_repeat",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-024",
+      "title": "process exit after reservation keeps started original",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_process_exit_after_reservation_keeps_started_original",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "crashed_original_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-025",
+      "title": "reference analysis keeps existing original request",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_reference_analysis_keeps_existing_original_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-026",
+      "title": "review and discovery share global inflight and rate",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_review_and_discovery_share_global_inflight_and_rate",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_busy",
+            "phase": "admission",
+            "injection_point": "global_capacity",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_rate_limit",
+            "phase": "admission",
+            "injection_point": "global_rate",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

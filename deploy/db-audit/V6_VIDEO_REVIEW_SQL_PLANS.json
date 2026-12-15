@@ -1,0 +1,3484 @@
+{
+  "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim.",
+  "artifacts": [
+    {
+      "name": "actual-plans.json",
+      "source_sha256": "65dd35ff9308ee2458ab7fdb1e7b720a22ae0d60274e3109db82a4ed3f73f284",
+      "data": {
+        "records": {
+          "6d177a7d5809542bd5e8": {
+            "count": 8,
+            "sql_samples": [
+              "SET SESSION lock_wait_timeout=5"
+            ],
+            "plans": []
+          },
+          "331107a4897ca6f245a2": {
+            "count": 23,
+            "sql_samples": [
+              "CREATE TEMPORARY TABLE expected_storyboard_tasks (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '分镜任务聚簇主键',\n  task_id CHAR(32) NOT NULL COMMENT '不可变任务业务标识',\n  conversation_id CHAR(32) NOT NULL COMMENT '所属对话；权限由原会话围栏验证',\n  status VARCHAR(24) NOT NULL COMMENT 'working/input-required/completed/failed/unknown',\n  revision INT NOT NULL DEFAULT 0 COMMENT '每个已受理操作递增，回复和修订须比较',\n  artifact_version INT NOT NULL DEFAULT 0 COMMENT '已完成方案版本',\n  session_ref JSON NULL COMMENT '最后成功步骤的不可变上下文对象引用',\n  request_count INT NOT NULL DEFAULT 0 COMMENT '累计预留步骤数，不因失败退款',\n  reserved_tokens BIGINT NOT NULL DEFAULT 0 COMMENT '累计输入字节加输出token保守预留',\n  reserved_seconds INT NOT NULL DEFAULT 0 COMMENT '累计步骤总墙钟预留，等待用户不计入',\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '业务归档标记，不删除历史方案',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '任务创建时间',\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',\n  PRIMARY KEY(id),\n  UNIQUE KEY uk_storyboard_task(task_id) COMMENT '准确任务定位',\n  KEY idx_storyboard_conversation(conversation_id,is_deleted,id) COMMENT '有界会话任务列表及清理'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='DSH分镜任务权威；不独立调度'",
+              "CREATE TEMPORARY TABLE expected_storyboard_operations (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '操作聚簇主键',\n  task_id CHAR(32) NOT NULL COMMENT '所属任务不可变身份',\n  revision INT NOT NULL COMMENT '本次操作占用的任务修订',\n  conversation_id CHAR(32) NOT NULL COMMENT '所属对话，用于有界归档',\n  input_id CHAR(32) NOT NULL COMMENT '实际消费的导演输入身份',\n  lease_token CHAR(32) NOT NULL COMMENT '原导演执行围栏',\n  call_key CHAR(64) NOT NULL COMMENT '本输入操作参数幂等摘要',\n  action VARCHAR(12) NOT NULL COMMENT 'create/reply/revise',\n  state VARCHAR(24) NOT NULL COMMENT 'reserved/started/completed/failed/unknown',\n  side_effect_state VARCHAR(16) NOT NULL DEFAULT 'none' COMMENT '模型结果事实none/unknown/completed，与业务处理状态分离',\n  model_request_id CHAR(32) NULL COMMENT '共享导演模型账本原身份',\n  input_ref JSON NOT NULL COMMENT '有界不可变模型输入引用',\n  response_ref JSON NULL COMMENT '原模型可见响应检查点引用，解析恢复禁止重发模型',\n  result_ref JSON NULL COMMENT '有界不可变会话结果引用，迟到结果只记原操作',\n  error_code VARCHAR(80) NULL COMMENT '有界机器错误码，无用户正文',\n  failure JSON NULL COMMENT '有界脱敏错误结构与阶段，重复读取不得丢失原因及副作用事实',\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '业务归档标记，原请求保留',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '受理时间',\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后回执时间',\n  PRIMARY KEY(id),\n  UNIQUE KEY uk_storyboard_operation(input_id,call_key) COMMENT '重复工具调用仅受理一次',\n  UNIQUE KEY uk_storyboard_revision(task_id,revision) COMMENT '准确版本读取及CAS定位',\n  KEY idx_storyboard_operation_conversation(conversation_id,is_deleted,id) COMMENT '有界会话归档'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='分镜操作原身份与结果，禁止未知自动重放'",
+              "CREATE TEMPORARY TABLE expected_discovery_model_attempts (\n id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',\n conversation_id CHAR(32) NOT NULL COMMENT '原请求会话，用于删除与未决对账',\n job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现、参考分析或视频审片任务',\n call_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '操作与规范化输入摘要',\n request_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '不可变外部请求编号',\n kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis/video_review',\n state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'started/completed/failed/unknown',\n output_budget INT NOT NULL COMMENT '单次模型输出token上限，不是实际账单',\n response JSON DEFAULT NULL COMMENT '有界完整回执供原任务恢复',\n error JSON DEFAULT NULL COMMENT '结构化错误与副作用状态',\n unconfirmed_until DATETIME(6) DEFAULT NULL COMMENT '原请求未获确认时的本地占位强制释放期限',\n is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n PRIMARY KEY(id), UNIQUE KEY uk_discovery_call(job_id,call_key),\n UNIQUE KEY uk_discovery_request(job_id,request_key),\n KEY idx_discovery_job(job_id,id), KEY idx_discovery_pending(state,id), KEY idx_discovery_rate(ctime,id),\n KEY idx_discovery_conversation(conversation_id,state,id), KEY idx_discovery_delete(conversation_id,is_deleted,id)\n ,KEY idx_discovery_expiry(state,unconfirmed_until,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材发现模型请求账本，未决请求禁止重放'"
+            ],
+            "plans": []
+          },
+          "8c3307a4952f081f277a": {
+            "count": 23,
+            "sql_samples": [
+              "SHOW CREATE TABLE expected_storyboard_tasks",
+              "SHOW CREATE TABLE expected_storyboard_operations",
+              "SHOW CREATE TABLE expected_discovery_model_attempts"
+            ],
+            "plans": []
+          },
+          "6ce7e99ebd5f8d09894e": {
+            "count": 23,
+            "sql_samples": [
+              "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.85"
+                    },
+                    "nested_loop": [
+                      {
+                        "table": {
+                          "table_name": "cat",
+                          "access_type": "index",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "name",
+                          "used_key_parts": [
+                            "name"
+                          ],
+                          "key_length": "194",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "1.00",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.10",
+                            "data_read_per_join": "224"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "sch",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY",
+                            "catalog_id"
+                          ],
+                          "key": "catalog_id",
+                          "used_key_parts": [
+                            "catalog_id",
+                            "name"
+                          ],
+                          "key_length": "202",
+                          "ref": [
+                            "mysql.cat.id",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.45",
+                            "data_read_per_join": "256"
+                          },
+                          "used_columns": [
+                            "id",
+                            "catalog_id",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "tbl",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "schema_id"
+                          ],
+                          "key": "schema_id",
+                          "used_key_parts": [
+                            "schema_id",
+                            "name"
+                          ],
+                          "key_length": "202",
+                          "ref": [
+                            "mysql.sch.id",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.80",
+                            "data_read_per_join": "31K"
+                          },
+                          "used_columns": [
+                            "schema_id",
+                            "name",
+                            "collation_id",
+                            "hidden",
+                            "tablespace_id"
+                          ],
+                          "attached_condition": "((0 <> can_access_table(`mysql`.`sch`.`name`,`mysql`.`tbl`.`name`)) and (0 <> is_visible_dd_object(`mysql`.`tbl`.`hidden`)))"
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "col",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "id"
+                          ],
+                          "key_length": "8",
+                          "ref": [
+                            "mysql.tbl.collation_id"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.15",
+                            "data_read_per_join": "232"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "ts",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "id"
+                          ],
+                          "key_length": "8",
+                          "ref": [
+                            "mysql.tbl.tablespace_id"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.50",
+                            "data_read_per_join": "7K"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "stat",
+                          "access_type": "const",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "schema_name",
+                            "table_name"
+                          ],
+                          "key_length": "388",
+                          "ref": [
+                            "const",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.85",
+                            "data_read_per_join": "472"
+                          },
+                          "used_columns": [
+                            "schema_name",
+                            "table_name"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.85"
+                    },
+                    "nested_loop": [
+                      {
+                        "table": {
+                          "table_name": "cat",
+                          "access_type": "index",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "name",
+                          "used_key_parts": [
+                            "name"
+                          ],
+                          "key_length": "194",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "1.00",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.10",
+                            "data_read_per_join": "224"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "sch",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY",
+                            "catalog_id"
+                          ],
+                          "key": "catalog_id",
+                          "used_key_parts": [
+                            "catalog_id",
+                            "name"
+                          ],
+                          "key_length": "202",
+                          "ref": [
+                            "mysql.cat.id",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.45",
+                            "data_read_per_join": "256"
+                          },
+                          "used_columns": [
+                            "id",
+                            "catalog_id",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "tbl",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "schema_id"
+                          ],
+                          "key": "schema_id",
+                          "used_key_parts": [
+                            "schema_id",
+                            "name"
+                          ],
+                          "key_length": "202",
+                          "ref": [
+                            "mysql.sch.id",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.80",
+                            "data_read_per_join": "31K"
+                          },
+                          "used_columns": [
+                            "schema_id",
+                            "name",
+                            "collation_id",
+                            "hidden",
+                            "tablespace_id"
+                          ],
+                          "attached_condition": "((0 <> can_access_table(`mysql`.`sch`.`name`,`mysql`.`tbl`.`name`)) and (0 <> is_visible_dd_object(`mysql`.`tbl`.`hidden`)))"
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "col",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "id"
+                          ],
+                          "key_length": "8",
+                          "ref": [
+                            "mysql.tbl.collation_id"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.15",
+                            "data_read_per_join": "232"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "ts",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "id"
+                          ],
+                          "key_length": "8",
+                          "ref": [
+                            "mysql.tbl.tablespace_id"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.50",
+                            "data_read_per_join": "7K"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "stat",
+                          "access_type": "const",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "schema_name",
+                            "table_name"
+                          ],
+                          "key_length": "388",
+                          "ref": [
+                            "const",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.85",
+                            "data_read_per_join": "472"
+                          },
+                          "used_columns": [
+                            "schema_name",
+                            "table_name"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.85"
+                    },
+                    "nested_loop": [
+                      {
+                        "table": {
+                          "table_name": "cat",
+                          "access_type": "index",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "name",
+                          "used_key_parts": [
+                            "name"
+                          ],
+                          "key_length": "194",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "1.00",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.10",
+                            "data_read_per_join": "224"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "sch",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY",
+                            "catalog_id"
+                          ],
+                          "key": "catalog_id",
+                          "used_key_parts": [
+                            "catalog_id",
+                            "name"
+                          ],
+                          "key_length": "202",
+                          "ref": [
+                            "mysql.cat.id",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.45",
+                            "data_read_per_join": "256"
+                          },
+                          "used_columns": [
+                            "id",
+                            "catalog_id",
+                            "name"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "tbl",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "schema_id"
+                          ],
+                          "key": "schema_id",
+                          "used_key_parts": [
+                            "schema_id",
+                            "name"
+                          ],
+                          "key_length": "202",
+                          "ref": [
+                            "mysql.sch.id",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "1.80",
+                            "data_read_per_join": "31K"
+                          },
+                          "used_columns": [
+                            "schema_id",
+                            "name",
+                            "collation_id",
+                            "hidden",
+                            "tablespace_id"
+                          ],
+                          "attached_condition": "((0 <> can_access_table(`mysql`.`sch`.`name`,`mysql`.`tbl`.`name`)) and (0 <> is_visible_dd_object(`mysql`.`tbl`.`hidden`)))"
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "col",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "id"
+                          ],
+                          "key_length": "8",
+                          "ref": [
+                            "mysql.tbl.collation_id"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.15",
+                            "data_read_per_join": "232"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "ts",
+                          "access_type": "eq_ref",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "id"
+                          ],
+                          "key_length": "8",
+                          "ref": [
+                            "mysql.tbl.tablespace_id"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.50",
+                            "data_read_per_join": "7K"
+                          },
+                          "used_columns": [
+                            "id"
+                          ]
+                        }
+                      },
+                      {
+                        "table": {
+                          "table_name": "stat",
+                          "access_type": "const",
+                          "possible_keys": [
+                            "PRIMARY"
+                          ],
+                          "key": "PRIMARY",
+                          "used_key_parts": [
+                            "schema_name",
+                            "table_name"
+                          ],
+                          "key_length": "388",
+                          "ref": [
+                            "const",
+                            "const"
+                          ],
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "2.85",
+                            "data_read_per_join": "472"
+                          },
+                          "used_columns": [
+                            "schema_name",
+                            "table_name"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "ba0eacc01d322388278f": {
+            "count": 20,
+            "sql_samples": [
+              "SHOW CREATE TABLE storyboard_tasks",
+              "SHOW CREATE TABLE storyboard_operations",
+              "SHOW CREATE TABLE discovery_model_attempts"
+            ],
+            "plans": []
+          },
+          "c54dd7239f0da7cb77e6": {
+            "count": 23,
+            "sql_samples": [
+              "DROP TEMPORARY TABLE expected_storyboard_tasks",
+              "DROP TEMPORARY TABLE expected_storyboard_operations",
+              "DROP TEMPORARY TABLE expected_discovery_model_attempts"
+            ],
+            "plans": []
+          },
+          "4e3ae847c03da064eb21": {
+            "count": 12,
+            "sql_samples": [
+              "CREATE TABLE IF NOT EXISTS storyboard_tasks (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '分镜任务聚簇主键',\n  task_id CHAR(32) NOT NULL COMMENT '不可变任务业务标识',\n  conversation_id CHAR(32) NOT NULL COMMENT '所属对话；权限由原会话围栏验证',\n  status VARCHAR(24) NOT NULL COMMENT 'working/input-required/completed/failed/unknown',\n  revision INT NOT NULL DEFAULT 0 COMMENT '每个已受理操作递增，回复和修订须比较',\n  artifact_version INT NOT NULL DEFAULT 0 COMMENT '已完成方案版本',\n  session_ref JSON NULL COMMENT '最后成功步骤的不可变上下文对象引用',\n  request_count INT NOT NULL DEFAULT 0 COMMENT '累计预留步骤数，不因失败退款',\n  reserved_tokens BIGINT NOT NULL DEFAULT 0 COMMENT '累计输入字节加输出token保守预留',\n  reserved_seconds INT NOT NULL DEFAULT 0 COMMENT '累计步骤总墙钟预留，等待用户不计入',\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '业务归档标记，不删除历史方案',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '任务创建时间',\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',\n  PRIMARY KEY(id),\n  UNIQUE KEY uk_storyboard_task(task_id) COMMENT '准确任务定位',\n  KEY idx_storyboard_conversation(conversation_id,is_deleted,id) COMMENT '有界会话任务列表及清理'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='DSH分镜任务权威；不独立调度'",
+              "CREATE TABLE IF NOT EXISTS storyboard_operations (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '操作聚簇主键',\n  task_id CHAR(32) NOT NULL COMMENT '所属任务不可变身份',\n  revision INT NOT NULL COMMENT '本次操作占用的任务修订',\n  conversation_id CHAR(32) NOT NULL COMMENT '所属对话，用于有界归档',\n  input_id CHAR(32) NOT NULL COMMENT '实际消费的导演输入身份',\n  lease_token CHAR(32) NOT NULL COMMENT '原导演执行围栏',\n  call_key CHAR(64) NOT NULL COMMENT '本输入操作参数幂等摘要',\n  action VARCHAR(12) NOT NULL COMMENT 'create/reply/revise',\n  state VARCHAR(24) NOT NULL COMMENT 'reserved/started/completed/failed/unknown',\n  side_effect_state VARCHAR(16) NOT NULL DEFAULT 'none' COMMENT '模型结果事实none/unknown/completed，与业务处理状态分离',\n  model_request_id CHAR(32) NULL COMMENT '共享导演模型账本原身份',\n  input_ref JSON NOT NULL COMMENT '有界不可变模型输入引用',\n  response_ref JSON NULL COMMENT '原模型可见响应检查点引用，解析恢复禁止重发模型',\n  result_ref JSON NULL COMMENT '有界不可变会话结果引用，迟到结果只记原操作',\n  error_code VARCHAR(80) NULL COMMENT '有界机器错误码，无用户正文',\n  failure JSON NULL COMMENT '有界脱敏错误结构与阶段，重复读取不得丢失原因及副作用事实',\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '业务归档标记，原请求保留',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '受理时间',\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后回执时间',\n  PRIMARY KEY(id),\n  UNIQUE KEY uk_storyboard_operation(input_id,call_key) COMMENT '重复工具调用仅受理一次',\n  UNIQUE KEY uk_storyboard_revision(task_id,revision) COMMENT '准确版本读取及CAS定位',\n  KEY idx_storyboard_operation_conversation(conversation_id,is_deleted,id) COMMENT '有界会话归档'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='分镜操作原身份与结果，禁止未知自动重放'"
+            ],
+            "plans": []
+          },
+          "ff10202f51478e51b535": {
+            "count": 3,
+            "sql_samples": [
+              "ALTER TABLE discovery_model_attempts MODIFY job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现、参考分析或视频审片任务', MODIFY kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis/video_review'"
+            ],
+            "plans": []
+          },
+          "7d153a9da8d489607532": {
+            "count": 19,
+            "sql_samples": [
+              "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "conversation_id",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "conversation_id",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "conversation_id",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "73675d0596ec050165b1": {
+            "count": 19,
+            "sql_samples": [
+              "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "conversations",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_conversation_id"
+                      ],
+                      "key": "uk_conversation_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "conversations",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_conversation_id"
+                      ],
+                      "key": "uk_conversation_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "conversations",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_conversation_id"
+                      ],
+                      "key": "uk_conversation_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "87548049601cf665e710": {
+            "count": 17,
+            "sql_samples": [
+              "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "0.35"
+                    },
+                    "ordering_operation": {
+                      "using_filesort": false,
+                      "table": {
+                        "table_name": "discovery_model_attempts",
+                        "access_type": "ref",
+                        "possible_keys": [
+                          "idx_discovery_job"
+                        ],
+                        "key": "idx_discovery_job",
+                        "used_key_parts": [
+                          "job_id"
+                        ],
+                        "key_length": "32",
+                        "ref": [
+                          "const"
+                        ],
+                        "rows_examined_per_scan": 1,
+                        "rows_produced_per_join": 1,
+                        "filtered": "100.00",
+                        "cost_info": {
+                          "read_cost": "0.25",
+                          "eval_cost": "0.10",
+                          "prefix_cost": "0.35",
+                          "data_read_per_join": "376"
+                        },
+                        "used_columns": [
+                          "id",
+                          "job_id",
+                          "call_key",
+                          "request_key",
+                          "state",
+                          "response",
+                          "error"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "0.35"
+                    },
+                    "ordering_operation": {
+                      "using_filesort": false,
+                      "table": {
+                        "table_name": "discovery_model_attempts",
+                        "access_type": "ref",
+                        "possible_keys": [
+                          "idx_discovery_job"
+                        ],
+                        "key": "idx_discovery_job",
+                        "used_key_parts": [
+                          "job_id"
+                        ],
+                        "key_length": "32",
+                        "ref": [
+                          "const"
+                        ],
+                        "rows_examined_per_scan": 1,
+                        "rows_produced_per_join": 1,
+                        "filtered": "100.00",
+                        "cost_info": {
+                          "read_cost": "0.25",
+                          "eval_cost": "0.10",
+                          "prefix_cost": "0.35",
+                          "data_read_per_join": "376"
+                        },
+                        "used_columns": [
+                          "id",
+                          "job_id",
+                          "call_key",
+                          "request_key",
+                          "state",
+                          "response",
+                          "error"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "0.35"
+                    },
+                    "ordering_operation": {
+                      "using_filesort": false,
+                      "table": {
+                        "table_name": "discovery_model_attempts",
+                        "access_type": "ref",
+                        "possible_keys": [
+                          "idx_discovery_job"
+                        ],
+                        "key": "idx_discovery_job",
+                        "used_key_parts": [
+                          "job_id"
+                        ],
+                        "key_length": "32",
+                        "ref": [
+                          "const"
+                        ],
+                        "rows_examined_per_scan": 1,
+                        "rows_produced_per_join": 1,
+                        "filtered": "100.00",
+                        "cost_info": {
+                          "read_cost": "0.25",
+                          "eval_cost": "0.10",
+                          "prefix_cost": "0.35",
+                          "data_read_per_join": "376"
+                        },
+                        "used_columns": [
+                          "id",
+                          "job_id",
+                          "call_key",
+                          "request_key",
+                          "state",
+                          "response",
+                          "error"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "1cef4c0f7cb2bbc0193b": {
+            "count": 11,
+            "sql_samples": [
+              "SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining FROM media_jobs WHERE id=%s"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining FROM media_jobs WHERE id=%s",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "started_at"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining FROM media_jobs WHERE id=%s",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "started_at"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining FROM media_jobs WHERE id=%s",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "started_at"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "85f8860f669af0ebf13a": {
+            "count": 9,
+            "sql_samples": [
+              "INSERT INTO media_admission(resource) VALUES('discovery_model') ON DUPLICATE KEY UPDATE resource=resource"
+            ],
+            "plans": []
+          },
+          "40e8ac52fae13787e40e": {
+            "count": 9,
+            "sql_samples": [
+              "SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_admission",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_admission_resource"
+                      ],
+                      "key": "uk_media_admission_resource",
+                      "used_key_parts": [
+                        "resource"
+                      ],
+                      "key_length": "98",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "128"
+                      },
+                      "used_columns": [
+                        "resource"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_admission",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_admission_resource"
+                      ],
+                      "key": "uk_media_admission_resource",
+                      "used_key_parts": [
+                        "resource"
+                      ],
+                      "key_length": "98",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "128"
+                      },
+                      "used_columns": [
+                        "resource"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_admission",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_admission_resource"
+                      ],
+                      "key": "uk_media_admission_resource",
+                      "used_key_parts": [
+                        "resource"
+                      ],
+                      "key_length": "98",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "128"
+                      },
+                      "used_columns": [
+                        "resource"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "8571d10d2be008c59291": {
+            "count": 9,
+            "sql_samples": [
+              "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.95"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 4,
+                      "rows_produced_per_join": 4,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.55",
+                        "eval_cost": "0.40",
+                        "prefix_cost": "2.95",
+                        "data_read_per_join": "64"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "union_result": {
+                            "using_temporary_table": false,
+                            "query_specifications": [
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 2,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_pending"
+                                    ],
+                                    "key": "idx_discovery_pending",
+                                    "used_key_parts": [
+                                      "state"
+                                    ],
+                                    "key_length": "18",
+                                    "ref": [
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "state"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 3,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_pending"
+                                    ],
+                                    "key": "idx_discovery_pending",
+                                    "used_key_parts": [
+                                      "state"
+                                    ],
+                                    "key_length": "18",
+                                    "ref": [
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "state"
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.95"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 4,
+                      "rows_produced_per_join": 4,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.55",
+                        "eval_cost": "0.40",
+                        "prefix_cost": "2.95",
+                        "data_read_per_join": "64"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "union_result": {
+                            "using_temporary_table": false,
+                            "query_specifications": [
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 2,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_pending"
+                                    ],
+                                    "key": "idx_discovery_pending",
+                                    "used_key_parts": [
+                                      "state"
+                                    ],
+                                    "key_length": "18",
+                                    "ref": [
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "state"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 3,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_pending"
+                                    ],
+                                    "key": "idx_discovery_pending",
+                                    "used_key_parts": [
+                                      "state"
+                                    ],
+                                    "key_length": "18",
+                                    "ref": [
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "state"
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.95"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 4,
+                      "rows_produced_per_join": 4,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.55",
+                        "eval_cost": "0.40",
+                        "prefix_cost": "2.95",
+                        "data_read_per_join": "64"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "union_result": {
+                            "using_temporary_table": false,
+                            "query_specifications": [
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 2,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_pending"
+                                    ],
+                                    "key": "idx_discovery_pending",
+                                    "used_key_parts": [
+                                      "state"
+                                    ],
+                                    "key_length": "18",
+                                    "ref": [
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "state"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 3,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_pending"
+                                    ],
+                                    "key": "idx_discovery_pending",
+                                    "used_key_parts": [
+                                      "state"
+                                    ],
+                                    "key_length": "18",
+                                    "ref": [
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "state"
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "68492c3471bc00a625f4": {
+            "count": 9,
+            "sql_samples": [
+              "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.72"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.52",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "2.73",
+                        "data_read_per_join": "32"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 2,
+                          "cost_info": {
+                            "query_cost": "0.60"
+                          },
+                          "table": {
+                            "table_name": "discovery_model_attempts",
+                            "access_type": "index",
+                            "possible_keys": [
+                              "idx_discovery_rate"
+                            ],
+                            "key": "idx_discovery_rate",
+                            "used_key_parts": [
+                              "ctime",
+                              "id"
+                            ],
+                            "key_length": "16",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.50",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.60",
+                              "data_read_per_join": "376"
+                            },
+                            "used_columns": [
+                              "id",
+                              "ctime"
+                            ],
+                            "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`ctime` >= <cache>((now(6) - interval 1 minute)))"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.72"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.52",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "2.73",
+                        "data_read_per_join": "32"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 2,
+                          "cost_info": {
+                            "query_cost": "0.60"
+                          },
+                          "table": {
+                            "table_name": "discovery_model_attempts",
+                            "access_type": "index",
+                            "possible_keys": [
+                              "idx_discovery_rate"
+                            ],
+                            "key": "idx_discovery_rate",
+                            "used_key_parts": [
+                              "ctime",
+                              "id"
+                            ],
+                            "key_length": "16",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.50",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.60",
+                              "data_read_per_join": "376"
+                            },
+                            "used_columns": [
+                              "id",
+                              "ctime"
+                            ],
+                            "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`ctime` >= <cache>((now(6) - interval 1 minute)))"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.72"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.52",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "2.73",
+                        "data_read_per_join": "32"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 2,
+                          "cost_info": {
+                            "query_cost": "0.60"
+                          },
+                          "table": {
+                            "table_name": "discovery_model_attempts",
+                            "access_type": "index",
+                            "possible_keys": [
+                              "idx_discovery_rate"
+                            ],
+                            "key": "idx_discovery_rate",
+                            "used_key_parts": [
+                              "ctime",
+                              "id"
+                            ],
+                            "key_length": "16",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.50",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.60",
+                              "data_read_per_join": "376"
+                            },
+                            "used_columns": [
+                              "id",
+                              "ctime"
+                            ],
+                            "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`ctime` >= <cache>((now(6) - interval 1 minute)))"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "630d5ae4aa904db4b278": {
+            "count": 9,
+            "sql_samples": [
+              "INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,'started',%s,NOW(6)+INTERVAL %s SECOND)"
+            ],
+            "plans": []
+          },
+          "fc5a947cd05c8b0b9049": {
+            "count": 8,
+            "sql_samples": [
+              "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "table": {
+                      "update": true,
+                      "table_name": "discovery_model_attempts",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_discovery_call",
+                        "uk_discovery_request",
+                        "idx_discovery_job",
+                        "idx_discovery_pending",
+                        "idx_discovery_expiry"
+                      ],
+                      "key": "uk_discovery_call",
+                      "used_key_parts": [
+                        "job_id"
+                      ],
+                      "key_length": "32",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "filtered": "100.00",
+                      "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`state` = 'expired_unknown') and (`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>'))"
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "table": {
+                      "update": true,
+                      "table_name": "discovery_model_attempts",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_discovery_call",
+                        "uk_discovery_request",
+                        "idx_discovery_job",
+                        "idx_discovery_pending",
+                        "idx_discovery_expiry"
+                      ],
+                      "key": "uk_discovery_call",
+                      "used_key_parts": [
+                        "job_id"
+                      ],
+                      "key_length": "32",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "filtered": "100.00",
+                      "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`state` = 'expired_unknown') and (`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>'))"
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "table": {
+                      "update": true,
+                      "table_name": "discovery_model_attempts",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_discovery_call",
+                        "uk_discovery_request",
+                        "idx_discovery_job",
+                        "idx_discovery_pending",
+                        "idx_discovery_expiry"
+                      ],
+                      "key": "uk_discovery_call",
+                      "used_key_parts": [
+                        "job_id"
+                      ],
+                      "key_length": "32",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "filtered": "100.00",
+                      "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`state` = 'expired_unknown') and (`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>'))"
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "fcaca0bdc7c0a093d0da": {
+            "count": 9,
+            "sql_samples": [
+              "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "table": {
+                      "update": true,
+                      "table_name": "discovery_model_attempts",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_discovery_call",
+                        "uk_discovery_request",
+                        "idx_discovery_job",
+                        "idx_discovery_pending",
+                        "idx_discovery_expiry"
+                      ],
+                      "key": "uk_discovery_call",
+                      "used_key_parts": [
+                        "job_id"
+                      ],
+                      "key_length": "32",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "filtered": "100.00",
+                      "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`state` in ('started','unknown')))"
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "table": {
+                      "update": true,
+                      "table_name": "discovery_model_attempts",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_discovery_call",
+                        "uk_discovery_request",
+                        "idx_discovery_job",
+                        "idx_discovery_pending",
+                        "idx_discovery_expiry"
+                      ],
+                      "key": "uk_discovery_call",
+                      "used_key_parts": [
+                        "job_id"
+                      ],
+                      "key_length": "32",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "filtered": "100.00",
+                      "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`state` in ('started','unknown')))"
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "table": {
+                      "update": true,
+                      "table_name": "discovery_model_attempts",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_discovery_call",
+                        "uk_discovery_request",
+                        "idx_discovery_job",
+                        "idx_discovery_pending",
+                        "idx_discovery_expiry"
+                      ],
+                      "key": "uk_discovery_call",
+                      "used_key_parts": [
+                        "job_id"
+                      ],
+                      "key_length": "32",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "filtered": "100.00",
+                      "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`state` in ('started','unknown')))"
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "f1e3f913b0d53e8bc62f": {
+            "count": 1,
+            "sql_samples": [
+              "SELECT kind FROM media_jobs WHERE id=%s AND is_deleted=0"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT kind FROM media_jobs WHERE id=%s AND is_deleted=0",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "1.00"
+                    },
+                    "table": {
+                      "table_name": "media_jobs",
+                      "access_type": "const",
+                      "possible_keys": [
+                        "uk_media_id"
+                      ],
+                      "key": "uk_media_id",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "128",
+                      "ref": [
+                        "const"
+                      ],
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.00",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.00",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "kind",
+                        "is_deleted"
+                      ]
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          },
+          "6b82adb112517a348a00": {
+            "count": 4,
+            "sql_samples": [
+              "SELECT id FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='started' LIMIT 1) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='unknown' LIMIT 1)) AS bounded LIMIT 1"
+            ],
+            "plans": [
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT id FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='started' LIMIT 1) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='unknown' LIMIT 1)) AS bounded LIMIT 1",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.72"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.52",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "2.73",
+                        "data_read_per_join": "32"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "union_result": {
+                            "using_temporary_table": false,
+                            "query_specifications": [
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 2,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_conversation"
+                                    ],
+                                    "key": "idx_discovery_conversation",
+                                    "used_key_parts": [
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "key_length": "146",
+                                    "ref": [
+                                      "const",
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                                  }
+                                }
+                              },
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 3,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_conversation"
+                                    ],
+                                    "key": "idx_discovery_conversation",
+                                    "used_key_parts": [
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "key_length": "146",
+                                    "ref": [
+                                      "const",
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT id FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='started' LIMIT 1) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='unknown' LIMIT 1)) AS bounded LIMIT 1",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.72"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.52",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "2.73",
+                        "data_read_per_join": "32"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "union_result": {
+                            "using_temporary_table": false,
+                            "query_specifications": [
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 2,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_conversation"
+                                    ],
+                                    "key": "idx_discovery_conversation",
+                                    "used_key_parts": [
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "key_length": "146",
+                                    "ref": [
+                                      "const",
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                                  }
+                                }
+                              },
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 3,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_conversation"
+                                    ],
+                                    "key": "idx_discovery_conversation",
+                                    "used_key_parts": [
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "key_length": "146",
+                                    "ref": [
+                                      "const",
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              },
+              {
+                "kind": "EXPLAIN FORMAT=JSON",
+                "query": "SELECT id FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='started' LIMIT 1) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='unknown' LIMIT 1)) AS bounded LIMIT 1",
+                "plan": {
+                  "query_block": {
+                    "select_id": 1,
+                    "cost_info": {
+                      "query_cost": "2.72"
+                    },
+                    "table": {
+                      "table_name": "bounded",
+                      "access_type": "ALL",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "2.52",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "2.73",
+                        "data_read_per_join": "32"
+                      },
+                      "used_columns": [
+                        "id"
+                      ],
+                      "materialized_from_subquery": {
+                        "using_temporary_table": true,
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "union_result": {
+                            "using_temporary_table": false,
+                            "query_specifications": [
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 2,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_conversation"
+                                    ],
+                                    "key": "idx_discovery_conversation",
+                                    "used_key_parts": [
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "key_length": "146",
+                                    "ref": [
+                                      "const",
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                                  }
+                                }
+                              },
+                              {
+                                "dependent": false,
+                                "cacheable": true,
+                                "query_block": {
+                                  "select_id": 3,
+                                  "cost_info": {
+                                    "query_cost": "0.35"
+                                  },
+                                  "table": {
+                                    "table_name": "discovery_model_attempts",
+                                    "access_type": "ref",
+                                    "possible_keys": [
+                                      "idx_discovery_conversation"
+                                    ],
+                                    "key": "idx_discovery_conversation",
+                                    "used_key_parts": [
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "key_length": "146",
+                                    "ref": [
+                                      "const",
+                                      "const"
+                                    ],
+                                    "rows_examined_per_scan": 1,
+                                    "rows_produced_per_join": 1,
+                                    "filtered": "100.00",
+                                    "using_index": true,
+                                    "cost_info": {
+                                      "read_cost": "0.25",
+                                      "eval_cost": "0.10",
+                                      "prefix_cost": "0.35",
+                                      "data_read_per_join": "376"
+                                    },
+                                    "used_columns": [
+                                      "id",
+                                      "conversation_id",
+                                      "state"
+                                    ],
+                                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "fixture": "owned actual lifecycle; estimates not ANALYZE"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "bounds-before.json",
+      "source_sha256": "58f0b7d2c9ce3e1f45e9534b81b4b5e964fbf74825cc9ca4fc4febefa7648c01",
+      "data": {
+        "owned_history": 10000,
+        "owned_active": 160,
+        "records": [
+          {
+            "key": "8d6c3416ff01b7647891",
+            "query": "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "508.75"
+                },
+                "ordering_operation": {
+                  "using_filesort": false,
+                  "table": {
+                    "table_name": "discovery_model_attempts",
+                    "access_type": "index",
+                    "possible_keys": [
+                      "uk_discovery_call",
+                      "uk_discovery_request",
+                      "idx_discovery_job"
+                    ],
+                    "key": "PRIMARY",
+                    "used_key_parts": [
+                      "id"
+                    ],
+                    "key_length": "8",
+                    "rows_examined_per_scan": 4,
+                    "rows_produced_per_join": 5080,
+                    "filtered": "50.00",
+                    "cost_info": {
+                      "read_cost": "0.75",
+                      "eval_cost": "508.00",
+                      "prefix_cost": "508.75",
+                      "data_read_per_join": "1M"
+                    },
+                    "used_columns": [
+                      "id",
+                      "job_id",
+                      "call_key",
+                      "request_key",
+                      "state",
+                      "response",
+                      "error"
+                    ],
+                    "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>')"
+                  }
+                }
+              }
+            },
+            "analyze": "-> Limit: 2 row(s)  (cost=374e-6 rows=2) (actual time=0.0109..0.013 rows=2 loops=1)\n    -> Filter: (discovery_model_attempts.job_id = '<owned-fixture-id>')  (cost=374e-6 rows=2) (actual time=0.0104..0.0123 rows=2 loops=1)\n        -> Index scan on discovery_model_attempts using PRIMARY  (cost=374e-6 rows=4) (actual time=0.00951..0.0113 rows=2 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "8571d10d2be008c59291",
+            "query": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "16.90"
+                },
+                "table": {
+                  "table_name": "bounded",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 128,
+                  "rows_produced_per_join": 128,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "4.10",
+                    "eval_cost": "12.80",
+                    "prefix_cost": "16.90",
+                    "data_read_per_join": "2K"
+                  },
+                  "used_columns": [
+                    "id"
+                  ],
+                  "materialized_from_subquery": {
+                    "using_temporary_table": true,
+                    "dependent": false,
+                    "cacheable": true,
+                    "query_block": {
+                      "union_result": {
+                        "using_temporary_table": false,
+                        "query_specifications": [
+                          {
+                            "dependent": false,
+                            "cacheable": true,
+                            "query_block": {
+                              "select_id": 2,
+                              "cost_info": {
+                                "query_cost": "8.33"
+                              },
+                              "table": {
+                                "table_name": "discovery_model_attempts",
+                                "access_type": "ref",
+                                "possible_keys": [
+                                  "idx_discovery_pending"
+                                ],
+                                "key": "idx_discovery_pending",
+                                "used_key_parts": [
+                                  "state"
+                                ],
+                                "key_length": "18",
+                                "ref": [
+                                  "const"
+                                ],
+                                "rows_examined_per_scan": 80,
+                                "rows_produced_per_join": 80,
+                                "filtered": "100.00",
+                                "using_index": true,
+                                "cost_info": {
+                                  "read_cost": "0.33",
+                                  "eval_cost": "8.00",
+                                  "prefix_cost": "8.33",
+                                  "data_read_per_join": "29K"
+                                },
+                                "used_columns": [
+                                  "id",
+                                  "state"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "dependent": false,
+                            "cacheable": true,
+                            "query_block": {
+                              "select_id": 3,
+                              "cost_info": {
+                                "query_cost": "8.33"
+                              },
+                              "table": {
+                                "table_name": "discovery_model_attempts",
+                                "access_type": "ref",
+                                "possible_keys": [
+                                  "idx_discovery_pending"
+                                ],
+                                "key": "idx_discovery_pending",
+                                "used_key_parts": [
+                                  "state"
+                                ],
+                                "key_length": "18",
+                                "ref": [
+                                  "const"
+                                ],
+                                "rows_examined_per_scan": 80,
+                                "rows_produced_per_join": 80,
+                                "filtered": "100.00",
+                                "using_index": true,
+                                "cost_info": {
+                                  "read_cost": "0.33",
+                                  "eval_cost": "8.00",
+                                  "prefix_cost": "8.33",
+                                  "data_read_per_join": "29K"
+                                },
+                                "used_columns": [
+                                  "id",
+                                  "state"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "analyze": "-> Aggregate: count(0)  (cost=46.4..46.4 rows=1) (actual time=0.0858..0.0858 rows=1 loops=1)\n    -> Table scan on bounded  (cost=29.5..33.6 rows=128) (actual time=0.0726..0.0794 rows=128 loops=1)\n        -> Union all materialize  (cost=29.5..29.5 rows=128) (actual time=0.0709..0.0709 rows=128 loops=1)\n            -> Limit: 64 row(s)  (cost=8.33 rows=64) (actual time=0.00803..0.0206 rows=64 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='started')  (cost=8.33 rows=80) (actual time=0.00752..0.0179 rows=64 loops=1)\n            -> Limit: 64 row(s)  (cost=8.33 rows=64) (actual time=0.00594..0.0162 rows=64 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='unknown')  (cost=8.33 rows=80) (actual time=0.00583..0.0141 rows=64 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "68492c3471bc00a625f4",
+            "query": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "13.75"
+                },
+                "table": {
+                  "table_name": "bounded",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 100,
+                  "rows_produced_per_join": 100,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "3.75",
+                    "eval_cost": "10.00",
+                    "prefix_cost": "13.75",
+                    "data_read_per_join": "1K"
+                  },
+                  "used_columns": [
+                    "id"
+                  ],
+                  "materialized_from_subquery": {
+                    "using_temporary_table": true,
+                    "dependent": false,
+                    "cacheable": true,
+                    "query_block": {
+                      "select_id": 2,
+                      "cost_info": {
+                        "query_cost": "32.38"
+                      },
+                      "table": {
+                        "table_name": "discovery_model_attempts",
+                        "access_type": "range",
+                        "possible_keys": [
+                          "idx_discovery_rate"
+                        ],
+                        "key": "idx_discovery_rate",
+                        "used_key_parts": [
+                          "ctime"
+                        ],
+                        "key_length": "8",
+                        "rows_examined_per_scan": 160,
+                        "rows_produced_per_join": 160,
+                        "filtered": "100.00",
+                        "using_index": true,
+                        "cost_info": {
+                          "read_cost": "16.38",
+                          "eval_cost": "16.00",
+                          "prefix_cost": "32.38",
+                          "data_read_per_join": "58K"
+                        },
+                        "used_columns": [
+                          "id",
+                          "ctime"
+                        ],
+                        "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`ctime` >= <cache>((now(6) - interval 1 minute)))"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "analyze": "-> Aggregate: count(0)  (cost=56.1..56.1 rows=1) (actual time=0.0471..0.0471 rows=1 loops=1)\n    -> Table scan on bounded  (cost=42.4..46.1 rows=100) (actual time=0.0382..0.0436 rows=100 loops=1)\n        -> Materialize  (cost=42.4..42.4 rows=100) (actual time=0.0376..0.0376 rows=100 loops=1)\n            -> Limit: 100 row(s)  (cost=32.4 rows=100) (actual time=0.0103..0.0301 rows=100 loops=1)\n                -> Filter: (discovery_model_attempts.ctime >= <cache>((now(6) - interval 1 minute)))  (cost=32.4 rows=160) (actual time=0.01..0.0266 rows=100 loops=1)\n                    -> Covering index range scan on discovery_model_attempts using idx_discovery_rate over ('2026-12-15 13:48:06.895438' <= ctime)  (cost=32.4 rows=160) (actual time=0.00782..0.0198 rows=100 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "02ac362dde34fda90448",
+            "query": "SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state IN ('started','unknown') LIMIT 1",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "3556.25"
+                },
+                "table": {
+                  "table_name": "discovery_model_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "idx_discovery_conversation"
+                  ],
+                  "key": "idx_discovery_conversation",
+                  "used_key_parts": [
+                    "conversation_id",
+                    "state",
+                    "id"
+                  ],
+                  "key_length": "154",
+                  "rows_examined_per_scan": 10160,
+                  "rows_produced_per_join": 10160,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "2540.25",
+                    "eval_cost": "1016.00",
+                    "prefix_cost": "3556.25",
+                    "data_read_per_join": "3M"
+                  },
+                  "used_columns": [
+                    "id",
+                    "conversation_id",
+                    "state"
+                  ],
+                  "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`state` in ('started','unknown')))"
+                }
+              }
+            },
+            "analyze": "-> Limit: 1 row(s)  (cost=3556 rows=1) (actual time=3.36..3.36 rows=1 loops=1)\n    -> Filter: ((discovery_model_attempts.conversation_id = '<owned-fixture-id>') and (discovery_model_attempts.state in ('started','unknown')))  (cost=3556 rows=10160) (actual time=3.36..3.36 rows=1 loops=1)\n        -> Covering index scan on discovery_model_attempts using idx_discovery_conversation  (cost=3556 rows=10160) (actual time=0.0475..1.19 rows=10001 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "fcaca0bdc7c0a093d0da",
+            "query": "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "table": {
+                  "update": true,
+                  "table_name": "discovery_model_attempts",
+                  "access_type": "range",
+                  "possible_keys": [
+                    "uk_discovery_call",
+                    "uk_discovery_request",
+                    "idx_discovery_job",
+                    "idx_discovery_pending",
+                    "idx_discovery_expiry"
+                  ],
+                  "key": "uk_discovery_request",
+                  "used_key_parts": [
+                    "job_id",
+                    "request_key"
+                  ],
+                  "key_length": "64",
+                  "ref": [
+                    "const",
+                    "const"
+                  ],
+                  "rows_examined_per_scan": 1,
+                  "filtered": "100.00",
+                  "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`state` in ('started','unknown')))"
+                }
+              }
+            },
+            "analyze": "-> Rows fetched before execution  (cost=0..0 rows=1) (actual time=63e-6..114e-6 rows=1 loops=1)\n",
+            "analyze_kind": "read-only equivalent predicate, not UPDATE execution"
+          },
+          {
+            "key": "fc5a947cd05c8b0b9049",
+            "query": "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "table": {
+                  "update": true,
+                  "table_name": "discovery_model_attempts",
+                  "access_type": "range",
+                  "possible_keys": [
+                    "uk_discovery_call",
+                    "uk_discovery_request",
+                    "idx_discovery_job",
+                    "idx_discovery_pending",
+                    "idx_discovery_expiry"
+                  ],
+                  "key": "uk_discovery_request",
+                  "used_key_parts": [
+                    "job_id",
+                    "request_key"
+                  ],
+                  "key_length": "64",
+                  "ref": [
+                    "const",
+                    "const"
+                  ],
+                  "rows_examined_per_scan": 1,
+                  "filtered": "100.00",
+                  "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`state` = 'expired_unknown') and (`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>'))"
+                }
+              }
+            },
+            "analyze": "-> Zero rows (Impossible WHERE noticed after reading const tables)  (cost=0..0 rows=0) (actual time=56e-6..56e-6 rows=0 loops=1)\n",
+            "analyze_kind": "read-only equivalent predicate, not UPDATE execution"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bounds-plans.json",
+      "source_sha256": "876a2e6593fd3bee8f24e0f44bd50f571a9545fc2acc50697365c3d5c1b8d796",
+      "data": {
+        "owned_history": 10000,
+        "owned_active": 160,
+        "records": [
+          {
+            "key": "87548049601cf665e710",
+            "query": "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "617.95"
+                },
+                "ordering_operation": {
+                  "using_filesort": false,
+                  "table": {
+                    "table_name": "discovery_model_attempts",
+                    "access_type": "ref",
+                    "possible_keys": [
+                      "idx_discovery_job"
+                    ],
+                    "key": "idx_discovery_job",
+                    "used_key_parts": [
+                      "job_id"
+                    ],
+                    "key_length": "32",
+                    "ref": [
+                      "const"
+                    ],
+                    "rows_examined_per_scan": 4972,
+                    "rows_produced_per_join": 4972,
+                    "filtered": "100.00",
+                    "cost_info": {
+                      "read_cost": "120.75",
+                      "eval_cost": "497.20",
+                      "prefix_cost": "617.95",
+                      "data_read_per_join": "1M"
+                    },
+                    "used_columns": [
+                      "id",
+                      "job_id",
+                      "call_key",
+                      "request_key",
+                      "state",
+                      "response",
+                      "error"
+                    ]
+                  }
+                }
+              }
+            },
+            "analyze": "-> Limit: 2 row(s)  (cost=618 rows=2) (actual time=0.0174..0.0201 rows=2 loops=1)\n    -> Index lookup on discovery_model_attempts using idx_discovery_job (job_id='<owned-fixture-id>')  (cost=618 rows=4972) (actual time=0.0169..0.0194 rows=2 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "8571d10d2be008c59291",
+            "query": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "16.90"
+                },
+                "table": {
+                  "table_name": "bounded",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 128,
+                  "rows_produced_per_join": 128,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "4.10",
+                    "eval_cost": "12.80",
+                    "prefix_cost": "16.90",
+                    "data_read_per_join": "2K"
+                  },
+                  "used_columns": [
+                    "id"
+                  ],
+                  "materialized_from_subquery": {
+                    "using_temporary_table": true,
+                    "dependent": false,
+                    "cacheable": true,
+                    "query_block": {
+                      "union_result": {
+                        "using_temporary_table": false,
+                        "query_specifications": [
+                          {
+                            "dependent": false,
+                            "cacheable": true,
+                            "query_block": {
+                              "select_id": 2,
+                              "cost_info": {
+                                "query_cost": "8.33"
+                              },
+                              "table": {
+                                "table_name": "discovery_model_attempts",
+                                "access_type": "ref",
+                                "possible_keys": [
+                                  "idx_discovery_pending"
+                                ],
+                                "key": "idx_discovery_pending",
+                                "used_key_parts": [
+                                  "state"
+                                ],
+                                "key_length": "18",
+                                "ref": [
+                                  "const"
+                                ],
+                                "rows_examined_per_scan": 80,
+                                "rows_produced_per_join": 80,
+                                "filtered": "100.00",
+                                "using_index": true,
+                                "cost_info": {
+                                  "read_cost": "0.33",
+                                  "eval_cost": "8.00",
+                                  "prefix_cost": "8.33",
+                                  "data_read_per_join": "29K"
+                                },
+                                "used_columns": [
+                                  "id",
+                                  "state"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "dependent": false,
+                            "cacheable": true,
+                            "query_block": {
+                              "select_id": 3,
+                              "cost_info": {
+                                "query_cost": "8.33"
+                              },
+                              "table": {
+                                "table_name": "discovery_model_attempts",
+                                "access_type": "ref",
+                                "possible_keys": [
+                                  "idx_discovery_pending"
+                                ],
+                                "key": "idx_discovery_pending",
+                                "used_key_parts": [
+                                  "state"
+                                ],
+                                "key_length": "18",
+                                "ref": [
+                                  "const"
+                                ],
+                                "rows_examined_per_scan": 80,
+                                "rows_produced_per_join": 80,
+                                "filtered": "100.00",
+                                "using_index": true,
+                                "cost_info": {
+                                  "read_cost": "0.33",
+                                  "eval_cost": "8.00",
+                                  "prefix_cost": "8.33",
+                                  "data_read_per_join": "29K"
+                                },
+                                "used_columns": [
+                                  "id",
+                                  "state"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "analyze": "-> Aggregate: count(0)  (cost=46.4..46.4 rows=1) (actual time=0.0718..0.0719 rows=1 loops=1)\n    -> Table scan on bounded  (cost=29.5..33.6 rows=128) (actual time=0.0582..0.065 rows=128 loops=1)\n        -> Union all materialize  (cost=29.5..29.5 rows=128) (actual time=0.0573..0.0573 rows=128 loops=1)\n            -> Limit: 64 row(s)  (cost=8.33 rows=64) (actual time=0.00758..0.0196 rows=64 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='started')  (cost=8.33 rows=80) (actual time=0.00737..0.0173 rows=64 loops=1)\n            -> Limit: 64 row(s)  (cost=8.33 rows=64) (actual time=0.00808..0.0187 rows=64 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='unknown')  (cost=8.33 rows=80) (actual time=0.008..0.0165 rows=64 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "68492c3471bc00a625f4",
+            "query": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "13.75"
+                },
+                "table": {
+                  "table_name": "bounded",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 100,
+                  "rows_produced_per_join": 100,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "3.75",
+                    "eval_cost": "10.00",
+                    "prefix_cost": "13.75",
+                    "data_read_per_join": "1K"
+                  },
+                  "used_columns": [
+                    "id"
+                  ],
+                  "materialized_from_subquery": {
+                    "using_temporary_table": true,
+                    "dependent": false,
+                    "cacheable": true,
+                    "query_block": {
+                      "select_id": 2,
+                      "cost_info": {
+                        "query_cost": "32.38"
+                      },
+                      "table": {
+                        "table_name": "discovery_model_attempts",
+                        "access_type": "range",
+                        "possible_keys": [
+                          "idx_discovery_rate"
+                        ],
+                        "key": "idx_discovery_rate",
+                        "used_key_parts": [
+                          "ctime"
+                        ],
+                        "key_length": "8",
+                        "rows_examined_per_scan": 160,
+                        "rows_produced_per_join": 160,
+                        "filtered": "100.00",
+                        "using_index": true,
+                        "cost_info": {
+                          "read_cost": "16.38",
+                          "eval_cost": "16.00",
+                          "prefix_cost": "32.38",
+                          "data_read_per_join": "58K"
+                        },
+                        "used_columns": [
+                          "id",
+                          "ctime"
+                        ],
+                        "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`ctime` >= <cache>((now(6) - interval 1 minute)))"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "analyze": "-> Aggregate: count(0)  (cost=56.1..56.1 rows=1) (actual time=0.0505..0.0505 rows=1 loops=1)\n    -> Table scan on bounded  (cost=42.4..46.1 rows=100) (actual time=0.041..0.0464 rows=100 loops=1)\n        -> Materialize  (cost=42.4..42.4 rows=100) (actual time=0.0402..0.0402 rows=100 loops=1)\n            -> Limit: 100 row(s)  (cost=32.4 rows=100) (actual time=0.0117..0.0319 rows=100 loops=1)\n                -> Filter: (discovery_model_attempts.ctime >= <cache>((now(6) - interval 1 minute)))  (cost=32.4 rows=160) (actual time=0.0114..0.0283 rows=100 loops=1)\n                    -> Covering index range scan on discovery_model_attempts using idx_discovery_rate over ('2026-12-15 13:49:27.093631' <= ctime)  (cost=32.4 rows=160) (actual time=0.00998..0.0223 rows=100 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "6b82adb112517a348a00",
+            "query": "SELECT id FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='started' LIMIT 1) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='unknown' LIMIT 1)) AS bounded LIMIT 1",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "cost_info": {
+                  "query_cost": "2.72"
+                },
+                "table": {
+                  "table_name": "bounded",
+                  "access_type": "ALL",
+                  "rows_examined_per_scan": 2,
+                  "rows_produced_per_join": 2,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "2.52",
+                    "eval_cost": "0.20",
+                    "prefix_cost": "2.73",
+                    "data_read_per_join": "32"
+                  },
+                  "used_columns": [
+                    "id"
+                  ],
+                  "materialized_from_subquery": {
+                    "using_temporary_table": true,
+                    "dependent": false,
+                    "cacheable": true,
+                    "query_block": {
+                      "union_result": {
+                        "using_temporary_table": false,
+                        "query_specifications": [
+                          {
+                            "dependent": false,
+                            "cacheable": true,
+                            "query_block": {
+                              "select_id": 2,
+                              "cost_info": {
+                                "query_cost": "8.64"
+                              },
+                              "table": {
+                                "table_name": "discovery_model_attempts",
+                                "access_type": "ref",
+                                "possible_keys": [
+                                  "idx_discovery_conversation"
+                                ],
+                                "key": "idx_discovery_conversation",
+                                "used_key_parts": [
+                                  "conversation_id",
+                                  "state"
+                                ],
+                                "key_length": "146",
+                                "ref": [
+                                  "const",
+                                  "const"
+                                ],
+                                "rows_examined_per_scan": 80,
+                                "rows_produced_per_join": 80,
+                                "filtered": "100.00",
+                                "using_index": true,
+                                "cost_info": {
+                                  "read_cost": "0.64",
+                                  "eval_cost": "8.00",
+                                  "prefix_cost": "8.64",
+                                  "data_read_per_join": "29K"
+                                },
+                                "used_columns": [
+                                  "id",
+                                  "conversation_id",
+                                  "state"
+                                ],
+                                "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                              }
+                            }
+                          },
+                          {
+                            "dependent": false,
+                            "cacheable": true,
+                            "query_block": {
+                              "select_id": 3,
+                              "cost_info": {
+                                "query_cost": "8.64"
+                              },
+                              "table": {
+                                "table_name": "discovery_model_attempts",
+                                "access_type": "ref",
+                                "possible_keys": [
+                                  "idx_discovery_conversation"
+                                ],
+                                "key": "idx_discovery_conversation",
+                                "used_key_parts": [
+                                  "conversation_id",
+                                  "state"
+                                ],
+                                "key_length": "146",
+                                "ref": [
+                                  "const",
+                                  "const"
+                                ],
+                                "rows_examined_per_scan": 80,
+                                "rows_produced_per_join": 80,
+                                "filtered": "100.00",
+                                "using_index": true,
+                                "cost_info": {
+                                  "read_cost": "0.64",
+                                  "eval_cost": "8.00",
+                                  "prefix_cost": "8.64",
+                                  "data_read_per_join": "29K"
+                                },
+                                "used_columns": [
+                                  "id",
+                                  "conversation_id",
+                                  "state"
+                                ],
+                                "attached_condition": "(`owned_isolated_database`.`discovery_model_attempts`.`conversation_id` = '<owned-fixture-id>')"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "analyze": "-> Limit: 1 row(s)  (cost=18.7..18.7 rows=1) (actual time=0.0283..0.0283 rows=1 loops=1)\n    -> Table scan on bounded  (cost=18.7..20 rows=2) (actual time=0.028..0.028 rows=1 loops=1)\n        -> Union all materialize  (cost=17.5..17.5 rows=2) (actual time=0.0274..0.0274 rows=2 loops=1)\n            -> Limit: 1 row(s)  (cost=8.64 rows=1) (actual time=0.0141..0.0141 rows=1 loops=1)\n                -> Filter: (discovery_model_attempts.conversation_id = '<owned-fixture-id>')  (cost=8.64 rows=80) (actual time=0.0138..0.0138 rows=1 loops=1)\n                    -> Covering index lookup on discovery_model_attempts using idx_discovery_conversation (conversation_id='<owned-fixture-id>', state='started')  (cost=8.64 rows=80) (actual time=0.0129..0.0129 rows=1 loops=1)\n            -> Limit: 1 row(s)  (cost=8.64 rows=1) (actual time=0.00884..0.00886 rows=1 loops=1)\n                -> Filter: (discovery_model_attempts.conversation_id = '<owned-fixture-id>')  (cost=8.64 rows=80) (actual time=0.00867..0.00867 rows=1 loops=1)\n                    -> Covering index lookup on discovery_model_attempts using idx_discovery_conversation (conversation_id='<owned-fixture-id>', state='unknown')  (cost=8.64 rows=80) (actual time=0.00837..0.00837 rows=1 loops=1)\n",
+            "analyze_kind": "actual original SELECT"
+          },
+          {
+            "key": "fcaca0bdc7c0a093d0da",
+            "query": "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "table": {
+                  "update": true,
+                  "table_name": "discovery_model_attempts",
+                  "access_type": "range",
+                  "possible_keys": [
+                    "uk_discovery_call",
+                    "uk_discovery_request",
+                    "idx_discovery_job",
+                    "idx_discovery_pending",
+                    "idx_discovery_expiry"
+                  ],
+                  "key": "uk_discovery_request",
+                  "used_key_parts": [
+                    "job_id",
+                    "request_key"
+                  ],
+                  "key_length": "64",
+                  "ref": [
+                    "const",
+                    "const"
+                  ],
+                  "rows_examined_per_scan": 1,
+                  "filtered": "100.00",
+                  "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`state` in ('started','unknown')))"
+                }
+              }
+            },
+            "analyze": "-> Rows fetched before execution  (cost=0..0 rows=1) (actual time=75e-6..145e-6 rows=1 loops=1)\n",
+            "analyze_kind": "read-only equivalent predicate, not UPDATE execution"
+          },
+          {
+            "key": "fc5a947cd05c8b0b9049",
+            "query": "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+            "explain": {
+              "query_block": {
+                "select_id": 1,
+                "table": {
+                  "update": true,
+                  "table_name": "discovery_model_attempts",
+                  "access_type": "range",
+                  "possible_keys": [
+                    "uk_discovery_call",
+                    "uk_discovery_request",
+                    "idx_discovery_job",
+                    "idx_discovery_pending",
+                    "idx_discovery_expiry"
+                  ],
+                  "key": "uk_discovery_request",
+                  "used_key_parts": [
+                    "job_id",
+                    "request_key"
+                  ],
+                  "key_length": "64",
+                  "ref": [
+                    "const",
+                    "const"
+                  ],
+                  "rows_examined_per_scan": 1,
+                  "filtered": "100.00",
+                  "attached_condition": "((`owned_isolated_database`.`discovery_model_attempts`.`state` = 'expired_unknown') and (`owned_isolated_database`.`discovery_model_attempts`.`request_key` = '<owned-fixture-id>') and (`owned_isolated_database`.`discovery_model_attempts`.`job_id` = '<owned-fixture-id>'))"
+                }
+              }
+            },
+            "analyze": "-> Zero rows (Impossible WHERE noticed after reading const tables)  (cost=0..0 rows=0) (actual time=56e-6..56e-6 rows=0 loops=1)\n",
+            "analyze_kind": "read-only equivalent predicate, not UPDATE execution"
+          }
+        ]
+      }
+    },
+    {
+      "name": "key-replacements.json",
+      "source_sha256": "f641e6af5088e6f6c228f71381b91dbf55748991e2da815232073679a3e7faf2",
+      "data": {
+        "8d6c3416ff01b7647891": "87548049601cf665e710",
+        "02ac362dde34fda90448": "6b82adb112517a348a00"
+      }
+    }
+  ],
+  "process_acceptance": {
+    "summary_sha256": "87e196a06c989a51c643f6fa7ca4298fe42528f0f5fc0ee01ada274534b7a1d9",
+    "cases": 26,
+    "business_passed": 26,
+    "outer_process_passed": 26,
+    "source_bindings": {
+      "experiments/video-agent/core/video_read.py": "7ab4dae92a16182d2a73962be3e11976350c4ecb824836cac2e4d3269b9093b5",
+      "shared/discovery_models.py": "e90a91d14f4fca98dc260bc8bab38b5caaa159776d21d85196bc5c9ba91d9e9b",
+      "shared/vision.py": "07c5d5d22b726f54699c5aee0bd346e9d65d0c552756bbcda89e0fdd609aa059",
+      "shared/runtime_config.py": "471d1b55ddffccd95a567cd34625f5df7fa96bb6f5b773c837cb04727a62d9b2",
+      "scripts/migrate_storyboards.py": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "tests/check_v6_video_review_requests.py": "ad8b5a9a1bd48efda79e7f4d4a84abeb1bb2c942308ba8742f39f181d1333d54",
+      "tests/v6_video_review_policy.py": "48c15f9f0458a0bd251de10242156db43dff677d5b0eeb68d5420d11cbd4fcc5"
+    }
+  },
+  "evidence_provenance": [
+    {
+      "name": "actual-plans.json",
+      "sha256": "65dd35ff9308ee2458ab7fdb1e7b720a22ae0d60274e3109db82a4ed3f73f284",
+      "kind": "actual_execution_and_explain",
+      "scope": "21 exact callpoints executed in owned real MySQL; SELECT/UPDATE actual EXPLAIN FORMAT JSON, estimated rows only."
+    },
+    {
+      "name": "bounds-plans.json",
+      "sha256": "876a2e6593fd3bee8f24e0f44bd50f571a9545fc2acc50697365c3d5c1b8d796",
+      "kind": "actual_analyze",
+      "scope": "10000 owned historical rows +160 active; original SELECT actual ANALYZE. UPDATE only EXPLAIN and read-only equivalent predicate ANALYZE, never claimed UPDATE ANALYZE."
+    },
+    {
+      "name": "bounds-before.json",
+      "sha256": "58f0b7d2c9ce3e1f45e9534b81b4b5e964fbf74825cc9ca4fc4febefa7648c01",
+      "kind": "preserved_failure_plan",
+      "scope": "Original unresolved IN visited10001; original job could choose PRIMARY. Preserved before exact index/range fix."
+    },
+    {
+      "name": "tests-final.log",
+      "sha256": "2fb24c4533e06fc8542b0d047e96717e7a7635486c5370d51cb3bc461635315a",
+      "kind": "real_mysql_regression",
+      "scope": "12 owned SQL/model/migration cases exit0, exact comment acceptance/drift, failure recovery and reference identity. Not autonomous/cloud execution."
+    }
+  ]
+}

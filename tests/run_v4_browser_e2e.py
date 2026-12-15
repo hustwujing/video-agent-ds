@@ -60,20 +60,26 @@ def run():
         with db.tx() as cur:
             cur.execute('UPDATE accounts SET username=%s,password_hash=%s WHERE id=%s',
                         (username, salt.hex()+':'+accounts.password_hash(password,salt), fixture.uid))
+        processes.append(server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),
+            '--save','','--appendonly','no','--maxmemory','64mb','--maxmemory-policy','noeviction'], environment, work/'redis.log'))
+        redis_process = processes[-1]
+        import redis
+        cache = redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'], socket_timeout=1, socket_connect_timeout=1)
+        def redis_ready():
+            try: return redis_process.poll() is None and cache.ping() and cache.info('server')['process_id'] == redis_process.pid
+            except redis.RedisError: return False
+        try:
+            until(redis_ready, 10, 'owned Redis startup')
+        finally:
+            cache.close()
+        # Creating a card publishes its event, so the owned Redis must already
+        # be ready; setup must not manufacture a dependency failure.
         first = fixture.card('char:char_test', allow_refresh=True, allow_custom=True, allow_upload=True)
         # The seed turn is fixture setup, not a queue claim. Every subsequent
         # continuation is claimed and finished through the production protocol.
         with db.tx() as cur:
             cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (fixture.tid,))
             cur.execute('UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s', (fixture.cid,))
-        processes.append(server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),
-            '--save','','--appendonly','no','--maxmemory','64mb','--maxmemory-policy','noeviction'], environment, work/'redis.log'))
-        import redis
-        cache = redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'], socket_timeout=1)
-        def redis_ready():
-            try: return cache.ping()
-            except redis.RedisError: return False
-        until(redis_ready, 10, 'Redis startup')
         processes.append(server_process([sys.executable,'-m','uvicorn','api.main:app','--host','127.0.0.1',
             '--port',str(api_port),'--no-access-log','--limit-concurrency','64'], environment, work/'api.log'))
         def ready():

@@ -275,7 +275,7 @@ GROUPS = {
         ("ADMISSION_CACHE_SECONDS", 5, 1, 60, "Public capacity cache lifetime"),
     ),
     "Sandbox and model gateway": (
-        ("VIDEO_REVIEW_TIMEOUT_SECONDS", 120, 1, 3600, "Video understanding request deadline after preprocessing"),
+        ("VIDEO_REVIEW_TIMEOUT_SECONDS", 120, 1, 3600, "Video review total deadline from original job start, including preprocessing"),
         ("VIDEO_REVIEW_MAX_OUTPUT_TOKENS", 8192, 16, 32768, "Video review structured output token budget"),
         ("VISION_STREAM_ENABLED", 1, 0, 1, "Request streaming vision signals; otherwise queue and inference remain unknown"),
         ("VISION_MAX_OUTPUT_TOKENS", 2048, 16, 8192, "Vision output token budget including provider reasoning when applicable"),
