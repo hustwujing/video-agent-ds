@@ -193,7 +193,7 @@ def database_rows(client):
         cur.execute('SELECT pk_id,id,status,kind,OCTET_LENGTH(result) AS result_bytes,'
                     'CASE WHEN OCTET_LENGTH(result)<=262144 THEN result ELSE NULL END AS result '
                     'FROM media_jobs FORCE INDEX(ix_media_conversation) WHERE conversation_id=%s AND is_deleted=0 '
-                    'ORDER BY run_id,status,id LIMIT 33',(client.cid,));jobs=cur.fetchall()
+                    'ORDER BY run_id,status,id LIMIT 33',(client.cid,));jobs=list(cur.fetchall())
         cur.execute('SELECT active_run,checkpoint FROM conversations WHERE id=%s LIMIT 1',(client.cid,));conversation=cur.fetchone()
     if len(turns)>64 or len(jobs)>32:raise ValueError('Original case task count exceeds bound')
     jobs.sort(key=lambda row:row['pk_id'])

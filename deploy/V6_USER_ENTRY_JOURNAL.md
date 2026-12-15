@@ -45,3 +45,5 @@ API 每次连接／响应总期限最多 60 秒，响应最多 2 MiB；慢响应
 原 resources 投影缺 turn_id／username，两次预检错误单独保留：第一次未连接，第二次只有 START/rollback，均无 DML。准确 turn 从原 sql-receipts 与 resources 交叉绑定，username 只按 resources 原 account.id 做一次 `uk_account_id LIMIT 1` 读取，未猜身份或访问新的在途任务。该辅助只读查询只在私有审查脚本，不增加任何运行查询。
 
 旧 reshoot 普通 cleanup 测试仍使用无预算的旧入口，首次邻接回归实际失败已保留；仅将该测试接到已批准 PaidInvocation、显式 max-credits，并从原 fixture 记录核对未清理。原异常优先和未清理断言保留，不修改真实夹具来迎合测试。本次没有十万用户容量实测，不将这些低并发验收约束当作容量认证。
+
+实际 `user_simple_help` 首次执行暴露空媒体结果的驱动类型差异：PyMySQL `DictCursor.fetchall()` 在零行时返回空 tuple，原代码直接 `.sort()` 引发 AttributeError。现将已受 LIMIT 33 限制的结果转换为 list 再排序；SQL、往返数、排序语义与事务均不变。普通回归使用实际 DictCursor 的空结果重现，防止仅用 list 替身遗漏；原线上失败、原账号会话清理证据保留，不能把修复后只读复核记作重新执行整个用户 case。

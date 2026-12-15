@@ -166,6 +166,19 @@ class UserCaseJournal(unittest.TestCase):
         cur.fetchall.side_effect=[[{}]*65,[]]
         with patch.object(entry.db,'tx',tx),self.assertRaises(ValueError):entry.database_rows(self.client)
 
+    def test_no_media_tasks_accepts_actual_driver_empty_tuple(self):
+        from pymysql.cursors import DictCursor
+        cursor=DictCursor(None);cursor._rows=();cursor._executed='controlled empty result'
+        empty=cursor.fetchall()
+        self.assertIsInstance(empty,tuple)
+        cur=Mock();cur.fetchall.side_effect=[[{'id':'t','status':'completed'}],empty]
+        cur.fetchone.return_value={'active_run':None,'checkpoint':'original'}
+        @contextmanager
+        def tx():yield cur
+        with patch.object(entry.db,'tx',tx):turns,jobs,parent=entry.database_rows(self.client)
+        self.assertEqual(turns,[{'id':'t','status':'completed'}]);self.assertEqual(jobs,[])
+        self.assertEqual(parent['checkpoint'],'original');self.assertEqual(cur.execute.call_count,3)
+
     def test_nested_deadline_restores_prior_timer_and_does_not_extend_it(self):
         started=time.monotonic()
         with self.assertRaises(TimeoutError):
