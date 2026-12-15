@@ -13,7 +13,7 @@ from shared import db,media,materials,sandbox_agents
 from shared.objects import ObjectStore
 from shared.settings import DATA
 
-from run_real_material_shoot import create_case,select_items,submit,wait_job,cleanup,require_enabled,complete_seed
+from run_real_material_shoot import create_case,select_items,submit,wait_job,cleanup,require_enabled,complete_seed,seed_parent,original_video_assets
 from run_real_v3_template_shoots import compile_plan
 
 
@@ -54,22 +54,22 @@ def wait_accepted(jid,budget,timeout=180):
     raise TimeoutError('Provider did not accept the paid canary')
 
 
-def probe_assets(case,jid,minimum):
+def probe_assets(case,jid,minimum,*,budget):
     with db.tx() as cur:
-        cur.execute("SELECT id,name,object_ref FROM assets WHERE conversation_id=%s AND name LIKE %s AND media_type LIKE 'video/%%' AND is_deleted=0 ORDER BY pk_id",
-                    (case['cid'],jid[:8]+'-%'));assets=cur.fetchall()
+        assets=original_video_assets(cur,case,jid)
     if len(assets)<minimum:raise RuntimeError(f'Expected {minimum} playable videos, got {len(assets)}')
     ffprobe=shutil.which('ffprobe')
     if not ffprobe:raise RuntimeError('ffprobe is required')
     evidence=[]
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
         for index,asset in enumerate(assets):
-            target=Path(folder)/f'{index}.mp4';ObjectStore().get(db.decode(asset['object_ref']),target)
+            from legacy_paid_budget import download_video
+            target=Path(folder)/f'{index}.mp4';content=download_video(db.decode(asset['object_ref']),target,budget=budget)
             run=subprocess.run([ffprobe,'-v','error','-select_streams','v:0','-count_packets','-show_entries',
                 'stream=width,height,nb_read_packets:format=duration','-of','json',str(target)],capture_output=True,text=True,timeout=30,check=True)
             info=json.loads(run.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
             if duration<=0 or int(stream.get('nb_read_packets') or 0)<=0:raise RuntimeError('Paid result is not playable')
-            evidence.append({'asset_id':asset['id'],'duration_sec':duration,'width':int(stream['width']),
+            evidence.append({'asset_id':asset['id'],'content':content,'duration_sec':duration,'width':int(stream['width']),
                              'height':int(stream['height']),'packets':int(stream['nb_read_packets'])})
     return evidence
 
@@ -80,7 +80,7 @@ def normal(selector,scenario,shots=None,replay=False,*,budget):
         case,plan,manifest,_=start_case(scenario,budget);selected=shots or [scenario['shot_id']]
         jid=submit(case,plan,manifest,selected,replay=replay,budget=budget);result=wait_job(jid,PROVIDER_TIMEOUT)
         if result['status']!='completed':raise RuntimeError('Paid workflow failed: '+json.dumps(result['result'],ensure_ascii=False)[:1000])
-        videos=probe_assets(case,jid,len(selected));rows=attempts(jid,budget)
+        videos=probe_assets(case,jid,len(selected),budget=budget);rows=attempts(jid,budget)
         if replay and len(rows)!=1:raise RuntimeError('Duplicate confirmation created multiple provider attempts')
         budget.settle(jid,result['status'],rows=rows)
         return {'case':selector,'passed':True,'job_id':jid,'provider_tasks':[r['task_id'] for r in rows],'videos':videos}
@@ -93,7 +93,7 @@ def trouble_batch(budget):
         case,plan,manifest,_=start_case(TROUBLE,budget);selected=['shot_01','shot_05','shot_10']
         jid=submit(case,plan,manifest,selected,budget=budget);result=wait_job(jid,PROVIDER_TIMEOUT);rows=attempts(jid,budget)
         if result['status']=='completed':
-            videos=probe_assets(case,jid,3)
+            videos=probe_assets(case,jid,3,budget=budget)
             budget.settle(jid,result['status'],rows=rows)
             return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'all_completed',
                     'provider_tasks':[row['task_id'] for row in rows],'videos':videos}
@@ -102,7 +102,7 @@ def trouble_batch(budget):
         rejected=[row for row in rows if row['state']=='rejected' and row['error_code']=='INSUFFICIENT_CREDIT' and not row['task_id']]
         if code!='insufficient_credit' or not completed or not rejected or len(rows)!=len(selected):
             raise RuntimeError('Trouble batch failed outside the bounded credit-exhaustion contract: '+json.dumps(result,ensure_ascii=False)[:1200])
-        videos=probe_assets(case,jid,len(completed))
+        videos=probe_assets(case,jid,len(completed),budget=budget)
         budget.settle(jid,result['status'],rows=rows)
         return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'credit_exhaustion_preserved_partial_results',
                 'completed_provider_tasks':[row['task_id'] for row in completed],'rejected_without_task':len(rejected),'videos':videos}
@@ -142,7 +142,7 @@ def restarted(budget):
         subprocess.run(['systemctl','restart','updream-video-ds-media-worker.service','updream-video-ds-media-worker@2.service'],check=True,timeout=60)
         result=wait_job(jid,PROVIDER_TIMEOUT);final=attempts(jid,budget)
         if result['status']!='completed' or len(final)!=1:raise RuntimeError('Worker restart replayed or lost the provider task')
-        videos=probe_assets(case,jid,1)
+        videos=probe_assets(case,jid,1,budget=budget)
         budget.settle(jid,result['status'],rows=final)
         return {'case':'paid_restart_after_acceptance','passed':True,'job_id':jid,'provider_task':rows[0]['task_id'],'videos':videos}
     finally:budget.cleanup(case)
@@ -176,12 +176,39 @@ def wait_sandbox(jid,timeout=240):
     raise TimeoutError('Sandbox edit did not start')
 
 
+def allocation_rows(cur,jid):
+    cur.execute('SELECT id,attempt_no,state FROM sandbox_allocation_attempts FORCE INDEX (uk_allocation_attempt) '
+                'WHERE job_id=%s ORDER BY attempt_no LIMIT 65',(jid,))
+    rows=cur.fetchall()
+    if len(rows)>64:raise RuntimeError('Original job allocation count exceeds 64')
+    return rows
+
+
+def update_original_sandbox(cur,case,follow,jid):
+    from shared.errors import Cancelled
+    seed_parent(cur,case)
+    cur.execute("SELECT id FROM turns FORCE INDEX (uk_turn_id) WHERE id=%s AND conversation_id=%s "
+                "AND owner_id=%s AND status='completed' AND cancel_requested IS NULL AND is_deleted=0 FOR UPDATE",
+                (case['tid'],case['cid'],case['uid']))
+    if not cur.fetchone():raise Cancelled()
+    cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status,root_turn_id,root_queued_at) "
+                "VALUES(%s,%s,%s,%s,'user',%s,'running',%s,UNIX_TIMESTAMP(NOW(6))*1000)",
+                (follow,case['cid'],case['uid'],follow,db.encode({'text':'改变想法：不要第一版，改成第二版文字方案'}),follow))
+    reply=sandbox_agents.update(cur,case['cid'],follow,jid,'改变想法：停止原来的表述，最终只回复“第二版剪辑计划已完成”。',[],extra={'result_mode':'text','input_refs':[]})
+    if reply['status']!='accepted':raise RuntimeError('Mid-edit update was not accepted')
+    cur.execute("UPDATE turns FORCE INDEX (uk_turn_id) SET status='completed' WHERE id=%s AND conversation_id=%s "
+                "AND owner_id=%s AND status='running' AND cancel_requested IS NULL AND is_deleted=0",
+                (follow,case['cid'],case['uid']))
+    if cur.rowcount!=1:raise Cancelled()
+    return reply
+
+
 def wait_sandbox_cleanup(jid,timeout=300):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
         with db.tx() as cur:
             cur.execute('SELECT phase,sandbox_id FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));row=cur.fetchone()
-            cur.execute("SELECT COUNT(*) n FROM sandbox_allocation_attempts WHERE job_id=%s AND state<>'retired' AND is_deleted=0",(jid,));active=cur.fetchone()['n']
+            active=any(item['state']!='retired' for item in allocation_rows(cur,jid))
         if row and row['phase']=='done' and not active:return
         time.sleep(2)
     raise TimeoutError('Sandbox cleanup did not finish')
@@ -201,14 +228,10 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
         attempt['sandbox_id']=started['sandbox_id'];budget.save()
         if update:
             follow=db.ident()
-            attempt['update_intent']={'turn_id':follow,'job_id':jid,'instruction_sha256':db.fingerprint('改变想法：停止原来的表述，最终只回复“第二版剪辑计划已完成”。'),'input_refs':[],'result_mode':'text'}
+            attempt['update_intent']={'turn_id':follow,'job_id':jid,'original_owner':{key:case[key] for key in ('cid','uid','tid','lease')},'instruction_sha256':db.fingerprint('改变想法：停止原来的表述，最终只回复“第二版剪辑计划已完成”。'),'input_refs':[],'result_mode':'text'}
             budget.save()
             with db.tx() as cur:
-                cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'user',%s,'running',%s,UNIX_TIMESTAMP(NOW(6))*1000)",
-                            (follow,case['cid'],case['uid'],follow,db.encode({'text':'改变想法：不要第一版，改成第二版文字方案'}),follow))
-                reply=sandbox_agents.update(cur,case['cid'],follow,jid,'改变想法：停止原来的表述，最终只回复“第二版剪辑计划已完成”。',[],extra={'result_mode':'text','input_refs':[]})
-                cur.execute("UPDATE turns SET status='completed' WHERE id=%s",(follow,))
-            if reply['status']!='accepted':raise RuntimeError('Mid-edit update was not accepted')
+                reply=update_original_sandbox(cur,case,follow,jid)
             revision=reply['revision'];attempt['accepted_revision']=revision;budget.save()
         if restart:
             budget.record_restart(jid)
@@ -218,7 +241,7 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
         wait_sandbox_cleanup(jid)
         with db.tx() as cur:
             cur.execute('SELECT revision,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s',(jid,));revisions=cur.fetchone()
-            cur.execute('SELECT COUNT(*) n FROM sandbox_allocation_attempts WHERE job_id=%s',(jid,));allocations=cur.fetchone()['n']
+            allocations=len(allocation_rows(cur,jid))
         if update and revisions['execution_revision']!=revisions['revision']:raise RuntimeError('Updated edit revision was not executed')
         budget.settle_sandbox(jid,revisions)
         return {'case':selector,'passed':True,'job_id':jid,'sandbox_id':started['sandbox_id'],'updates':revisions,
@@ -226,11 +249,20 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
     finally:budget.cleanup(case)
 
 
+
+def invocation_seconds(selector,timeout):
+    if selector=='paid_v3_trouble_sequential':return 3*(timeout+1200)
+    if selector=='paid_generation_change_mind':return 2*(timeout+1200)
+    if selector in {'paid_v3_trouble_batch','paid_restart_after_acceptance','paid_edit_restart_mid_execution'}:
+        return timeout+2400
+    return timeout+1800
+
 def main():
-    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout,total_timeout
     global PROVIDER_TIMEOUT
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--total-timeout',type=total_timeout)
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     parser.add_argument('--allow-service-restart',action='store_true',help='Only in the separately authorized exclusive restart window')
     parser.add_argument('--case',action='append',default=[]);args=parser.parse_args();require_enabled()
@@ -254,9 +286,10 @@ def main():
     PROVIDER_TIMEOUT=args.timeout
     budget=PaidInvocation(args.output,args.max_credits)
     try:
-        for selector,run in cases:
-            result=run();budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
-        budget.finish()
+        with budget.deadline(args.total_timeout or sum(invocation_seconds(name,args.timeout) for name,_ in cases)):
+            for selector,run in cases:
+                result=run();budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
+            budget.finish()
     except BaseException as error:
         budget.failure(error);raise
 

@@ -2,7 +2,7 @@
 
 No cloud/MySQL/restart runs and no claim of real supplier acceptance.
 """
-from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr, redirect_stdout
 import ast
 import io
 import re
@@ -303,6 +303,7 @@ class LegacyPaidBudget(unittest.TestCase):
 
     def test_all_nine_matrix_selectors_remain_executable_under_explicit_window(self):
         fake = Mock()
+        fake.deadline.side_effect = lambda seconds: nullcontext()
         invoked = []
         def action(name):
             def run(*args, **kwargs):
@@ -317,6 +318,7 @@ class LegacyPaidBudget(unittest.TestCase):
             stack.enter_context(patch.object(journal,'PaidInvocation',return_value=fake))
             stack.enter_context(patch.object(sys,'argv',['entry','--max-credits','10','--allow-service-restart']))
             matrix.main()
+        fake.deadline.assert_called_once_with(49200)
         self.assertEqual(len(invoked), 9)
         self.assertEqual(invoked.count('sandbox_case'), 2)
         fake.finish.assert_called_once()

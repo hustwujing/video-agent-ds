@@ -75,7 +75,7 @@ def run_scenario(scenario,timeout,budget):
         case=budget.create_case(items);plan,manifest=compile_plan(case,scenario)
         jid=submit(case,plan,manifest,scenario['shot_id'],budget=budget);result=wait_job(jid,timeout)
         evidence=verify(case,jid,result,expected_entities=(scenario['blueprint'],*scenario['characters']),
-                        minimum_packages=len(wanted),portrait=scenario['portrait'])
+                        minimum_packages=len(wanted),portrait=scenario['portrait'],budget=budget)
         budget.settle(jid,result['status'])
         return {'case':scenario['selector'],'passed':True,'blueprint':scenario['blueprint'],**evidence}
     finally:
@@ -83,16 +83,18 @@ def run_scenario(scenario,timeout,budget):
 
 
 def main():
-    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout,total_timeout
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--total-timeout',type=total_timeout)
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits)
     try:
-        for scenario in SCENARIOS:
-            result=run_scenario(scenario,args.timeout,budget)
-            budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
-        budget.finish()
+        with budget.deadline(args.total_timeout or len(SCENARIOS)*(args.timeout+1200)):
+            for scenario in SCENARIOS:
+                result=run_scenario(scenario,args.timeout,budget)
+                budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
+            budget.finish()
     except BaseException as error:
         budget.failure(error);raise
 

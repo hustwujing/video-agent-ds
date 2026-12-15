@@ -51,27 +51,29 @@ def compile_user_reshoot(case,items,video_id,image_id):
 
 
 def main():
-    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout,total_timeout
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--total-timeout',type=total_timeout)
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits);case=None
     try:
-        try:
-            items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),
-                               ('character','char_doubao')))
-            case=budget.create_case(items);video_id,image_id=upload_fixture_assets(case,items)
-            # Upload IDs and original exact package versions precede plan/paid submission.
-            budget.fixture(case)['uploads']={'video_id':video_id,'image_id':image_id};budget.save()
-            plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
-            jid=submit(case,plan,manifest,shot_id,budget=budget);result=wait_job(jid,args.timeout);evidence=verify(case,jid,result)
-            report={'case':'paid_upload_reshoot','passed':True,**evidence,'uploaded_video_asset_id':video_id,
-                    'uploaded_character_asset_id':image_id,'bound_user_reference_count':len(user_refs)}
-            budget.settle(jid,result['status'])
-        finally:
-            budget.cleanup(case)
-        budget.result(report);budget.finish()
-        print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
+        with budget.deadline(args.total_timeout or args.timeout+1800):
+            try:
+                items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),
+                                   ('character','char_doubao')))
+                case=budget.create_case(items);video_id,image_id=upload_fixture_assets(case,items)
+                # Upload IDs and original exact package versions precede plan/paid submission.
+                budget.fixture(case)['uploads']={'video_id':video_id,'image_id':image_id};budget.save()
+                plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
+                jid=submit(case,plan,manifest,shot_id,budget=budget);result=wait_job(jid,args.timeout);evidence=verify(case,jid,result,budget=budget)
+                report={'case':'paid_upload_reshoot','passed':True,**evidence,'uploaded_video_asset_id':video_id,
+                        'uploaded_character_asset_id':image_id,'bound_user_reference_count':len(user_refs)}
+                budget.settle(jid,result['status'])
+            finally:
+                budget.cleanup(case)
+            budget.result(report);budget.finish()
+            print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
     except BaseException as error:
         budget.failure(error);raise
 

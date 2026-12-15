@@ -201,7 +201,13 @@ def wait_job(jid,timeout):
     deadline=time.monotonic()+timeout;last=None
     while time.monotonic()<deadline:
         with db.tx() as cur:
-            cur.execute('SELECT status,phase,result FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));row=cur.fetchone()
+            cur.execute('SELECT status,phase,COALESCE(OCTET_LENGTH(result),0) AS result_bytes, '
+                        'CASE WHEN OCTET_LENGTH(result)<=262144 THEN result ELSE NULL END AS result '
+                        'FROM media_jobs FORCE INDEX (uk_media_id) WHERE id=%s AND is_deleted=0 LIMIT 1',(jid,));row=cur.fetchone()
+        if not row:raise RuntimeError('Original media job is missing or archived; no replay')
+        size=row['result_bytes']
+        if type(size) is not int or not 0<=size<=256*1024:
+            raise RuntimeError('Original media job result exceeds 256 KiB; retain original identity')
         state=(row['status'],row['phase'])
         if state!=last:print(json.dumps({'job_id':jid,'status':state[0],'phase':state[1]},ensure_ascii=False),flush=True);last=state
         if row['status'] in {'completed','failed','cancelled'}:
@@ -210,13 +216,35 @@ def wait_job(jid,timeout):
     raise TimeoutError('Real material shoot did not reach a terminal state')
 
 
-def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=None):
+def original_video_assets(cur, case, jid):
+    # Read at most 33 original-job prefix rows before type filtering. This avoids
+    # scanning unlimited non-video rows to fill a filtered page.
+    cur.execute("SELECT id,name,media_type,CASE WHEN OCTET_LENGTH(object_ref)<=16384 THEN object_ref ELSE NULL END AS object_ref "
+                "FROM assets FORCE INDEX (ix_asset_conversation_name_page) WHERE conversation_id=%s "
+                "AND is_deleted=0 AND name LIKE %s ORDER BY name,id LIMIT 33", (case['cid'],jid[:8]+'-%'))
+    rows=cur.fetchall()
+    if len(rows)>32:raise RuntimeError('Original job asset count exceeds 32')
+    if any(row['object_ref'] is None for row in rows):raise RuntimeError('Original asset reference exceeds 16 KiB')
+    return [row for row in rows if row['media_type'].startswith('video/')]
+
+
+def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=None,budget=None):
     if result['status']!='completed':raise RuntimeError('Real material shoot failed: '+json.dumps(result['result'],ensure_ascii=False)[:2000])
     with db.tx() as cur:
-        cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND name LIKE %s "
-                    "AND media_type LIKE 'video/%%' AND is_deleted=0 ORDER BY pk_id",(case['cid'],jid[:8]+'-%'));assets=cur.fetchall()
-        cur.execute("SELECT i.kind,i.entity_id,r.item_version FROM material_task_refs r JOIN material_items i ON i.id=r.item_id "
-                    "WHERE r.ref_type='media' AND r.task_id=%s AND r.is_deleted=0 ORDER BY i.kind,i.entity_id",(jid,));packages=cur.fetchall()
+        assets=original_video_assets(cur,case,jid)
+        cur.execute("SELECT item_id,item_version,is_deleted FROM material_task_refs FORCE INDEX (uk_material_task_ref) "
+                    "WHERE ref_type='media' AND task_id=%s ORDER BY item_id,item_version LIMIT 65",(jid,));refs=cur.fetchall()
+        if len(refs)>64:raise RuntimeError('Original media package count exceeds 64')
+        item_ids=tuple(sorted({row['item_id'] for row in refs}))
+        items=[]
+        if item_ids:
+            cur.execute('SELECT id,kind,entity_id FROM material_items FORCE INDEX (PRIMARY) WHERE id IN %s LIMIT 65',(item_ids,))
+            items=cur.fetchall()
+        indexed={row['id']:row for row in items}
+        if len(items)>64 or len(indexed)!=len(items) or set(indexed)!=set(item_ids):
+            raise RuntimeError('Original media package identity is missing or duplicated')
+        packages=[{'kind':indexed[row['item_id']]['kind'],'entity_id':indexed[row['item_id']]['entity_id'],
+                   'item_version':row['item_version']} for row in refs if not row['is_deleted']]
     expected={Path(item.get('local_path','')).name for item in (result['result'] or {}).get('video_results',[]) if item.get('local_path')}
     if expected:
         assets=[asset for asset in assets if any(asset['name'].endswith('-'+name) for name in expected)]
@@ -227,7 +255,8 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
     ffprobe=shutil.which('ffprobe')
     if not ffprobe:raise RuntimeError('ffprobe is required for the paid real-machine case')
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
-        target=Path(folder)/'result.mp4';ObjectStore().get(db.decode(assets[0]['object_ref']),target)
+        from legacy_paid_budget import download_video
+        target=Path(folder)/'result.mp4';content=download_video(db.decode(assets[0]['object_ref']),target,budget=budget)
         probe=subprocess.run([ffprobe,'-v','error','-select_streams','v:0','-count_packets','-show_entries',
             'stream=width,height,nb_read_packets:format=duration','-of','json',str(target)],capture_output=True,text=True,timeout=30,check=True)
         info=json.loads(probe.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
@@ -238,7 +267,7 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
     attempts=(result['result'] or {}).get('provider_attempts') or []
     return {'conversation_id':case['cid'],'job_id':jid,'asset_id':assets[0]['id'],'asset_name':assets[0]['name'],
             'duration_sec':duration,'width':int(stream['width']),'height':int(stream['height']),'video_packets':int(stream['nb_read_packets']),
-            'packages':packages,'provider_tasks':[item.get('task_id') for item in attempts if item.get('task_id')]}
+            'content':content,'packages':packages,'provider_tasks':[item.get('task_id') for item in attempts if item.get('task_id')]}
 
 
 def begin_cleanup(case):
@@ -302,22 +331,24 @@ def cleanup(case):
 
 
 def main():
-    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout,total_timeout
     parser=argparse.ArgumentParser()
     parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--total-timeout',type=total_timeout)
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits);case=None
     try:
-        try:
-            items=select_items();case=budget.create_case(items);plan,manifest=compile_plan(case)
-            jid=submit(case,plan,manifest,budget=budget)
-            result=wait_job(jid,args.timeout);report={'passed':True,**verify(case,jid,result)}
-            budget.settle(jid,result['status'])
-        finally:
-            budget.cleanup(case)
-        budget.result(report);budget.finish()
-        print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
+        with budget.deadline(args.total_timeout or args.timeout+1800):
+            try:
+                items=select_items();case=budget.create_case(items);plan,manifest=compile_plan(case)
+                jid=submit(case,plan,manifest,budget=budget)
+                result=wait_job(jid,args.timeout);report={'passed':True,**verify(case,jid,result,budget=budget)}
+                budget.settle(jid,result['status'])
+            finally:
+                budget.cleanup(case)
+            budget.result(report);budget.finish()
+            print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
     except BaseException as error:
         budget.failure(error);raise
 

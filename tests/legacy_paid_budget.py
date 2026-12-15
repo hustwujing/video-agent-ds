@@ -4,11 +4,16 @@ Not a recovery submitter: an interrupted journal is observation-only evidence.
 No provider task is retried here, and reservations are never refunded.
 """
 import argparse
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import stat
+import signal
+import threading
+import time
 import sys
 import tempfile
 
@@ -19,6 +24,9 @@ MAX_CREDITS = 100000
 MAX_FIXTURES = 32
 MAX_ATTEMPTS = 32
 MAX_REPORT_BYTES = 256 * 1024
+MAX_VIDEO_BYTES = 256 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
+MAX_TOTAL_SECONDS = 86400
 IDENTITY_FIELDS = ('uid', 'cid', 'tid', 'lease', 'username')
 ID = re.compile(r'[0-9a-f]{32}')
 
@@ -35,6 +43,44 @@ def bounded_timeout(text):
         raise argparse.ArgumentTypeError('timeout must be an integer from 1 to 2400 seconds')
     return int(text)
 
+
+
+def total_timeout(text):
+    if (not isinstance(text, str) or not text.isascii() or not text.isdecimal()
+            or len(text) > 5 or not 1 <= int(text) <= MAX_TOTAL_SECONDS):
+        raise argparse.ArgumentTypeError('total-timeout must be an integer from 1 to 86400 seconds')
+    return int(text)
+
+
+class InvocationDeadline(BaseException):
+    """Do not let SDK Exception retry loops swallow the whole-invocation stop."""
+
+
+def download_video(ref, target, *, budget=None):
+    from shared.objects import ObjectStore
+    if (not isinstance(ref, dict) or type(ref.get('size')) is not int
+            or not 1 <= ref['size'] <= MAX_VIDEO_BYTES
+            or not isinstance(ref.get('sha256'), str)
+            or not re.fullmatch('[0-9a-f]{64}', ref['sha256'])):
+        raise ValueError('Original video requires bounded size and SHA256')
+    if budget is not None:
+        budget.reserve_download(ref)
+    count = 0
+    digest = hashlib.sha256()
+    blocks = ObjectStore().iter_bytes(ref, 0, ref['size'] - 1)
+    try:
+        with Path(target).open('xb') as output:
+            for block in blocks:
+                if not isinstance(block, bytes) or len(block) > 16 * 1024 * 1024 or count + len(block) > ref['size']:
+                    raise ValueError('Original video download exceeds its byte boundary')
+                output.write(block)
+                digest.update(block)
+                count += len(block)
+    finally:
+        blocks.close()
+    if count != ref['size'] or digest.hexdigest() != ref['sha256']:
+        raise ValueError('Original video bytes do not match the immutable reference')
+    return {'bytes': count, 'sha256': digest.hexdigest()}
 
 def identity(value):
     if (not isinstance(value, dict) or set(value) != set(IDENTITY_FIELDS)
@@ -78,6 +124,41 @@ class PaidInvocation:
         self.current = None
         self.save(first=True)
         print(json.dumps({'event': 'legacy_paid.evidence', 'output': str(self.output)}), flush=True)
+
+    @contextmanager
+    def deadline(self, seconds):
+        if type(seconds) is not int or not 1 <= seconds <= MAX_TOTAL_SECONDS:
+            raise ValueError('Invalid whole-invocation deadline')
+        if threading.current_thread() is not threading.main_thread():
+            raise RuntimeError('Paid invocation deadline requires its main thread')
+        start = time.monotonic()
+        previous = signal.getitimer(signal.ITIMER_REAL)
+        handler = signal.getsignal(signal.SIGALRM)
+        effective = min(seconds, previous[0]) if previous[0] else seconds
+        self.report['deadline'] = {'total_seconds': seconds, 'effective_seconds': effective, 'expired': False}
+        self.save()  # Fail before any fixture, quote or submission.
+        def expire(signum, frame):
+            self.report['credit_budget']['blocked'] = True
+            self.report['deadline']['expired'] = True
+            raise InvocationDeadline('Original invocation total deadline expired; no replay')
+        signal.signal(signal.SIGALRM, expire)
+        signal.setitimer(signal.ITIMER_REAL, max(0.000001, effective - (time.monotonic() - start)))
+        try:
+            yield
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, handler)
+            if previous[0]:
+                signal.setitimer(signal.ITIMER_REAL, max(0.000001, previous[0] - (time.monotonic() - start)), previous[1])
+
+    def reserve_download(self, ref):
+        limits = self.report.setdefault('downloads', {'reserved_bytes': 0, 'count': 0,
+                                                       'max_bytes': MAX_DOWNLOAD_BYTES, 'max_count': 32})
+        if limits['count'] >= 32 or limits['reserved_bytes'] + ref['size'] > MAX_DOWNLOAD_BYTES:
+            raise ValueError('Original invocation download budget exceeded')
+        limits['reserved_bytes'] += ref['size']
+        limits['count'] += 1
+        self.save()  # No refund on failure; persistence failure stops the GET.
 
     def save(self, *, first=False):
         body = (json.dumps(self.report, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode()
