@@ -192,3 +192,5 @@ BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 
 独立准入对账使用 tests/check_admission_audit.py 验证真实隔离 MySQL：并发变更的一致快照、触发器回滚和 owner/category/source 变化、两个执行者、真实进程退出、过期和迟到结果、真实 SELECT 超时、详细 ERROR 与脱敏、只报告不阻断、原额度限制、退避、与素材巡检隔离、可重入迁移和漂移前置拒绝。故障均注入自有夹具，不改变线上计数。
 
 状态刷新变更回归必须包含真实 Redis 锁竞争／TTL 恢复、多 API 鉴权和游标、SSE 未准入竞争不占名额及已准入故障释放；Chromium 验证有界短重试、监听器重启、后台／离线、具体错误与恢复。素材 pending 用隔离 MySQL 验证持久状态与启动 readiness，不把注入健康结果说成真实 Milvus 健康验收。新增 case 登记进统一真机清单，先针对性验证再全量回归。
+
+全量回归中的 RM-DEPENDENCY-002 保留原 case 身份，更新为历史 queue_corrupt 标记不阻断准入、不删除原证据；同时在隔离事务注入负数计数，必须明确拒绝，回滚后正常恢复。旧“只要历史标记存在就拒绝”的断言已随报告式契约替换，未放宽实际负数保护。

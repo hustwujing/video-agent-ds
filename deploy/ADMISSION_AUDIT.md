@@ -57,5 +57,3 @@
 历史规模验证独立于到达测试：分别在 10 万 completed media／turns 和 10 万零计数下核查 1 个活动任务、2 条非零计数。发现原 turns 多 IN 条件可能全覆盖索引扫描，已改成十个精确前缀的 UNION ALL，整个合并统一 LIMIT。新回归同时覆盖十种活动 status/source 和超限探针，验证实际叶子读取数。有界派生表可显示 ALL，但它只扫描 LIMIT 后物化集合；无跨业务表 JOIN。
 
 可审阅证据：[执行计划](db-audit/ADMISSION_AUDIT_PLANS_20261215.json)、[验证及容量对照](db-audit/ADMISSION_AUDIT_VALIDATION_20261215.json)。发布结果单独记录，目录登记不等于通过。
-
-全量回归中的 RM-DEPENDENCY-002 保留原 case 身份，更新为历史 queue_corrupt 标记不阻断准入、不删除原证据；同时在隔离事务注入负数计数，必须明确拒绝，回滚后正常恢复。旧“只要历史标记存在就拒绝”的断言已随报告式契约替换，未放宽实际负数保护。
