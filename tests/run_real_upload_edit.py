@@ -86,25 +86,47 @@ def verify_files(expected, archive_bytes, cutout):
                 raise RuntimeError('Cutout has changed foreground, residual specks, or incorrect transparent margins')
 
 
-def verify(client, expected, scenario="image"):
+def editing_job(jobs, specs, scenario):
+    edits = []
+    inspections = []
+    for job in jobs:
+        spec = specs[job['id']]
+        if job['kind'] == 'agent_edit' and spec.get('result_mode') == 'files':
+            edits.append(job)
+        elif scenario == 'video' and (job['kind'] == 'video_read' or (
+                job['kind'] == 'agent_edit' and spec.get('result_mode') == 'text'
+                and spec.get('expected_artifacts') == [])):
+            inspections.append(job)
+        else:
+            raise RuntimeError('Acceptance contains work outside editing and text-only inspection')
+    if len(edits) != 1:
+        raise RuntimeError('Acceptance requires exactly one file-producing sandbox edit')
+    return edits[0], inspections
+
+
+def verify(client, expected, scenario, expected_harness, expected_template):
     turns, jobs, provider = rows(client.cid)
     if provider or any(row['status'] != 'completed' for row in turns+jobs):
         raise RuntimeError('Acceptance contains failed, pending or generation work')
-    edits = [row for row in jobs if row['kind'] == 'agent_edit']
-    allowed = {'agent_edit', 'video_read'} if scenario == 'video' else {'agent_edit'}
-    if len(edits) != 1 or any(row['kind'] not in allowed for row in jobs):
-        raise RuntimeError('Acceptance requires one generic sandbox edit and optional video inspection')
-    jid = edits[0]['id']
     with db.connect() as connection, connection.cursor() as cur:
         cur.execute('START TRANSACTION READ ONLY')
+        cur.execute('SELECT id,payload FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 9', (client.cid,))
+        specs = {row['id']: db.decode(row['payload']) for row in cur.fetchall()}
+        edit, inspections = editing_job(jobs, specs, scenario)
+        jid = edit['id']
+        spec = specs[jid]
+        if spec['harness'] != expected_harness or (expected_template and spec['sandbox_template'] != expected_template):
+            raise RuntimeError('The admitted edit used an unexpected Harness/template')
         cur.execute('SELECT id,name,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 17', (client.cid,))
         assets = cur.fetchall()
-        cur.execute("SELECT state FROM sandbox_allocation_attempts WHERE job_id=%s ORDER BY id LIMIT 5", (jid,))
+        cur.execute("SELECT state FROM sandbox_allocation_attempts WHERE job_id IN (" +
+                    ",".join(["%s"] * len(jobs)) + ") ORDER BY id LIMIT 41",
+                    tuple(row["id"] for row in jobs))
         allocations = cur.fetchall()
         cur.execute("SELECT kind FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind IN ('job.completed','job.failed','job.cleanup.completed') AND is_deleted=0 ORDER BY seq LIMIT 9", (client.cid, jid))
         events = [row['kind'] for row in cur.fetchall()]
         connection.rollback()
-    if len(assets) == 17 or len(allocations) == 5: raise RuntimeError('Acceptance exceeded artifact/allocation bounds')
+    if len(assets) == 17 or len(allocations) == 41: raise RuntimeError('Acceptance exceeded artifact/allocation bounds')
     outputs = {name: next((row for row in assets if row['name'].endswith('-'+name)), None)
                for name in (('result.mp4',) if scenario=='video' else ('checked-inputs.zip', 'cutout.png'))}
     if not all(outputs.values()): raise RuntimeError('Missing downloadable acceptance artifact')
@@ -118,14 +140,14 @@ def verify(client, expected, scenario="image"):
         raise RuntimeError('Acceptance sandbox cleanup remains pending')
     if events.count('job.completed') != 1 or 'job.failed' in events:
         raise RuntimeError('Acceptance completion event is missing or duplicated')
-    return {'job_id':jid, 'input_count':len(expected), 'verified_file_types':['mp4'] if scenario=='video' else ['png','text','binary','zip','no_extension','empty'],
+    return {'job_id':jid, 'template':spec['sandbox_template'], 'input_count':len(expected), 'verified_file_types':['mp4'] if scenario=='video' else ['png','text','binary','zip','no_extension','empty'],
             'outputs':{name:row['id'] for name,row in outputs.items()},
             'input_hashes':{name:hashlib.sha256(raw).hexdigest() for name,raw in expected.items()},
             'sandbox_allocations':len(allocations), 'sandbox_retired':True, 'provider_submissions':0,
             'video_checks' if scenario=='video' else 'image_checks':video_checks if scenario=='video' else {'size':[92,60],'margins':[6,6,6,6],'foreground_pixels':3840,
                             'all_output_pixels_verified':True,'residual_nonzero_alpha_pixels':0},
             'completed_events':events.count('job.completed'),
-            'video_inspections':sum(row['kind']=='video_read' for row in jobs)}
+            'video_inspections':len(inspections)}
 
 
 def main():
@@ -184,13 +206,8 @@ def main():
             if any(row['status'] in {'failed','cancelled'} for row in turns+jobs):
                 raise RuntimeError('Real upload/edit workflow reached an unexpected failure')
             if turns and jobs and all(row['status']=='completed' for row in turns+jobs) and all(row['phase']!='cleanup' for row in jobs):
-                with db.connect() as connection, connection.cursor() as cur:
-                    cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (next(row['id'] for row in jobs if row['kind']=='agent_edit'),))
-                    spec = db.decode(cur.fetchone()['payload'])
-                if spec['harness'] != args.harness or (args.expected_template and spec['sandbox_template'] != args.expected_template):
-                    raise RuntimeError('The admitted job used an unexpected Harness/template')
-                report['template'] = spec['sandbox_template']
-                report.update(verify(client, expected, args.scenario)); report['passed'] = True; break
+                report.update(verify(client, expected, args.scenario, args.harness, args.expected_template))
+                report['passed'] = True; break
             time.sleep(2)
         else: raise TimeoutError('Real upload/edit acceptance exceeded its deadline; original task retained')
     except Exception as error:
