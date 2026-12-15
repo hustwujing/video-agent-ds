@@ -90,9 +90,11 @@ def verify(client, expected, scenario="image"):
     turns, jobs, provider = rows(client.cid)
     if provider or any(row['status'] != 'completed' for row in turns+jobs):
         raise RuntimeError('Acceptance contains failed, pending or generation work')
-    if len(jobs) != 1 or jobs[0]['kind'] != 'agent_edit':
-        raise RuntimeError('Acceptance must exercise exactly one generic sandbox job')
-    jid = jobs[0]['id']
+    edits = [row for row in jobs if row['kind'] == 'agent_edit']
+    allowed = {'agent_edit', 'video_read'} if scenario == 'video' else {'agent_edit'}
+    if len(edits) != 1 or any(row['kind'] not in allowed for row in jobs):
+        raise RuntimeError('Acceptance requires one generic sandbox edit and optional video inspection')
+    jid = edits[0]['id']
     with db.connect() as connection, connection.cursor() as cur:
         cur.execute('START TRANSACTION READ ONLY')
         cur.execute('SELECT id,name,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 17', (client.cid,))
@@ -122,7 +124,8 @@ def verify(client, expected, scenario="image"):
             'sandbox_allocations':len(allocations), 'sandbox_retired':True, 'provider_submissions':0,
             'video_checks' if scenario=='video' else 'image_checks':video_checks if scenario=='video' else {'size':[92,60],'margins':[6,6,6,6],'foreground_pixels':3840,
                             'all_output_pixels_verified':True,'residual_nonzero_alpha_pixels':0},
-            'completed_events':events.count('job.completed')}
+            'completed_events':events.count('job.completed'),
+            'video_inspections':sum(row['kind']=='video_read' for row in jobs)}
 
 
 def main():
@@ -182,7 +185,7 @@ def main():
                 raise RuntimeError('Real upload/edit workflow reached an unexpected failure')
             if turns and jobs and all(row['status']=='completed' for row in turns+jobs) and all(row['phase']!='cleanup' for row in jobs):
                 with db.connect() as connection, connection.cursor() as cur:
-                    cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (jobs[0]['id'],))
+                    cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (next(row['id'] for row in jobs if row['kind']=='agent_edit'),))
                     spec = db.decode(cur.fetchone()['payload'])
                 if spec['harness'] != args.harness or (args.expected_template and spec['sandbox_template'] != args.expected_template):
                     raise RuntimeError('The admitted job used an unexpected Harness/template')
