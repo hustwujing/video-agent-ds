@@ -185,6 +185,16 @@ PROVIDER_VIDEO_INFLIGHT_LIMIT|视频供应商未决请求上限；与图片之�
 PROVIDER_IMAGE_REQUESTS_PER_MINUTE|图片供应商每分钟新提交上限；与视频之和不得超过全局速率，归档不释放额度；0 暂停新提交。
 PROVIDER_VIDEO_REQUESTS_PER_MINUTE|视频供应商每分钟新提交上限；与图片之和不得超过全局速率；0 暂停新提交。
 PROVIDER_ASSET_RECOVERY_PAGES|上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。
+PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS|UpDream 图片原请求持续无法确认时，本地占位强制释放秒数，默认 3600；不证明远端停止或未扣费，不授权重提。
+PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS|UpDream 视频原请求持续无法确认时，本地占位强制释放秒数，默认 3600；确认仍在运行则重新计算未确认期限。
+PROVIDER_AUDIO_UNKNOWN_RELEASE_SECONDS|UpDream 音频原请求未确认占位期限，默认 3600 秒；预留资源类型策略，不增加音频生成入口。
+PROVIDER_MUSIC_UNKNOWN_RELEASE_SECONDS|UpDream 音乐原请求未确认占位期限，默认 3600 秒；预留资源类型策略，不增加音乐生成入口。
+PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS|UpDream 文本原请求未确认占位期限，默认 1800 秒；预留资源类型策略，不增加文本生成入口。
+DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS|素材发现模型原请求未确认占位期限，默认 1800 秒；释放执行占位，保留原请求和账单未知证据。
+CLUSTER_EXTERNAL_RECONCILE_SLOTS|集群外部请求后台对账线程总数，默认 2，按 Media Worker 部署数向下均分，余数保留；0 或本地份额为 0 时不启动对账请求。
+EXTERNAL_RECONCILE_POLL_SECONDS|外部对账调度间隔，默认 5 秒；前次尚未退出且池满时不排队更多工作。
+EXTERNAL_RECONCILE_REQUEST_SECONDS|单个原请求只读查询的总墙钟秒数，默认 20；超时回收整个 CLI 进程组。
+EXTERNAL_RECONCILE_BACKOFF_SECONDS|同一原请求对账指数退避的最大秒数，默认 300；初始 30 秒，查询失败不发生成请求。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。
 MEDIA_CLAIM_SCAN_LIMIT|一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。
 GENERATION_CONCURRENCY|单个生成任务内部同时处理的独立图片或镜头数；图片依赖完成后才放行子图，还受上游全局及域在途和提交速率约束。

@@ -55,7 +55,7 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
                 failure = db.decode(attempt['error'])
                 raise OperationError(Failure(**{name: failure[name] for name in Failure.__dataclass_fields__}))
             raise unresolved()
-        if any(attempt['state'] in {'started', 'unknown'} for attempt in attempts):
+        if any(attempt['state'] in {'started', 'unknown', 'expired_unknown'} for attempt in attempts):
             raise unresolved()
         if len(attempts) >= MAX_CALLS:
             raise OperationError(Failure('discovery_model_budget', '本次检索已达到模型调用上限',
@@ -83,8 +83,9 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
             raise OperationError(Failure('discovery_model_rate_limit', '检索模型请求频率已达上限',
                                          'admission', '请稍后发起检索'))
         request_key = db.ident()
-        cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget) "
-                    "VALUES(%s,%s,%s,%s,%s,'started',%s)", (parent['conversation_id'], job['id'], key, request_key, kind, tokens))
+        cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,unconfirmed_until) "
+                    "VALUES(%s,%s,%s,%s,%s,'started',%s,NOW(6)+INTERVAL %s SECOND)",
+                    (parent['conversation_id'], job['id'], key, request_key, kind, tokens,value('DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS')))
         return request_key, None
 
 
@@ -96,6 +97,12 @@ def receipt(job_id: str, request_key: str, *, result=None, failure: Failure | No
     if encoded is not None and len(encoded.encode()) > MAX_RESPONSE_BYTES:
         raise ValueError('检索模型结果超过持久化字节上限')
     with db.tx() as cur:
+        if failure is None:
+            # A late result remains evidence for the original request. Local
+            # forced expiry is irreversible and cannot restart the parent job.
+            cur.execute("UPDATE discovery_model_attempts SET response=COALESCE(response,%s) "
+                        "WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+                        (encoded,job_id,request_key))
         cur.execute('UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s '
                     "WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
                     (state, encoded, db.encode(failure.public()) if failure else None, job_id, request_key))

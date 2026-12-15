@@ -1,0 +1,222 @@
+"""Disposable MySQL reconciliation races; no paid upstream request is submitted."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+import json
+import subprocess
+import sys
+import time
+from threading import Barrier
+import unittest
+from unittest.mock import patch
+
+import check_provider_deletion as fixtures
+from shared import db, provider, maintenance, external_reconciliation as recovery
+from shared.provider_capacity import blocked
+
+
+class ExternalReconciliation(unittest.TestCase):
+    setUp=fixtures.ProviderDeletion.setUp
+    close_database=fixtures.ProviderDeletion.close_database
+    fixture=fixtures.ProviderDeletion.fixture
+    submit=fixtures.ProviderDeletion.submit
+
+    def pending(self, *, expired=False, archived=False, identity=True):
+        job,key=self.fixture(archived=archived)
+        with patch.dict(os.environ,{'XIAOBAI_PROVIDER_ACCOUNT_ID':'42'}):
+            receipt=recovery.lookup_identity('video',key,[]) if identity else {}
+        with db.tx() as cur:
+            cur.execute('UPDATE provider_attempts SET receipt=%s,reconcile_at=NOW(6),'
+                        'unconfirmed_until=NOW(6)+INTERVAL %s SECOND WHERE job_id=%s',
+                        (db.encode(receipt),-1 if expired else 3600,job['id']))
+        return job,key,receipt.get('lookup',{}).get('task_id')
+
+    def read(self,job):
+        with db.tx() as cur:
+            cur.execute('SELECT * FROM provider_attempts WHERE job_id=%s LIMIT 1',(job['id'],))
+            return cur.fetchone()
+
+    def test_lost_submission_receipt_queries_original_identity_and_releases_terminal(self):
+        job,key,task=self.pending(archived=True)
+        commands=[]
+        def query(command):
+            commands.append(command)
+            return {'ok':True,'data':{'task_id':task,'status':'completed','credits_charged':123}}
+        self.assertTrue(recovery.reconcile_provider(query))
+        row=self.read(job)
+        self.assertEqual((row['state'],row['task_id'],row['is_deleted']),('completed',task,1))
+        self.assertEqual(commands[0][-3:],['task','get',task])
+        self.assertNotIn('generate',commands[0])
+        with db.tx() as cur:
+            self.assertFalse(provider.unresolved_for_conversation(cur,job['conversation_id']))
+            cur.execute('SELECT status,phase FROM media_jobs WHERE id=%s',(job['id'],))
+            self.assertEqual(cur.fetchone(),{'status':'failed','phase':'done'})
+
+    def test_unqueryable_request_expires_and_late_receipts_never_reopen_or_resubmit(self):
+        job,key,_=self.pending(expired=True,identity=False)
+        recovery.reconcile_provider(lambda _:self.fail('No lookup identity'))
+        row=self.read(job);self.assertEqual(row['state'],'expired_unknown')
+        self.assertIsNotNone(row['review_at'])
+        self.assertEqual(row['review_reason'],'provider_lookup_identity_missing')
+        self.assertEqual(db.decode(row['receipt'])['reconciliation']['remote_outcome'],'unknown')
+        with db.tx() as cur:
+            self.assertIsNone(blocked(cur,'video'))
+            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",(job['lease'],job['id']))
+        provider.remember(job,key,state='accepted',task_id='late-original',receipt={'credits_charged':17})
+        provider.remember(job,key,state='completed',receipt={'credits_charged':99})
+        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}),patch.object(provider,'request_key',return_value=key):
+            self.assertEqual(self.submit('historical-shot',lambda _:self.fail('No replay'))['error']['code'],'SUBMISSION_UNKNOWN')
+        row=self.read(job);self.assertEqual(row['state'],'expired_unknown')
+        self.assertEqual(db.decode(row['receipt'])['credits_charged'],17)
+
+    def test_404_or_wrong_identity_does_not_prove_rejection_before_deadline(self):
+        for reply in ({'ok':False,'error':{'code':'NOT_FOUND'}},
+                      {'ok':True,'data':{'task_id':'unrelated','status':'completed'}}):
+            job,_,_=self.pending()
+            recovery.reconcile_provider(lambda _:reply)
+            row=self.read(job);self.assertEqual(row['state'],'unknown')
+            self.assertIsNotNone(row['reconcile_at'])
+            self.assertIsNone(row['review_at'])
+            with db.tx() as cur:
+                cur.execute("UPDATE provider_attempts SET state='failed' WHERE job_id=%s",(job['id'],))
+
+    def test_confirmed_running_retains_capacity_and_refreshes_unconfirmed_deadline(self):
+        job,_,task=self.pending(expired=True)
+        recovery.reconcile_provider(lambda _:{'ok':True,'data':{'task_id':task,'status':'processing'}})
+        row=self.read(job);self.assertEqual(row['state'],'accepted')
+        with db.tx() as cur:
+            cur.execute('SELECT unconfirmed_until>NOW(6) AS retained FROM provider_attempts WHERE job_id=%s',(job['id'],))
+            self.assertTrue(cur.fetchone()['retained'])
+
+    def test_two_workers_claim_once_and_expired_claim_cannot_overwrite_new_receipt(self):
+        job,_,task=self.pending()
+        barrier=Barrier(2)
+        def claim():barrier.wait(timeout=10);return recovery.claim_provider()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rows=list(pool.map(lambda _:claim(),range(2)))
+        owned=[r for r in rows if r];self.assertEqual(len(owned),1)
+        old=owned[0]
+        with db.tx() as cur:cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6) WHERE job_id=%s',(job['id'],))
+        new=recovery.claim_provider()
+        self.assertFalse(recovery.finish_provider(old,{'ok':True,'data':{'task_id':task,'status':'failed'}}))
+        self.assertTrue(recovery.finish_provider(new,{'ok':True,'data':{'task_id':task,'status':'completed'}}))
+        self.assertEqual(self.read(job)['state'],'completed')
+
+    def test_resource_policies_and_scope_identity_are_independent(self):
+        with patch.dict(os.environ,{'XIAOBAI_PROVIDER_ACCOUNT_ID':'42','XIAOBAI_PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS':'61',
+                                    'XIAOBAI_PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS':'99'}):
+            self.assertEqual((recovery.release_seconds('image'),recovery.release_seconds('video')),(61,99))
+            a=recovery.lookup_identity('video','key',[])
+            b=recovery.lookup_identity('video','key',['--team','7'])
+            c=recovery.lookup_identity('image','key',[])
+            self.assertEqual(len({x['lookup']['task_id'] for x in (a,b,c)}),3)
+
+    def test_video_default_one_hour_is_persisted_and_expiry_never_releases_early(self):
+        # Advance only the owned SQL deadline: no production clock/config change.
+        with patch.dict(os.environ):
+            os.environ.pop('XIAOBAI_PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS',None)
+            self.assertEqual(recovery.release_seconds('video'),3600)
+            job,_=self.fixture(state=None,running=True)
+            with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
+                self.submit('mountain-take',lambda _:{'ok':False,'error':{'code':'UPSTREAM_ERROR'}})
+            with db.tx() as cur:
+                cur.execute('SELECT TIMESTAMPDIFF(SECOND,created_at,unconfirmed_until) AS ttl FROM provider_attempts WHERE job_id=%s',(job['id'],))
+                self.assertEqual(cur.fetchone()['ttl'],3600)
+                cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6),unconfirmed_until=NOW(6)+INTERVAL 60 SECOND WHERE job_id=%s',(job['id'],))
+            recovery.reconcile_provider(lambda _:{'ok':False,'error':{'code':'NOT_FOUND'}})
+            self.assertEqual(self.read(job)['state'],'unknown')
+            with db.tx() as cur:
+                cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6),unconfirmed_until=NOW(6)-INTERVAL 1 MICROSECOND WHERE job_id=%s',(job['id'],))
+            recovery.reconcile_provider(lambda _:{'ok':False,'error':{'code':'NOT_FOUND'}})
+            self.assertEqual(self.read(job)['state'],'expired_unknown')
+
+    def test_process_exit_recovers_original_claim_without_submission(self):
+        job,_,task=self.pending()
+        child=subprocess.run([sys.executable,'-c',
+            "import json; from shared.external_reconciliation import claim_provider; "
+            "r=claim_provider(); print(json.dumps({'token':r['reconcile_token'],'pk':r['pk_id']}))"],
+            capture_output=True,text=True,timeout=15,check=True)
+        old=json.loads(child.stdout)
+        self.assertIsNone(recovery.claim_provider())
+        with db.tx() as cur:
+            cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6)-INTERVAL 1 MICROSECOND WHERE pk_id=%s',(old['pk'],))
+        new=recovery.claim_provider()
+        self.assertEqual(new['pk_id'],old['pk']);self.assertNotEqual(new['reconcile_token'],old['token'])
+        recovery.finish_provider(new,{'ok':True,'data':{'task_id':task,'status':'completed'}})
+        self.assertEqual(self.read(job)['state'],'completed')
+
+    def test_late_lookup_after_release_adds_evidence_without_reoccupying(self):
+        job,_,task=self.pending(expired=True)
+        old=recovery.claim_provider()
+        with db.tx() as cur:cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6) WHERE job_id=%s',(job['id'],))
+        new=recovery.claim_provider()
+        recovery.finish_provider(new,{'ok':False,'error':{'code':'NOT_FOUND'}})
+        self.assertEqual(self.read(job)['state'],'expired_unknown')
+        self.assertFalse(recovery.finish_provider(old,{'ok':True,'data':{'task_id':task,'status':'completed','credits_charged':12}}))
+        row=self.read(job);receipt=db.decode(row['receipt'])
+        self.assertEqual(row['state'],'expired_unknown')
+        self.assertEqual(receipt['credits_charged'],12)
+        self.assertEqual(receipt['late_reconciliation']['status'],'completed')
+        self.assertIsNone(recovery.claim_provider())
+
+    def test_lookup_process_heartbeat_and_output_are_bounded(self):
+        from shared.process import OutputLimitExceeded
+        with patch.dict(os.environ,{'XIAOBAI_EXTERNAL_RECONCILE_REQUEST_SECONDS':'1'}):
+            start=time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                recovery.query([sys.executable,'-u','-c',
+                    'import time\nwhile True:\n print("heartbeat",flush=True)\n time.sleep(.05)'])
+            self.assertLess(time.monotonic()-start,4)
+            with self.assertRaises(OutputLimitExceeded):
+                recovery.query([sys.executable,'-c','import sys;sys.stdout.write("x"*300000)'])
+
+    def test_review_queue_is_bounded_and_preserves_archived_original_identities(self):
+        from scripts.observe_external_reviews import page
+        identities=[]
+        for archived in (False,True,False):
+            job,key,_=self.pending(expired=True,archived=archived,identity=False)
+            recovery.reconcile_provider(lambda _:self.fail('No lookup identity'))
+            identities.append(key)
+        first=page(limit=2);self.assertEqual(len(first['records']),2)
+        second=page(limit=2,after=first['next'],through=first['through'])
+        self.assertEqual(len(second['records']),1);self.assertIsNone(second['next'])
+        rows=first['records']+second['records']
+        self.assertEqual([row['request_key'] for row in rows],identities)
+        self.assertEqual([row['is_deleted'] for row in rows],[0,1,0])
+        self.assertTrue(all(row['state']=='expired_unknown' for row in rows))
+        with self.assertRaises(ValueError):page(limit=101)
+
+    def test_original_identity_and_expiry_are_committed_before_remote_side_effect(self):
+        job,_=self.fixture(state=None,running=True)
+        sent=[]
+        def runner(command):
+            sent.append(command)
+            row=self.read(job);identity=db.decode(row['receipt'])['lookup']
+            self.assertIsNotNone(row['unconfirmed_until'])
+            self.assertEqual(identity['task_id'],recovery.lookup_identity('video',row['request_key'],command)['lookup']['task_id'])
+            return {'ok':False,'error':{'code':'UPSTREAM_ERROR'}}
+        with patch.dict(os.environ,{'XIAOBAI_PROVIDER_ACCOUNT_ID':'42','XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
+            self.assertEqual(self.submit('mountain-take',runner)['error']['code'],'SUBMISSION_UNKNOWN')
+        self.assertEqual(len(sent),1)
+
+    def test_offline_migration_is_repeatable_preserves_original_columns_and_rejects_drift(self):
+        from scripts import migrate_external_reconciliation as migration
+        self.fixture()
+        with maintenance.offline(test_database=True):
+            with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+                for table in migration.COLUMNS:
+                    clauses=['DROP KEY '+name for name in migration.INDEXES[table]]
+                    clauses+=['DROP COLUMN '+name for name in migration.COLUMNS[table]]
+                    cur.execute('ALTER TABLE '+table+' '+','.join(clauses))
+            before=maintenance.data_fingerprints();before.pop('database_maintenance',None)
+            migration.apply();migration.apply()
+            after=maintenance.data_fingerprints(columns={name:row['columns'] for name,row in before.items()},order_by={name:row['order'] for name,row in before.items()})
+            self.assertEqual(before,after)
+            with db.tx() as cur:
+                cur.execute("EXPLAIN SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_reconcile) WHERE state IN ('submitting','accepted','unknown') AND reconcile_at<=NOW(6) ORDER BY reconcile_at,pk_id LIMIT 1")
+                self.assertEqual(cur.fetchone()['key'],'ix_provider_reconcile')
+            with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+                cur.execute('ALTER TABLE provider_attempts MODIFY COLUMN reconcile_token VARCHAR(64)')
+            with self.assertRaisesRegex(RuntimeError,'column drift'):migration.apply()
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

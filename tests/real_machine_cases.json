@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 485,
-  "total_cases": 546,
+  "new_cases": 499,
+  "total_cases": 560,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12978,6 +12978,381 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-V4-DISCOVERY-MODEL-010",
+      "title": "expiry releases model slot without replay or late parent mutation",
+      "origin": "new",
+      "source": "DiscoveryModels",
+      "selector": "test_expiry_releases_model_slot_without_replay_or_late_parent_mutation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_discovery_models.py",
+      "impacts": [
+        "v4",
+        "provider",
+        "mysql",
+        "admission",
+        "lease",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-001",
+      "title": "404 or wrong identity does not prove rejection before deadline",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_404_or_wrong_identity_does_not_prove_rejection_before_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-002",
+      "title": "confirmed running retains capacity and refreshes unconfirmed deadline",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_confirmed_running_retains_capacity_and_refreshes_unconfirmed_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-003",
+      "title": "late lookup after release adds evidence without reoccupying",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_late_lookup_after_release_adds_evidence_without_reoccupying",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-004",
+      "title": "lookup process heartbeat and output are bounded",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_lookup_process_heartbeat_and_output_are_bounded",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-005",
+      "title": "lost submission receipt queries original identity and releases terminal",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_lost_submission_receipt_queries_original_identity_and_releases_terminal",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-006",
+      "title": "offline migration is repeatable preserves original columns and rejects drift",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_offline_migration_is_repeatable_preserves_original_columns_and_rejects_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-007",
+      "title": "original identity and expiry are committed before remote side effect",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_original_identity_and_expiry_are_committed_before_remote_side_effect",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-008",
+      "title": "process exit recovers original claim without submission",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_process_exit_recovers_original_claim_without_submission",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-009",
+      "title": "resource policies and scope identity are independent",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_resource_policies_and_scope_identity_are_independent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-010",
+      "title": "review queue is bounded and preserves archived original identities",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_review_queue_is_bounded_and_preserves_archived_original_identities",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-011",
+      "title": "two workers claim once and expired claim cannot overwrite new receipt",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_two_workers_claim_once_and_expired_claim_cannot_overwrite_new_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-012",
+      "title": "unqueryable request expires and late receipts never reopen or resubmit",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_unqueryable_request_expires_and_late_receipts_never_reopen_or_resubmit",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-013",
+      "title": "video default one hour is persisted and expiry never releases early",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_video_default_one_hour_is_persisted_and_expiry_never_releases_early",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
     }
   ]
 }

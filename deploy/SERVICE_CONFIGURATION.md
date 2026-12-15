@@ -101,6 +101,7 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 | 参数／参数族 | 默认值／要求 | 含义 |
 | --- | --- | --- |
 | `UPDREAM_API_KEY` | 实际生成服务需要，保密 | UpDream CLI 的服务凭证；接入真实生成时按服务要求配置。 |
+| `XIAOBAI_PROVIDER_ACCOUNT_ID` | 启用生成时配置，由实际凭证只读核验 | UpDream 原幂等请求的 UUID-v5 查询身份；提交前和原键一并持久化。账号/团队变更必须重新验证，真实返回 task_id 优先；不得猜测身份后重发。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_TEMPLATE` | 必填 | 阿里云剪辑沙箱的基础模板 ID。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_API_KEY` | 必填，保密 | 沙箱控制面访问密钥。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_API_URL` | 必填 | 沙箱控制 API 地址。 |

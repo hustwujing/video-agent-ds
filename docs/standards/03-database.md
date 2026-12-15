@@ -17,6 +17,7 @@
 
 - 对话删除前及后台每批清理前，必须检查原供应商请求是否仍为 submitting/accepted/unknown；历史归档未决记录也阻断清理。使用 `ix_provider_conversation_state(conversation_id,state,pk_id)` 覆盖索引，不扫描终态历史；不得先释放仍需对账的素材引用。已排队/正在 finalizing 的旧删除任务也必须执行保护，等待沿用 `QUEUE_RETRY_SECONDS`。
 - `provider_attempts.is_deleted` 只控制业务可见性，不返还未结外部在途量或一分钟内已发生的提交额度；迟到受理回执按不可变 job/request_key 保存到原行，包括归档行，不恢复父对话/任务/引用。历史已删除上下文不在线猜测恢复，须按原请求对账。
+- 未确认期限写入原 `provider_attempts.unconfirmed_until`，后台按 `ix_provider_reconcile` 有界领取、提交 token 后事务外查询；按原 PK/token 落账。到期查不到按已授权政策转 `expired_unknown`，只释放本地占位，原身份/远端未知结果保留；`review_at/review_reason` 与释放同事务写入，异常浏览按 `ix_provider_review` 键集每页最多 100 条。模型原请求按 `idx_discovery_expiry` 每次回收 1 条，不退款或重开父任务。迁移只新增列并保持全部旧列摘要，详见[原请求对账](../../deploy/EXTERNAL_RECONCILIATION.md)。
 - 人工授权关闭历史未知请求使用独立 `closed_unknown` 状态；它保留副作用未知语义和原行审计摘要，解除在途占位但不抹除一分钟提交历史。只允许停写备份后按准确清单转换，禁止把普通软删除解释为释放外部任务。部署及逐条 SQL 审查见[人工关闭流程](../../deploy/PROVIDER_UNKNOWN_CLOSURE.md)。
 - 用户素材、版本、上传历史、业务投影默认软删除，并保留上传者、时间、版本和审计信息。
 - 权限校验查询必须显式包含 `is_deleted=0`，不得依赖调用者过滤。

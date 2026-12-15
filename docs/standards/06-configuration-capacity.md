@@ -101,3 +101,5 @@
 提交使用独立 CLUSTER_SUBMIT_RATE_BURST，默认集群额外 8；每 API 桶容量为 1 + 总额外量 // API_INSTANCE_COUNT。补充速率仍为 CLUSTER_SUBMIT_RPS // API_INSTANCE_COUNT，建会话、复制、消息、确认、工作台操作和素材导入共用提交桶。默认双 API 每实例第六次立即突发受限，不拆分类别绕过总提交速率。增加 API 副本时余数保留，不能自动按每实例各加固定额外额度；若需每实例两次连发，必须显式配置足够总额外量。
 
 普通写入使用独立 CLUSTER_WRITE_RATE_BURST，默认集群额外 32；双 API 各容纳 17 个令牌，覆盖 MAX_INPUT_FILES 默认 8 个附件的申请/完成 16 次请求。持续补充速度仍由 CLUSTER_WRITE_RPS 决定，不能提高速率或绕过普通并发、SQL 与控制预留；自定义附件批次数与实例数时重新核对总预算。登录/注册/SSE 握手继续使用 CLUSTER_API_RATE_BURST，查询/资源/控制保持原 CLUSTER_READ_RATE_BURST。
+
+外部未决回收采用统一 Media Worker 的独立有界池：CLUSTER_EXTERNAL_RECONCILE_SLOTS 按 MEDIA_WORKER_COUNT 向下均分，每次只领 1 条原请求、网络墙钟有界。到期强制释放只减少本地占位，不证明上游任务终止；不得据此宣称远端绝对并发受本地名额约束。视频未确认默认 3600 秒，各资源独立配置，原请求禁止自动重发；详见[原请求对账](../../deploy/EXTERNAL_RECONCILIATION.md)。

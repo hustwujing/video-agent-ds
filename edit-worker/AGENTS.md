@@ -26,4 +26,5 @@
 - 云沙箱／生成的真实联调有外部副作用；先用 SDK 替身和独立 SQL 验证调用次数、迟到结果、取消与回收，再做受控联调。
 - 排障按 job→phase/lease→attempt/execution→provider receipt→产物串联；卡在 cleanup 与仍在业务执行分开判断，禁止为释放名额盲目重提。
 
-- 素材发现只执行 image_search/reference_discover；独立队列、执行与模型在途预算，搜索等待不能占剪辑线程。准备和 CLI 共用原 started_at 的期限，失租/取消回收子进程组；未决模型账本只接受原请求回执，不自动重放或按超时释放。
+- 素材发现只执行 image_search/reference_discover；独立队列、执行与模型在途预算，搜索等待不能占剪辑线程。准备和 CLI 共用原 started_at 的期限，失租/取消回收子进程组；未决模型账本只接受原请求回执，不自动重放。用户授权的未决期限释放只改本地占位为 expired_unknown，保留未知账单和原身份，不退款、不重新执行父任务。
+- 外部对账使用独立线程池，按 CLUSTER_EXTERNAL_RECONCILE_SLOTS / MEDIA_WORKER_COUNT 向下均分；份额为零不运行。查询和清理不占生成／剪辑执行池；每次单行领取、原身份回执和审计，不成为第二套媒体任务调度器。

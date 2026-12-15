@@ -18,6 +18,25 @@ class DiscoveryModels(unittest.TestCase):
         self.job('image_search')
         return media.claim('discovery', admission=True)
 
+    def test_expiry_releases_model_slot_without_replay_or_late_parent_mutation(self):
+        from shared.external_reconciliation import expire_discovery
+        os.environ['XIAOBAI_DISCOVERY_MODEL_INFLIGHT_LIMIT']='1'
+        original=self.running();payload={'max_output_tokens':200}
+        token,_=models.reserve(original,'responses',payload)
+        with db.tx() as cur:
+            cur.execute('UPDATE discovery_model_attempts SET unconfirmed_until=NOW(6)-INTERVAL 1 SECOND WHERE request_key=%s',(token,))
+            cur.execute('SELECT status,result FROM media_jobs WHERE id=%s',(original['id'],));parent=cur.fetchone()
+        self.assertTrue(expire_discovery());self.assertFalse(expire_discovery())
+        models.receipt(original['id'],token,result={'late':'evidence'})
+        with db.tx() as cur:
+            cur.execute('SELECT state,response,error FROM discovery_model_attempts WHERE request_key=%s',(token,));row=cur.fetchone()
+            self.assertEqual(row['state'],'expired_unknown');self.assertEqual(db.decode(row['response']),{'late':'evidence'})
+            self.assertTrue(db.decode(row['error'])['occupancy_expiry']['local_occupancy_released'])
+            cur.execute('SELECT status,result FROM media_jobs WHERE id=%s',(original['id'],));self.assertEqual(cur.fetchone(),parent)
+        with self.assertRaises(OperationError):models.reserve(original,'responses',payload)
+        with self.assertRaises(OperationError):models.reserve(original,'responses',{**payload,'input':'changed'})
+        next_job=self.running();self.assertIsNotNone(models.reserve(next_job,'responses',payload)[0])
+
     def test_expired_original_execution_cannot_start_another_model_request(self):
         job = self.running()
         with db.tx() as cur:

@@ -18,7 +18,8 @@ TABLE_COLUMNS = {
     'approvals': {'id','conversation_id','run_id','scope','status','consumed_job_id'},
     'generation_plans': {'id','conversation_id','run_id','plan_version','targets','creative_hash','is_deleted','ctime','mtime'},
     'media_jobs': {'generation_domain', 'admission_category'},
-    'provider_attempts': {'media_kind', 'state', 'created_at', 'pk_id'},
+    'provider_attempts': {'media_kind', 'state', 'created_at', 'pk_id','reconcile_at','reconcile_token',
+                          'unconfirmed_until','review_at','review_reason'},
     'queue_admission_usage': {'id','category','owner_id','active_count','is_deleted','ctime','mtime'},
     'creative_plans': {'id','conversation_id','run_id','plan_version','content_hash','script_doc',
                        'confirmed_hash','confirmation_gate_id','is_deleted','ctime','mtime'},
@@ -28,7 +29,7 @@ TABLE_COLUMNS = {
     'interaction_receipts': {'id','conversation_id','gate_id','request_id','request_hash','result','is_deleted','ctime','mtime'},
     'runtime_protocol_state': {'id', 'protocol', 'state', 'is_deleted', 'ctime', 'mtime'},
     'discovery_model_attempts': {'id', 'conversation_id', 'job_id', 'call_key', 'request_key', 'kind', 'state',
-                               'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime'},
+                               'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime','unconfirmed_until'},
 }
 TABLE_INDEXES = {
     'approvals': {},
@@ -36,6 +37,8 @@ TABLE_INDEXES = {
                          'idx_generation_plan_page': ('conversation_id','is_deleted','id')},
     'media_jobs': {},
     'provider_attempts': {
+        'ix_provider_reconcile': ('state','reconcile_at','pk_id'),
+        'ix_provider_review': ('review_at','pk_id'),
         'ix_provider_domain_state': ('media_kind','state','pk_id'),
         'ix_provider_domain_created': ('media_kind','created_at','pk_id'),
     },
@@ -50,6 +53,7 @@ TABLE_INDEXES = {
                              'idx_interaction_receipt_page': ('conversation_id','is_deleted','id')},
     'runtime_protocol_state': {'uk_runtime_protocol': ('protocol',)},
     'discovery_model_attempts': {
+        'idx_discovery_expiry': ('state','unconfirmed_until','id'),
         'uk_discovery_call': ('job_id', 'call_key'), 'uk_discovery_request': ('job_id', 'request_key'),
         'idx_discovery_job': ('job_id', 'id'), 'idx_discovery_pending': ('state', 'id'),
         'idx_discovery_rate': ('ctime', 'id'),

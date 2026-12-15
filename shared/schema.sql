@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS discovery_model_attempts (
  output_budget INT NOT NULL COMMENT '单次模型输出token上限，不是实际账单',
  response JSON DEFAULT NULL COMMENT '有界完整回执供原任务恢复',
  error JSON DEFAULT NULL COMMENT '结构化错误与副作用状态',
+ unconfirmed_until DATETIME(6) DEFAULT NULL COMMENT '原请求未获确认时的本地占位强制释放期限',
  is_deleted TINYINT(1) NOT NULL DEFAULT 0,
  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -143,6 +144,7 @@ CREATE TABLE IF NOT EXISTS discovery_model_attempts (
  UNIQUE KEY uk_discovery_request(job_id,request_key),
  KEY idx_discovery_job(job_id,id), KEY idx_discovery_pending(state,id), KEY idx_discovery_rate(ctime,id),
  KEY idx_discovery_conversation(conversation_id,state,id), KEY idx_discovery_delete(conversation_id,is_deleted,id)
+ ,KEY idx_discovery_expiry(state,unconfirmed_until,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材发现模型请求账本，未决请求禁止重放';
 
 CREATE TABLE IF NOT EXISTS assets (
@@ -186,11 +188,17 @@ CREATE TABLE IF NOT EXISTS provider_attempts (
         error_code VARCHAR(80), updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
             ON UPDATE CURRENT_TIMESTAMP(6),
         receipt JSON, conversation_id CHAR(32), is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+        reconcile_at DATETIME(6) DEFAULT NULL COMMENT '原请求只读对账下次执行时间',
+        reconcile_token CHAR(32) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '本次对账 fencing 身份',
+        unconfirmed_until DATETIME(6) DEFAULT NULL COMMENT '未取得原请求状态时的本地占位强制释放期限',
+        review_at DATETIME(6) DEFAULT NULL COMMENT '异常队列进入时间，保留审计',
+        review_reason VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '有界机器可判定异常原因',
         created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
         ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
         PRIMARY KEY(pk_id), UNIQUE KEY uk_provider_request(job_id,request_key), KEY ix_provider_state (state), KEY ix_provider_created (created_at),
         KEY ix_provider_domain_state (media_kind,state,pk_id), KEY ix_provider_domain_created (media_kind,created_at,pk_id),
-        KEY ix_provider_conversation (conversation_id), KEY ix_provider_conversation_state (conversation_id,state,pk_id)
+        KEY ix_provider_conversation (conversation_id), KEY ix_provider_conversation_state (conversation_id,state,pk_id),
+        KEY ix_provider_reconcile (state,reconcile_at,pk_id), KEY ix_provider_review (review_at,pk_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS reference_candidates (

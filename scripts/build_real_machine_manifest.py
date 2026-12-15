@@ -114,6 +114,14 @@ def build():
     add(cases,'RM-PROVIDER-CLOSURE',methods('tests/check_provider_closure.py','ProviderClosure'),
         'tests/check_provider_closure.py','isolated MySQL authorized closure, no replay and backup recovery',
         ['mysql','provider','maintenance','admission','deletion'],'new')
+    names=methods('tests/check_external_reconciliation.py','ExternalReconciliation')
+    add(cases,'RM-EXTERNAL-RECONCILIATION',names,'tests/check_external_reconciliation.py',
+        'owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts',
+        ['mysql','provider','reconciliation','admission','deletion','schema','lease'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            asserts=['original_request_identity','bounded_query_and_claim','deadline_release_only','no_paid_replay','late_receipt_fence','audit_evidence'],
+            evidence_scope='owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')
