@@ -74,6 +74,22 @@ def enqueue(cur, cid, owner_id, turn):
     return True
 
 
+def poll(cur):
+    # Project a non-covering column so tiny visible sets with retained MVCC
+    # history use index ranges rather than a covering full-index scan.
+    # Advisory only: every hit is re-read by the original locking paths.
+    # Deadlines must wake even when all owner execution slots are occupied.
+    cur.execute("(SELECT 'lease' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) "
+                "WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL "
+                "(SELECT 'deadline' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_ready_deadline) "
+                "WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL "
+                "(SELECT 'ready' AS reason,owner_id FROM director_owner_queue FORCE INDEX(idx_director_normal_owner) "
+                "WHERE normal_eligible=1 AND is_deleted=0 ORDER BY last_started,id LIMIT 1) UNION ALL "
+                "(SELECT 'ready' AS reason,owner_id FROM director_owner_queue FORCE INDEX(idx_director_priority_owner) "
+                "WHERE priority_eligible=1 AND is_deleted=0 ORDER BY last_started,id LIMIT 1)")
+    return {row['reason'] for row in cur.fetchall()}
+
+
 def select_ready(cur, *, priority_first=False):
     # Expiration/cleanup must advance even when the preferred lane is busy.
     cur.execute("SELECT id,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_ready_deadline) "

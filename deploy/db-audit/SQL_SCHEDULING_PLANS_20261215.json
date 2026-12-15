@@ -1,0 +1,3218 @@
+{
+  "scope": "Actual application SQL captured in owned MySQL fixtures; no production user data or mutation; EXPLAIN estimates supplemented by historical EXPLAIN ANALYZE and concurrent tests.",
+  "changed_functions": [
+    [
+      "shared/admission.py",
+      "check"
+    ],
+    [
+      "shared/director_model_requests.py",
+      "reserve"
+    ],
+    [
+      "shared/director_queue.py",
+      "poll"
+    ],
+    [
+      "shared/discovery_models.py",
+      "reserve"
+    ],
+    [
+      "shared/media.py",
+      "claim"
+    ],
+    [
+      "shared/media_queue.py",
+      "poll"
+    ],
+    [
+      "shared/model_requests.py",
+      "reserve"
+    ],
+    [
+      "shared/provider_capacity.py",
+      "blocked"
+    ],
+    [
+      "shared/turns.py",
+      "claim"
+    ]
+  ],
+  "variants": [
+    {
+      "key": "1d20c9350f6953ad6672",
+      "file": "shared/media_queue.py",
+      "line": 121,
+      "function": "poll",
+      "sql": "(SELECT 'lease' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_lease) WHERE state='leased' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL (SELECT 'deadline' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 1)",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_job_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_job_lease"
+                      ],
+                      "key": "idx_media_job_lease",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "lease_until"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "728"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_job_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_job_deadline"
+                      ],
+                      "key": "idx_media_job_deadline",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "deadline"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "728"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_admission"
+                      ],
+                      "key": "idx_media_owner_admission",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_admission",
+                        "admission_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "d877fced0e0e03a66877",
+      "file": "shared/media.py",
+      "line": 277,
+      "function": "claim",
+      "sql": "SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 AND status IN ('queued','running') AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "media_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_media_id",
+              "ix_media_claim",
+              "ix_media_queue_deadline"
+            ],
+            "key": "uk_media_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "ed36e8da0ab134602f2a",
+      "file": "shared/media.py",
+      "line": 302,
+      "function": "claim",
+      "sql": "SELECT NOW(6)+INTERVAL %s SECOND AS lease_until",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "No tables used"
+        }
+      }
+    },
+    {
+      "key": "82fbec979f7837ca1941",
+      "file": "shared/media.py",
+      "line": 304,
+      "function": "claim",
+      "sql": "UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,started_at=COALESCE(started_at,NOW(6)) WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "media_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_media_id"
+            ],
+            "key": "uk_media_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "1d20c9350f6953ad6672",
+      "file": "shared/media_queue.py",
+      "line": 121,
+      "function": "poll",
+      "sql": "(SELECT 'lease' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_lease) WHERE state='leased' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL (SELECT 'deadline' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT 1)",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_job_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_job_lease"
+                      ],
+                      "key": "idx_media_job_lease",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "lease_until"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "728"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_job_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_job_deadline"
+                      ],
+                      "key": "idx_media_job_deadline",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "deadline"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "728"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_continuation"
+                      ],
+                      "key": "idx_media_owner_continuation",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_continuation",
+                        "continuation_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "c36129c8ec73d987f736",
+      "file": "shared/director_queue.py",
+      "line": 82,
+      "function": "poll",
+      "sql": "(SELECT 'lease' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL (SELECT 'deadline' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_ready_deadline) WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM director_owner_queue FORCE INDEX(idx_director_normal_owner) WHERE normal_eligible=1 AND is_deleted=0 ORDER BY last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM director_owner_queue FORCE INDEX(idx_director_priority_owner) WHERE priority_eligible=1 AND is_deleted=0 ORDER BY last_started,id LIMIT 1)",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "director_conversation_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_director_running_lease"
+                      ],
+                      "key": "idx_director_running_lease",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "lease_until"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "632"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "director_conversation_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_director_ready_deadline"
+                      ],
+                      "key": "idx_director_ready_deadline",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "deadline"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "632"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.35"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "director_owner_queue",
+                      "access_type": "ref",
+                      "possible_keys": [
+                        "idx_director_normal_owner"
+                      ],
+                      "key": "idx_director_normal_owner",
+                      "used_key_parts": [
+                        "normal_eligible",
+                        "is_deleted"
+                      ],
+                      "key_length": "2",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.25",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.35",
+                        "data_read_per_join": "192"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 4,
+                  "cost_info": {
+                    "query_cost": "0.35"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "director_owner_queue",
+                      "access_type": "ref",
+                      "possible_keys": [
+                        "idx_director_priority_owner"
+                      ],
+                      "key": "idx_director_priority_owner",
+                      "used_key_parts": [
+                        "priority_eligible",
+                        "is_deleted"
+                      ],
+                      "key_length": "2",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.25",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.35",
+                        "data_read_per_join": "192"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "89c5b7ebda8070290c7e",
+      "file": "shared/turns.py",
+      "line": 111,
+      "function": "claim",
+      "sql": "SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "conversations",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_conversation_id",
+              "ix_conversation_lease_owner"
+            ],
+            "key": "uk_conversation_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "ba103f673075d6f223fc",
+      "file": "shared/turns.py",
+      "line": 121,
+      "function": "claim",
+      "sql": "SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "accounts",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_account_id",
+              "idx_account_active"
+            ],
+            "key": "uk_account_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "5618a18d86b5c4a5a954",
+      "file": "shared/turns.py",
+      "line": 122,
+      "function": "claim",
+      "sql": "SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_owner_lease) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.60"
+          },
+          "table": {
+            "table_name": "conversations",
+            "access_type": "index",
+            "possible_keys": [
+              "ix_conversation_owner_lease"
+            ],
+            "key": "ix_conversation_owner_lease",
+            "used_key_parts": [
+              "owner_id",
+              "is_deleted",
+              "lease_until",
+              "id"
+            ],
+            "key_length": "266",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.60",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "28a3fb6950f44dc8f810",
+      "file": "shared/turns.py",
+      "line": 125,
+      "function": "claim",
+      "sql": "SELECT *,created_at < NOW(6)-INTERVAL %s SECOND AS queue_expired FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY sequence_id LIMIT 1 FOR UPDATE",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.41"
+          },
+          "ordering_operation": {
+            "using_filesort": true,
+            "table": {
+              "table_name": "turns",
+              "access_type": "range",
+              "possible_keys": [
+                "ix_turn_active"
+              ],
+              "key": "ix_turn_active",
+              "used_key_parts": [
+                "conversation_id",
+                "status",
+                "is_deleted"
+              ],
+              "key_length": "211",
+              "rows_examined_per_scan": 2,
+              "rows_produced_per_join": 2,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "1.21",
+                "eval_cost": "0.20",
+                "prefix_cost": "1.41",
+                "data_read_per_join": "3K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "2985bf1b8f3d60d51846",
+      "file": "shared/turns.py",
+      "line": 173,
+      "function": "claim",
+      "sql": "SELECT NOW(6)+INTERVAL %s SECOND AS lease_until",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "No tables used"
+        }
+      }
+    },
+    {
+      "key": "4231da8f50d984d8b1ab",
+      "file": "shared/turns.py",
+      "line": 177,
+      "function": "claim",
+      "sql": "UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,director_turn_id=%s,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "int",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "conversations",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_conversation_id"
+            ],
+            "key": "uk_conversation_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "ba950675116575b82905",
+      "file": "shared/turns.py",
+      "line": 179,
+      "function": "claim",
+      "sql": "UPDATE turns SET status='running' WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "turns",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_turn_id"
+            ],
+            "key": "uk_turn_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "4fe831dfddab3e25f6b0",
+      "file": "shared/turns.py",
+      "line": 139,
+      "function": "claim",
+      "sql": "UPDATE turns SET status='failed' WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "turns",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_turn_id"
+            ],
+            "key": "uk_turn_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "5d7e66f406f2786ef212",
+      "file": "shared/provider_capacity.py",
+      "line": 16,
+      "function": "blocked",
+      "sql": "SELECT resource FROM media_admission WHERE resource='provider' AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "media_admission",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_media_admission_resource"
+            ],
+            "key": "uk_media_admission_resource",
+            "used_key_parts": [
+              "resource"
+            ],
+            "key_length": "98",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "128"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "line": 37,
+      "function": "blocked",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "provider_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "ix_provider_state"
+                  ],
+                  "key": "ix_provider_state",
+                  "used_key_parts": [
+                    "state"
+                  ],
+                  "key_length": "98",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "2K"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "line": 37,
+      "function": "blocked",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_state) WHERE media_kind=%s AND state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "provider_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "ix_provider_domain_state"
+                  ],
+                  "key": "ix_provider_domain_state",
+                  "used_key_parts": [
+                    "media_kind",
+                    "state",
+                    "pk_id"
+                  ],
+                  "key_length": "156",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "2K"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "line": 37,
+      "function": "blocked",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_created) WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "provider_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "ix_provider_created"
+                  ],
+                  "key": "ix_provider_created",
+                  "used_key_parts": [
+                    "created_at"
+                  ],
+                  "key_length": "8",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "2K"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "line": 37,
+      "function": "blocked",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_created) WHERE media_kind=%s AND created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "no matching row in const table",
+          "table": {
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "provider_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "ix_provider_domain_created"
+                  ],
+                  "key": "ix_provider_domain_created",
+                  "used_key_parts": [
+                    "media_kind",
+                    "created_at",
+                    "pk_id"
+                  ],
+                  "key_length": "66",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "2K"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "1d20c9350f6953ad6672",
+      "file": "shared/media_queue.py",
+      "line": 121,
+      "function": "poll",
+      "sql": "(SELECT 'lease' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_lease) WHERE state='leased' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL (SELECT 'deadline' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 1)",
+      "parameter_types": [
+        "str",
+        "str",
+        "str",
+        "str",
+        "str",
+        "str",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_job_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_job_lease"
+                      ],
+                      "key": "idx_media_job_lease",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "lease_until"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "728"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_job_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_job_deadline"
+                      ],
+                      "key": "idx_media_job_deadline",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "deadline"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "728"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_continuation"
+                      ],
+                      "key": "idx_media_owner_continuation",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_continuation",
+                        "continuation_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 4,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_admission"
+                      ],
+                      "key": "idx_media_owner_admission",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_admission",
+                        "admission_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 5,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_continuation"
+                      ],
+                      "key": "idx_media_owner_continuation",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_continuation",
+                        "continuation_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 6,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_admission"
+                      ],
+                      "key": "idx_media_owner_admission",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_admission",
+                        "admission_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 7,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_continuation"
+                      ],
+                      "key": "idx_media_owner_continuation",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_continuation",
+                        "continuation_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 8,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_admission"
+                      ],
+                      "key": "idx_media_owner_admission",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_admission",
+                        "admission_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 9,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_continuation"
+                      ],
+                      "key": "idx_media_owner_continuation",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_continuation",
+                        "continuation_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 10,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_owner_queue",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_media_owner_admission"
+                      ],
+                      "key": "idx_media_owner_admission",
+                      "used_key_parts": [
+                        "category",
+                        "eligible_admission",
+                        "admission_head_next_at"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "536"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "00c76e0214765068a2a3",
+      "file": "shared/turns.py",
+      "line": 155,
+      "function": "claim",
+      "sql": "UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "turns",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_turn_id"
+            ],
+            "key": "uk_turn_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "b8fc09e301e4451a661f",
+      "file": "shared/turns.py",
+      "line": 168,
+      "function": "claim",
+      "sql": "UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "conversations",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_conversation_id"
+            ],
+            "key": "uk_conversation_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "1e836f3632deb620a4f2",
+      "file": "shared/media.py",
+      "line": 287,
+      "function": "claim",
+      "sql": "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE SKIP LOCKED",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "conversations",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_conversation_id"
+            ],
+            "key": "uk_conversation_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "9b6493781b6849750417",
+      "file": "shared/media.py",
+      "line": 292,
+      "function": "claim",
+      "sql": "UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "media_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_media_id"
+            ],
+            "key": "uk_media_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "4ad9fc21552d9642f6a2",
+      "file": "shared/director_model_requests.py",
+      "line": 23,
+      "function": "reserve",
+      "sql": "SELECT id FROM director_model_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "director_model_capacity",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_director_model_capacity"
+            ],
+            "key": "uk_director_model_capacity",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "34",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "64"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "0705e6476b8ae0b40824",
+      "file": "shared/director_model_requests.py",
+      "line": 26,
+      "function": "reserve",
+      "sql": "SELECT conversation_id FROM turns WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "turns",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_turn_id"
+            ],
+            "key": "uk_turn_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "c953a90202068550fcb7",
+      "file": "shared/director_model_requests.py",
+      "line": 35,
+      "function": "reserve",
+      "sql": "SELECT status,cancel_requested,origin_turn_id FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "turns",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_turn_id",
+              "uk_turn_dedupe",
+              "ix_turn_conversation",
+              "ix_turn_active",
+              "ix_turn_inbox",
+              "ix_turn_root_queue",
+              "ix_turn_priority"
+            ],
+            "key": "uk_turn_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "7ac26106173b22982ddd",
+      "file": "shared/director_model_requests.py",
+      "line": 42,
+      "function": "reserve",
+      "sql": "SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input_state) WHERE input_id=%s AND state IN ('started','unknown','expired_unknown') LIMIT 1",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.60"
+          },
+          "table": {
+            "table_name": "director_model_requests",
+            "access_type": "index",
+            "possible_keys": [
+              "ix_director_model_input_state"
+            ],
+            "key": "ix_director_model_input_state",
+            "used_key_parts": [
+              "input_id",
+              "state",
+              "id"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.60",
+              "data_read_per_join": "456"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "6f3cd50e215163be2752",
+      "file": "shared/director_model_requests.py",
+      "line": 46,
+      "function": "reserve",
+      "sql": "SELECT state FROM director_model_requests FORCE INDEX(ix_director_model_hash) WHERE input_id=%s AND request_hash=%s ORDER BY id DESC LIMIT 1",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "director_model_requests",
+              "access_type": "ref",
+              "possible_keys": [
+                "ix_director_model_hash"
+              ],
+              "key": "ix_director_model_hash",
+              "used_key_parts": [
+                "input_id",
+                "request_hash"
+              ],
+              "key_length": "96",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "456"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "dd381f4758de42e3a6c2",
+      "file": "shared/director_model_requests.py",
+      "line": 52,
+      "function": "reserve",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input) WHERE input_id=%s LIMIT %s) AS bounded",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.35"
+                },
+                "table": {
+                  "table_name": "director_model_requests",
+                  "access_type": "ref",
+                  "possible_keys": [
+                    "ix_director_model_input"
+                  ],
+                  "key": "ix_director_model_input",
+                  "used_key_parts": [
+                    "input_id"
+                  ],
+                  "key_length": "32",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.25",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.35",
+                    "data_read_per_join": "456"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "77339c42458551b5931f",
+      "file": "shared/director_model_requests.py",
+      "line": 57,
+      "function": "reserve",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) WHERE state IN ('started','unknown') LIMIT %s) AS bounded",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "director_model_requests",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "ix_director_model_pending"
+                  ],
+                  "key": "ix_director_model_pending",
+                  "used_key_parts": [
+                    "state",
+                    "id"
+                  ],
+                  "key_length": "34",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "456"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "15c53ecdf4efd7ac88d3",
+      "file": "shared/model_requests.py",
+      "line": 20,
+      "function": "reserve",
+      "sql": "SELECT id FROM model_gateway_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "model_gateway_capacity",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_gateway_capacity"
+            ],
+            "key": "uk_gateway_capacity",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "130",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "160"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "9c1928103750e21158eb",
+      "file": "shared/model_requests.py",
+      "line": 22,
+      "function": "reserve",
+      "sql": "SELECT requests_left,tokens_left,conversation_id FROM sandbox_agent_jobs WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_harness=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [
+        "str",
+        "str",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "sandbox_agent_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_sandbox_agent_job"
+            ],
+            "key": "uk_sandbox_agent_job",
+            "used_key_parts": [
+              "job_id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "856"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "8053f1010980e68b77d0",
+      "file": "shared/model_requests.py",
+      "line": 30,
+      "function": "reserve",
+      "sql": "(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1)",
+      "parameter_types": [
+        "str",
+        "str",
+        "str",
+        "str",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.35"
+                  },
+                  "table": {
+                    "table_name": "model_gateway_requests",
+                    "access_type": "ref",
+                    "possible_keys": [
+                      "ix_gateway_job_state"
+                    ],
+                    "key": "ix_gateway_job_state",
+                    "used_key_parts": [
+                      "job_id",
+                      "state"
+                    ],
+                    "key_length": "226",
+                    "rows_examined_per_scan": 1,
+                    "rows_produced_per_join": 1,
+                    "filtered": "100.00",
+                    "using_index": true,
+                    "cost_info": {
+                      "read_cost": "0.25",
+                      "eval_cost": "0.10",
+                      "prefix_cost": "0.35",
+                      "data_read_per_join": "1K"
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.35"
+                  },
+                  "table": {
+                    "table_name": "model_gateway_requests",
+                    "access_type": "ref",
+                    "possible_keys": [
+                      "ix_gateway_job_state"
+                    ],
+                    "key": "ix_gateway_job_state",
+                    "used_key_parts": [
+                      "job_id",
+                      "state"
+                    ],
+                    "key_length": "226",
+                    "rows_examined_per_scan": 1,
+                    "rows_produced_per_join": 1,
+                    "filtered": "100.00",
+                    "using_index": true,
+                    "cost_info": {
+                      "read_cost": "0.25",
+                      "eval_cost": "0.10",
+                      "prefix_cost": "0.35",
+                      "data_read_per_join": "1K"
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.35"
+                  },
+                  "table": {
+                    "table_name": "model_gateway_requests",
+                    "access_type": "ref",
+                    "possible_keys": [
+                      "ix_gateway_job_state"
+                    ],
+                    "key": "ix_gateway_job_state",
+                    "used_key_parts": [
+                      "job_id",
+                      "state"
+                    ],
+                    "key_length": "226",
+                    "rows_examined_per_scan": 1,
+                    "rows_produced_per_join": 1,
+                    "filtered": "100.00",
+                    "using_index": true,
+                    "cost_info": {
+                      "read_cost": "0.25",
+                      "eval_cost": "0.10",
+                      "prefix_cost": "0.35",
+                      "data_read_per_join": "1K"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "20d59b632f4a406735c0",
+      "file": "shared/model_requests.py",
+      "line": 33,
+      "function": "reserve",
+      "sql": "SELECT state FROM model_gateway_requests WHERE execution_id=%s AND request_hash=%s ORDER BY id DESC LIMIT 1",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "model_gateway_requests",
+              "access_type": "ref",
+              "possible_keys": [
+                "ix_gateway_execution_hash"
+              ],
+              "key": "ix_gateway_execution_hash",
+              "used_key_parts": [
+                "execution_id",
+                "request_hash"
+              ],
+              "key_length": "192",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "676bb0de91a599c42807",
+      "file": "shared/model_requests.py",
+      "line": 39,
+      "function": "reserve",
+      "sql": "SELECT COUNT(*) AS n FROM ((SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)) AS bounded",
+      "parameter_types": [
+        "str",
+        "int",
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.95"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 4,
+            "rows_produced_per_join": 4,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.55",
+              "eval_cost": "0.40",
+              "prefix_cost": "2.95",
+              "data_read_per_join": "64"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "union_result": {
+                  "using_temporary_table": false,
+                  "query_specifications": [
+                    {
+                      "dependent": false,
+                      "cacheable": true,
+                      "query_block": {
+                        "select_id": 2,
+                        "cost_info": {
+                          "query_cost": "0.35"
+                        },
+                        "table": {
+                          "table_name": "model_gateway_requests",
+                          "access_type": "ref",
+                          "possible_keys": [
+                            "ix_gateway_pending"
+                          ],
+                          "key": "ix_gateway_pending",
+                          "used_key_parts": [
+                            "state"
+                          ],
+                          "key_length": "98",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "0.35",
+                            "data_read_per_join": "1K"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "dependent": false,
+                      "cacheable": true,
+                      "query_block": {
+                        "select_id": 3,
+                        "cost_info": {
+                          "query_cost": "0.35"
+                        },
+                        "table": {
+                          "table_name": "model_gateway_requests",
+                          "access_type": "ref",
+                          "possible_keys": [
+                            "ix_gateway_pending"
+                          ],
+                          "key": "ix_gateway_pending",
+                          "used_key_parts": [
+                            "state"
+                          ],
+                          "key_length": "98",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "0.35",
+                            "data_read_per_join": "1K"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "c7b709031e072578c3b2",
+      "file": "shared/model_requests.py",
+      "line": 55,
+      "function": "reserve",
+      "sql": "UPDATE sandbox_agent_jobs SET requests_left=requests_left-1,tokens_left=tokens_left-%s WHERE job_id=%s AND is_deleted=0",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "sandbox_agent_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_sandbox_agent_job"
+            ],
+            "key": "uk_sandbox_agent_job",
+            "used_key_parts": [
+              "job_id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "7d153a9da8d489607532",
+      "file": "shared/discovery_models.py",
+      "line": 34,
+      "function": "reserve",
+      "sql": "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "media_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_media_id"
+            ],
+            "key": "uk_media_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "73675d0596ec050165b1",
+      "file": "shared/discovery_models.py",
+      "line": 38,
+      "function": "reserve",
+      "sql": "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "conversations",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_conversation_id"
+            ],
+            "key": "uk_conversation_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "8d6c3416ff01b7647891",
+      "file": "shared/discovery_models.py",
+      "line": 46,
+      "function": "reserve",
+      "sql": "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": true,
+            "table": {
+              "table_name": "discovery_model_attempts",
+              "access_type": "ref",
+              "possible_keys": [
+                "uk_discovery_call",
+                "uk_discovery_request",
+                "idx_discovery_job"
+              ],
+              "key": "uk_discovery_call",
+              "used_key_parts": [
+                "job_id"
+              ],
+              "key_length": "32",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "376"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "40753199efbe6fe8f177",
+      "file": "shared/discovery_models.py",
+      "line": 63,
+      "function": "reserve",
+      "sql": "SELECT started_at IS NOT NULL AND started_at>NOW(6)-INTERVAL %s SECOND AS within_deadline FROM media_jobs WHERE id=%s",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "media_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_media_id"
+            ],
+            "key": "uk_media_id",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "40e8ac52fae13787e40e",
+      "file": "shared/discovery_models.py",
+      "line": 72,
+      "function": "reserve",
+      "sql": "SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "media_admission",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_media_admission_resource"
+            ],
+            "key": "uk_media_admission_resource",
+            "used_key_parts": [
+              "resource"
+            ],
+            "key_length": "98",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "128"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "8571d10d2be008c59291",
+      "file": "shared/discovery_models.py",
+      "line": 75,
+      "function": "reserve",
+      "sql": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+      "parameter_types": [
+        "str",
+        "int",
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.95"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 4,
+            "rows_produced_per_join": 4,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.55",
+              "eval_cost": "0.40",
+              "prefix_cost": "2.95",
+              "data_read_per_join": "64"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "union_result": {
+                  "using_temporary_table": false,
+                  "query_specifications": [
+                    {
+                      "dependent": false,
+                      "cacheable": true,
+                      "query_block": {
+                        "select_id": 2,
+                        "cost_info": {
+                          "query_cost": "0.35"
+                        },
+                        "table": {
+                          "table_name": "discovery_model_attempts",
+                          "access_type": "ref",
+                          "possible_keys": [
+                            "idx_discovery_pending"
+                          ],
+                          "key": "idx_discovery_pending",
+                          "used_key_parts": [
+                            "state"
+                          ],
+                          "key_length": "18",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "0.35",
+                            "data_read_per_join": "376"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "dependent": false,
+                      "cacheable": true,
+                      "query_block": {
+                        "select_id": 3,
+                        "cost_info": {
+                          "query_cost": "0.35"
+                        },
+                        "table": {
+                          "table_name": "discovery_model_attempts",
+                          "access_type": "ref",
+                          "possible_keys": [
+                            "idx_discovery_pending"
+                          ],
+                          "key": "idx_discovery_pending",
+                          "used_key_parts": [
+                            "state"
+                          ],
+                          "key_length": "18",
+                          "rows_examined_per_scan": 1,
+                          "rows_produced_per_join": 1,
+                          "filtered": "100.00",
+                          "using_index": true,
+                          "cost_info": {
+                            "read_cost": "0.25",
+                            "eval_cost": "0.10",
+                            "prefix_cost": "0.35",
+                            "data_read_per_join": "376"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "68492c3471bc00a625f4",
+      "file": "shared/discovery_models.py",
+      "line": 80,
+      "function": "reserve",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "discovery_model_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "idx_discovery_rate"
+                  ],
+                  "key": "idx_discovery_rate",
+                  "used_key_parts": [
+                    "ctime",
+                    "id"
+                  ],
+                  "key_length": "16",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "376"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "a1af05e396ea8959b394",
+      "file": "shared/admission.py",
+      "line": 24,
+      "function": "check",
+      "sql": "SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id='' FOR UPDATE",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "queue_admission_usage",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_queue_admission_scope"
+            ],
+            "key": "uk_queue_admission_scope",
+            "used_key_parts": [
+              "category",
+              "owner_id"
+            ],
+            "key_length": "194",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "296"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "47262402b38ffc81e6fa",
+      "file": "shared/admission.py",
+      "line": 26,
+      "function": "check",
+      "sql": "SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "no matching row in const table"
+        }
+      }
+    },
+    {
+      "key": "11d3cdf5c4f7cc02d9e0",
+      "file": "shared/admission.py",
+      "line": 36,
+      "function": "check",
+      "sql": "SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND is_deleted=0 AND status='queued'",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "No matching min/max row"
+        }
+      }
+    },
+    {
+      "key": "5f523872d83e49f12e48",
+      "file": "shared/admission.py",
+      "line": 50,
+      "function": "check",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.72"
+          },
+          "table": {
+            "table_name": "bounded",
+            "access_type": "ALL",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "2.52",
+              "eval_cost": "0.20",
+              "prefix_cost": "2.73",
+              "data_read_per_join": "32"
+            },
+            "materialized_from_subquery": {
+              "using_temporary_table": true,
+              "dependent": false,
+              "cacheable": true,
+              "query_block": {
+                "select_id": 2,
+                "cost_info": {
+                  "query_cost": "0.60"
+                },
+                "table": {
+                  "table_name": "provider_attempts",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "ix_provider_state"
+                  ],
+                  "key": "ix_provider_state",
+                  "used_key_parts": [
+                    "state"
+                  ],
+                  "key_length": "98",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.50",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "0.60",
+                    "data_read_per_join": "2K"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "historical_capacity_analyze": [
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=4.42..4.42 rows=1) (actual time=0.0121..0.0122 rows=1 loops=1)\n    -> Table scan on bounded  (cost=2.43..4.12 rows=3) (actual time=0.0112..0.0112 rows=0 loops=1)\n        -> Materialize  (cost=1.58..1.58 rows=3) (actual time=0.0107..0.0107 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=1.28 rows=3) (actual time=0.00717..0.00717 rows=0 loops=1)\n                -> Filter: (provider_attempts.state in ('submitting','accepted','unknown'))  (cost=1.28 rows=3) (actual time=0.00679..0.00679 rows=0 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_state over (state = 'accepted') OR (state = 'submitting') OR (state = 'unknown')  (cost=1.28 rows=3) (actual time=0.00614..0.00614 rows=0 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_state) WHERE media_kind=%s AND state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        "image",
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=4.35..4.35 rows=1) (actual time=0.0114..0.0114 rows=1 loops=1)\n    -> Table scan on bounded  (cost=2.36..4.05 rows=3) (actual time=0.0111..0.0111 rows=0 loops=1)\n        -> Materialize  (cost=1.52..1.52 rows=3) (actual time=0.0107..0.0107 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=1.22 rows=3) (actual time=0.00923..0.00923 rows=0 loops=1)\n                -> Filter: ((provider_attempts.media_kind = 'image') and (provider_attempts.state in ('submitting','accepted','unknown')))  (cost=1.22 rows=3) (actual time=0.00901..0.00901 rows=0 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_domain_state over (media_kind = 'image' AND state = 'accepted') OR (media_kind = 'image' AND state = 'submitting') OR (media_kind = 'image' AND state = 'unknown')  (cost=1.22 rows=3) (actual time=0.00881..0.00881 rows=0 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_created) WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=3.56..3.56 rows=1) (actual time=0.00575..0.00581 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.46..3.46 rows=1) (actual time=0.00545..0.00545 rows=0 loops=1)\n        -> Materialize  (cost=0.951..0.951 rows=1) (actual time=0.00509..0.00509 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=0.851 rows=1) (actual time=0.00387..0.00387 rows=0 loops=1)\n                -> Filter: (provider_attempts.created_at >= <cache>((now(6) - interval 1 minute)))  (cost=0.851 rows=1) (actual time=0.00364..0.00364 rows=0 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_created over ('2026-12-15 09:25:01.587276' <= created_at)  (cost=0.851 rows=1) (actual time=0.00344..0.00344 rows=0 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_created) WHERE media_kind=%s AND created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameters": [
+        "image",
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=3.44..3.44 rows=1) (actual time=0.00704..0.00708 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.34..3.34 rows=1) (actual time=0.00679..0.00679 rows=0 loops=1)\n        -> Materialize  (cost=0.829..0.829 rows=1) (actual time=0.00637..0.00637 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=0.729 rows=1) (actual time=0.0052..0.0052 rows=0 loops=1)\n                -> Filter: ((provider_attempts.media_kind = 'image') and (provider_attempts.created_at >= <cache>((now(6) - interval 1 minute))))  (cost=0.729 rows=1) (actual time=0.00499..0.00499 rows=0 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_domain_created over (media_kind = 'image' AND '2026-12-15 09:25:01.588177' <= created_at)  (cost=0.729 rows=1) (actual time=0.00477..0.00477 rows=0 loops=1)\n"
+    },
+    {
+      "key": "dd381f4758de42e3a6c2",
+      "file": "shared/director_model_requests.py",
+      "function": "reserve",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input) WHERE input_id=%s LIMIT %s) AS bounded",
+      "parameters": [
+        "00000000000000000000000000000000",
+        200
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=3.77..3.77 rows=1) (actual time=0.00577..0.00582 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.67..3.67 rows=1) (actual time=0.00543..0.00543 rows=0 loops=1)\n        -> Materialize  (cost=1.15..1.15 rows=1) (actual time=0.00502..0.00502 rows=0 loops=1)\n            -> Limit: 200 row(s)  (cost=1.05 rows=1) (actual time=0.00338..0.00338 rows=0 loops=1)\n                -> Covering index lookup on director_model_requests using ix_director_model_input (input_id='00000000000000000000000000000000')  (cost=1.05 rows=1) (actual time=0.00285..0.00285 rows=0 loops=1)\n"
+    },
+    {
+      "key": "77339c42458551b5931f",
+      "file": "shared/director_model_requests.py",
+      "function": "reserve",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) WHERE state IN ('started','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=4.24..4.24 rows=1) (actual time=0.00676..0.00681 rows=1 loops=1)\n    -> Table scan on bounded  (cost=2.78..4.04 rows=2) (actual time=0.00647..0.00647 rows=0 loops=1)\n        -> Materialize  (cost=1.51..1.51 rows=2) (actual time=0.00612..0.00612 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=1.31 rows=2) (actual time=0.00487..0.00487 rows=0 loops=1)\n                -> Filter: (director_model_requests.state in ('started','unknown'))  (cost=1.31 rows=2) (actual time=0.00465..0.00465 rows=0 loops=1)\n                    -> Covering index range scan on director_model_requests using ix_director_model_pending over (state = 'started') OR (state = 'unknown')  (cost=1.31 rows=2) (actual time=0.00443..0.00443 rows=0 loops=1)\n"
+    },
+    {
+      "key": "676bb0de91a599c42807",
+      "file": "shared/model_requests.py",
+      "function": "reserve",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM ((SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)) AS bounded",
+      "parameters": [
+        "started",
+        24,
+        "unknown",
+        24
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=4.93..4.93 rows=1) (actual time=0.00717..0.00725 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.46..4.73 rows=2) (actual time=0.00684..0.00684 rows=0 loops=1)\n        -> Union all materialize  (cost=2.2..2.2 rows=2) (actual time=0.00643..0.00643 rows=0 loops=1)\n            -> Limit: 24 row(s)  (cost=1 rows=1) (actual time=0.00294..0.00294 rows=0 loops=1)\n                -> Covering index lookup on model_gateway_requests using ix_gateway_pending (state='started')  (cost=1 rows=1) (actual time=0.00276..0.00276 rows=0 loops=1)\n            -> Limit: 24 row(s)  (cost=1 rows=1) (actual time=0.00178..0.00178 rows=0 loops=1)\n                -> Covering index lookup on model_gateway_requests using ix_gateway_pending (state='unknown')  (cost=1 rows=1) (actual time=0.00171..0.00171 rows=0 loops=1)\n"
+    },
+    {
+      "key": "8571d10d2be008c59291",
+      "file": "shared/discovery_models.py",
+      "function": "reserve",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+      "parameters": [
+        "started",
+        4,
+        "unknown",
+        4
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=4.93..4.93 rows=1) (actual time=0.00654..0.00661 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.46..4.73 rows=2) (actual time=0.00623..0.00623 rows=0 loops=1)\n        -> Union all materialize  (cost=2.2..2.2 rows=2) (actual time=0.0058..0.0058 rows=0 loops=1)\n            -> Limit: 4 row(s)  (cost=1 rows=1) (actual time=0.00274..0.00274 rows=0 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='started')  (cost=1 rows=1) (actual time=0.0024..0.0024 rows=0 loops=1)\n            -> Limit: 4 row(s)  (cost=1 rows=1) (actual time=0.00161..0.00161 rows=0 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='unknown')  (cost=1 rows=1) (actual time=0.00154..0.00154 rows=0 loops=1)\n"
+    },
+    {
+      "key": "68492c3471bc00a625f4",
+      "file": "shared/discovery_models.py",
+      "function": "reserve",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=3.82..3.82 rows=1) (actual time=0.00542..0.00549 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.72..3.72 rows=1) (actual time=0.00516..0.00516 rows=0 loops=1)\n        -> Materialize  (cost=1.2..1.2 rows=1) (actual time=0.00483..0.00483 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=1.1 rows=1) (actual time=0.00357..0.00357 rows=0 loops=1)\n                -> Filter: (discovery_model_attempts.ctime >= <cache>((now(6) - interval 1 minute)))  (cost=1.1 rows=1) (actual time=0.00332..0.00332 rows=0 loops=1)\n                    -> Covering index range scan on discovery_model_attempts using idx_discovery_rate over ('2026-12-15 09:25:01.593221' <= ctime)  (cost=1.1 rows=1) (actual time=0.00294..0.00294 rows=0 loops=1)\n"
+    },
+    {
+      "key": "5f523872d83e49f12e48",
+      "file": "shared/admission.py",
+      "function": "check",
+      "phase": "historical_only",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=4.42..4.42 rows=1) (actual time=0.00778..0.00784 rows=1 loops=1)\n    -> Table scan on bounded  (cost=2.43..4.12 rows=3) (actual time=0.00754..0.00754 rows=0 loops=1)\n        -> Materialize  (cost=1.58..1.58 rows=3) (actual time=0.00721..0.00721 rows=0 loops=1)\n            -> Limit: 30 row(s)  (cost=1.28 rows=3) (actual time=0.00591..0.00591 rows=0 loops=1)\n                -> Filter: (provider_attempts.state in ('submitting','accepted','unknown'))  (cost=1.28 rows=3) (actual time=0.0057..0.0057 rows=0 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_state over (state = 'accepted') OR (state = 'submitting') OR (state = 'unknown')  (cost=1.28 rows=3) (actual time=0.00548..0.00548 rows=0 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 29,
+      "plan": "-> Aggregate: count(0)  (cost=16..16 rows=1) (actual time=0.0639..0.064 rows=1 loops=1)\n    -> Table scan on bounded  (cost=10.2..13 rows=30) (actual time=0.0607..0.0625 rows=29 loops=1)\n        -> Materialize  (cost=10.1..10.1 rows=30) (actual time=0.0603..0.0603 rows=29 loops=1)\n            -> Limit: 30 row(s)  (cost=7.12 rows=30) (actual time=0.0149..0.0558 rows=29 loops=1)\n                -> Filter: (provider_attempts.state in ('submitting','accepted','unknown'))  (cost=7.12 rows=31) (actual time=0.0146..0.0545 rows=29 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_state over (state = 'accepted') OR (state = 'submitting') OR (state = 'unknown')  (cost=7.12 rows=31) (actual time=0.014..0.0498 rows=29 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_state) WHERE media_kind=%s AND state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        "image",
+        30
+      ],
+      "count": 29,
+      "plan": "-> Aggregate: count(0)  (cost=16..16 rows=1) (actual time=0.0488..0.0488 rows=1 loops=1)\n    -> Table scan on bounded  (cost=10.2..13 rows=30) (actual time=0.0456..0.0473 rows=29 loops=1)\n        -> Materialize  (cost=10.1..10.1 rows=30) (actual time=0.0451..0.0451 rows=29 loops=1)\n            -> Limit: 30 row(s)  (cost=7.14 rows=30) (actual time=0.0138..0.0405 rows=29 loops=1)\n                -> Filter: ((provider_attempts.media_kind = 'image') and (provider_attempts.state in ('submitting','accepted','unknown')))  (cost=7.14 rows=31) (actual time=0.0136..0.0391 rows=29 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_domain_state over (media_kind = 'image' AND state = 'accepted') OR (media_kind = 'image' AND state = 'submitting') OR (media_kind = 'image' AND state = 'unknown')  (cost=7.14 rows=31) (actual time=0.0129..0.0293 rows=29 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_created) WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 29,
+      "plan": "-> Aggregate: count(0)  (cost=15.1..15.1 rows=1) (actual time=0.0207..0.0208 rows=1 loops=1)\n    -> Table scan on bounded  (cost=9.48..12.2 rows=29) (actual time=0.0171..0.0191 rows=29 loops=1)\n        -> Materialize  (cost=9.39..9.39 rows=29) (actual time=0.0167..0.0167 rows=29 loops=1)\n            -> Limit: 30 row(s)  (cost=6.49 rows=29) (actual time=0.00442..0.0129 rows=29 loops=1)\n                -> Filter: (provider_attempts.created_at >= <cache>((now(6) - interval 1 minute)))  (cost=6.49 rows=29) (actual time=0.0042..0.0115 rows=29 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_created over ('2026-12-15 09:25:01.612841' <= created_at)  (cost=6.49 rows=29) (actual time=0.00368..0.00953 rows=29 loops=1)\n"
+    },
+    {
+      "key": "b9fe356827662353c28f",
+      "file": "shared/provider_capacity.py",
+      "function": "blocked",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_created) WHERE media_kind=%s AND created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameters": [
+        "image",
+        30
+      ],
+      "count": 29,
+      "plan": "-> Aggregate: count(0)  (cost=15.1..15.1 rows=1) (actual time=0.0237..0.0237 rows=1 loops=1)\n    -> Table scan on bounded  (cost=9.45..12.2 rows=29) (actual time=0.0207..0.0223 rows=29 loops=1)\n        -> Materialize  (cost=9.35..9.35 rows=29) (actual time=0.0203..0.0203 rows=29 loops=1)\n            -> Limit: 30 row(s)  (cost=6.45 rows=29) (actual time=0.00576..0.017 rows=29 loops=1)\n                -> Filter: ((provider_attempts.media_kind = 'image') and (provider_attempts.created_at >= <cache>((now(6) - interval 1 minute))))  (cost=6.45 rows=29) (actual time=0.00552..0.0158 rows=29 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_domain_created over (media_kind = 'image' AND '2026-12-15 09:25:01.613978' <= created_at)  (cost=6.45 rows=29) (actual time=0.00493..0.0123 rows=29 loops=1)\n"
+    },
+    {
+      "key": "dd381f4758de42e3a6c2",
+      "file": "shared/director_model_requests.py",
+      "function": "reserve",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input) WHERE input_id=%s LIMIT %s) AS bounded",
+      "parameters": [
+        "00000000000000000000000000000000",
+        200
+      ],
+      "count": 0,
+      "plan": "-> Aggregate: count(0)  (cost=3.63..3.63 rows=1) (actual time=0.00499..0.00508 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.53..3.53 rows=1) (actual time=0.00455..0.00455 rows=0 loops=1)\n        -> Materialize  (cost=1.02..1.02 rows=1) (actual time=0.0042..0.0042 rows=0 loops=1)\n            -> Limit: 200 row(s)  (cost=0.918 rows=1) (actual time=0.00267..0.00267 rows=0 loops=1)\n                -> Covering index lookup on director_model_requests using ix_director_model_input (input_id='00000000000000000000000000000000')  (cost=0.918 rows=1) (actual time=0.00231..0.00231 rows=0 loops=1)\n"
+    },
+    {
+      "key": "77339c42458551b5931f",
+      "file": "shared/director_model_requests.py",
+      "function": "reserve",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) WHERE state IN ('started','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 23,
+      "plan": "-> Aggregate: count(0)  (cost=13.3..13.3 rows=1) (actual time=0.0162..0.0163 rows=1 loops=1)\n    -> Table scan on bounded  (cost=8.22..10.9 rows=24) (actual time=0.0138..0.0151 rows=23 loops=1)\n        -> Materialize  (cost=8.1..8.1 rows=24) (actual time=0.0135..0.0135 rows=23 loops=1)\n            -> Limit: 30 row(s)  (cost=5.7 rows=24) (actual time=0.00654..0.011 rows=23 loops=1)\n                -> Filter: (director_model_requests.state in ('started','unknown'))  (cost=5.7 rows=24) (actual time=0.00631..0.01 rows=23 loops=1)\n                    -> Covering index range scan on director_model_requests using ix_director_model_pending over (state = 'started') OR (state = 'unknown')  (cost=5.7 rows=24) (actual time=0.00595..0.00844 rows=23 loops=1)\n"
+    },
+    {
+      "key": "676bb0de91a599c42807",
+      "file": "shared/model_requests.py",
+      "function": "reserve",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM ((SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)) AS bounded",
+      "parameters": [
+        "started",
+        24,
+        "unknown",
+        24
+      ],
+      "count": 23,
+      "plan": "-> Aggregate: count(0)  (cost=11.8..11.8 rows=1) (actual time=0.018..0.018 rows=1 loops=1)\n    -> Table scan on bounded  (cost=6.76..9.44 rows=24) (actual time=0.0153..0.0167 rows=23 loops=1)\n        -> Union all materialize  (cost=6.64..6.64 rows=24) (actual time=0.0149..0.0149 rows=23 loops=1)\n            -> Limit: 24 row(s)  (cost=0.9 rows=1) (actual time=0.00289..0.00289 rows=0 loops=1)\n                -> Covering index lookup on model_gateway_requests using ix_gateway_pending (state='started')  (cost=0.9 rows=1) (actual time=0.0027..0.0027 rows=0 loops=1)\n            -> Limit: 24 row(s)  (cost=3.34 rows=23) (actual time=0.00387..0.0089 rows=23 loops=1)\n                -> Covering index lookup on model_gateway_requests using ix_gateway_pending (state='unknown')  (cost=3.34 rows=23) (actual time=0.00379..0.00804 rows=23 loops=1)\n"
+    },
+    {
+      "key": "8571d10d2be008c59291",
+      "file": "shared/discovery_models.py",
+      "function": "reserve",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+      "parameters": [
+        "started",
+        4,
+        "unknown",
+        4
+      ],
+      "count": 3,
+      "plan": "-> Aggregate: count(0)  (cost=5.56..5.56 rows=1) (actual time=0.00977..0.00983 rows=1 loops=1)\n    -> Table scan on bounded  (cost=3.24..5.16 rows=4) (actual time=0.00877..0.00909 rows=3 loops=1)\n        -> Union all materialize  (cost=2.61..2.61 rows=4) (actual time=0.00838..0.00838 rows=3 loops=1)\n            -> Limit: 4 row(s)  (cost=1 rows=1) (actual time=0.00284..0.00284 rows=0 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='started')  (cost=1 rows=1) (actual time=0.00268..0.00268 rows=0 loops=1)\n            -> Limit: 4 row(s)  (cost=1.21 rows=3) (actual time=0.00257..0.00351 rows=3 loops=1)\n                -> Covering index lookup on discovery_model_attempts using idx_discovery_pending (state='unknown')  (cost=1.21 rows=3) (actual time=0.0025..0.0033 rows=3 loops=1)\n"
+    },
+    {
+      "key": "68492c3471bc00a625f4",
+      "file": "shared/discovery_models.py",
+      "function": "reserve",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 3,
+      "plan": "-> Aggregate: count(0)  (cost=4.65..4.65 rows=1) (actual time=0.00812..0.00817 rows=1 loops=1)\n    -> Table scan on bounded  (cost=2.65..4.35 rows=3) (actual time=0.00726..0.00754 rows=3 loops=1)\n        -> Materialize  (cost=1.81..1.81 rows=3) (actual time=0.00691..0.00691 rows=3 loops=1)\n            -> Limit: 30 row(s)  (cost=1.51 rows=3) (actual time=0.0039..0.00511 rows=3 loops=1)\n                -> Filter: (discovery_model_attempts.ctime >= <cache>((now(6) - interval 1 minute)))  (cost=1.51 rows=3) (actual time=0.00366..0.00471 rows=3 loops=1)\n                    -> Covering index range scan on discovery_model_attempts using idx_discovery_rate over ('2026-12-15 09:25:01.619289' <= ctime)  (cost=1.51 rows=3) (actual time=0.00307..0.00389 rows=3 loops=1)\n"
+    },
+    {
+      "key": "5f523872d83e49f12e48",
+      "file": "shared/admission.py",
+      "function": "check",
+      "phase": "active_near_limit",
+      "sql": "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+      "parameters": [
+        30
+      ],
+      "count": 29,
+      "plan": "-> Aggregate: count(0)  (cost=16..16 rows=1) (actual time=0.0308..0.0308 rows=1 loops=1)\n    -> Table scan on bounded  (cost=10.2..13 rows=30) (actual time=0.0274..0.0291 rows=29 loops=1)\n        -> Materialize  (cost=10.1..10.1 rows=30) (actual time=0.0269..0.0269 rows=29 loops=1)\n            -> Limit: 30 row(s)  (cost=7.12 rows=30) (actual time=0.00906..0.0218 rows=29 loops=1)\n                -> Filter: (provider_attempts.state in ('submitting','accepted','unknown'))  (cost=7.12 rows=31) (actual time=0.00865..0.0205 rows=29 loops=1)\n                    -> Covering index range scan on provider_attempts using ix_provider_state over (state = 'accepted') OR (state = 'submitting') OR (state = 'unknown')  (cost=7.12 rows=31) (actual time=0.00785..0.0157 rows=29 loops=1)\n"
+    }
+  ],
+  "history_rows": {
+    "provider_attempts": 100000,
+    "each_model_ledger": 10000
+  },
+  "retained_version_reproduction": {
+    "fixture": "100000 archived director queue rows deleted while an old RR snapshot remains; one live ready row",
+    "initial_constant_projection": [
+      {
+        "sql": "SELECT 'lease' AS reason FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1",
+        "plan": "-> Limit: 1 row(s)  (cost=0.6 rows=1) (actual time=2.83..2.83 rows=0 loops=1)\n    -> Filter: ((director_conversation_queue.is_deleted = 0) and (director_conversation_queue.state = 'running') and (director_conversation_queue.lease_until <= <cache>(now(6))))  (cost=0.6 rows=1) (actual time=2.83..2.83 rows=0 loops=1)\n        -> Covering index scan on director_conversation_queue using idx_director_running_lease  (cost=0.6 rows=1) (actual time=0.0106..2.83 rows=1 loops=1)\n"
+      },
+      {
+        "sql": "SELECT 'lease' AS reason FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) LIMIT 1",
+        "plan": "-> Limit: 1 row(s)  (cost=0.6 rows=1) (actual time=2.56..2.56 rows=0 loops=1)\n    -> Filter: ((director_conversation_queue.is_deleted = 0) and (director_conversation_queue.state = 'running') and (director_conversation_queue.lease_until <= <cache>(now(6))))  (cost=0.6 rows=1) (actual time=2.56..2.56 rows=0 loops=1)\n        -> Covering index scan on director_conversation_queue using idx_director_running_lease  (cost=0.6 rows=1) (actual time=0.0131..2.56 rows=1 loops=1)\n"
+      }
+    ],
+    "final_noncovering_projection": [
+      {
+        "sql": "SELECT 'lease' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1",
+        "plan": "-> Limit: 1 row(s)  (cost=0.71 rows=1) (actual time=0.0121..0.0121 rows=0 loops=1)\n    -> Index range scan on director_conversation_queue using idx_director_running_lease over (state = 'running' AND is_deleted = 0 AND NULL < lease_until <= '2026-12-15 09:19:42.709193'), with index condition: ((director_conversation_queue.is_deleted = 0) and (director_conversation_queue.state = 'running') and (director_conversation_queue.lease_until <= <cache>(now(6))))  (cost=0.71 rows=1) (actual time=0.0115..0.0115 rows=0 loops=1)\n"
+      },
+      {
+        "sql": "SELECT 'lease' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) LIMIT 1",
+        "plan": "-> Limit: 1 row(s)  (cost=0.71 rows=1) (actual time=0.00923..0.00923 rows=0 loops=1)\n    -> Index range scan on director_conversation_queue using idx_director_running_lease over (state = 'running' AND is_deleted = 0 AND NULL < lease_until <= '2026-12-15 09:19:42.710683'), with index condition: ((director_conversation_queue.is_deleted = 0) and (director_conversation_queue.state = 'running') and (director_conversation_queue.lease_until <= <cache>(now(6))))  (cost=0.71 rows=1) (actual time=0.00884..0.00884 rows=0 loops=1)\n"
+      }
+    ]
+  },
+  "source_sha256": {
+    "shared/director_model_requests.py": "0489d994cd70cc899f66034d19c6d7c1690dd63e0c9d657f504eb79de984e8f0",
+    "shared/admission.py": "9cda904b281a858e6407875c7f448759b60f6a1ada7fec9d4d2c6bf5b8e51cf5",
+    "shared/model_requests.py": "e128bbe3dd622a167176759b644768fb4bf71f181fcd43b7b53cf41b9dd9ed28",
+    "shared/media.py": "408a7cef3796a7b93542af13508cee4314d1d5c3f86318c1a08e252b09474926",
+    "shared/director_queue.py": "107150572406dda07cceda4c170f9f0109560311813f73681fe1e3ea00f9ccc2",
+    "shared/provider_capacity.py": "a39ee5da0757c5c3e667e2b677ff571e9a16bef615d26c4a20fec3df24249c5c",
+    "shared/turns.py": "ef4223919e78ea1e8a4e3a28d0f4deebeb6aad9f124ba5604c60c3fac19bf498",
+    "shared/media_queue.py": "13867f7afc080e3bb8d818da59480d5bae6375ac3e212d18e1917379b2d357ae",
+    "shared/discovery_models.py": "33eef89286a49d1b92c1f6c21dd2980886740a1f75b7d916339ed6f744980120"
+  },
+  "limitations": [
+    "Small-table EXPLAIN may select covering index scans in unchanged count queries; populated history ANALYZE is the relevant scan proof.",
+    "COUNT scans its materialized, LIMIT-bounded derived result; access_type ALL for that temporary result is not a base-table full scan.",
+    "Initial generic capture observed maintenance guard before owned schema existed; that expected bootstrap-only EXPLAIN error is not part of changed SQL.",
+    "Initial capacity-plan harness included unrelated count signatures; corrected to the ten explicitly changed capacity variants, original error retained privately."
+  ]
+}

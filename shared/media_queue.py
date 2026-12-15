@@ -101,6 +101,27 @@ def _owner_candidates(cur, category_, phase_class):
     return [row['job_id'] for row in cur.fetchall() if row['job_id']]
 
 
+def poll(cur, role, admission):
+    # Non-covering owner_id preserves range plans with retained MVCC history.
+    # Fixed category/phase branches, at most two recovery + eight owner probes.
+    # No lock or write is authorized by these markers; claims re-read authority.
+    probes=["(SELECT 'lease' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_lease) "
+            "WHERE state='leased' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)",
+            "(SELECT 'deadline' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) "
+            "WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1)"]
+    args=[]
+    categories=(role,) if role in CATEGORIES else CATEGORIES
+    phases=('admission',) if admission is True else ('continuation',) if admission is False else ('continuation','admission')
+    for category_ in categories:
+        for phase in phases:
+            probes.append("(SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_"+phase+") "
+                          'WHERE category=%s AND eligible_'+phase+'=1 AND '+phase+'_head_next_at<=NOW(6) AND is_deleted=0 '
+                          'ORDER BY '+phase+'_head_next_at,last_started,id LIMIT 1)')
+            args.append(category_)
+    cur.execute(' UNION ALL '.join(probes),args)
+    return {row['reason'] for row in cur.fetchall()}
+
+
 def candidate(cur, role, admission):
     categories = (role,) if role in CATEGORIES else CATEGORIES
     phases = ('admission',) if admission is True else ('continuation',) if admission is False else ('continuation', 'admission')

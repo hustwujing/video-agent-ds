@@ -36,8 +36,8 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
             if prior and prior['state']!='rejected':raise Rejected(409,'model_request_duplicate')
             limit=value('GATEWAY_INFLIGHT_LIMIT')
             pending="(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)"
-            cur.execute(pending+' UNION ALL '+pending,('started',limit,'unknown',limit))
-            if len(cur.fetchall())>=limit:raise Rejected(429,'model_capacity')
+            cur.execute('SELECT COUNT(*) AS n FROM ('+pending+' UNION ALL '+pending+') AS bounded',('started',limit,'unknown',limit))
+            if cur.fetchone()['n']>=limit:raise Rejected(429,'model_capacity')
         if budget['requests_left']<=0:raise Rejected(429,'model_budget_exhausted')
         amount=0
         if not count_only:

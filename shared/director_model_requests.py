@@ -49,14 +49,14 @@ def reserve(session_id, lease, input_id, request_hash):
         if prior and prior['state'] != 'rejected':
             raise Rejected(400, 'director_model_duplicate')
         limit = value('DSH_MODEL_REQUEST_LIMIT')
-        cur.execute('SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input) '
-                    'WHERE input_id=%s LIMIT %s', (input_id, limit))
-        if len(cur.fetchall()) >= limit:
+        cur.execute('SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input) '
+                    'WHERE input_id=%s LIMIT %s) AS bounded', (input_id, limit))
+        if cur.fetchone()['n'] >= limit:
             raise Rejected(400, 'director_model_budget_exhausted')
         limit = value('DSH_MODEL_INFLIGHT_LIMIT')
-        cur.execute("SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) "
-                    "WHERE state IN ('started','unknown') LIMIT %s", (limit,))
-        if len(cur.fetchall()) >= limit:
+        cur.execute("SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) "
+                    "WHERE state IN ('started','unknown') LIMIT %s) AS bounded", (limit,))
+        if cur.fetchone()['n'] >= limit:
             raise Rejected(429, 'director_model_capacity')
         request_id = db.ident()
         cur.execute('INSERT INTO director_model_requests(request_id,conversation_id,input_id,lease_token,request_hash,'

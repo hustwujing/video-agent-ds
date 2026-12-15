@@ -197,3 +197,5 @@ BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 
 全量回归中的 RM-DEPENDENCY-002 保留原 case 身份，更新为历史 queue_corrupt 标记不阻断准入、不删除原证据；同时在隔离事务注入负数计数，必须明确拒绝，回滚后正常恢复。旧“只要历史标记存在就拒绝”的断言已随报告式契约替换，未放宽实际负数保护。
 
 准入／空轮询 SQL 改动使用 `tests/check_sql_roundtrips.py` 覆盖索引边界、空轮询不竞争 control 锁、丢通知后的下一轮发现、预探测与取消／续租／ready 状态变更交错以及回滚。`tests/benchmark_sql_roundtrips.py` 在隔离 MySQL 上三轮交替对照原查询；服务端语句时间含等待，不等于 CPU，持久连接微基准不能冒充十万 HTTP 用户验收。真实导出仍核对原字节、BOSS 校验和下载交接。
+
+任务领取／标量容量 SQL 改动使用 `tests/check_sql_scheduling.py` 验证四种媒体类别、两个阶段、到期租约、未来 next_at、丢通知、取消／续租／其他领取者交错及回滚。`tests/benchmark_sql_scheduling.py` 以相同队列状态回滚、持久连接交替比较两版；此微基准只证明 SQL 和锁成本，另跑十万真实 HTTP 到达、首批完成及后续放行。所有测试故障和证据边界保留在[调度 SQL 发布记录](../../deploy/SQL_SCHEDULING_COUNTS.md)。

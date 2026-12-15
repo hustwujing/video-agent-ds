@@ -92,7 +92,12 @@ class SQLScanBudget(lab.RealMySQL):
         with db.tx() as cur:
             for sql,args in probes:
                 cur.execute('EXPLAIN ANALYZE '+sql,args);plan=next(iter(cur.fetchone().values()))
-                self.assertNotIn('Table scan',plan);self.assertNotIn('Sort:',plan)
+                # Scalar COUNT scans only its LIMIT-bounded temporary union.
+                # Base-table scans remain forbidden, including covering scans.
+                scans=[line for line in plan.splitlines() if 'Table scan' in line]
+                self.assertTrue(all('Table scan on bounded ' in line for line in scans),plan)
+                self.assertNotIn('Covering index scan on model_gateway_requests',plan)
+                self.assertNotIn('Sort:',plan)
                 import re
                 actual=[float(n) for n in re.findall(r'actual time=[^)]*? rows=([\d.e+]+)',plan)]
                 self.assertTrue(actual,plan);self.assertLessEqual(max(actual),3,plan)

@@ -32,8 +32,10 @@ def blocked(cur, domain):
         limit=value(setting)
         if limit == 0:
             return reason, 0, 0
-        cur.execute(sql, (*args, limit))
-        count=len(cur.fetchall())
+        # LIMIT is inside the aggregate: retain the original bounded scan and
+        # rejection ordering, but do not transfer up to limit IDs to Python.
+        cur.execute('SELECT COUNT(*) AS n FROM ('+sql+') AS bounded', (*args, limit))
+        count=cur.fetchone()['n']
         if count >= limit:
             return reason, count, limit
     return None

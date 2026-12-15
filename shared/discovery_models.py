@@ -72,14 +72,14 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
         cur.execute("SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE")
         inflight = value('DISCOVERY_MODEL_INFLIGHT_LIMIT')
         pending="(SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)"
-        cur.execute(pending+' UNION ALL '+pending,('started',inflight,'unknown',inflight))
-        if len(cur.fetchall()) >= inflight:
+        cur.execute('SELECT COUNT(*) AS n FROM ('+pending+' UNION ALL '+pending+') AS bounded',('started',inflight,'unknown',inflight))
+        if cur.fetchone()['n'] >= inflight:
             raise OperationError(Failure('discovery_model_busy', '检索模型暂时没有可用名额',
                                          'admission', '请稍后发起检索；原未决请求不会重复提交'))
         rate = value('DISCOVERY_MODEL_REQUESTS_PER_MINUTE')
-        cur.execute('SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) '
-                    'WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s', (rate,))
-        if len(cur.fetchall()) >= rate:
+        cur.execute('SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) '
+                    'WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded', (rate,))
+        if cur.fetchone()['n'] >= rate:
             raise OperationError(Failure('discovery_model_rate_limit', '检索模型请求频率已达上限',
                                          'admission', '请稍后发起检索'))
         request_key = db.ident()

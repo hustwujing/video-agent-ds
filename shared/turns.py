@@ -100,7 +100,9 @@ def claim(*, priority_first=False):
         return None
     with tx() as cur:
         from . import director_queue
-        director_queue.recover_expired(cur)
+        pending=director_queue.poll(cur)
+        if not pending:return None
+        if 'lease' in pending:director_queue.recover_expired(cur)
         repairs=0
         while True:
             account,projection=director_queue.select_ready(cur, priority_first=priority_first)
@@ -120,8 +122,9 @@ def claim(*, priority_first=False):
         cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_owner_lease) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
         owner_busy = cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY')
-        cur.execute("SELECT * FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') "
-                    "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
+        cur.execute("SELECT *,created_at < NOW(6)-INTERVAL %s SECOND AS queue_expired FROM turns FORCE INDEX(ix_turn_active) "
+                    "WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') "
+                    "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (value("QUEUE_MAX_WAIT_SECONDS"),cid))
         turn = cur.fetchone()
         # Cancellation can remove the last active task after the candidate set
         # was read. Recheck under the existing conversation/account locks.
@@ -131,9 +134,7 @@ def claim(*, priority_first=False):
         if turn['id']!=projection['head_turn_id']:
             director_queue.advance(cur,cid,row['owner_id'],projection['head_turn_id'])
             return None
-        cur.execute("SELECT created_at < NOW(6)-INTERVAL %s SECOND AS expired FROM turns WHERE id=%s AND is_deleted=0",
-                    (value("QUEUE_MAX_WAIT_SECONDS"), turn["id"]))
-        expired = cur.fetchone()["expired"]
+        expired = turn.pop('queue_expired')
         if turn["status"] == "queued" and turn["source"] in {"user", "studio", "copy", "approval", "interaction"} and expired:
             cur.execute("UPDATE turns SET status='failed' WHERE id=%s AND is_deleted=0", (turn["id"],))
             from .interactions import finish_refresh_turn

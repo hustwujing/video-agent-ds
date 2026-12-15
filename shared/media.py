@@ -265,8 +265,10 @@ def claim(role=None, *, admission=None):
     if role is not None and role not in media_queue.CATEGORIES:
         raise ValueError("Invalid media worker role")
     with db.tx() as cur:
-        media_queue.recover_expired(cur)
-        expired_ids=media_queue.expired(cur,role)
+        pending=media_queue.poll(cur,role,admission)
+        if not pending:return None
+        if 'lease' in pending:media_queue.recover_expired(cur)
+        expired_ids=media_queue.expired(cur,role) if 'deadline' in pending else []
         candidates=expired_ids+media_queue.candidate(cur,role,admission)
         seen=set()
         for job_id in candidates:

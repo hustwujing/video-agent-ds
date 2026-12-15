@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 752,
-  "total_cases": 813,
+  "new_cases": 769,
+  "total_cases": 830,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -19520,6 +19520,431 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-001",
+      "title": "all media categories and both phases wake",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_all_media_categories_and_both_phases_wake",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-002",
+      "title": "busy owner does not hide expired director queue",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_busy_owner_does_not_hide_expired_director_queue",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-003",
+      "title": "capacity rate window zero domain and archived requests",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_capacity_rate_window_zero_domain_and_archived_requests",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-004",
+      "title": "capacity scalar at below and above limit preserves reason",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_capacity_scalar_at_below_and_above_limit_preserves_reason",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-005",
+      "title": "director cancellation after probe is rechecked",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_director_cancellation_after_probe_is_rechecked",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-006",
+      "title": "director claim failure rolls back original counts",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_director_claim_failure_rolls_back_original_counts",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-007",
+      "title": "empty scheduler is one nonlocking query per poll",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_empty_scheduler_is_one_nonlocking_query_per_poll",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-008",
+      "title": "expired director is recovered without ready owner",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_expired_director_is_recovered_without_ready_owner",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-009",
+      "title": "future media next at is skipped then found without wakeup",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_future_media_next_at_is_skipped_then_found_without_wakeup",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-010",
+      "title": "media claim failure rolls back original counts",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_media_claim_failure_rolls_back_original_counts",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-011",
+      "title": "media expiry is not hidden by admission eligibility",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_media_expiry_is_not_hidden_by_admission_eligibility",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-012",
+      "title": "media renewal after expiry probe prevents recovery",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_media_renewal_after_expiry_probe_prevents_recovery",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-013",
+      "title": "new director work after empty poll needs no notification",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_new_director_work_after_empty_poll_needs_no_notification",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-014",
+      "title": "other media worker claim after probe cannot duplicate",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_other_media_worker_claim_after_probe_cannot_duplicate",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-015",
+      "title": "terminal history is outside empty scheduler index ranges",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_terminal_history_is_outside_empty_scheduler_index_ranges",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-016",
+      "title": "retained deleted versions do not turn probes into index scans",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_retained_deleted_versions_do_not_turn_probes_into_index_scans",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCHEDULING-017",
+      "title": "generation admission scalar preserves global provider cap",
+      "origin": "new",
+      "source": "owned MySQL scheduler advisory probes and bounded scalar capacity queries",
+      "selector": "test_generation_admission_scalar_preserves_global_provider_cap",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scheduling.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "director_scheduler",
+        "media_scheduler",
+        "admission",
+        "provider",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
     }
   ]
 }

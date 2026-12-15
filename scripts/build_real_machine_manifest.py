@@ -704,6 +704,13 @@ def build():
     for case in cases[-len(names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
             evidence_scope='real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim')
+    names=methods('tests/check_sql_scheduling.py','SchedulingSQL')
+    add(cases,'RM-SQL-SCHEDULING',names,'tests/check_sql_scheduling.py',
+        'owned MySQL scheduler advisory probes and bounded scalar capacity queries',
+        ['mysql','bounded_sql','director_scheduler','media_scheduler','admission','provider','lease'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            evidence_scope='owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim')
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')
