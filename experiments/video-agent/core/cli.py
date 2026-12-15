@@ -32,6 +32,7 @@ from core.orchestrator import (
     build_ui_view,
     build_working_memory,
     collect_available_voices,
+    estimate_plan_credits,
     format_shot_ref_audios,
     format_shot_ref_images,
     format_shot_ref_videos,
@@ -386,7 +387,11 @@ def main() -> None:
         elif args.cmd == "run-list":
             _emit(list_runs())
         elif args.cmd == "run-get":
-            _emit(load_run_state(args.run_id))
+            state = load_run_state(args.run_id)
+            # Budget is a derived estimate from the bound pricing policy, not
+            # an authoritative receipt or a permanently valid cached quote.
+            state['budget'] = estimate_plan_credits(state)
+            _emit(state)
         elif args.cmd == "run-view":
             available=None
             if args.workspace_index:

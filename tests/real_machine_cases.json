@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 484,
-  "total_cases": 545,
+  "new_cases": 485,
+  "total_cases": 546,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12954,6 +12954,30 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-NEXT-QUOTE-002",
+      "title": "old budget snapshot is recomputed without changing original plan",
+      "origin": "new",
+      "source": "GenerationQuote",
+      "selector": "test_old_budget_snapshot_is_recomputed_without_changing_original_plan",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_generation_quote.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
     }
   ]
 }
