@@ -28,7 +28,7 @@ Nginx 使用共享 zone 的上游连接池，启用每 Worker 仅 1 条空闲 ke
 
 SSE 连接建立后持续由同一个 API 进程服务；独立 activity/history 请求及断线后的新连接可以落到其他 API，不要求粘性会话。所有 API、Worker 必须共享 MySQL、Redis URL、Redis prefix 及认证配置。B 提交事件并完成 MySQL 事务后，通过 Redis Pub/Sub 广播，A 的订阅收到通知并读取 MySQL，推送到 A 持有的 SSE。通知遗漏时由定时补查恢复；重连根据 after 或 Last-Event-ID 从共享 MySQL 补历史，前端按 seq 去重。
 
-SSE 连接上限使用共享 MySQL 固定期限预留，Redis 缓存淘汰不改变额度。A 的连接尚未释放时，在 B 建立同对话第二条连接会被拒绝；正常断开释放，进程崩溃后按租约到期回收。两 API 实机验证见 tests/check_multi_api.py：B 提交、A 在 3 秒内收到推送（兜底间隔 30 秒），断开 A 后到 B 按游标恢复。
+SSE 连接上限使用共享 MySQL 固定期限预留，Redis 缓存淘汰不改变额度。A 的连接尚未释放时，在 B 可以建立同对话第二条连接；第三条受账号／对话总上限拒绝；正常断开释放，进程崩溃后按租约到期回收。两 API 实机验证见 tests/check_multi_api.py：B 提交、A/B 两条连接均在 3 秒内收到推送（兜底间隔 30 秒），断开 A 后到 B 按游标恢复。
 
 导演 Worker 同样不绑定对话：A 提交媒体任务并保存检查点后，B 可领取下一轮并恢复会话。媒体完成事务只更新结果、文件和完成事件，不写导演检查点；需接续时按 media:job_id 幂等入队。B 尚在运行则接续等待，下一 Worker 取得对话租约后恢复 B 最新检查点。DSH 提交的 agent_edit 默认 `continue_after=true`，成功或失败都回到原对话，由任意 Worker 恢复最新 checkpoint；只有任务结果卡已完整回答且无需验收或总结时才显式关闭。edit_script 仍按调用方声明决定是否接续。tests/check_turn_handoff.py 使用真实 MySQL 验证交接顺序、最新检查点、重复回执及成功接续策略。
 
@@ -75,7 +75,7 @@ API 另用 `API_DEPLOYMENT_COUNT` 表示监听服务部署单元数；每个单�
 
 `CLUSTER_SSE_CONNECTION_LIMIT` 默认 32，是所有 API 实例共用、由 MySQL 固定期限预留保证的集群连接预算；Redis 只负责唤醒与可重建缓存，不保存连接额度权威。每个 API 进程还按 API_INSTANCE_COUNT 均分本地额度。Nginx 连接限制已回退。这组名额独立于短 API 请求的自动或手工并发额度，普通查询、取消和下载不占 SSE 名额。
 
-`SSE_OWNER_CONNECTION_LIMIT=2`、`SSE_CONVERSATION_CONNECTION_LIMIT=1` 分别限制账号和对话的跨实例连接数。先验证身份及对话归属，再领取名额。个人／对话满返回 429，集群／本地满或状态服务不可用返回 503，均带 SSE_RETRY_SECONDS（默认 30 秒）控制的 Retry-After。
+`SSE_OWNER_CONNECTION_LIMIT=2`、`SSE_CONVERSATION_CONNECTION_LIMIT=2` 分别限制账号和对话的跨实例连接数。先验证身份及对话归属，再领取名额。个人／对话满返回 429，集群／本地满或状态服务不可用返回 503，均带 SSE_RETRY_SECONDS（默认 30 秒）控制的 Retry-After。
 
 连接建立时按 MySQL 时间写入一次绝对到期预留，期限为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + SSE_RESERVATION_GRACE_SECONDS，默认 75 秒；完整响应最多 70 秒，通常在 60 秒发送轮换通知。没有高频 SQL 续期或 Redis 配额写入。正常关闭、客户端断开和初始化失败各执行一次释放；API 异常退出后名额最多保留到固定到期。名额登记无法确认时返回 503，不超额放行。Redis 不可用会影响轻量状态与通知，但不会清空 SSE 配额。
 
@@ -123,3 +123,5 @@ API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权
 `check_distributed_faults.py` 的 8／30 基线用同样 32 次提交、两个独立进程、真实隔离 MySQL 与本机 HTTP 供应商替身验证总额度、超额等待、unknown 占位、释放后下一批准入和原请求只查询。每分钟额度在该测试中设为 100 以隔离在途约束。该证据不代表真实供应商的 30 并发吞吐认证；线上实际付费 case 继续独立执行。十万用户入口、线程及连接预算不提高，在途查询仍有界。
 
 生成 CLI 的受限子进程环境须显式继承已校验的 PROVIDER_INFLIGHT_LIMIT、PROVIDER_REQUESTS_PER_MINUTE 和 PROVIDER_ASSET_RECOVERY_PAGES；只检查父 Worker 环境不能证明覆盖值生效。未知提交在生图和生视频适配器中均先于素材策略中止回退；不清除原 SQL 占位。回归使用 check_generation_batch 的三档路由、真实 SQL 账本与受控上游；连续执行两次只允许一次未知提交，满额时上游调用为零。发布该修复需重启全部生成 Worker 并核对原未决标识、续办、额度与日志；API／导演调用相同共享 CLI 模块的实例同步更新，数据库无迁移。
+
+2026-12-15：每会话限额从 1 调至 2，账号总限额仍为 2，集群仍为 32；两个 API 各 16。正常 focus 不再关闭健康连接，真实关闭增加短暂退避。改动证据与恢复见 [SSE 重连修复](SSE_RECONNECT_20261215.md)。

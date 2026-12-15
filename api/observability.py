@@ -108,6 +108,9 @@ class TraceMiddleware:
                                     fields={"status": status, "route": route})
                     params=scope.get('path_params') or {}
                     identifiers={name:str(params[key])[:128] for name,key in (('conversation_id','cid'),('turn_id','tid'),('job_id','jid'),('run_id','rid'),('asset_id','asset_id'),('upload_asset_id','aid'),('material_id','ident')) if params.get(key) is not None}
+                    sse_reason = scope.get('xiaobai_sse_rejection')
+                    if isinstance(sse_reason, str) and sse_reason in ('owner','conversation','local','cluster','database'):
+                        identifiers['sse_rejection_reason'] = sse_reason
                     if scope.get('xiaobai_admitted'):
                         obs.event("http.server.end", method=method, route=route, status=status,
                                   duration_ms=round((perf_counter()-clock)*1000),timing_scope="http_response",response_complete=response_complete,response_bytes=response_bytes,client_disconnected=client_disconnected,**identifiers)

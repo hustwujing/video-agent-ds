@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 472,
-  "total_cases": 533,
+  "new_cases": 476,
+  "total_cases": 537,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12687,6 +12687,97 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-BROWSER-009",
+      "title": "check sse focus.cjs",
+      "origin": "new",
+      "source": "isolated Chromium frontend contracts with stubbed API",
+      "selector": "check_sse_focus.cjs",
+      "fidelity": "browser_contract",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "focus_preserves_stream",
+        "close_reconnect_cooldown",
+        "backoff_preserved"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
+      ]
+    },
+    {
+      "id": "RM-SSE-REJECTION-001",
+      "title": "cluster and local rejections report distinct causes",
+      "origin": "new",
+      "source": "owned MySQL quotas and actual API rejection middleware",
+      "selector": "test_cluster_and_local_rejections_report_distinct_causes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sse_rejections.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "sse",
+        "diagnostics"
+      ],
+      "asserts": [
+        "bounded_admission",
+        "release_and_duplicate_close",
+        "public_error",
+        "rejection_scope_trace"
+      ],
+      "evidence_scope": "real SQL quotas and HTTP middleware; controlled identity/activity, no service startup or paid requests"
+    },
+    {
+      "id": "RM-SSE-REJECTION-002",
+      "title": "owner total stays two across conversations",
+      "origin": "new",
+      "source": "owned MySQL quotas and actual API rejection middleware",
+      "selector": "test_owner_total_stays_two_across_conversations",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sse_rejections.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "sse",
+        "diagnostics"
+      ],
+      "asserts": [
+        "bounded_admission",
+        "release_and_duplicate_close",
+        "public_error",
+        "rejection_scope_trace"
+      ],
+      "evidence_scope": "real SQL quotas and HTTP middleware; controlled identity/activity, no service startup or paid requests"
+    },
+    {
+      "id": "RM-SSE-REJECTION-003",
+      "title": "two conversation streams span instances and third waits until release",
+      "origin": "new",
+      "source": "owned MySQL quotas and actual API rejection middleware",
+      "selector": "test_two_conversation_streams_span_instances_and_third_waits_until_release",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sse_rejections.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "sse",
+        "diagnostics"
+      ],
+      "asserts": [
+        "bounded_admission",
+        "release_and_duplicate_close",
+        "public_error",
+        "rejection_scope_trace"
+      ],
+      "evidence_scope": "real SQL quotas and HTTP middleware; controlled identity/activity, no service startup or paid requests"
     }
   ]
 }

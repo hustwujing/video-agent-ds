@@ -2340,6 +2340,8 @@ function appendStreamingDelta(kind, delta) {
 }
 
 function closeLiveSse() {
+  const tab = S.eventSource && S.tabs.find(item => item.id === S.openStreamId);
+  if (tab) tab.sseRetryAt=Math.max(tab.sseRetryAt || 0,Date.now()+(S.browser.sse_reconnect_ms || 1000));
   S.eventSource?.close();
   S.eventSource = null;
   S.openStreamId = null;
@@ -2456,10 +2458,6 @@ async function refreshForeground() {
   if (document.hidden || S.mode!=='live' || !S.activeTabId) return;
   if (S.foregroundRefresh) return S.foregroundRefresh;
   const tab=activeTab(), opened=$("#studio")?.open;
-  if (S.eventSource) {
-    tab.sseRetryAt=Math.max(tab.sseRetryAt || 0,Date.now()+(S.browser.sse_reconnect_ms || 1000));
-    closeLiveSse();
-  }
   S.foregroundRefresh=(async()=>{
     await Promise.allSettled([refreshConversationActivity(),opened && tab ? syncLiveHistory(tab) : Promise.resolve()]);
     if (!document.hidden && activeTab()===tab && $("#studio")?.open) connectLiveSse();

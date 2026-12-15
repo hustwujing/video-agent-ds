@@ -71,7 +71,7 @@ def build():
     add(cases,'RM-FAULT',methods('tests/check_distributed_faults.py','DistributedFaults'),'tests/check_distributed_faults.py',
         'multiprocess TCP/signal/HTTP fault lab',['mysql','multiprocess','provider','redis','storage','maintenance'],'existing')
     browsers=['check_pagination_client.cjs','check_material_ui_info.cjs','check_media_refresh.cjs','check_waiting_client.cjs',
-              'check_live_client.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
+              'check_live_client.cjs','check_sse_focus.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
     add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','isolated Chromium frontend contracts with stubbed API',
         ['browser','api','pagination','sse','user_visible'],'existing')
     add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',
@@ -298,6 +298,17 @@ def build():
     add(cases,'RM-UPLOAD-DOWNLOAD',methods('tests/check_upload_download.py','UploadDownload'),
         'tests/check_upload_download.py','owned loopback HTTP with real Secure cookies and bounded binary downloads',
         ['upload','storage','test_lifecycle'],'new')
+    add(cases,'RM-SSE-REJECTION',methods('tests/check_sse_rejections.py','SSERejections'),
+        'tests/check_sse_rejections.py','owned MySQL quotas and actual API rejection middleware',
+        ['mysql','api','sse','diagnostics'],'new')
+    for case in cases:
+        if case['id'].startswith('RM-SSE-REJECTION-'):
+            case.update(fidelity='real_dependency_with_fault_injection',
+                asserts=['bounded_admission','release_and_duplicate_close','public_error','rejection_scope_trace'],
+                evidence_scope='real SQL quotas and HTTP middleware; controlled identity/activity, no service startup or paid requests')
+        if case.get('selector') == 'check_sse_focus.cjs':
+            case.update(asserts=['focus_preserves_stream','close_reconnect_cooldown','backoff_preserved'],
+                evidence_scope='actual Chromium/EventSource and owned HTTP server with injected delayed quota release')
     add(cases,'RM-ACTIVITY-SNAPSHOT',methods('tests/check_activity_refresh.py','ActivityRefresh'),
         'tests/check_activity_refresh.py','owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster',
         ['mysql','redis','api','sse','user_visible'],'new')

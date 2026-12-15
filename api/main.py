@@ -94,6 +94,7 @@ async def request_capacity(request, call_next):
                     candidate, request.cookies.get(COOKIE), message_path[1])
                 priority_token = request_hint.set((message_path[1],request.scope['message_priority_hint']))
         if request_gate.category(request.method,path)=='sse' and not sse_limiter.available():
+            request.scope['xiaobai_sse_rejection'] = 'local'
             return JSONResponse({'detail':'当前服务实时连接较多，请稍后重试'},status_code=503,
                                 headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))})
         # Raw media uploads stream separately; every other write has a bounded body,
@@ -463,6 +464,7 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
     try:
         lease=await asyncio.to_thread(sse_limiter.acquire,uid,cid)
     except SSERejected as error:
+        request.scope['xiaobai_sse_rejection'] = error.reason
         raise HTTPException(error.status,error.message,headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))}) from None
     wake = broker.subscribe(cid)
     lost = asyncio.Event()

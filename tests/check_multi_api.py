@@ -43,14 +43,20 @@ async def check(a,b,cid,account):
             # This short status request is deliberately sent to B while A owns SSE.
             state=(await client.get(b+path+'/activity')).raise_for_status().json()
             assert state['running'] and state['cursor']==1,state
-            blocked=await client.get(b+path+'/events')
-            assert blocked.status_code==429,blocked.text
-            submitted=(await client.post(b+path+'/messages',json={
-                'text':'cross API event delivery check','request_id':db.ident()})).raise_for_status().json()
-            pushed=await asyncio.wait_for(read_id(lines),3)
-            assert pushed==2,pushed  # EVENT_POLL_SECONDS=30: this must use Redis wakeup.
-            history=(await client.get(b+path+'/history?after=1')).raise_for_status().json()
-            assert history['events'][0]['turn_id']==submitted['turn_id']
+            async with client.stream('GET',b+path+'/events') as second:
+                second.raise_for_status()
+                second_lines=second.aiter_lines()
+                assert await asyncio.wait_for(read_id(second_lines),3)==1
+                # Keep the real connection-rate gate: quota probe waits for its next token.
+                await asyncio.sleep(.25)
+                blocked=await client.get(b+path+'/events')
+                assert blocked.status_code==429,blocked.text
+                submitted=(await client.post(b+path+'/messages',json={
+                    'text':'cross API event delivery check','request_id':db.ident()})).raise_for_status().json()
+                pushed=await asyncio.wait_for(asyncio.gather(read_id(lines),read_id(second_lines)),3)
+                assert pushed==[2,2],pushed  # EVENT_POLL_SECONDS=30: Redis must wake both APIs.
+                history=(await client.get(b+path+'/history?after=1')).raise_for_status().json()
+                assert history['events'][0]['turn_id']==submitted['turn_id']
         # A releases its cluster lease on disconnect; the same user can reconnect at B.
         for _ in range(20):
             await asyncio.sleep(.25)
@@ -61,7 +67,7 @@ async def check(a,b,cid,account):
                 assert replay==2,replay
                 break
         else:raise AssertionError('SSE lease was not released across APIs')
-    print('PASS: two actual APIs share login/state, B commit wakes SSE at A within 3s, global duplicate lease rejects, reconnect at B replays cursor')
+    print('PASS: two actual APIs share login/state, B commit wakes SSE at A within 3s, third stream rejects while both streams receive events, reconnect at B replays cursor')
 
 
 def main():
@@ -76,6 +82,7 @@ def main():
             cur.execute("INSERT INTO turns(id,conversation_id,source,dedupe_key,payload,status,owner_id) SELECT %s,%s,'media',%s,'{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
             db.event(cur,cid,'assistant.message',{'text':'initial fixture'},tid)
         with patch.dict(os.environ,{'XIAOBAI_REDIS_PREFIX':namespace,'XIAOBAI_API_INSTANCE_COUNT':'2',
+                'XIAOBAI_SSE_CONVERSATION_CONNECTION_LIMIT':'2','XIAOBAI_SSE_OWNER_CONNECTION_LIMIT':'2',
                 'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'0','XIAOBAI_CLUSTER_API_RATE_BURST':'0',
                 'XIAOBAI_EVENT_POLL_SECONDS':'30','XIAOBAI_COOKIE_PATH':'/','XIAOBAI_SECURE_COOKIE':'0'}):
             bases=[]

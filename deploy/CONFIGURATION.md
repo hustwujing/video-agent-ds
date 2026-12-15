@@ -109,7 +109,7 @@
 | `API_UPLOAD_SECONDS` | 600 | 10～7200 | 单任务／单进程调度 | 原始 ZIP 或附件上传的正文接收时限秒数，默认 600；只限制接收，不中断已开始的校验、BOSS 写入或入库事务；超时 408。 |
 | `CLUSTER_SSE_CONNECTION_LIMIT` | 32 | 1～100000 | 集群共享硬限制 | 集群 SSE 长连接总上限，由 MySQL 固定期限预留统一计数；API 先按进程数均分本地上限，不依赖 Redis 键的存活或 Nginx。建立／关闭各一次事务，不高频续期。 |
 | `SSE_OWNER_CONNECTION_LIMIT` | 2 | 1～100 | 跨实例账号额度 | 同账号跨 API 实例允许的 SSE 连接数；超出返回 429，不影响任务继续执行。 |
-| `SSE_CONVERSATION_CONNECTION_LIMIT` | 1 | 1～100 | 跨实例对话额度 | 同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。 |
+| `SSE_CONVERSATION_CONNECTION_LIMIT` | 2 | 1～100 | 跨实例对话额度 | 同对话跨实例允许的 SSE 连接数，限制多标签页重复订阅；超出返回 429。 |
 | `SSE_RESERVATION_GRACE_SECONDS` | 5 | 1～60 | 每条 SSE 固定 SQL 预留 | SSE 在 MySQL 中固定预留名额的额外宽限秒数，默认 5。预留有效期为 EVENT_RECONNECT_SECONDS + EVENT_HEARTBEAT_SECONDS + 此值，默认 75 秒；完整响应在前两项合计（默认 70 秒）内结束，不能在预留到期后继续发送。不做周期 SQL 续期，正常断开立即 DELETE；崩溃遗留名额按数据库时间失效。 |
 | `SSE_QUOTA_SHARDS` | 8 | 1～1024 | 单任务／单进程调度 | SSE 集群总额投影的固定分片数，默认 8；从随机起点依次选择仍有额度的固定分片，仅降低全局计数锁竞争，不是服务实例编号；每片额度仍为集群总量向下均分，余数不分配。 |
 | `SSE_REAP_BATCH_SIZE` | 200 | 1～5000 | 单任务／单进程调度 | 每次建连或维护事务最多回收的过期 SSE 预留数，默认 200；未处理的过期记录留待后续有界回收，正常断开仍立即释放。 |

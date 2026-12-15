@@ -95,7 +95,7 @@ GROUPS = {
         ("API_UPLOAD_SECONDS", 600, 10, 7200, "Total streaming upload body receive timeout"),
         ("CLUSTER_SSE_CONNECTION_LIMIT", 32, 1, 100000, "Cluster-wide SSE connection leases"),
         ("SSE_OWNER_CONNECTION_LIMIT", 2, 1, 100, "SSE connections per account across API instances"),
-        ("SSE_CONVERSATION_CONNECTION_LIMIT", 1, 1, 100, "SSE connections per conversation across API instances"),
+        ("SSE_CONVERSATION_CONNECTION_LIMIT", 2, 1, 100, "SSE connections per conversation across API instances"),
         ("SSE_RESERVATION_GRACE_SECONDS", 5, 1, 60, "SQL connection reservation grace beyond full SSE response lifetime; no heartbeat writes"),
         ("SSE_QUOTA_SHARDS", 8, 1, 1024, "Fixed quota shards selected from reservation token; never an instance identity"),
         ("SSE_REAP_BATCH_SIZE", 200, 1, 5000, "Expired SSE reservations reconciled per bounded transaction"),
