@@ -195,6 +195,10 @@ def execute_turn(runtime, bridge, conversation, turn):
                     # Release only this native session; disposal drains its log.
                     runtime.stop()
                     check()
+                    from shared import director_model_requests
+                    unresolved = director_model_requests.execution_failure(cid, conversation['lease'])
+                    if unresolved:
+                        raise OperationError(unresolved)
                     if result.finish_reason not in {"success", "end_turn", "completed"}:
                         raise OperationError(Failure("dsh_execution_failed", "导演未正常完成本轮", "execution",
                                                      "先核对已提交任务的状态，再决定后续处理", False, "unknown"))
@@ -216,6 +220,14 @@ def execute_turn(runtime, bridge, conversation, turn):
                 failure = Failure("checkpoint_failed", "会话检查点保存失败", phase, "使用排查编号查看存储日志")
             else:
                 failure = from_exception(error, phase)
+                if phase == 'execution':
+                    try:
+                        from shared import director_model_requests
+                        failure = director_model_requests.execution_failure(cid, conversation['lease']) or failure
+                    except Exception as diagnostic_error:
+                        from shared.errors import exception_site
+                        obs.event('director.model_failure_lookup_failed',error_type=type(diagnostic_error).__name__,
+                                  exception_site=exception_site(diagnostic_error))
             obs.capture("turn.failure", "output", {"type": type(error).__name__, "detail": str(error)})
             status = turns.finish(conversation, turn, failure={"code": failure.code, "text": failure.message,
                                                                "error": failure.public(turn["id"])})

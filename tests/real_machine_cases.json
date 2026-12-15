@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 589,
-  "total_cases": 650,
+  "new_cases": 616,
+  "total_cases": 677,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -15625,6 +15625,654 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-001",
+      "title": "cancelled stale or cross session scope never creates intent",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_cancelled_stale_or_cross_session_scope_never_creates_intent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-002",
+      "title": "execution failure reports actual append and ignores new lease",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_execution_failure_reports_actual_append_and_ignores_new_lease",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-003",
+      "title": "expiry review is bounded and never changes parent",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_expiry_review_is_bounded_and_never_changes_parent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-004",
+      "title": "global unknown occupancy survives archive and releases for next user",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_global_unknown_occupancy_survives_archive_and_releases_for_next_user",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-005",
+      "title": "known rejection allows retry but completed original does not",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_known_rejection_allows_retry_but_completed_original_does_not",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-006",
+      "title": "migration repeat preserves data and rejects schema drift",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_migration_repeat_preserves_data_and_rejects_schema_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-007",
+      "title": "native append uses actual input and keeps parent lease",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_native_append_uses_actual_input_and_keeps_parent_lease",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-008",
+      "title": "original unknown blocks changed payload and new lease",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_original_unknown_blocks_changed_payload_and_new_lease",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-009",
+      "title": "per input budget cannot be bypassed by rejected retries",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_per_input_budget_cannot_be_bypassed_by_rejected_retries",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-010",
+      "title": "two connections reserve original request once",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_two_connections_reserve_original_request_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-MODEL-011",
+      "title": "two os processes share global capacity",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_two_os_processes_share_global_capacity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_lifecycle.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-001",
+      "title": "entry budget precedes request body and releases",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_entry_budget_precedes_request_body_and_releases",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-002",
+      "title": "explicit rejection permits bounded original retry",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_explicit_rejection_permits_bounded_original_retry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-003",
+      "title": "heartbeat cannot extend total deadline and no repost",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_heartbeat_cannot_extend_total_deadline_and_no_repost",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-004",
+      "title": "installed native sdk does not repeat unknown post",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_installed_native_sdk_does_not_repeat_unknown_post",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-005",
+      "title": "json success stable identity and duplicate block",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_json_success_stable_identity_and_duplicate_block",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-006",
+      "title": "late response after cancellation never finishes parent",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_late_response_after_cancellation_never_finishes_parent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-007",
+      "title": "oversized response is bounded unknown",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_oversized_response_is_bounded_unknown",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-008",
+      "title": "partial stream without message stop remains unknown",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_partial_stream_without_message_stop_remains_unknown",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-009",
+      "title": "preconnect failure releases local occupancy",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_preconnect_failure_releases_local_occupancy",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-010",
+      "title": "process death after post keeps identity until injected expiry",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_process_death_after_post_keeps_identity_until_injected_expiry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-011",
+      "title": "read only count tokens creates no paid intent",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_read_only_count_tokens_creates_no_paid_intent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-012",
+      "title": "relay shutdown interrupts only owned connections",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_relay_shutdown_interrupts_only_owned_connections",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-013",
+      "title": "slow headers cannot extend total deadline",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_slow_headers_cannot_extend_total_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-014",
+      "title": "socket reset after post is unknown and blocks changed body",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_socket_reset_after_post_is_unknown_and_blocks_changed_body",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-015",
+      "title": "sse success allows immediate distinct next step",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_sse_success_allows_immediate_distinct_next_step",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-DIRECTOR-RELAY-016",
+      "title": "upstream 503 is not exposed as retryable",
+      "origin": "new",
+      "source": "owned SQL, real TCP/processes and installed native SDK with controlled upstream",
+      "selector": "test_upstream_503_is_not_exposed_as_retryable",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_model_relay.py",
+      "impacts": [
+        "director_scheduler",
+        "model_requests",
+        "mysql",
+        "capacity",
+        "timeouts",
+        "reconciliation"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
     }
   ]
 }

@@ -100,3 +100,5 @@
 model_outcome_unknown 对用户明确结果尚未确认、停止自动重试；retryable=false、side_effect_state=unknown。桥接对原生 SDK 使用不可自动重试的 400，但保留内部机器错误码，不把它伪装成请求格式问题。
 
 导出转存的后台错误使用 export_delivery 阶段、机器 code、retryable 与 unknown 副作用状态，不能把已可下载的 completed 改成 failed。上传／校验失败保留本地下载，清理失败保留 BOSS 下载；重试耗尽保留原引用，运维修复依赖后只能显式重试原传输。不得在记录或日志中包含签名 URL 和凭证。
+
+导演模型 POST 后未确认使用 director_model_outcome_unknown/model_request，retryable=false、side_effect_state=unknown；按原会话租约覆盖实际追加输入，不能降级为普通执行失败或允许 SDK 自动重发。原请求与脱敏堆栈位置保留在内部日志，用户提示保留参考号。

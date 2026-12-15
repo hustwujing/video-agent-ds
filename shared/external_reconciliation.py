@@ -189,5 +189,7 @@ def expire_discovery():
 def run_once():
     from .model_requests import expire_one
     expire_one()
+    from .director_model_requests import expire_one as expire_director
+    expire_director()
     expire_discovery()
     reconcile_provider()

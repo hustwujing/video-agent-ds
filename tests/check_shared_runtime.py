@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from unittest.mock import patch
+from director_model_fixture import protocol_only_ledger
 
 from check_dsh_multiplex import Stub
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dsh-worker'))
@@ -50,8 +51,8 @@ def main():
         threading.Thread(target=model.serve_forever,daemon=True).start()
         pool=None
         try:
-            with patch.dict(os.environ,{'DEEPSEEK_API_KEY':'local-stub-only','DEEPSEEK_BASE_URL':f'http://127.0.0.1:{model.server_port}',
-                                      'XIAOBAI_DSH_SUPERVISOR_SECONDS':'1'}), \
+            with protocol_only_ledger(), patch.dict(os.environ,{'DEEPSEEK_API_KEY':'local-stub-only','DEEPSEEK_BASE_URL':f'http://127.0.0.1:{model.server_port}',
+                                      'XIAOBAI_DSH_SUPERVISOR_SECONDS':'1','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'1'}), \
                  patch.object(tools,'SCHEMAS',[{'name':'probe','description':'Return this session identity and workspace',
                     'inputSchema':{'type':'object','properties':{'command':{'type':'string'}}}}]), \
                  Bridge(str(root/'mcp.sock'),Handler) as bridge:

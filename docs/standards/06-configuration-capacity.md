@@ -110,3 +110,6 @@
 模型网关连接/入口按 GATEWAY_ENTRY_LIMIT 除 GATEWAY_INSTANCE_COUNT 向下均分，SQL GATEWAY_INFLIGHT_LIMIT 为集群总量，含未知结果；同类实例相同配置。沙箱桥接固定每实例最多 4 个线程并具有总墙钟，不能以扩大进程数绕过。
 
 BOSS 导出转存新增 CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS（默认 2，按媒体部署数向下均分）、LIBRARY_EXPORT_UPLOAD_TIMEOUT_SECONDS（3600）、LIBRARY_EXPORT_UPLOAD_ATTEMPTS（5）、LIBRARY_EXPORT_UPLOAD_RETRY_SECONDS（30，指数退避至一小时）。SQL 独立限制上传／清理并发；每槽一个子进程、串行分片，默认至多约 128 MiB 分片缓冲，配置允许的 1 TiB 包时每片最多 112 MiB。已受理打包与未释放本地副本之和受原 QUEUE_LIMIT 限制；打包磁盘按源 ZIP、本机 S3 分片和最终对象三份峰值预留。详见[交付容量边界](../../deploy/MATERIAL_EXPORT_DELIVERY.md)。
+
+导演模型新增 DSH_PROXY_ENTRY_LIMIT 的集群 Harness 向下均分入口和 DSH_MODEL_INFLIGHT_LIMIT 的 SQL 全局未决门；DSH_MODEL_UNKNOWN_RELEASE_SECONDS 必须大于 DSH_PROXY_TOTAL_SECONDS 加结算余量。归档不提前释放，进程退出也由原账本到期收敛。请求、响应、接收与绝对期限的边界见[导演模型生命周期](../../deploy/DIRECTOR_MODEL_LIFECYCLE.md)。
+每个 Harness 的 HTTP 入口份额还必须覆盖其分配的原生会话并发；配置校验拒绝合法执行槽位被更小转发入口永久节流的组合。

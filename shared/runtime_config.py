@@ -277,11 +277,17 @@ GROUPS = {
         ("GATEWAY_DEEPSEEK_OUTPUT_TOKENS", 8192, 1, 1000000, "DeepSeek output cap in sandbox"),
         ("GATEWAY_CACHE_READ_PERCENT", 10, 0, 100, "Budget percentage for cached input"),
         ("GATEWAY_CACHE_WRITE_PERCENT", 125, 0, 500, "Budget percentage for cache writes"),
+        ("DSH_PROXY_ENTRY_LIMIT", 32, 1, 4096, "Director relay connections across all configured Harness processes"),
+        ("DSH_PROXY_BODY_SECONDS", 15, 1, 120, "Director model HTTP headers and body total timeout"),
+        ("DSH_PROXY_TOTAL_SECONDS", 180, 1, 3600, "Director model absolute request deadline including streaming"),
+        ("DSH_PROXY_MAX_RESPONSE_BYTES", 16 * 1024**2, 1024, 64 * 1024**2, "Director model response byte limit"),
+        ("DSH_MODEL_INFLIGHT_LIMIT", 24, 1, 4096, "Cluster director model occupancy including unknown requests"),
+        ("DSH_MODEL_REQUEST_LIMIT", 200, 1, 1000, "Maximum paid model attempts per consumed director input"),
+        ("DSH_MODEL_UNKNOWN_RELEASE_SECONDS", 1800, 60, 86400, "Director DeepSeek unknown local occupancy deadline"),
         ("DSH_PROXY_MAX_REQUEST_BYTES", 16 * 1024**2, 1024, 64 * 1024**2, "Bytes per director model request"),
         ("DSH_PROXY_CONNECT_SECONDS", 8, 1, 60, "Director model connection timeout"),
         ("DSH_PROXY_READ_SECONDS", 180, 1, 3600, "Director model read timeout"),
         ("DSH_PROXY_WRITE_SECONDS", 45, 1, 3600, "Director model write timeout"),
-        ("DSH_PROXY_POOL_SECONDS", 5, 1, 300, "Director model connection pool timeout"),
     ),
     "Database and storage": (
         ("STORAGE_REQUIRE_DATA_DISK", 1, 0, 1, "Require runtime data on a node-local non-root filesystem"),
@@ -435,6 +441,14 @@ def validate():
         raise ValueError('SSE quota shards cannot exceed the cluster connection budget')
     if value('DSH_TOOL_TIMEOUT_SECONDS')<=value('VISION_TIMEOUT_SECONDS')+value('DOCUMENT_TIMEOUT_SECONDS'):
         raise ValueError('Director tool timeout must cover document preprocessing and vision timeout')
+    if allocation('DSH_PROXY_ENTRY_LIMIT','CLUSTER_DSH_HARNESS_COUNT')<1:
+        raise ValueError('Director model connection budget must cover Harness count')
+    harnesses = allocation('CLUSTER_DSH_HARNESS_COUNT','DSH_WORKER_COUNT')
+    director_slots = allocation('CLUSTER_DIRECTOR_CONCURRENCY','DSH_WORKER_COUNT')
+    if allocation('DSH_PROXY_ENTRY_LIMIT','CLUSTER_DSH_HARNESS_COUNT') < (director_slots+harnesses-1)//harnesses:
+        raise ValueError('Director relay entry budget must cover allocated native session concurrency')
+    if value('DSH_MODEL_UNKNOWN_RELEASE_SECONDS')<=value('DSH_PROXY_TOTAL_SECONDS')+15:
+        raise ValueError('Director model unknown deadline must cover request and settlement')
     if value('DB_MAINTENANCE_LEASE_SECONDS')<=2*value('DB_MAINTENANCE_HEARTBEAT_SECONDS'):
         raise ValueError('Database maintenance lease must exceed two heartbeat intervals')
 

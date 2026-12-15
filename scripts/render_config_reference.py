@@ -268,11 +268,17 @@ GATEWAY_DEFAULT_OUTPUT_TOKENS|模型客户端未指定输出上限时，网关�
 GATEWAY_DEEPSEEK_OUTPUT_TOKENS|沙箱 DeepSeek 请求使用的输出 token 上限。
 GATEWAY_CACHE_READ_PERCENT|缓存读取输入 token 折算为预算 token 时使用的百分比。
 GATEWAY_CACHE_WRITE_PERCENT|缓存写入 token 折算为预算 token 时使用的百分比。
+DSH_PROXY_ENTRY_LIMIT|集群所有导演 Harness 的 HTTP 连接预算；每进程按 Harness 部署数向下均分，读取请求头之前准入。
+DSH_PROXY_BODY_SECONDS|导演请求头和正文的总接收期限，慢字节不能续期。
+DSH_PROXY_TOTAL_SECONDS|导演模型调用的总墙钟，覆盖请求接收、慢响应头、流式心跳及下游传输。
+DSH_PROXY_MAX_RESPONSE_BYTES|导演模型响应的最大字节数。
+DSH_MODEL_INFLIGHT_LIMIT|集群导演模型请求占位上限；已归档但未确认的原请求仍占位。
+DSH_MODEL_REQUEST_LIMIT|单个实际消费输入最多模型尝试次数，明确拒绝的尝试也计入。
+DSH_MODEL_UNKNOWN_RELEASE_SECONDS|导演 DeepSeek 原请求无法确认时释放本地占位的期限；不表示取消、退款或允许重发。
 DSH_PROXY_MAX_REQUEST_BYTES|宿主机导演模型转发器接收单次请求的最大字节数。
 DSH_PROXY_CONNECT_SECONDS|导演模型转发器连接上游的超时秒数。
 DSH_PROXY_READ_SECONDS|导演模型转发器读取上游响应的超时秒数。
 DSH_PROXY_WRITE_SECONDS|导演模型转发器向上游写入请求的超时秒数。
-DSH_PROXY_POOL_SECONDS|导演模型转发器等待 HTTP 连接池可用连接的超时秒数。
 DB_CONNECT_TIMEOUT|新建 MySQL 连接的超时秒数。
 DB_READ_TIMEOUT|一次 MySQL 读取操作的超时秒数。
 DB_WRITE_TIMEOUT|一次 MySQL 写入操作的超时秒数。
@@ -335,6 +341,7 @@ def scope(name, group):
     }
     if name in {'GATEWAY_INFLIGHT_LIMIT','GATEWAY_ENTRY_LIMIT','GATEWAY_INSTANCE_COUNT'}:return '模型网关集群'
     if name in specific: return specific[name]
+    if name in {'DSH_MODEL_INFLIGHT_LIMIT','DSH_PROXY_ENTRY_LIMIT'}: return '集群共享硬限制'
     if name.startswith('DSH_PROXY_'): return '单个导演模型 HTTP 请求'
     if name.startswith('REDIS_WAKE_'): return 'Redis 唤醒通道／Worker 通知连接'
     if name in {'CLUSTER_SSE_CONNECTION_LIMIT','QUEUE_DIALOGUE_LIMIT','QUEUE_GENERATION_LIMIT','QUEUE_EDITING_LIMIT','QUEUE_DISCOVERY_LIMIT','CLUSTER_DISCOVERY_CONCURRENCY','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','SANDBOX_CAPACITY'}:

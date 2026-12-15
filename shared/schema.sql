@@ -1,3 +1,38 @@
+CREATE TABLE IF NOT EXISTS director_model_capacity (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  is_deleted TINYINT NOT NULL DEFAULT 0,
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_director_model_capacity(scope_key)
+) ENGINE=InnoDB;
+INSERT IGNORE INTO director_model_capacity(scope_key) VALUES('global');
+CREATE TABLE IF NOT EXISTS director_model_requests (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  request_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  conversation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  input_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  lease_token CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  state VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  provider_request_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  unconfirmed_until DATETIME(6) NOT NULL,
+  review_at DATETIME(6) NULL,
+  error_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  is_deleted TINYINT NOT NULL DEFAULT 0,
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_director_model_request(request_id),
+  KEY ix_director_model_input_state(input_id,state,id),
+  KEY ix_director_model_input(input_id,id),
+  KEY ix_director_model_execution(conversation_id,lease_token,state,id),
+  KEY ix_director_model_hash(input_id,request_hash,id),
+  KEY ix_director_model_pending(state,id),
+  KEY ix_director_model_expiry(state,unconfirmed_until,id),
+  KEY ix_director_model_review(review_at,id),
+  KEY ix_director_model_delete(conversation_id,is_deleted,id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS accounts (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL COMMENT '账号业务标识', username VARCHAR(64) NOT NULL,
   password_hash VARCHAR(200) NOT NULL, message_priority TINYINT NOT NULL DEFAULT 0 COMMENT '消息优先等级0普通1高优', priority_version BIGINT NOT NULL DEFAULT 0 COMMENT '优先等级版本', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',

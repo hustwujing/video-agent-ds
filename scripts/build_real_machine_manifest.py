@@ -641,6 +641,15 @@ def build():
             requires_env=['XIAOBAI_RUN_REAL_MATERIAL_EXPORT'],requires_env_values={'XIAOBAI_RUN_REAL_MATERIAL_EXPORT':'1'},
             suite_args=['--scope',scope,'--output','.data/real-machine-results/material-export-'+scope+'.json'],
             asserts=['all_material_types','frozen_versions','persistent_task_center','owner_scoped_download','all_package_hashes','no_source_mutation','owned_fixture_cleanup'])
+    for prefix,file,klass in (
+        ('RM-DIRECTOR-MODEL','tests/check_director_model_lifecycle.py','DirectorModelLifecycle'),
+        ('RM-DIRECTOR-RELAY','tests/check_director_model_relay.py','DirectorModelRelay')):
+        names=methods(file,klass)
+        add(cases,prefix,names,file,'owned SQL, real TCP/processes and installed native SDK with controlled upstream',
+            ['director_scheduler','model_requests','mysql','capacity','timeouts','reconciliation'],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                evidence_scope='isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim')
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

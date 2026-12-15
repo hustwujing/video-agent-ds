@@ -15,6 +15,9 @@ TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'upda
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
 TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
+    'director_model_capacity': {'id','scope_key','is_deleted','ctime','mtime'},
+    'director_model_requests': {'id','request_id','conversation_id','input_id','lease_token','request_hash','state',
+                                'provider_request_id','unconfirmed_until','review_at','error_code','is_deleted','ctime','mtime'},
     'model_gateway_capacity': {'id','scope_key','is_deleted','ctime','mtime'},
     'model_gateway_requests': {'id','request_id','job_id','conversation_id','execution_id','harness','request_hash',
                                'state','reserved_tokens','actual_tokens','provider_request_id','unconfirmed_until',
@@ -37,6 +40,14 @@ TABLE_COLUMNS = {
                                'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime','unconfirmed_until'},
 }
 TABLE_INDEXES = {
+    'director_model_capacity': {'uk_director_model_capacity': ('scope_key',)},
+    'director_model_requests': {
+        'uk_director_model_request': ('request_id',), 'ix_director_model_input_state': ('input_id','state','id'),
+        'ix_director_model_execution': ('conversation_id','lease_token','state','id'),
+        'ix_director_model_input': ('input_id','id'), 'ix_director_model_hash': ('input_id','request_hash','id'),
+        'ix_director_model_pending': ('state','id'), 'ix_director_model_expiry': ('state','unconfirmed_until','id'),
+        'ix_director_model_review': ('review_at','id'), 'ix_director_model_delete': ('conversation_id','is_deleted','id'),
+    },
     'model_gateway_capacity': {'uk_gateway_capacity': ('scope_key',)},
     'model_gateway_requests': {
         'uk_gateway_request': ('request_id',), 'ix_gateway_job_state': ('job_id','state','id'),

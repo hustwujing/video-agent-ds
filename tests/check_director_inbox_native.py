@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from check_dsh_multiplex import Stub
 from check_shared_runtime import Store
+from director_model_fixture import protocol_only_ledger
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dsh-worker'))
 from shared_runtime import Pool
 
@@ -25,7 +26,7 @@ class NativeInbox(unittest.TestCase):
             Stub.workspace = root; Stub.release.clear(); Stub.blocked.clear(); Stub.requests = []
             server = ThreadingHTTPServer(('127.0.0.1', 0), Stub)
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            with patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'local-stub-only',
+            with protocol_only_ledger(), patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'local-stub-only',
                     'DEEPSEEK_BASE_URL': f'http://127.0.0.1:{server.server_port}'}):
                 pool = Pool(root, str(root / 'unused.sock'))
                 runtime = pool.turn({'session_id': 'native-inbox'})
