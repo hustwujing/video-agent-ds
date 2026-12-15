@@ -64,6 +64,7 @@ class SandboxDiagnostics(RealMySQL):
         self.assertEqual(value['issue_count'], 12)
         self.assertEqual(len(value['recent_issues']), 8)
         self.assertLess(len(db.encode(value).encode()), 48 * 1024)
+
         escaped = [self.issue(i) for i in range(13, 25)]
         for event in escaped:
             event['issue'].update(stderr_tail='"\\\n\t' * 3000, stdout_tail='"\\\n\t' * 3000)
@@ -71,6 +72,25 @@ class SandboxDiagnostics(RealMySQL):
         value = self.state(job)['last_issue']
         self.assertEqual(value['issue_count'], 24)
         self.assertLess(len(db.encode(value).encode()), 48 * 1024)
+
+    def test_tool_argument_error_is_visible_without_claiming_script_execution(self):
+        job, _ = self.fixture()
+        event = self.issue(1)
+        event['issue'] = {'code': 'script_arguments_invalid',
+                          'stderr_tail': 'code is missing; private-canary'}
+        sandbox_agents.commit_events(job, [event])
+        sandbox_agents.commit_events(job, [event])
+        self.assertEqual(self.state(job)['last_issue']['issue_count'], 1)
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.issue' LIMIT 2", (job['conversation_id'],))
+            rows = cur.fetchall()
+        self.assertEqual(len(rows), 1)
+        public = db.decode(rows[0]['payload'])
+        self.assertEqual(public['code'], 'script_arguments_invalid')
+        self.assertEqual(public['phase'], 'input_validation')
+        self.assertIn('尚未执行', public['message'])
+        self.assertNotIn('private-canary', db.encode(public))
+
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

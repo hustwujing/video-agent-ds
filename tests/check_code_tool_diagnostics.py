@@ -16,7 +16,7 @@ class CodeToolDiagnostics(unittest.TestCase):
             root = Path(folder)
             requests = [{'jsonrpc': '2.0', 'id': index, 'method': 'tools/call',
                          'params': item} for index, item in enumerate(params if params is not None else
-                         [{'name': 'execute_code', 'arguments': item} for item in arguments], 1)]
+                         [{'name': 'execute_python', 'arguments': item} for item in arguments], 1)]
             requests.append({'jsonrpc': '2.0', 'id': len(requests) + 1, 'method': 'tools/list'})
             # Substitute only the fixed cloud working directory in this child.
             # Its MCP parser, validators, child processes and outputs are real.
@@ -35,39 +35,41 @@ class CodeToolDiagnostics(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             replies = [json.loads(line) for line in run.stdout.splitlines()]
             self.assertEqual(len(replies), len(requests))
-            self.assertEqual(replies[-1]['result']['tools'][0]['name'], 'execute_code')
+            self.assertEqual([tool['name'] for tool in replies[-1]['result']['tools']], ['execute_python', 'execute_bash'])
             values = [json.loads(row['result']['content'][0]['text']) for row in replies[:-1]]
-            issues = [json.loads(line) for line in (root / 'issues.ndjson').read_text().splitlines()]
+            issue_file = root / 'issues.ndjson'
+            issues = [json.loads(line) for line in issue_file.read_text().splitlines()] if issue_file.exists() else []
             self.assertFalse((root / 'must-not-run').exists())
             return values, issues
 
     def test_missing_fields_are_actionable_without_running_the_script(self):
-        values, issues = self.exchange([{}, {'language': 'python'},
-            {'code': "open('must-not-run','w').write('input-secret-canary')"}])
-        for row, field in zip(values, ('language', 'code', 'language')):
+        values, issues = self.exchange([{}, {'code': None},
+            {'code': "open('must-not-run','w').write('input-secret-canary')", 'language': 'python'}])
+        for row, field in zip(values, ('code', 'code', 'only code')):
             self.assertEqual(row['error']['code'], 'invalid_input')
             self.assertEqual(row['error']['side_effect_state'], 'none')
             self.assertIn(field, row['stderr'])
             self.assertNotIn('input-secret-canary', json.dumps(row))
+        self.assertTrue(all(item['code'] == 'script_arguments_invalid' for item in issues))
         self.assertTrue(all('KeyError' not in item['stderr_tail'] for item in issues))
 
     def test_malformed_calls_do_not_kill_the_protocol_or_echo_values(self):
         params = [None, {}, {'name': 'unknown-secret-tool', 'arguments': {}},
-                  {'name': 'execute_code', 'arguments': 'input-secret-canary'},
-                  *[{'name': 'execute_code', 'arguments': args} for args in
+                  {'name': 'execute_python', 'arguments': 'input-secret-canary'},
+                  *[{'name': 'execute_python', 'arguments': args} for args in
                     ({'language': [], 'code': 'input-secret-canary'},
-                     {'language': 'python', 'code': None},
-                     {'language': 'python', 'code': 'x' * 100001},
-                     {'language': 'python', 'code': ' ', 'extra': 'input-secret-canary'})]]
+                     {'code': None},
+                     {'code': 'x' * 100001},
+                     {'code': ' ', 'extra': 'input-secret-canary'})]]
         values, _ = self.exchange([], params=params)
         self.assertTrue(all(item.get('error', {}).get('code') == 'invalid_input' for item in values))
         self.assertNotIn('secret', json.dumps(values))
 
     def test_timeout_preserves_output_and_next_call_executes_once(self):
         values, issues = self.exchange([
-            {'language': 'python', 'code': "import sys,time;print('partial stdout',flush=True);print('partial stderr',file=sys.stderr,flush=True);time.sleep(3)"},
-            {'language': 'python', 'code': "print(sum([11,17]))"},
-            {'language': 'python', 'code': "raise RuntimeError('independent failure detail')"}])
+            {'code': "import sys,time;print('partial stdout',flush=True);print('partial stderr',file=sys.stderr,flush=True);time.sleep(3)"},
+            {'code': "print(sum([11,17]))"},
+            {'code': "raise RuntimeError('independent failure detail')"}])
         self.assertEqual(values[0]['exit_code'], 124)
         self.assertIn('partial stdout', values[0]['stdout'])
         self.assertIn('partial stderr', values[0]['stderr'])
@@ -78,12 +80,33 @@ class CodeToolDiagnostics(unittest.TestCase):
         self.assertTrue(all(len(item['stderr_tail'].encode()) <= 2048 for item in issues))
 
     def test_launch_failure_identifies_operation_and_errno(self):
-        values, issues = self.exchange([{'language': 'python', 'code': 'print(23)'}], missing_work=True)
+        values, issues = self.exchange([{'code': 'print(23)'}], missing_work=True)
         self.assertEqual(values[0]['exit_code'], 1)
         self.assertIn('FileNotFoundError', values[0]['stderr'])
         self.assertIn('errno=2', values[0]['stderr'])
         self.assertIn('start script', values[0]['stderr'])
         self.assertIn('FileNotFoundError', issues[0]['stderr_tail'])
+
+    def test_interpreter_is_selected_by_tool_name_without_language_field(self):
+        values, issues = self.exchange([], params=[
+            {'name': 'execute_python', 'arguments': {'code': 'import sys;print(sys.version_info.major)'}},
+            {'name': 'execute_bash', 'arguments': {'code': 'value=41; echo $((value + 1))'}},
+            {'name': 'execute_python', 'arguments': {'code': 'print(sum([7,13]))'}},
+        ])
+        self.assertEqual([row['exit_code'] for row in values], [0, 0, 0])
+        self.assertEqual([row['stdout'].strip() for row in values], ['3', '42', '20'])
+        self.assertEqual(issues, [])
+
+    def test_retired_tool_and_wrong_interpreter_do_not_guess_or_run(self):
+        values, issues = self.exchange([], params=[
+            {'name': 'execute_code', 'arguments': {'language': 'python',
+                'code': "open('must-not-run','w').write('canary')"}},
+            {'name': 'execute_python', 'arguments': {'code': 'value=41; echo $((value + 1))'}},
+            {'name': 'execute_bash', 'arguments': {'code': 'printf recovered'}},
+        ])
+        self.assertEqual(issues[0]['code'], 'script_arguments_invalid')
+        self.assertEqual(issues[1]['code'], 'script_syntax_error')
+        self.assertEqual(values[2]['stdout'], 'recovered')
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

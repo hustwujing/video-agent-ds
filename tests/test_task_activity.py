@@ -63,7 +63,7 @@ class TaskActivity(unittest.TestCase):
             def local_process(*args,**kwargs):kwargs['cwd']=root;return popen(*args,**kwargs)
             environment={'XIAOBAI_TASK_REPORT':str(path),'PYTHONPATH':os.pathsep.join(map(str,(ROOT/'edit-worker',ROOT/'shared')))}
             with patch.dict(os.environ,environment),patch.object(code_tool.subprocess,'Popen',local_process):
-                result=code_tool.execute({'language':'python','code':"import edit_kit\nassert edit_kit.report_progress('正在检查输入格式。')\nprint('PRIVATE TOOL OUTPUT')"})
+                result=code_tool.execute('python',{'code':"import edit_kit\nassert edit_kit.report_progress('正在检查输入格式。')\nprint('PRIVATE TOOL OUTPUT')"})
             self.assertEqual(result['exit_code'],0,result)
             self.assertEqual(json.loads(path.read_text()),{'text':'正在检查输入格式。'})
             self.assertNotIn('PRIVATE',path.read_text())
@@ -116,7 +116,7 @@ class TaskActivity(unittest.TestCase):
             root=Path(folder);path=root/'activity.ndjson';popen=subprocess.Popen
             def local_process(*args,**kwargs):kwargs['cwd']=root;return popen(*args,**kwargs)
             with patch.dict(os.environ,{'XIAOBAI_TASK_ACTIVITY':str(path)}),patch.object(code_tool.subprocess,'Popen',local_process):
-                result=code_tool.execute({'language':'python','code':"import csv,io;print(sum(int(r[0]) for r in csv.reader(io.StringIO('1\\n2\\n'))))"})
+                result=code_tool.execute('python',{'code':"import csv,io;print(sum(int(r[0]) for r in csv.reader(io.StringIO('1\\n2\\n'))))"})
             self.assertEqual(result['exit_code'],0);self.assertEqual(result['stdout'].strip(),'3')
             records=[json.loads(line) for line in path.read_text().splitlines()]
             self.assertEqual([r['status'] for r in records],['started','finished'])
@@ -127,11 +127,11 @@ class TaskActivity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'events'
             with patch.dict(os.environ,{'XIAOBAI_TASK_ACTIVITY':str(path)}):
-                result=code_tool.execute({'language':'python','code':'broken syntax )'})
+                result=code_tool.execute('python',{'code':'broken syntax )'})
             self.assertEqual(result['exit_code'],1)
             self.assertEqual([json.loads(line)['status'] for line in path.read_text().splitlines()],['started','finished'])
             with patch.dict(os.environ,{'XIAOBAI_TASK_ACTIVITY':str(Path(folder)/'missing/events')}):
-                self.assertEqual(code_tool.execute({'language':'python','code':'bad )'})['exit_code'],1)
+                self.assertEqual(code_tool.execute('python',{'code':'bad )'})['exit_code'],1)
 
     def test_failed_script_keeps_only_bounded_internal_diagnostic(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -139,7 +139,7 @@ class TaskActivity(unittest.TestCase):
             def local_process(*args,**kwargs):kwargs['cwd']=root;return popen(*args,**kwargs)
             code="import sys;sys.stderr.write('x'*3000+'ffmpeg bad option');raise SystemExit(1)"
             with patch.dict(os.environ,{'XIAOBAI_TASK_ACTIVITY':str(activity)}),patch.object(code_tool.subprocess,'Popen',local_process):
-                result=code_tool.execute({'language':'python','code':code})
+                result=code_tool.execute('python',{'code':code})
             self.assertEqual(result['exit_code'],1)
             saved=code_tool.failure_issue(result)
             self.assertEqual(saved['code'],'script_command_failed');self.assertEqual(saved['exit_code'],1)

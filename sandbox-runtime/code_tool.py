@@ -13,33 +13,35 @@ import traceback
 from sandbox_issues import classify, diagnostic
 from activity import begin,finish
 
-TOOL = {
-    "name": "execute_code",
-    "description": "Run a complete Python or Bash script in the sandbox. Send Python directly with language=python. Read context.json input paths and write final files to /workspace/edit/deliverables.",
-    "inputSchema": {"type": "object", "properties": {"language": {"enum": ["python", "bash"]},
-                    "code": {"type": "string", "minLength": 1, "maxLength": 100000}}, "required": ["language", "code"], "additionalProperties": False}
-}
+TOOL_LANGUAGES = {"execute_python": "python", "execute_bash": "bash"}
+TOOLS = [{
+    "name": name,
+    "description": f"Run a complete {language} script in the sandbox. Pass only {{\"code\": \"your script\"}}; the tool name selects the interpreter. Read context.json input paths and write final files to /workspace/edit/deliverables.",
+    "inputSchema": {"type": "object", "properties": {
+        "code": {"type": "string", "minLength": 1, "maxLength": 100000}},
+        "required": ["code"], "additionalProperties": False}
+} for name, language in TOOL_LANGUAGES.items()]
 
 
 class InvalidCodeArguments(ValueError):
     pass
 
 
-def script_arguments(args):
+def script_arguments(language, args):
+    if language not in TOOL_LANGUAGES.values():
+        raise InvalidCodeArguments('choose execute_python or execute_bash')
     if not isinstance(args, dict):
-        raise InvalidCodeArguments('arguments must be an object with language and code fields')
-    language, code = args.get('language'), args.get('code')
-    if not isinstance(language, str) or language not in {'python', 'bash'}:
-        raise InvalidCodeArguments('language is required and must be python or bash')
+        raise InvalidCodeArguments('arguments must be an object with a code field')
+    code = args.get('code')
     if not isinstance(code, str) or not code.strip() or len(code) > 100_000:
         raise InvalidCodeArguments('code is required and must be a non-empty string of at most 100000 characters')
-    if set(args) - {'language', 'code'}:
-        raise InvalidCodeArguments('only language and code fields are accepted')
+    if set(args) - {'code'}:
+        raise InvalidCodeArguments('only code is accepted; select Python or Bash with the tool name')
     return language, code
 
 
-def execute(args):
-    language, code = script_arguments(args)
+def execute(language, args):
+    language, code = script_arguments(language, args)
     identity=begin()
     try:return _execute(language, code)
     finally:finish(identity)
@@ -81,11 +83,12 @@ def _execute(language, code):
 
 def call(params):
     try:
-        if not isinstance(params, dict) or params.get('name') != TOOL['name']:
-            raise InvalidCodeArguments('tools/call requires name=execute_code and an arguments object')
-        return execute(params.get('arguments'))
+        name = params.get('name') if isinstance(params, dict) else None
+        if not isinstance(name, str) or name not in TOOL_LANGUAGES:
+            raise InvalidCodeArguments('tools/call requires execute_python or execute_bash and arguments={"code":"your script"}')
+        return execute(TOOL_LANGUAGES[name], params.get('arguments'))
     except InvalidCodeArguments as error:
-        message = 'Invalid execute_code arguments: ' + str(error) + '. No script was started.'
+        message = 'Invalid script tool arguments: ' + str(error) + '. No script was started.'
         return {'exit_code': 1, 'stdout': '', 'stderr': message,
                 'error': {'code': 'invalid_input', 'phase': 'input_validation',
                           'retryable': True, 'side_effect_state': 'none'}}
@@ -101,7 +104,11 @@ def call(params):
 
 def failure_issue(value):
     stderr,stdout=str(value.get("stderr", "")),str(value.get("stdout", ""))
-    return diagnostic({**classify(stderr + "\n" + stdout, value["exit_code"]),
+    error = value.get('error') or {}
+    classification = ({'code': 'script_arguments_invalid'} if error.get('code') == 'invalid_input'
+                      and error.get('side_effect_state') == 'none' else
+                      classify(stderr + "\n" + stdout, value["exit_code"]))
+    return diagnostic({**classification,
                        "stderr_tail":stderr, "stdout_tail":stdout})
 
 
@@ -116,7 +123,7 @@ def main():
             result = {"protocolVersion": params.get("protocolVersion", "2024-11-05"),
                       "serverInfo": {"name": "xiaobai-code", "version": "1"}, "capabilities": {"tools": {}}}
         elif method == "tools/list":
-            result = {"tools": [TOOL]}
+            result = {"tools": TOOLS}
         elif method == "tools/call":
             value = call(params)
             if value["exit_code"] and os.environ.get("XIAOBAI_SCRIPT_ISSUES"):

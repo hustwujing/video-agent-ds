@@ -7,6 +7,7 @@ DIAGNOSTIC_TEXT_BYTES = 2048
 RECENT_ISSUES = 8
 
 MESSAGES = {
+    "script_arguments_invalid": "脚本工具参数不完整或格式有误，脚本尚未执行",
     "script_dependency_missing": "脚本缺少 Python 依赖",
     "script_input_missing": "脚本找不到所需输入文件",
     "script_permission_denied": "脚本没有权限访问所需文件或命令",
@@ -85,7 +86,9 @@ def public(value):
     exit_code = value.get("exit_code")
     if code == "script_command_failed" and type(exit_code) is int and -127 <= exit_code <= 255:
         message += f"（退出码 {exit_code}）"
-    return {"code": code, "message": message, "phase": "model" if code.startswith("model_") else "sandbox_execution"}
+    phase = ('input_validation' if code == 'script_arguments_invalid' else
+             'model' if code.startswith('model_') else 'sandbox_execution')
+    return {"code": code, "message": message, "phase": phase}
 
 
 def retain(previous, current, sequence, revision):

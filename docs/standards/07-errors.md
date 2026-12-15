@@ -70,7 +70,7 @@
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
 - 沙箱命令 stderr/stdout 分别在内部任务状态保留脱敏后的末尾至多 2 KiB 与哈希，文本预算包括 JSON 转义开销；保留首条及最近 8 条错误、各自 sequence/revision 和累计条数，总 JSON 小于 48 KiB。诊断与事件游标同事务提交，重复／回滚／取消／丢租约不能污染记录；旧任务只能延续已有证据，不能还原已经覆盖的错误。conversation event 和用户终态不得携带原始诊断。
 - 沙箱原始要求无法按同一会话追溯到用户消息时返回 `sandbox_user_request_unavailable`；累积原文超出有界交接预算时返回 `sandbox_user_request_too_large`。两者均为 input_validation、不可自动重试、side_effect_state=none，拒绝本次提交／修订并保留原任务。错误消息不得输出用户原文。
-- 代码工具在启动脚本前校验工具名、arguments 对象、language、code 类型与长度；无效参数返回明确缺失字段及 invalid_input/input_validation/side_effect_state=none，不仅返回异常类名。进程启动／输出收集异常保留 errno、异常类型和有界文件名／行号／函数位置，不能回显代码、敏感值或绝对路径。超时必须停止原进程组并回收子进程，保留超时前 stdout/stderr，不能只返回超时标签。
+- 代码工具在启动脚本前校验显式解释器工具名、arguments 对象、唯一 code 字段的类型与长度；无效参数返回明确缺失字段及 invalid_input/input_validation/side_effect_state=none，不仅返回异常类名。进程启动／输出收集异常保留 errno、异常类型和有界文件名／行号／函数位置，不能回显代码、敏感值或绝对路径。超时必须停止原进程组并回收子进程，保留超时前 stdout/stderr，不能只返回超时标签。
 - `prepared`、`submitted`、`accepted` 日志不能冒充 `completed`。
 - 可恢复基础设施异常不应破坏已持久化任务；用户提示“稍后刷新原任务”。
 - 错误 reference 必须能关联 trace、conversation、turn/job 和外部 task/execution，但前端无需展示所有内部 ID。
@@ -90,3 +90,5 @@
 - 选择卡选项的工具 schema 必须完整声明 id/label/ref_token 等字段、必填项及长度边界，与实际验证使用同一字段白名单。非剧本卡 1–12 项，图片/视频必填实际 ref_token；错误说明具体 options 索引及可修正字段名，不回显输入值。缺失令牌在查询、文件读取和写卡前以 invalid_input/none 拒绝；不能放宽授权或用网址替代已验证素材。
 
 - plan_init.script_doc 必须公开完整嵌套结构：highlights 为最多五条字符串数组，video_specs 仅 task_type/style_name/tone 三项文字。错误保留对应字段名，画幅/时长由实际计划参数决定，禁止通过展示说明伪造确认或执行参数。
+
+沙箱代码工具的参数拒绝以 `script_arguments_invalid/input_validation` 发布归一化事件，明确脚本尚未执行；私有诊断保存固定字段原因，不回显参数值。真实脚本非零退出和超时继续使用原错误码。中间拒绝不改写任务终态、不会自动新建任务，也不能被成功终态抹去私有证据。

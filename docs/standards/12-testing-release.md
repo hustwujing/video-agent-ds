@@ -166,3 +166,5 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 真机阶段夹具遇到明确准入拒绝时，最多等待 300 秒，每 5 秒使用原 approval、原 turn 和相同参数申请一次；只处理 `Overloaded`，其任务插入与授权消费事务已回滚，未知提交结果禁止重放。多 Case suite 提前失败时，没有 selector 执行证据的后续 Case 标为 `not_run`，不得算作已执行失败或通过。
 
 - 线上素材目录可新增同题材模板，阶段测试检查指定模板仍在有界候选中并核对精确版本，不要求其永久排名第一。共享阶段套件失败须输出当前 manifest selector，不能用未登记的总失败名称隐藏实际失败；后续未执行阶段仍记 not_run。
+
+沙箱解释器工具变更使用 `check_code_tool_diagnostics.py` 验证真实 MCP/子进程，`check_sandbox_tools_native.py` 验证安装的原生 Harness、工具 schema、错误回传和修正后每次仅执行一次（本地受控模型，不冒充云模型）。`run_real_upload_edit.py --require-clean-script` 对真实云图片／视频交付增加零执行问题门槛；最终完成但留有脚本错误或超时必须判失败，保留原任务，不自动重放。

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 460,
-  "total_cases": 521,
+  "new_cases": 466,
+  "total_cases": 527,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12388,6 +12388,180 @@
         "video_encoding",
         "non_silent_audio",
         "sandbox_cleanup"
+      ]
+    },
+    {
+      "id": "RM-SANDBOX-TOOLS-001",
+      "title": "DeepSeek image delivery completes without tool argument errors or script timeouts",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_upload_edit_delivery",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "deepseek",
+        "--scenario",
+        "image",
+        "--require-clean-script",
+        "--output",
+        ".data/real-machine-results/clean-script-image.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "exact_downloaded_bytes",
+        "all_output_pixels",
+        "zero_residual_alpha",
+        "exact_content_margins",
+        "sandbox_cleanup",
+        "zero_execution_issues"
+      ]
+    },
+    {
+      "id": "RM-SANDBOX-TOOLS-002",
+      "title": "DeepSeek video delivery completes without tool argument errors or script timeouts",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_video_edit_deepseek",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "deepseek",
+        "--scenario",
+        "video",
+        "--require-clean-script",
+        "--output",
+        ".data/real-machine-results/clean-script-video.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "decoded_frame_order",
+        "overlay_pixels",
+        "video_encoding",
+        "non_silent_audio",
+        "sandbox_cleanup",
+        "zero_execution_issues"
+      ]
+    },
+    {
+      "id": "RM-SANDBOX-TOOLS-NATIVE-001",
+      "title": "native tools recover invalid input and execute each interpreter once",
+      "origin": "new",
+      "source": "installed native Harness, actual MCP and scripts, local model fault injection",
+      "selector": "test_native_tools_recover_invalid_input_and_execute_each_interpreter_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_tools_native.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "native Harness forwards schemas and real script results; local model is controlled"
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-005",
+      "title": "interpreter is selected by tool name without language field",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_interpreter_is_selected_by_tool_name_without_language_field",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-006",
+      "title": "retired tool and wrong interpreter do not guess or run",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_retired_tool_and_wrong_interpreter_do_not_guess_or_run",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-DIAGNOSTICS-004",
+      "title": "tool argument error is visible without claiming script execution",
+      "origin": "new",
+      "source": "owned MySQL and independent concurrent event replay",
+      "selector": "test_tool_argument_error_is_visible_without_claiming_script_execution",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_sandbox_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
       ]
     }
   ]

@@ -125,6 +125,10 @@ def verify(client, expected, scenario, expected_harness, expected_template):
         allocations = cur.fetchall()
         cur.execute("SELECT kind FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind IN ('job.completed','job.failed','job.cleanup.completed') AND is_deleted=0 ORDER BY seq LIMIT 9", (client.cid, jid))
         events = [row['kind'] for row in cur.fetchall()]
+        cur.execute('SELECT job_id,last_issue FROM sandbox_agent_jobs WHERE job_id IN (' +
+                    ','.join(['%s'] * len(jobs)) + ') LIMIT 9', tuple(row['id'] for row in jobs))
+        script_issues = {row['job_id']: int((db.decode(row['last_issue']) or {}).get('issue_count', 0))
+                         for row in cur.fetchall()}
         connection.rollback()
     if len(assets) == 17 or len(allocations) == 41: raise RuntimeError('Acceptance exceeded artifact/allocation bounds')
     outputs = {name: next((row for row in assets if row['name'].endswith('-'+name)), None)
@@ -147,6 +151,7 @@ def verify(client, expected, scenario, expected_harness, expected_template):
             'video_checks' if scenario=='video' else 'image_checks':video_checks if scenario=='video' else {'size':[92,60],'margins':[6,6,6,6],'foreground_pixels':3840,
                             'all_output_pixels_verified':True,'residual_nonzero_alpha_pixels':0},
             'completed_events':events.count('job.completed'),
+            'script_issue_counts':script_issues,
             'video_inspections':len(inspections)}
 
 
@@ -157,6 +162,8 @@ def main():
     parser.add_argument('--harness', choices=('deepseek', 'claude', 'codex'), default='deepseek')
     parser.add_argument('--scenario', choices=('image','video'), default='image')
     parser.add_argument('--expected-template', help='Assert the template frozen into the admitted job')
+    parser.add_argument('--require-clean-script', action='store_true',
+                        help='Fail even a completed task if any script/model execution issue was retained')
     args = parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_UPLOAD_EDIT') != '1':
         raise RuntimeError('Targeted real upload/sandbox/model acceptance must be authorized')
@@ -207,6 +214,8 @@ def main():
                 raise RuntimeError('Real upload/edit workflow reached an unexpected failure')
             if turns and jobs and all(row['status']=='completed' for row in turns+jobs) and all(row['phase']!='cleanup' for row in jobs):
                 report.update(verify(client, expected, args.scenario, args.harness, args.expected_template))
+                if args.require_clean_script and (not report['script_issue_counts'] or any(report['script_issue_counts'].values())):
+                    raise RuntimeError('Completed acceptance retained execution issues; original work will not be replayed')
                 report['passed'] = True; break
             time.sleep(2)
         else: raise TimeoutError('Real upload/edit acceptance exceeded its deadline; original task retained')

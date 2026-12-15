@@ -246,6 +246,21 @@ def build():
             suite_args=['--harness',harness,'--scenario','video','--output','.data/real-machine-results/video-edit-'+harness+'.json'],
             asserts=['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace',
                      'decoded_frame_order','overlay_pixels','video_encoding','non_silent_audio','sandbox_cleanup'])
+    for scenario in ('image', 'video'):
+        base = next(case for case in cases if case['selector'] ==
+                    ('real_upload_edit_delivery' if scenario == 'image' else 'real_video_edit_deepseek'))
+        cases.append({**base, 'id':'RM-SANDBOX-TOOLS-'+scenario.upper(),
+            'title':'DeepSeek '+scenario+' delivery completes without tool argument errors or script timeouts',
+            'suite_args':['--harness','deepseek','--scenario',scenario,'--require-clean-script',
+                          '--output','.data/real-machine-results/clean-script-'+scenario+'.json'],
+            'asserts':base['asserts']+['zero_execution_issues']})
+    add(cases,'RM-SANDBOX-TOOLS-NATIVE',methods('tests/check_sandbox_tools_native.py','SandboxToolsNative'),
+        'tests/check_sandbox_tools_native.py','installed native Harness, actual MCP and scripts, local model fault injection',
+        ['sandbox','diagnostics','input_contract'],'new')
+    for case in cases:
+        if case['suite_command']=='tests/check_sandbox_tools_native.py':
+            case['fidelity']='real_dependency_with_fault_injection'
+            case['evidence_scope']='native Harness forwards schemas and real script results; local model is controlled'
     observer_methods=methods('tests/check_observer_terminals.py','ObserverTerminals')
     archive_case='test_archived_unfinished_rows_leave_pending_without_fake_completion'
     observer_methods.remove(archive_case);observer_methods.append(archive_case)
