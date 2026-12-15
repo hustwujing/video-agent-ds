@@ -37,9 +37,11 @@ class ExportContract(unittest.TestCase):
         self.assertEqual(Gate.category('GET', '/api/library/exports/key/download'), 'resource')
         with patch.dict('os.environ', {'XIAOBAI_CLUSTER_LIBRARY_EXPORT_SLOTS':'5', 'XIAOBAI_MEDIA_WORKER_COUNT':'2'}):
             self.assertEqual(allocation('CLUSTER_LIBRARY_EXPORT_SLOTS', 'MEDIA_WORKER_COUNT'), 2)
-        for name,invalid in (('LIBRARY_EXPORT_BATCH_SIZE','129'),('LIBRARY_EXPORT_BATCH_SIZE','0'),('LIBRARY_EXPORT_BATCH_PAUSE_MS','0')):
+        for name,invalid in (('LIBRARY_EXPORT_BATCH_SIZE','129'),('LIBRARY_EXPORT_BATCH_SIZE','0'),('LIBRARY_EXPORT_BATCH_PAUSE_MS','0'),('LIBRARY_EXPORT_POLL_SECONDS','0')):
             with patch.dict('os.environ',{'XIAOBAI_'+name:invalid}):
                 with self.assertRaises(ValueError):validate()
+        with patch.dict('os.environ',{'XIAOBAI_LIBRARY_EXPORT_POLL_SECONDS':'1'}):
+            validate();self.assertEqual(value('LIBRARY_EXPORT_POLL_SECONDS'),1)
         with patch.dict('os.environ',{'XIAOBAI_LIBRARY_EXPORT_BATCH_SIZE':'16','XIAOBAI_LIBRARY_EXPORT_BATCH_PAUSE_MS':'200'}):
             self.assertEqual((value('LIBRARY_EXPORT_BATCH_SIZE'),value('LIBRARY_EXPORT_BATCH_PAUSE_MS')),(16,200))
 

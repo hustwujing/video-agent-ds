@@ -5,7 +5,7 @@
  const byId=id=>document.getElementById(id);
  let ownerId='',pending=null,submitting=false,loading=false,refreshQueued=false,page=1,cursors={1:''},nextCursor=null;
  let pollSeconds=15,timer=null,retryTimer=null,refreshDue=0,retryDue=0,failures=0,scope='selected',active=false;
- const labels={queued:'排队中',running:'打包中',completed:'已完成',failed:'导出失败',cancelled:'已取消'};
+ const labels={queued:'已受理',running:'打包中',completed:'已完成',failed:'导出失败',cancelled:'已取消'};
  const ready=()=>!document.hidden&&navigator.onLine;
  const storageKey=()=>`updream-export-draft:${ownerId}`;
  function persist(){
@@ -131,6 +131,10 @@
   };
   return row;
  }
+ function elapsed(job){
+  const seconds=Math.ceil((Date.parse(job.completed_at)-Date.parse(job.created_at))/1000);
+  return Number.isFinite(seconds)&&seconds>=0?` · 总耗时 ${seconds} 秒`:'';
+ }
  function updateJob(row,job){
   const query=selector=>row.querySelector(selector);row.dataset.status=job.status;
   query('[data-title]').textContent=job.scope==='all'?'全库素材导出':'指定素材导出';
@@ -138,7 +142,7 @@
   query('[data-meta]').textContent=`${job.total} 份素材 · 创建于 ${date(job.created_at)}${job.completed_at?' · 结束于 '+date(job.completed_at):''}`;
   const progress=job.status==='completed'?100:Math.min(95,Math.round(job.processed/Math.max(1,job.total)*95));
   query('.export-progress').hidden=!['queued','running'].includes(job.status);query('.export-progress').setAttribute('aria-valuenow',String(progress));query('.export-progress>span').style.width=progress+'%';
-  query('[data-progress]').textContent=job.status==='completed'?`已完成 ${job.total} 份素材 · 原包合计 ${bytes(job.byte_count)}`:job.status==='queued'?'任务已受理，正在等待导出名额':job.status==='running'?`已打包 ${job.processed} / ${job.total} 份 · ${job.byte_count?bytes(job.byte_count):'准备读取素材'}`:job.status==='cancelled'?'任务已取消，素材原件保持完整':'';
+  query('[data-progress]').textContent=job.status==='completed'?`已完成 ${job.total} 份素材 · 原包合计 ${bytes(job.byte_count)}${elapsed(job)}`:job.status==='queued'?'任务已受理，等待开始打包':job.status==='running'?`已打包 ${job.processed} / ${job.total} 份 · ${job.byte_count?bytes(job.byte_count):'准备读取素材'}`:job.status==='cancelled'?'任务已取消，素材原件保持完整':'';
   query('[data-error]').hidden=!job.error;query('[data-error]').textContent=job.error?.message||'';
   const link=query('[data-download]');link.hidden=job.status!=='completed'||!!job.download_error;
   if(job.status==='completed'){link.href=job.download_url||'./api/library/exports/'+encodeURIComponent(job.id)+'/download';link.dataset.expires=job.download_expires_at||''}
@@ -146,7 +150,7 @@
   query('[data-cancel]').hidden=!['queued','running'].includes(job.status);query('[data-cancel]').disabled=job.cancel_requested;
  }
  function schedule(seconds=pollSeconds){
-  clearTimeout(timer);refreshDue=Date.now()+seconds*1000+Math.random()*1000;
+  clearTimeout(timer);refreshDue=Date.now()+seconds*1000+Math.random()*Math.min(1000,seconds*100);
   if(center.open&&ready()&&active)timer=setTimeout(()=>refresh(),Math.max(0,refreshDue-Date.now()));
  }
  async function refresh(manual=false){
@@ -167,7 +171,7 @@
    if(!result.items.length)host.innerHTML='<div class="export-empty"><span>⇩</span><strong>还没有导出任务</strong><p>回到素材库勾选需要的素材，或一次导出全库。<br>任务完成后，下载入口会显示在这里。</p></div>';
    byId('export-prev').disabled=page<=1||!Object.hasOwn(cursors,page-1);byId('export-next').disabled=!nextCursor;byId('export-page-label').textContent='第 '+page+' 页';
    schedule();
-  }catch(error){failures++;active=true;byId('export-center-notice').textContent='进度暂未同步：'+error.message;schedule(Math.max(error.retry||0,Math.min(120,pollSeconds*2**Math.min(failures,3))))}
+  }catch(error){failures++;active=true;byId('export-center-notice').textContent='进度暂未同步：'+error.message;schedule(Math.max(error.retry||0,Math.min(120,Math.max(15,pollSeconds)*2**Math.min(failures,3))))}
   finally{loading=false;byId('export-refresh').disabled=false;if(refreshQueued){refreshQueued=false;void refresh(true)}}
  }
  function openCenter(){if(!center.open)center.showModal();void refresh(true)}

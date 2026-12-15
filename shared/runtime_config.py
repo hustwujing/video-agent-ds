@@ -24,7 +24,7 @@ GROUPS = {
         ("LIBRARY_EXPORT_QUEUE_LIMIT", 32, 1, 1024, "Maximum active exports plus retained local delivery copies across the cluster"),
         ("LIBRARY_EXPORT_MAX_BYTES", 20*1024**3, 1024**2, 1024**4, "Maximum original package bytes in one export; scratch reserved before execution"),
         ("LIBRARY_EXPORT_TIMEOUT_SECONDS", 3600, 30, 21600, "Hard total wall clock for one export subprocess including storage transfers"),
-        ("LIBRARY_EXPORT_POLL_SECONDS", 15, 5, 300, "Visible export task center refresh interval; hidden/offline pauses"),
+        ("LIBRARY_EXPORT_POLL_SECONDS", 1, 1, 300, "Visible export task center refresh interval; hidden/offline pauses"),
         ("LIBRARY_EXPORT_BATCH_SIZE", 64, 1, 128, "Maximum material IDs and versions fetched per export SQL batch"),
         ("LIBRARY_EXPORT_BATCH_PAUSE_MS", 500, 100, 5000, "Mandatory pause between export SQL batches after releasing transactions and connections"),
         ("CLUSTER_LIBRARY_UPLOAD_CONCURRENCY", 2, 0, 1024, "Concurrent material imports across API processes; equal floor shares"),

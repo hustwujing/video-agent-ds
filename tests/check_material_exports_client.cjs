@@ -17,7 +17,7 @@ const http=require('node:http');
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];page.setDefaultTimeout(20000);
   page.on('pageerror',error=>errors.push(String(error)));
-  const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false,detailReads=0;
+  const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false,detailReads=0,rejectList=false;
   const material=(id,kind,title)=>({id,kind,title,description:'完整保留原始文件和版本',tags:['示例'],readiness:'ready',file_count:6,size_bytes:20480,preview_url:null});
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),pathname=url.pathname;
@@ -31,9 +31,10 @@ const http=require('node:http');
     return route.fulfill({status:202,json:job});
    }
    if(pathname==='/api/library/exports'){
-    reads++;const items=structuredClone(url.searchParams.has('cursor')?[]:jobs);
+    reads++;if(rejectList){rejectList=false;return route.fulfill({status:503,headers:{'Retry-After':'5'},json:{detail:'controlled unavailable'}})}
+    const items=structuredClone(url.searchParams.has('cursor')?[]:jobs);
     if(delayList){delayList=false;await new Promise(resolve=>setTimeout(resolve,800))}
-    return route.fulfill({json:{owner_id:owner,items,poll_seconds:15,selection_limit:500,has_more:items.length>0,next_cursor:items.length?'1':null}});
+    return route.fulfill({json:{owner_id:owner,items,poll_seconds:1,selection_limit:500,has_more:items.length>0,next_cursor:items.length?'1':null}});
    }
    if(/^\/api\/library\/exports\/[a-f0-9]{32}$/.test(pathname)&&request.method()==='GET'){detailReads++;const job=jobs.find(job=>job.id===pathname.split('/').at(-1));return route.fulfill({json:{...job,download_url:'https://boss.example.test/owned.zip?fresh=1',download_expires_at:Math.floor(Date.now()/1000)+300}})}
    if(pathname.endsWith('/cancel')){cancellations++;const id=pathname.split('/').at(-2),job=jobs.find(job=>job.id===id);job.status='cancelled';job.phase='cancelled';return route.fulfill({json:job})}
@@ -60,11 +61,14 @@ const http=require('node:http');
   console.log(JSON.stringify({case:'ordinary_http_submit_and_visible_local_failure',passed:true}));
   assert.equal(await page.locator('#export-center [data-download]:visible').count(),0);
   console.log(JSON.stringify({case:'cross_page_selection_idempotent_waiting',passed:true}));
-  jobs[0]={...jobs[0],status:'running',phase:'packing',processed:1,byte_count:10240};await page.locator('#export-refresh').click();
-  await page.locator('[data-progress]').filter({hasText:'1 / 2'}).waitFor();
+  jobs[0]={...jobs[0],status:'running',phase:'packing',processed:1,byte_count:10240};
+  const autoStart=Date.now();
+  await page.locator('[data-progress]').filter({hasText:'1 / 2'}).waitFor({timeout:3000});assert(Date.now()-autoStart<3000,'progress did not refresh automatically');
   const node=await page.locator('[data-job-id]').evaluate(element=>{element.dataset.identity='stable';return element.dataset.identity});assert.equal(node,'stable');
-  jobs[0]={...jobs[0],status:'completed',phase:'completed',processed:2,completed_at:new Date().toISOString()};await page.locator('#export-refresh').click();
+  jobs[0]={...jobs[0],status:'completed',phase:'completed',processed:2,completed_at:new Date().toISOString()};
   await page.locator('#export-center [data-download]:visible').waitFor();assert.equal(await page.locator('[data-job-id]').getAttribute('data-identity'),'stable');
+  assert.match(await page.locator('[data-progress]').textContent(),/总耗时 \d+ 秒/);
+  const doneReads=reads;await page.waitForTimeout(2200);assert.equal(reads,doneReads,'completed task continued polling');
   assert.equal(await page.locator('#export-center [data-download]').getAttribute('href'),'./api/library/exports/'+jobs[0].id+'/download');
   await page.reload();await page.locator('#open-export-center').click();await page.locator('#export-center [data-download]:visible').waitFor();
   const before=reads;await page.locator('[data-close="export-center"]').click();await page.waitForTimeout(1000);assert.equal(reads,before);
@@ -90,5 +94,23 @@ const http=require('node:http');
   await page.screenshot({path:process.env.EXPORT_MOBILE_SCREENSHOT||path.resolve(__dirname,'../.data/export-center-mobile.png'),fullPage:true});
   await page.locator('#export-next').click();await page.locator('.export-empty').waitFor();await page.locator('#export-prev').click();await page.locator('[data-job-id]').first().waitFor();
   assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'all_library_cancel_failure_pagination_and_mobile',passed:true}));
+  jobs[0]={...jobs[0],status:'queued',phase:'queued',error:null,completed_at:null};
+  await page.locator('#export-refresh').click();await page.locator('[data-progress]').filter({hasText:'等待开始打包'}).waitFor();
+  const activeReads=reads;await page.waitForTimeout(2400);assert(reads>=activeReads+2&&reads<=activeReads+3,'polling was not approximately once per second');
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'))});
+  const hiddenReads=reads;await page.waitForTimeout(1600);assert.equal(reads,hiddenReads,'hidden page kept polling');
+  await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))});
+  await page.waitForTimeout(1500);assert(reads>hiddenReads,'visible page did not resume');
+  await page.context().setOffline(true);await page.waitForTimeout(200);
+  const offlineReads=reads;await page.waitForTimeout(1600);assert.equal(reads,offlineReads,'offline page kept polling');
+  await page.context().setOffline(false);await page.waitForTimeout(1500);
+  rejectList=true;await page.locator('#export-refresh').click();await page.locator('#export-center-notice').filter({hasText:'进度暂未同步'}).waitFor();
+  const failedReads=reads;
+  await page.evaluate(()=>{for(let i=0;i<5;i++)window.dispatchEvent(new Event('focus'))});
+  await page.waitForTimeout(2400);assert.equal(reads,failedReads,'failure/focus bypassed backoff');
+  await page.locator('#export-refresh').click();await page.locator('#export-refresh').waitFor({state:'visible'});
+  await page.locator('[data-close="export-center"]').click();const closedReads=reads;await page.waitForTimeout(1600);assert.equal(reads,closedReads,'closed center kept polling');
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'one_second_polling_pauses_and_failure_backoff',passed:true}));
+
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve))}
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -10,7 +10,7 @@ LIBRARY_EXPORT_UPLOAD_RETRY_SECONDS|后台上传或清理初始退避秒数，�
 LIBRARY_EXPORT_QUEUE_LIMIT|集群排队、运行和未清理本地导出副本的总上限，默认 32；账号同时最多一个，达到上限返回 429，保留原请求标识和选择。
 LIBRARY_EXPORT_MAX_BYTES|一次导出原始 ZIP 包合计字节上限，默认 20 GiB；执行前跨进程预留磁盘，逐块计数，超限明确失败，不提供不完整包。
 LIBRARY_EXPORT_TIMEOUT_SECONDS|单次导出完整墙钟秒数，默认 3600；包含素材读取、打包和对象上传，父子进程双重截止，中断不自动重放。
-LIBRARY_EXPORT_POLL_SECONDS|导出任务中心前台刷新间隔秒数，默认 15；只有当前页含活动任务时刷新，后台和离线暂停，失败退避。
+LIBRARY_EXPORT_POLL_SECONDS|导出任务中心前台刷新间隔秒数，默认 1；只有当前页含活动任务时刷新，后台和离线暂停，失败退避。
 LIBRARY_EXPORT_BATCH_SIZE|每批最多读取的素材与版本数量，默认 64，可配置 1–128；服务端游标逐批查询，禁止整库读取后再切片。
 LIBRARY_EXPORT_BATCH_PAUSE_MS|两批查询之间强制停顿毫秒数，默认 500，可配置 100–5000；在事务和连接释放后等待，所有同类实例使用相同配置。
 DSH_PRIORITY_PICK_PERCENT|本地轮次与 Harness 有名额后，先尝试优先对话的概率百分比，默认 75；选中类别无可领取任务则尝试另一类，不是运行名额比例，不增加高／普通两套运行计数。

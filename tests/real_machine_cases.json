@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 587,
-  "total_cases": 648,
+  "new_cases": 588,
+  "total_cases": 649,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -13865,8 +13865,7 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ],
-      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+      ]
     },
     {
       "id": "RM-EXPORT-BROWSER-003",
@@ -15565,6 +15564,28 @@
       "origin": "new",
       "source": "Chromium material export task center with controlled API",
       "selector": "ordinary_http_submit_and_visible_local_failure",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_material_exports_client.cjs",
+      "impacts": [
+        "material_exports",
+        "browser",
+        "materials",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+    },
+    {
+      "id": "RM-EXPORT-BROWSER-006",
+      "title": "one second polling pauses and failure backoff",
+      "origin": "new",
+      "source": "Chromium material export task center with controlled API",
+      "selector": "one_second_polling_pauses_and_failure_backoff",
       "fidelity": "browser_contract",
       "suite_command": "tests/check_material_exports_client.cjs",
       "impacts": [
