@@ -73,13 +73,45 @@ class SandboxToolEvents(unittest.TestCase):
             {'type':'assistant','message':{'content':[{'type':'tool_use','id':'read-1','name':'Read'}]}},
             {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'read-1','is_error':False,'content':'PRIVATE'}]}},
             {'type':'assistant','message':{'content':[{'type':'tool_use','id':'read-2','name':'Read'}]}},
-            {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'read-2','content':'PRIVATE'}]}}])
+            {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'read-2','content':'PRIVATE'}]}},
+            {'type':'assistant','message':{'content':[{'type':'tool_use','id':'read-3','name':'Read'}]}}])
         calls=[row for row in records if row['kind'].startswith('tool.')]
-        self.assertEqual([row['call_id'] for row in calls],['owned-execution:claude:1:read-1','owned-execution:claude:1:read-1','owned-execution:claude:1:read-2','owned-execution:claude:1:read-2'])
-        self.assertEqual([row['outcome'] for row in calls],['started','completed','started','unknown'])
+        self.assertEqual([row['call_id'] for row in calls],['owned-execution:claude:1:read-1','owned-execution:claude:1:read-1','owned-execution:claude:1:read-2','owned-execution:claude:1:read-2','owned-execution:claude:1:read-3'])
+        self.assertEqual([row['outcome'] for row in calls],['started','completed','started','completed','started'])
         self.assertEqual(records[-1]['outcome'],'unknown')
-        self.assertEqual(records[-1]['used'],1)
+        self.assertEqual(records[-1]['used'],0)
+        self.assertEqual(records[-1]['total'],1)
         self.assertNotIn('PRIVATE',json.dumps(records))
+
+    def test_claude_empty_success_failed_and_malformed_flags(self):
+        cases=[({},'completed'),({'is_error':False},'completed'),({'is_error':True},'failed'),
+               ({'is_error':None},'unknown'),({'is_error':0},'unknown'),({'is_error':1},'unknown'),
+               ({'is_error':'false'},'unknown'),({'status':[]},'unknown'),({'status':'invalid'},'unknown'),
+               ({'status':'completed','is_error':False},'unknown'),({'status':'failed'},'failed')]
+        for fields,expected in cases:
+            with self.subTest(fields=fields):
+                records=self.native('claude',[
+                    {'type':'assistant','message':{'content':[{'type':'tool_use','id':'write-1','name':'Write'}]}},
+                    {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'write-1',**fields}]}}])
+                calls=[row for row in records if row['kind'].startswith('tool.')]
+                self.assertEqual([row['outcome'] for row in calls],['started',expected])
+                self.assertEqual(calls[-1]['operation'],'Write')
+                self.assertEqual(sum(row['kind']=='issue' for row in records),int(expected=='failed'))
+
+    def test_claude_running_result_keeps_original_call_until_terminal(self):
+        started={'type':'assistant','message':{'content':[{'type':'tool_use','id':'write-1','name':'Write'}]}}
+        running={'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'write-1','status':'running'}]}}
+        records=self.native('claude',[started,running])
+        self.assertEqual(records[-1]['total'],1)
+        self.assertEqual(records[-1]['outcome'],'unknown')
+        for terminal in ('completed','failed'):
+            with self.subTest(terminal=terminal):
+                done={'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'write-1','status':terminal}]}}
+                records=self.native('claude',[started,running,done])
+                calls=[row for row in records if row['kind'].startswith('tool.')]
+                self.assertEqual([row['outcome'] for row in calls],['started',terminal])
+                self.assertEqual(calls[-1]['operation'],'Write')
+                self.assertEqual(records[-1]['total'],0)
 
     def test_native_restarted_item_ids_have_distinct_call_namespaces(self):
         with tempfile.TemporaryDirectory() as temporary:

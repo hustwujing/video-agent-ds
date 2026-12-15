@@ -258,13 +258,23 @@ class ChineseLocalAsr(unittest.TestCase):
             'chinese-long': 'aa0414f71634f9abd1fcf687aba74f850268f62fb7549d868f067cebab461c3a',
         }[name]
         self.assertEqual(digest, expected)
-        with DirectToolEvidence(self._testMethodName, {'execution_id': digest}) as evidence:
+        outputs = self.root / 'asr-chinese-results'
+        outputs.mkdir(mode=0o700, parents=True, exist_ok=True)
+        measured = Path(tempfile.mkdtemp(prefix=name+'-', dir=outputs))
+        target = measured / 'process-result.json'
+        with DirectToolEvidence(self._testMethodName, {'execution_id': measured.name}) as evidence:
             result = evidence.call('transcribe_audio_local',
                 lambda: transcribe_audio_local(source, max_duration_sec=duration),
                 lambda value: {'result_category': 'completed' if value['ok'] else 'failed',
                     'result_count': len(value.get('segments', []))})
             # Preserve previous inference evidence; this is a new measured run.
-            (folder / (name + '-process-result.json')).write_text(json.dumps(result,ensure_ascii=False,indent=2))
+            raw = json.dumps(result,ensure_ascii=False,separators=(',', ':')).encode()
+            self.assertLessEqual(len(raw),8*1024**2,'ASR evidence exceeds report byte budget')
+            with os.fdopen(os.open(target,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'wb') as stream:
+                stream.write(raw)
+            print(json.dumps({'event':'asr.case_evidence','case':self._testMethodName,
+                'execution_id':measured.name,'input_sha256':digest,'path':str(target),
+                'actual_bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}),flush=True)
             self.assertTrue(result['ok'],result.get('error'))
             self.assertEqual(result['language'],'zh')
             self.assertLess(result['elapsed_sec'],90)

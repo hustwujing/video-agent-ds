@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 955,
-  "total_cases": 1016,
+  "new_cases": 965,
+  "total_cases": 1026,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -44153,6 +44153,610 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CLAUDE-NATIVE-RECEIPTS-001",
+      "title": "real claude native receipt matrix",
+      "origin": "new",
+      "source": "actual bounded native-entry subprocesses and Journal receipts with injected Claude protocol; no cloud CLI",
+      "selector": "test_real_claude_native_receipt_matrix",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_claude_native_receipts.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ClaudeNativeReceipts"
+      ],
+      "evidence_scope": "actual bounded native-entry subprocesses and Journal receipts with injected Claude protocol; no cloud CLI; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "native_fixture_tool_failed",
+            "phase": "native_receipt",
+            "injection_point": "explicit_error",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "script_command_failed",
+            "phase": "native_tool",
+            "injection_point": "explicit_error",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_tool_failed",
+            "phase": "native_receipt",
+            "injection_point": "failed_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "script_command_failed",
+            "phase": "native_tool",
+            "injection_point": "failed_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_tool_unknown",
+            "phase": "native_receipt",
+            "injection_point": "malformed_error",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "malformed_error",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 1,
+              "total": 0,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "native_fixture_tool_unknown",
+            "phase": "native_receipt",
+            "injection_point": "malformed_error_int",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "malformed_error_int",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 1,
+              "total": 0,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "native_fixture_tool_unknown",
+            "phase": "native_receipt",
+            "injection_point": "malformed_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "malformed_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 1,
+              "total": 0,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "native_fixture_tool_unknown",
+            "phase": "native_receipt",
+            "injection_point": "conflicting_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "conflicting_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 1,
+              "total": 0,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "native_fixture_tool_unknown",
+            "phase": "native_receipt",
+            "injection_point": "unknown_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "revision": 2
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "unknown_status",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 1,
+              "total": 0,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "missing_receipt",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 0,
+              "total": 1,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "native_fixture_summary_incomplete",
+            "phase": "native_receipt",
+            "injection_point": "running_only",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "used": 0,
+              "total": 1,
+              "submit_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-001",
+      "title": "accepted delete refuses without identity changes",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_accepted_delete_refuses_without_identity_changes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-002",
+      "title": "active delete refuses without identity changes",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_active_delete_refuses_without_identity_changes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-003",
+      "title": "background completion and concurrent idempotent archive",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_background_completion_and_concurrent_idempotent_archive",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-004",
+      "title": "changed owner extra conversation and timeout preserve",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_changed_owner_extra_conversation_and_timeout_preserve",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-005",
+      "title": "exact owned wait never claims foreign job",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_exact_owned_wait_never_claims_foreign_job",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-006",
+      "title": "material unknown model preserves original lease and request",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_material_unknown_model_preserves_original_lease_and_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-007",
+      "title": "original logout rejects original session before account archive",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_original_logout_rejects_original_session_before_account_archive",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-008",
+      "title": "unknown delete refuses without identity changes",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_unknown_delete_refuses_without_identity_changes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-OWNED-CLEANUP-009",
+      "title": "unknown http and missing session preserve account",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion",
+      "selector": "test_unknown_http_and_missing_session_preserve_account",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_owned_case_cleanup.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "OwnedCaseCleanup"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

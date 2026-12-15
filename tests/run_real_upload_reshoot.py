@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 import tempfile
 
@@ -63,10 +64,20 @@ def main():
     except Exception as error:
         report={'status':'failed','error_type':type(error).__name__,'error':str(error)[:2000]};raise
     finally:
-        try:cleanup(case)
-        finally:
+        original_failure=sys.exc_info()[0] is not None
+        cleanup_error=None
+        try:
+            report['cleanup_complete']=cleanup(case)
+            if not report['cleanup_complete']:report['status']='failed'
+        except Exception as error:
+            cleanup_error=error
+            report['cleanup_complete']=False;report['status']='failed'
+        try:
             args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
             print(json.dumps(report,ensure_ascii=False),flush=True)
+        except Exception:
+            if not original_failure and cleanup_error is None:raise
+        if cleanup_error is not None and not original_failure:raise cleanup_error
 
 
 if __name__=='__main__':main()

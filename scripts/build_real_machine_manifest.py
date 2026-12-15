@@ -33,6 +33,8 @@ V6_VIDEO_POLICY=literal_policy('tests/v6_video_acceptance.py','POLICY')
 MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
 V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES')
 V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
+CLAUDE_NATIVE_POLICY=literal_policy('tests/check_claude_native_receipts.py','POLICY')
+OWNED_CLEANUP_POLICY=literal_policy('tests/check_owned_case_cleanup.py','POLICY')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
 
@@ -848,6 +850,17 @@ def build():
     cases[-1].update(fidelity='real_dependency_with_fault_injection',
         suite_args=['SearchErrorPublication.'+selector],
         evidence_scope='four original jobs, two exact HTTP 412 faults and two valid empty responses; no public source or cloud availability claim')
+    for prefix,file,klass,scope in (
+        ('CLAUDE-NATIVE-RECEIPTS','tests/check_claude_native_receipts.py','ClaudeNativeReceipts',
+         'actual bounded native-entry subprocesses and Journal receipts with injected Claude protocol; no cloud CLI'),
+        ('OWNED-CLEANUP','tests/check_owned_case_cleanup.py','OwnedCaseCleanup',
+         'owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion')):
+        names=methods(file,klass)
+        add(cases,'RM-'+prefix,names,file,scope,
+            ['v6','observability','distributed_contract','acceptance_evidence'],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',suite_args=[klass],
+                        evidence_scope=scope+'; no production rows or cloud availability claim')
     # Apply the same acceptance contract to every historical and new identity.
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
@@ -875,6 +888,10 @@ def build():
             case['acceptance_policy'].update(V6_BROWSER_POLICIES[case['selector']])
         if case['suite_command']=='tests/test_v6_search_error_publication.py':
             case['acceptance_policy']['expected_errors']=V6_SEARCH_ERRORS[case['selector']]
+        if case['suite_command']=='tests/check_claude_native_receipts.py':
+            case['acceptance_policy'].update(CLAUDE_NATIVE_POLICY)
+        if case['suite_command']=='tests/check_owned_case_cleanup.py':
+            case['acceptance_policy'].update(OWNED_CLEANUP_POLICY)
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

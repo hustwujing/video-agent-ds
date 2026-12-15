@@ -12,7 +12,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from shared import conversation_deletion,db
+from shared import db
+import owned_case_cleanup
 
 
 BASE=os.getenv('XIAOBAI_REAL_API','http://127.0.0.1:3458')
@@ -23,7 +24,7 @@ INTERNAL_MARKERS=('Traceback','KeyError','/data/','Landlock','run-view','cli_exe
 class Client:
     def __init__(self):
         self.cookies=CookieJar();self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
-        self.uid=None;self.cid=None;self.last_turn_id=None
+        self.uid=None;self.cid=None;self.last_turn_id=None;self.username=None;self.pending_result=None
 
     def call(self,method,path,value=None,*,raw=None,expected=(200,201,202)):
         headers={}
@@ -47,7 +48,7 @@ class Client:
             return status,payload
 
     def start(self,title):
-        suffix=db.ident()[:12];username='real-user-'+suffix;password=db.ident()
+        suffix=db.ident()[:12];username='real-user-'+suffix;password=db.ident();self.username=username
         self.call('POST','/api/register',{'username':username,'password':password})
         with db.tx() as cur:
             cur.execute('SELECT id FROM accounts WHERE username=%s AND is_deleted=0',(username,));self.uid=cur.fetchone()['id']
@@ -98,17 +99,17 @@ class Client:
         return rows
 
     def cleanup(self):
-        if self.cid:
-            try:self.call('DELETE',f'/api/conversations/{self.cid}',expected=(200,409,404))
-            except Exception:pass
-            for _ in range(100):
-                try:
-                    if not conversation_deletion.process_one():break
-                except Exception:break
-        if self.uid:
-            with db.tx() as cur:
-                cur.execute('UPDATE login_sessions SET is_deleted=1,mtime=NOW(6) WHERE owner_id=%s',(self.uid,))
-                cur.execute('UPDATE accounts SET is_deleted=1,mtime=NOW(6) WHERE id=%s',(self.uid,))
+        original_failure=sys.exc_info()[0] is not None
+        case={'uid':self.uid,'cid':self.cid,'username':self.username}
+        # Include every HTTP status so Client.call cannot retry an admission response.
+        result=owned_case_cleanup.finish(case,
+            request_delete=lambda:self.call('DELETE',f'/api/conversations/{self.cid}',expected=range(100,600))[0],
+            revoke_session=lambda:self.call('POST','/api/logout',expected=range(100,600))[0])
+        if self.pending_result is not None:
+            self.pending_result.update(cleanup_complete=result['cleanup_complete'])
+            if not result['cleanup_complete']:self.pending_result['passed']=False
+            print(json.dumps(self.pending_result,ensure_ascii=False),flush=True)
+        return owned_case_cleanup.report(result,original_failure=original_failure)
 
 
 def database_rows(client):
@@ -131,7 +132,7 @@ def emit(name,client,**evidence):
     events=client.events();text=public_text(events)
     result={'case':name,'passed':True,'conversation_id':client.cid,'event_count':len(events),
             'visible_chars':len(text),**evidence}
-    print(json.dumps(result,ensure_ascii=False),flush=True);return result
+    client.pending_result=result;return result
 
 
 def one_turn(name,prompt):

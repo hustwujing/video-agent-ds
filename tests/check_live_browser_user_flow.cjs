@@ -45,6 +45,8 @@ const username='real-browser-'+suffix,password='Browser-'+suffix+'-pass';
   text=await page.locator('#chat').innerText();assert(text.includes('你好'));
   const deletion=await page.evaluate(async id=>{const r=await fetch('./api/conversations/'+id,{method:'DELETE'});return [r.status,await r.json()]},cid);
   assert.equal(deletion[0],200);
-  console.log(JSON.stringify({case:'live_browser_user_flow',passed:true,username,conversation_id:cid,visible_chars:text.length}));
+  const logout=await page.evaluate(async()=>{const r=await fetch('./api/logout',{method:'POST'});return r.status});
+  assert.equal(logout,200);
+  console.log(JSON.stringify({case:'live_browser_user_flow',passed:true,username,conversation_id:cid,session_revoked:true,visible_chars:text.length}));
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

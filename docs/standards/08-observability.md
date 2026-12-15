@@ -35,6 +35,8 @@ B 站只读检索的 `reference.search_outcome` 失败记录只允许固定 stag
 
 ## 生命周期事件
 
+原生工具回执必须按协议判定，不能把可选字段缺省当作缺失回执。Claude 的已收到 `tool_result` 在省略 `is_error` 或明确 false 时表示成功，true 表示失败；非法字段值或互斥的 `status/is_error` 同时出现保留 unknown。异步 `status=running` 不闭合调用，只有原调用的 completed/failed 才闭合。没有收到回执、身份不匹配、进程退出或事件缺口仍不能证明成功；保留原 execution/revision/native_call_id 和有界汇总，不新增重试或用成片完成覆盖工具失败。
+
 每个异步对象至少有：
 
 - `*.enqueued/queued`：事务已提交。

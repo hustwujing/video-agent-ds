@@ -180,7 +180,7 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
             'packages':packages,'provider_tasks':[item.get('task_id') for item in attempts if item.get('task_id')]}
 
 
-def cleanup(case):
+def begin_cleanup(case):
     if not case:return True
     # This fixture owns an artificial director lease. It never claims to test
     # director consumption; teardown must explicitly close its queued callbacks.
@@ -205,6 +205,8 @@ def cleanup(case):
             cur.execute("SELECT task_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) "
                         "WHERE conversation_id=%s AND state IN ('submitting','accepted','unknown','collecting') LIMIT 1",(case['cid'],))
             if cur.fetchone():return deferred('provider_unresolved')
+            from shared import discovery_models
+            if discovery_models.unresolved_for_conversation(cur,case['cid']):return deferred('model_unresolved')
             if jobs:
                 cur.execute("SELECT id FROM sandbox_allocation_attempts WHERE job_id IN %s AND state IN ('active','retiring') LIMIT 1",(tuple(row['id'] for row in jobs),))
                 if cur.fetchone():return deferred('sandbox_unresolved')
@@ -220,14 +222,22 @@ def cleanup(case):
                         "WHERE id=%s AND owner_id=%s AND lease=%s AND is_deleted=0",(case['cid'],case['uid'],case['lease']))
             if cur.rowcount!=1:raise RuntimeError('Fixture cleanup lost ownership')
             conversation_deletion.enqueue(cur,case['cid'])
-    for _ in range(100):
-        if not conversation_deletion.process_one():break
-    with db.tx() as cur:
-        cur.execute('SELECT state FROM conversation_deletion_jobs WHERE conversation_id=%s AND is_deleted=0',(case['cid'],))
-        job=cur.fetchone()
-        if not job or job['state']!='done':return deferred('deletion_incomplete')
-        cur.execute('UPDATE accounts SET is_deleted=1,mtime=NOW(6) WHERE id=%s AND username=%s',(case['uid'],case['username']))
     return True
+
+
+def cleanup(case):
+    import sys
+    import owned_case_cleanup
+    original_failure=sys.exc_info()[0] is not None
+    if not case:return True
+    try:
+        begun=begin_cleanup(case)
+        result=(owned_case_cleanup.finish(case,session_revoked=True) if begun else
+                {'cleanup_complete':False,'conversation_id':case.get('cid'),'reason':'fixture_not_terminal'})
+    except Exception as error:
+        result={'cleanup_complete':False,'conversation_id':case.get('cid'),
+                'reason':'cleanup_unknown','error_type':type(error).__name__}
+    return owned_case_cleanup.report(result,original_failure=original_failure)
 
 
 def main():
@@ -239,7 +249,11 @@ def main():
     except Exception as error:
         report={'status':'failed','error_type':type(error).__name__,'error':str(error)[:2000]};raise
     finally:
-        try:cleanup(case)
+        try:
+            report['cleanup_complete']=cleanup(case)
+        except Exception:
+            report['cleanup_complete']=False;report['status']='failed'
+            raise
         finally:
             args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
             print(json.dumps(report,ensure_ascii=False),flush=True)

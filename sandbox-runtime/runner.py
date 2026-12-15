@@ -260,6 +260,17 @@ def deepseek(spec, prompt, gateway, journal, attempt=0):
         runtime.close()
 
 
+def _claude_tool_outcome(block):
+    """Classify an actual tool_result; None keeps an asynchronous call open."""
+    if 'status' in block:
+        status = block['status']
+        if 'is_error' in block or not isinstance(status, str):
+            return 'unknown'
+        return {'running': None, 'completed': 'completed', 'failed': 'failed'}.get(status, 'unknown')
+    error = block.get('is_error', False)
+    return 'failed' if error is True else 'completed' if error is False else 'unknown'
+
+
 def native(spec, prompt, gateway, journal):
     name = spec["harness"]
     call_prefix = journal.tool_namespace(name) if hasattr(journal,'tool_namespace') else ''
@@ -359,12 +370,12 @@ stream_max_retries = 0
                 elif name == "claude" and kind == "user":
                     for block in value.get("message", {}).get("content", []):
                         if isinstance(block,dict) and block.get('type')=='tool_result':
-                            error = block.get('is_error')
-                            operation(str(block.get('tool_use_id','')),'','finished',
-                                outcome='failed' if error is True else 'completed' if error is False else 'unknown')
-                        if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
-                            output=str(block.get("content", ""))[-8192:]
-                            journal.emit("issue", issue=diagnostic({**classify(output,1),"stderr_tail":output}))
+                            outcome = _claude_tool_outcome(block)
+                            if outcome is not None:
+                                operation(str(block.get('tool_use_id','')),'','finished',outcome=outcome)
+                            if outcome == 'failed':
+                                output=str(block.get("content", ""))[-8192:]
+                                journal.emit("issue", issue=diagnostic({**classify(output,1),"stderr_tail":output}))
                 elif kind in {"turn.failed", "error"} or (kind == "result" and value.get("is_error")):
                     failed = True
             return proc.wait() == 0 and not failed

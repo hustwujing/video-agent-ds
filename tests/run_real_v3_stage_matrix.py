@@ -1,8 +1,11 @@
 """No-mock real-machine coverage for every V3 adapter stage."""
 
+import argparse
 import json
+import os
 from pathlib import Path
 import sys
+import stat
 import tempfile
 import time
 
@@ -55,8 +58,32 @@ def wait_cleanup(jid,timeout=300):
     raise TimeoutError('Agent sandbox cleanup did not finish')
 
 
-def main():
-    case=None;results=[];current='adapter_catalog_real'
+def report_file(path=None):
+    """Reserve a new private report before any fixture or external work."""
+    data=Path(DATA).resolve()
+    if path is None:
+        base=data/'real-machine-results';base.mkdir(parents=True,exist_ok=True)
+        if base.resolve()!=base:raise ValueError('Default report directory must not be symlinked')
+        target=Path(tempfile.mkdtemp(prefix='v3-stage-matrix-',dir=base))/'report.json'
+    else:
+        target=Path(path).absolute()
+        if not target.is_relative_to(data) or target.resolve()!=target:
+            raise ValueError('Report must be an unsymlinked private path under DATA')
+        target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    parent=target.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid!=os.getuid() or parent.st_mode&0o077:
+        raise ValueError('Report directory must be owned and private')
+    fd=os.open(target,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    return target,os.fdopen(fd,'w',encoding='utf-8')
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output',type=Path,help='New report in an owned private DATA directory; existing files are refused')
+    args=parser.parse_args(argv)
+    output,target=report_file(args.output)
+    print(json.dumps({'event':'stage_matrix.evidence','output':str(output)}),flush=True)
+    case=None;results=[];current='adapter_catalog_real';business_failed=False
     try:
         items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),('character','char_genshin_hutao')))
         case=create_case(items)
@@ -136,11 +163,18 @@ def main():
             'input_refs':[{'ref':'workspace:'+selected_output,'role':'source'}]})
         wait_cleanup(edit_jid);results.append(emit('adapter_agent_report_real',job_id=edit_jid,execution=bool(edit_result.get('execution'))))
     except Exception as error:
+        business_failed=True
         print(json.dumps({'case':current,'passed':False,'error_type':type(error).__name__,'error':str(error)[:2000]},ensure_ascii=False),flush=True)
         raise
     finally:
-        cleanup(case)
-        target=DATA/'real-v3-stage-matrix.json';target.write_text(json.dumps({'status':'passed' if len(results)==10 else 'failed','results':results},ensure_ascii=False,indent=2)+'\n')
+        try:
+            cleanup_complete=cleanup(case)
+            raw=json.dumps({'status':'passed' if len(results)==10 and cleanup_complete and not business_failed else 'failed',
+                            'cleanup_complete':cleanup_complete,'results':results},ensure_ascii=False,indent=2)+'\n'
+            if len(raw.encode())>256*1024:raise ValueError('Stage matrix report exceeds byte budget')
+            target.write(raw)
+        finally:
+            target.close()
 
 
 if __name__=='__main__':main()

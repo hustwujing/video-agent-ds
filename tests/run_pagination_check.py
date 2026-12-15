@@ -1,6 +1,7 @@
 """Run the real-SQL pagination regression in a disposable final-schema database."""
 
 import importlib.util
+import json
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -75,7 +76,14 @@ def run_database():
 
 def main():
     # API startup/refresh and shutdown all occur while this exact Redis is alive.
-    with owned_redis():run_database()
+    try:
+        with owned_redis():run_database()
+    except BaseException:
+        print(json.dumps({'case':'all_cursor_sql_collections','passed':False,
+                          'business_evidence':'actual_pagination_assertions_and_fixture_cleanup'}),flush=True)
+        raise
+    print(json.dumps({'case':'all_cursor_sql_collections','passed':True,
+                      'business_evidence':'actual_pagination_assertions_and_fixture_cleanup'}),flush=True)
 
 
 if __name__=='__main__':main()
