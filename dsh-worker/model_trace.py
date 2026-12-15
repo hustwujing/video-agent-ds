@@ -255,6 +255,7 @@ class Relay:
                 obs.capture('model.http', 'input', incoming.sample('application/json'), fields={'route': self.path})
                 started, status, kind, connection = monotonic(), None, 'application/json', None
                 state, code, terminal = 'unknown', 'director_model_outcome_unknown', False
+                failure_reason = 'model_response_terminal_not_observed'
                 boundary, received, total = StreamBoundary(), bytearray(), 0
                 obs.event('model.http.start', route=self.path, model_request_id=self.request_id)
                 try:
@@ -276,6 +277,7 @@ class Relay:
                         known = status in {400, 401, 403, 404, 422, 429}
                         state = 'rejected' if known else 'unknown'
                         code = 'director_model_throttled' if status == 429 else 'director_model_rejected' if known else 'director_model_outcome_unknown'
+                        failure_reason = 'upstream_http_rejected' if known else 'upstream_http_result_unconfirmed'
                         detail, total = self.upstream_error(response, provider_id)
                         self.reply(status if known else 400, code, detail if known else None)
                         return
@@ -320,8 +322,15 @@ class Relay:
                 except Exception as error:
                     if not self.sent: state, code = 'rejected', 'director_model_preconnect_failed'
                     elif terminal: state, code = 'completed', None
+                    failure_reason = ('model_connection_failed_before_send' if not self.sent else
+                                      'model_result_completed_delivery_failed' if terminal else
+                                      'model_transport_timeout_after_send' if isinstance(error, TimeoutError) else
+                                      'model_connection_interrupted_after_send' if isinstance(error, (ConnectionError, http.client.RemoteDisconnected)) else
+                                      'model_transport_failed_before_terminal_result')
                     obs.event('model.http.stream_error', model_request_id=self.request_id, error_type=type(error).__name__,
                               code=code, side_effect_state='none' if state == 'rejected' else 'completed' if terminal else 'unknown',
+                              error_code=code or 'director_model_delivery_failed', error_phase='model_request',
+                              reason=failure_reason, request_sent=self.sent,
                               response_bytes=total, exception_site=exception_site(error))
                     if not self.response_started:
                         try: self.reply(503 if state == 'rejected' else 400, code or 'director_model_delivery_failed')
@@ -334,6 +343,8 @@ class Relay:
                                   error_type=type(error).__name__, exception_site=exception_site(error))
                     obs.capture('model.http', 'output', outgoing.sample(kind), fields={'route': self.path, 'status': status})
                     obs.event('model.http.end', route=self.path, status=status, model_request_id=self.request_id,
+                              error_phase='model_request' if code else None, reason=failure_reason if code else None,
+                              side_effect_state='none' if state == 'rejected' else state, request_sent=self.sent,
                               outcome=state, error_code=code, response_bytes=total, duration_ms=round((monotonic() - started) * 1000))
 
         self.server = RelayServer(('127.0.0.1', 0), Handler)

@@ -17,9 +17,10 @@ from unittest.mock import patch
 
 import check_director_model_lifecycle as lifecycle
 from check_shared_runtime import Store
-from shared import db, director_model_requests as ledger
+from shared import db, director_model_requests as ledger, telemetry
+from scripts.real_machine_hooks import DirectToolEvidence
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'dsh-worker'))
-from model_trace import Relay
+from model_trace import Relay, RelayServer
 
 MESSAGE={'id':'msg_owned','type':'message','role':'assistant','model':'controlled',
          'content':[{'type':'text','text':'owned result'}],'stop_reason':'end_turn','stop_sequence':None,
@@ -340,16 +341,57 @@ c.getresponse().read()
     def test_installed_native_sdk_does_not_repeat_unknown_post(self):
         from shared_runtime import Pool
         scope=self.scope();server=Upstream('reset');Thread(target=server.serve_forever,daemon=True).start()
-        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as temp,patch.dict(os.environ,{
-            'DEEPSEEK_BASE_URL':f'http://127.0.0.1:{server.server_port}','DEEPSEEK_API_KEY':'owned',
-            'XIAOBAI_DSH_MODEL':'controlled','XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'3'}):
+        process_thread=RelayServer.process_request_thread
+        def scoped_thread(relay_server,*args):
+            # Bind the real test-injected reset at the handler entry. The actual
+            # relay still validates each original session/input/lease itself.
+            with telemetry.bind(case=self._testMethodName,injection_point='native_sdk_reset_after_post'):
+                return process_thread(relay_server,*args)
+        with DirectToolEvidence(self._testMethodName, {'conversation_id':scope[0],'turn_id':scope[2]}) as evidence, \
+                tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as temp,patch.dict(os.environ,{
+                    'DEEPSEEK_BASE_URL':f'http://127.0.0.1:{server.server_port}','DEEPSEEK_API_KEY':'owned',
+                    'XIAOBAI_DSH_MODEL':'controlled','XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'3'}), \
+                patch.object(RelayServer,'process_request_thread',scoped_thread):
             pool=Pool(Path(temp),str(Path(temp)/'unused.sock'));runtime=pool.turn({'session_id':scope[0],'lease':scope[1]})
             try:
                 session=runtime.session(scope[0],None,Store(),input_id=scope[2])
-                started=time.monotonic();result=session.run('owned model reset')
+                def summarize(result):
+                    self.assertNotIn(result.finish_reason,{'success','completed','end_turn'})
+                    rows=self.settled();self.assertEqual(len(rows),1);self.assertEqual(rows[0]['state'],'unknown')
+                    failure=ledger.execution_failure(scope[0],scope[1]);self.assertIsNotNone(failure)
+                    return {'result_category':'native_original_request_unknown','submit_count':len(server.calls),'result_count':0,
+                            'failure':{'error_code':failure.code,'error_phase':failure.phase,
+                                       'side_effect_state':failure.side_effect_state,'reason':failure.message}}
+                started=time.monotonic()
+                result=evidence.call('native_session.run',lambda:session.run('owned model reset'),summarize,
+                                     injection_point='native_sdk_reset_after_post')
                 self.assertLess(time.monotonic()-started,10);self.assertNotIn(result.finish_reason,{'success','completed','end_turn'})
                 self.assertEqual(len(server.calls),1);self.assertEqual(self.settled()[0]['state'],'unknown')
                 self.assertIsNotNone(ledger.execution_failure(scope[0],scope[1]))
+                def route():
+                    self.assertEqual([call['name'] for call in evidence.calls],['native_session.run'])
+                    self.assertEqual([call['path'] for call in server.calls],['/v1/messages'])
+                    return {'result_count':len(evidence.calls),'expected_count':1}
+                def no_duplicate():
+                    rows=self.rows();self.assertEqual(len(rows),1);self.assertEqual(len(server.calls),1)
+                    self.assertEqual(rows[0]['state'],'unknown')
+                    return {'submit_count':len(server.calls),'resource_count':len(rows),'expected_count':1}
+                def identity():
+                    row=self.rows()[0];self.assertEqual(row['input_id'],scope[2])
+                    self.assertEqual(server.calls[0]['request_id'],row['request_id'])
+                    events=[event for event in evidence.collector.observations if event['event'] in ('model.http.stream_error','model.http.end')]
+                    self.assertEqual(len(events),2)
+                    for event in events:
+                        self.assertEqual(event['identities']['model_request_id'],row['request_id'])
+                        self.assertEqual(event['error_code'],'director_model_outcome_unknown')
+                        self.assertEqual(event['error_phase'],'model_request')
+                        self.assertEqual(event['reason'],'model_connection_interrupted_after_send')
+                        self.assertEqual(event['data']['request_sent'],True)
+                        self.assertEqual(event['data']['response_bytes'],0)
+                    return {'matched_count':len(events),'submit_count':len(server.calls)}
+                evidence.assertion('dedicated_tools_first',route)
+                evidence.assertion('no_duplicate_side_effects',no_duplicate)
+                evidence.assertion('original_identity_preserved',identity)
             finally:runtime.close();pool.close();server.shutdown();server.server_close()
 
     def native_split(self, mode):

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import check_v4_discovery_queue as fixtures
 from shared import db, generation_scope
+from v6_scope_dependency_hooks import scope_evidence
 
 
 class GenerationScope(unittest.TestCase):
@@ -81,6 +82,7 @@ class GenerationScope(unittest.TestCase):
         state['video_shots'][0]['depends_on_design_ids']=['missing']
         with self.assertRaisesRegex(ValueError,'缺少'):scope.prepare(state,{})
 
+    @scope_evidence()
     def test_per_target_invalidation_preserves_original_approval_history(self):
         from shared import generation_scope as scope
         cid=self.context();first=scope.prepare(self.state(),{})
@@ -248,6 +250,7 @@ class GenerationScope(unittest.TestCase):
         from shared import media
         return media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args)
 
+    @scope_evidence(concurrent=True)
     def test_image_before_script_consent_and_duplicate_concurrent_submit_consumes_once(self):
         actor,args=self.approval_context();barrier=Barrier(2)
         def submit():barrier.wait(timeout=10);return self.submit(actor,args)

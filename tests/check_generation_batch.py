@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-
 from core import executor, orchestrator
 from shared import db, provider
 import check_provider_deletion
+from v6_generation_process_evidence import evidence_for, observed_logs, call
 
 
 class GenerationBatch(unittest.TestCase):
@@ -25,6 +26,10 @@ class GenerationBatch(unittest.TestCase):
 
     def exercise_unresolved(self,kind,capacity=False):
         job,_=self.fixture(state=None,running=True)
+        with evidence_for(self, job) as evidence:
+            self._exercise_unresolved(job, kind, capacity, evidence)
+
+    def _exercise_unresolved(self, job, kind, capacity, evidence):
         from generation_fixtures import authorize
         with db.tx() as cur:authorize(cur,job['id'],['one'],domain=kind,phase='design' if kind=='image' else 'smoke')
         if capacity:self.fixture(state='unknown')
@@ -47,7 +52,7 @@ class GenerationBatch(unittest.TestCase):
                 patch.object(executor,'default_updream_runner',upstream), \
                 patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
                                        'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1' if capacity else '30'}), \
-                self.assertLogs('xiaobai.events',level='INFO') as logged:
+                observed_logs() as logged:
             state={'schema_version':'video_agent.run_state/v6','shooting_ruleset':orchestrator.SHOOTING_RULESET,
                    'run_id':'isolated-unresolved','video_shots':[item] if kind=='video' else [],
                    'design_image_stage':[item] if kind=='image' else []}
@@ -56,7 +61,12 @@ class GenerationBatch(unittest.TestCase):
             policy={'error_handling_policy':{'switch_fallback_new_key':['SUBMISSION_UNKNOWN','PROVIDER_CAPACITY']}}
             for _ in range(2):
                 if kind=='video':
-                    result=executor._execute_single_video_shot('isolated-unresolved',Path(folder),item,policy,'isolated',False,upstream)
+                    result=call(evidence, 'generation.video', lambda: executor._execute_single_video_shot(
+                        'isolated-unresolved',Path(folder),item,policy,'isolated',False,upstream),
+                        lambda value: {'result_category': value['status'], 'result_count': len(value['attempts']),
+                            'failure': {'error_code': value['error']['code'], 'error_phase': 'reconciliation',
+                                        'side_effect_state': 'unknown', 'reason': 'original_submission_unconfirmed'}},
+                        phase='submission')
                 else:
                     result=executor._execute_single_design_image('isolated-unresolved',Path(folder),item,'16:9',policy,'isolated',False,upstream)
                 self.assertEqual(result['status'],'halted')
@@ -69,13 +79,35 @@ class GenerationBatch(unittest.TestCase):
             for row in rows:row['receipt']=db.decode(row['receipt']) or {}
             self.assertEqual(rows,[] if capacity else [{'state':'unknown','task_id':None,
                 'receipt':{'node_id':77,'credits_charged':2}}])
-            events=[json.loads(row.getMessage()) for row in logged.records]
+            events=[json.loads(row.getMessage()) for row in logged]
             if not capacity:
                 end=next(row for row in events if row['event']=='provider.submit.end')
                 self.assertEqual(end['request_key'],provider.request_key(job['id'],kind,'one','primary'))
                 self.assertEqual((end['provider_node_id'],end['tier']),(77,'primary'))
                 self.assertIn('nested cause',end['reason']);self.assertNotIn('PRIVATE',end['reason'])
                 self.assertLessEqual(len(end['reason']),280)
+            if evidence:
+                def route():
+                    self.assertEqual([row['name'] for row in evidence.calls], ['generation.video'] * 2)
+                    self.assertEqual([row['route'] for row in result['attempts']], ['primary'])
+                    return {'matched_count': len(evidence.calls), 'expected_count': 2}
+                def no_duplicates():
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual(len([row for row in events if row['event']=='provider.submit.start']), 1)
+                    return {'submit_count': len(calls), 'resource_count': len(rows)}
+                def identity():
+                    key = provider.request_key(job['id'], kind, 'one', 'primary')
+                    self.assertEqual(calls[0][calls[0].index('--idempotency-key')+1], key)
+                    with db.tx() as cur:
+                        cur.execute('SELECT request_key,conversation_id,state FROM provider_attempts WHERE job_id=%s LIMIT 2', (job['id'],))
+                        actual = cur.fetchall()
+                    self.assertEqual(actual, [{'request_key':key,'conversation_id':job['conversation_id'],'state':'unknown'}])
+                    return {'matched_count':len(actual),'expected_count':1}
+                evidence.assertion('dedicated_tools_first', route)
+                evidence.assertion('no_duplicate_side_effects', no_duplicates)
+                evidence.assertion('original_identity_preserved', identity)
+
 
     def test_unknown_video_submission_never_switches_route_or_resubmits(self):
         self.exercise_unresolved('video')
@@ -87,10 +119,25 @@ class GenerationBatch(unittest.TestCase):
         self.exercise_unresolved('video',capacity=True)
         self.exercise_unresolved('image',capacity=True)
 
+    def collection_summary(self, value):
+        results = value['video_results']
+        self.assertEqual({row['error']['code'] for row in results}, {'COLLECTION_FAILED'})
+        return {'result_category':'original_receipts_pending', 'result_count':len(results),
+                'failure':{'error_code':results[0]['error']['code'],'error_phase':'collection',
+                           'side_effect_state':'completed','reason':'original_artifact_not_collected'}}
+
     def exercise_pending(self, *, collected=False, cancelled=False, preaccepted=True, kind="video", dependent=False, missing_refs=False,
                          fatal=False, worker_counts=(1, 2)):
         names = ('harbor', 'garden', 'snowfield', 'station', 'orchard', 'island', 'forest')
         job, _ = self.fixture(state=None, running=True)
+        with evidence_for(self, job) as evidence:
+            self._exercise_pending(job, names, evidence, collected=collected, cancelled=cancelled,
+                preaccepted=preaccepted, kind=kind, dependent=dependent, missing_refs=missing_refs,
+                fatal=fatal, worker_counts=worker_counts)
+
+    def _exercise_pending(self, job, names, evidence, *, collected, cancelled, preaccepted,
+                          kind, dependent, missing_refs, fatal, worker_counts):
+        rounds = []
         with db.tx() as cur:
             from generation_fixtures import authorize
             authorize(cur,job['id'],list(names),domain=kind,phase='design' if kind=='image' else 'batch')
@@ -167,8 +214,9 @@ class GenerationBatch(unittest.TestCase):
                     peak = 0
                     progress = io.StringIO()
                     with redirect_stderr(progress):
-                        result = executor.run_generation('isolated-batch', phase=phase, shot_ids=list(names),
-                                                         runner=upstream, max_concurrency=workers)
+                        result = call(evidence, 'generation.batch', lambda: executor.run_generation(
+                            'isolated-batch', phase=phase, shot_ids=list(names), runner=upstream, max_concurrency=workers),
+                            self.collection_summary)
                     self.assertEqual(calls, Counter({'original-' + name: 1 for name in names}))
                     self.assertLessEqual(peak, workers)
                     if kind == 'image':self.assertEqual(peak, workers)
@@ -184,12 +232,16 @@ class GenerationBatch(unittest.TestCase):
                     self.assertTrue(all(r['error']['code'] in ({'TASK_FAILED', 'PROVIDER_PENDING'} if fatal else
                                                               {'COLLECTION_FAILED' if collected else 'PROVIDER_PENDING'})
                                         for r in result['design_results' if kind=='image' else 'video_results']))
+                    rounds.append((dict(calls), peak, workers))
                     # Resume under a different lease; old ownership cannot write or poll.
                     job['lease'] = db.ident()
                     with db.tx() as cur:
                         cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s', (job['lease'], job['id']))
                     with self.assertRaises(db.LeaseLost):
-                        provider.poll_existing(names[0], 'primary', kind, upstream)
+                        call(evidence, 'provider.poll_existing',
+                            lambda: provider.poll_existing(names[0], 'primary', kind, upstream),
+                            lambda value: {'result_category':'unexpected_poll','result_count':1})
+                    self.assertEqual(dict(calls), rounds[-1][0])
                     os.environ['XIAOBAI_MEDIA_JOB_LEASE'] = job['lease']
                 with db.tx() as cur:
                     cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s ORDER BY item_id LIMIT 8', (job['id'],))
@@ -199,6 +251,32 @@ class GenerationBatch(unittest.TestCase):
                 self.assertEqual({row['state'] for row in rows}, {'failed', 'accepted'} if fatal else {'completed' if collected else 'accepted'})
                 self.assertEqual(submissions, Counter() if preaccepted else Counter({name: 1 for name in names}))
                 self.assertEqual(executor.load_run_state('isolated-batch')['credits_spent'], 0)
+                if evidence:
+                    def route():
+                        self.assertEqual([row['name'] for row in evidence.calls],
+                                         ['generation.batch','provider.poll_existing'] * len(worker_counts))
+                        for actual, maximum, workers in rounds:
+                            self.assertEqual(actual, {'original-'+name:1 for name in names})
+                            self.assertLessEqual(maximum, workers)
+                        return {'matched_count':sum(sum(actual.values()) for actual,_,_ in rounds),
+                                'expected_count':len(names)*len(worker_counts)}
+                    def no_duplicates():
+                        self.assertEqual(submissions, Counter())
+                        self.assertEqual(len(rows), len(names))
+                        return {'submit_count':sum(submissions.values()),'resource_count':len(rows)}
+                    def identity():
+                        with db.tx() as cur:
+                            cur.execute('SELECT request_key,task_id,conversation_id,state FROM provider_attempts WHERE job_id=%s LIMIT 8', (job['id'],))
+                            actual = cur.fetchall()
+                        self.assertEqual({row['request_key'] for row in actual},
+                            {provider.request_key(job['id'],kind,name,'primary') for name in names})
+                        self.assertEqual({row['task_id'] for row in actual}, {'original-'+name for name in names})
+                        self.assertTrue(all(row['conversation_id']==job['conversation_id'] and row['state']=='completed' for row in actual))
+                        return {'matched_count':len(actual),'expected_count':len(names)}
+                    evidence.assertion('dedicated_tools_first', route)
+                    evidence.assertion('no_duplicate_side_effects', no_duplicates)
+                    evidence.assertion('original_identity_preserved', identity)
+
 
     def test_pending_receipts_do_not_starve_later_shots_after_takeover(self):
         self.exercise_pending()

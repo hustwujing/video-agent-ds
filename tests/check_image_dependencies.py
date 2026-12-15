@@ -16,6 +16,7 @@ from shared import db, provider
 from shared.generation_scope import dependencies
 import check_provider_deletion as fixtures
 from generation_fixtures import authorize
+from v6_scope_dependency_hooks import dependency_evidence
 from test_v4_image_search import png
 
 
@@ -114,12 +115,20 @@ class ImageDependencies(unittest.TestCase):
                 self.assertFalse(again['ok'])
                 self.assertEqual(seen, Counter({'parent': 1, 'sibling': 1}))
             self.assertEqual(set(rows), set(seen))
+            self.dependency_process_facts = {
+                'submissions': dict(seen), 'child_status': by_id['child']['status'],
+                'parent_take_ids': [take['task_id'] for take in by_id['parent'].get('takes', [])],
+                'sibling_take_ids': [take['task_id'] for take in by_id['sibling'].get('takes', [])],
+            }
 
     def test_siblings_overlap_and_dependent_uses_committed_parent(self):self.exercise()
     def test_explicit_dependency_orders_execution_without_image_reference(self):self.exercise(explicit=True)
+    @dependency_evidence(attempts=2, executions=1, parent_state='rejected')
     def test_failed_parent_keeps_successful_sibling_and_blocks_child(self):self.exercise(failed=True)
+    @dependency_evidence(attempts=2, executions=2, parent_state='submitting')
     def test_unknown_parent_keeps_original_ledger_and_blocks_child(self):self.exercise(crash=True)
     def test_external_unfinished_dependency_cannot_expand_paid_scope(self):self.exercise(external=True)
+    @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_repair_waits_for_new_parent_take_and_preserves_old_take(self):self.exercise(repair=True)
 
 

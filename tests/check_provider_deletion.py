@@ -1,5 +1,6 @@
 """Disposable MySQL deletion/receipt races; controlled executor, no external calls."""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 import os
 import json
 import subprocess
@@ -13,7 +14,8 @@ import pymysql
 
 from api.studio import delete_conversation
 from scripts import migrate_provider_deletion_guard
-from shared import conversation_deletion, db, maintenance, provider
+from shared import conversation_deletion, db, maintenance, provider, telemetry
+from high_risk_process_hooks import OriginalScopeEvidence
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -120,26 +122,66 @@ class ProviderDeletion(unittest.TestCase):
                     self.assertEqual(cur.fetchone(),{'active_count':0,'retained_count':0})
 
     def test_late_terminal_receipt_races_cleanup_without_reopening(self):
-        for item in ('scene-of-rain','scene-of-desert'):
-            job,key=self.fixture(state='completed');cid=job['conversation_id'];barrier=Barrier(2)
-            with db.tx() as cur:
-                cur.execute('UPDATE provider_attempts SET task_id=%s,receipt=%s WHERE job_id=%s',(item,db.encode({'credits_charged':9}),job['id']))
-            delete_conversation(cid,job['owner_id'])
-            def clean():barrier.wait(timeout=10);self.drain()
-            def receipt():
-                barrier.wait(timeout=10)
-                provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':1,'node_id':'late-node'})
-                provider.remember_partial(job,key,{'credits_charged':2,'node_id':'late-node','refund_credits':0})
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                futures=[pool.submit(clean),pool.submit(receipt)]
-                for future in futures:future.result(timeout=20)
-            provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':2})
-            with db.tx() as cur:
-                cur.execute('SELECT state,is_deleted,task_id,receipt FROM provider_attempts WHERE job_id=%s',(job['id'],));row=cur.fetchone()
-                self.assertEqual((row['state'],row['is_deleted'],row['task_id']),('completed',1,item))
-                self.assertEqual(db.decode(row['receipt']),{'credits_charged':9,'node_id':'late-node','refund_credits':0})
-                cur.execute('SELECT is_deleted FROM media_jobs WHERE id=%s',(job['id'],));self.assertEqual(cur.fetchone()['is_deleted'],1)
-            with self.assertRaises(db.LeaseLost):provider.remember(job,key,state='completed')
+        outcomes=[]
+        with OriginalScopeEvidence(self._testMethodName, {'execution_id':db.ident()}) as evidence, \
+                patch.object(provider,'submit_and_wait',wraps=provider.submit_and_wait) as submissions:
+            for item in ('scene-of-rain','scene-of-desert'):
+                job,key=self.fixture(state='completed');cid=job['conversation_id'];barrier=Barrier(2)
+                with db.tx() as cur:
+                    cur.execute('UPDATE provider_attempts SET task_id=%s,receipt=%s WHERE job_id=%s',(item,db.encode({'credits_charged':9}),job['id']))
+                identities={'conversation_id':cid,'turn_id':job['turn_id'],'job_id':job['id'],
+                            'request_key':key,'provider_job_id':item}
+                with telemetry.bind(**identities):
+                    evidence.call('delete_conversation', lambda:delete_conversation(cid,job['owner_id']),
+                                  lambda _: {'result_category':'owned_deletion_accepted','result_count':1})
+                    def race():
+                        def clean():barrier.wait(timeout=10);self.drain()
+                        def receipt():
+                            barrier.wait(timeout=10)
+                            provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':1,'node_id':'late-node'})
+                            provider.remember_partial(job,key,{'credits_charged':2,'node_id':'late-node','refund_credits':0})
+                        with ThreadPoolExecutor(max_workers=2) as pool:
+                            futures=[pool.submit(copy_context().run, action) for action in (clean,receipt)]
+                            for future in futures:future.result(timeout=20)
+                    evidence.call('provider_receipts_race_cleanup', race,
+                                  lambda _: {'result_category':'concurrent_original_receipts_settled','result_count':2})
+                    evidence.call('provider.remember',
+                        lambda:provider.remember(job,key,state='accepted',task_id=item,receipt={'credits_charged':2}),
+                        lambda _: {'result_category':'late_original_receipt_preserved','result_count':1})
+                    with db.tx() as cur:
+                        cur.execute('SELECT state,is_deleted,task_id,receipt,request_key FROM provider_attempts WHERE job_id=%s LIMIT 2',(job['id'],));row=cur.fetchone()
+                        self.assertEqual((row['state'],row['is_deleted'],row['task_id']),('completed',1,item))
+                        self.assertEqual(db.decode(row['receipt']),{'credits_charged':9,'node_id':'late-node','refund_credits':0})
+                        self.assertEqual(row['request_key'],key);self.assertIsNone(cur.fetchone())
+                        cur.execute('SELECT is_deleted FROM media_jobs WHERE id=%s',(job['id'],));self.assertEqual(cur.fetchone()['is_deleted'],1)
+                    outcomes.append((job,key,row))
+                    def failure(error):
+                        self.assertIsInstance(error,db.LeaseLost)
+                        return {'error_code':'lease_lost','error_phase':'ownership','side_effect_state':'none',
+                                'reason':'archived_original_job_rejects_unbound_terminal_write','data':{'result_count':0}}
+                    with self.assertRaises(db.LeaseLost):
+                        evidence.call('provider.remember_fenced',lambda:provider.remember(job,key,state='completed'),
+                            lambda _:self.fail('Deleted original job reopened'),failure=failure,
+                            injection_point='late_terminal_receipt_fenced')
+            def route():
+                self.assertEqual([call['name'] for call in evidence.calls],
+                    ['delete_conversation','provider_receipts_race_cleanup','provider.remember','provider.remember_fenced']*2)
+                return {'result_count':len(evidence.calls),'expected_count':8}
+            def original():
+                self.assertEqual(len(outcomes),2)
+                for job,key,row in outcomes:
+                    self.assertEqual(row['request_key'],key);self.assertEqual(row['state'],'completed')
+                    self.assertEqual(row['is_deleted'],1);self.assertEqual(db.decode(row['receipt'])['credits_charged'],9)
+                return {'matched_count':len(outcomes)}
+            def no_duplicate():
+                self.assertEqual(len({key for _,key,_ in outcomes}),2)
+                self.assertEqual(len({job['id'] for job,_,_ in outcomes}),2)
+                self.assertEqual(len({row['task_id'] for _,_,row in outcomes}),2)
+                submissions.assert_not_called()
+                return {'resource_count':len(outcomes),'expected_count':2,'submit_count':submissions.call_count}
+            evidence.assertion('dedicated_tools_first',route)
+            evidence.assertion('original_identity_preserved',original)
+            evidence.assertion('no_duplicate_side_effects',no_duplicate)
 
     def test_archived_terminal_submission_consumes_rate_until_window_expires(self):
         history,_=self.fixture(state='rejected');delete_conversation(history['conversation_id'],history['owner_id']);self.drain()

@@ -5,8 +5,9 @@ from threading import Barrier
 import unittest
 
 import check_v4_discovery_queue as queue_cases
-from shared import db, discovery_models as models, media, conversation_deletion
+from shared import db, discovery_models as models, media, conversation_deletion, telemetry
 from shared.errors import Cancelled, Failure, OperationError
+from v6_generation_process_evidence import evidence_for, call
 
 
 class DiscoveryModels(unittest.TestCase):
@@ -39,36 +40,93 @@ class DiscoveryModels(unittest.TestCase):
 
     def test_expired_original_execution_cannot_start_another_model_request(self):
         job = self.running()
-        with db.tx() as cur:
-            cur.execute('UPDATE media_jobs SET started_at=NOW(6)-INTERVAL 10 MINUTE WHERE id=%s', (job['id'],))
-        with self.assertRaises(OperationError) as raised:
-            models.reserve(job, 'responses', {'max_output_tokens':200})
-        self.assertEqual(raised.exception.failure.code, 'discovery_timeout')
-        with db.tx() as cur:
-            cur.execute('SELECT request_key FROM discovery_model_attempts WHERE job_id=%s LIMIT 1', (job['id'],))
-            self.assertIsNone(cur.fetchone())
+        with evidence_for(self, job) as evidence:
+            with db.tx() as cur:
+                cur.execute('UPDATE media_jobs SET started_at=NOW(6)-INTERVAL 10 MINUTE WHERE id=%s', (job['id'],))
+                cur.execute('SELECT lease,status,started_at FROM media_jobs WHERE id=%s', (job['id'],))
+                before = cur.fetchone()
+            with self.assertRaises(OperationError) as raised:
+                call(evidence, 'discovery.reserve',
+                     lambda: models.reserve(job, 'responses', {'max_output_tokens':200}),
+                     lambda value: {'result_category':'unexpected_reserved','submit_count':1})
+            self.assertEqual(raised.exception.failure.code, 'discovery_timeout')
+            self.assertEqual(raised.exception.failure.side_effect_state, 'none')
+            self.assertFalse(raised.exception.failure.retryable)
+            def route():
+                self.assertEqual([row['name'] for row in evidence.calls], ['discovery.reserve'])
+                self.assertEqual(evidence.calls[0]['outcome'], 'failed')
+                return {'matched_count':len(evidence.calls),'expected_count':1}
+            def no_duplicates():
+                with db.tx() as cur:
+                    cur.execute('SELECT request_key FROM discovery_model_attempts WHERE job_id=%s LIMIT 1', (job['id'],))
+                    rows = cur.fetchall()
+                self.assertEqual(len(rows), 0)
+                return {'submit_count':len(rows),'expected_count':0}
+            def identity():
+                with db.tx() as cur:
+                    cur.execute('SELECT lease,status,started_at FROM media_jobs WHERE id=%s', (job['id'],))
+                    after = cur.fetchone()
+                self.assertEqual(after, before)
+                self.assertEqual(after['lease'], job['lease'])
+                return {'matched_count':1,'expected_count':1}
+            evidence.assertion('dedicated_tools_first', route)
+            evidence.assertion('no_duplicate_side_effects', no_duplicates)
+            evidence.assertion('original_identity_preserved', identity)
 
     def test_cancelled_task_keeps_original_request_until_late_receipt(self):
         job = self.running()
         payload = {'max_output_tokens':200}
-        token, _ = models.reserve(job, 'responses', payload)
-        with db.tx() as cur:
-            media.cancel(cur, job['conversation_id'], job['id'])
-        with self.assertRaises(Cancelled): models.reserve(job, 'responses', payload)
-        self.assertEqual(media.finish(job, result={}), 'cancelled')
-        with db.tx() as cur:
-            self.assertTrue(models.unresolved_for_conversation(cur, job['conversation_id']))
-            cur.execute('SELECT status,result FROM media_jobs WHERE id=%s', (job['id'],))
-            original = cur.fetchone()
-            cur.execute('SELECT id FROM turns WHERE conversation_id=%s ORDER BY sequence_id LIMIT 3', (job['conversation_id'],))
-            original_turns = cur.fetchall()
-        models.receipt(job['id'], token, result={'late':'original response'})
-        with db.tx() as cur:
-            self.assertFalse(models.unresolved_for_conversation(cur, job['conversation_id']))
-            cur.execute('SELECT status,result FROM media_jobs WHERE id=%s', (job['id'],))
-            self.assertEqual(cur.fetchone(), original)
-            cur.execute('SELECT id FROM turns WHERE conversation_id=%s ORDER BY sequence_id LIMIT 3', (job['conversation_id'],))
-            self.assertEqual(cur.fetchall(), original_turns)
+        with evidence_for(self, job) as evidence:
+            token, reused = call(evidence, 'discovery.reserve', lambda: models.reserve(job, 'responses', payload),
+                lambda value: {'result_category':'reserved','resource_count':int(value[0] is not None)})
+            self.assertIsNone(reused)
+            telemetry.event('fixture.discovery.reserved', request_key=token, resource_count=1)
+            def cancel():
+                with db.tx() as cur:
+                    media.cancel(cur, job['conversation_id'], job['id'])
+            call(evidence, 'media.cancel', cancel,
+                 lambda value: {'result_category':'cancellation_recorded','result_count':1})
+            with self.assertRaises(Cancelled):
+                call(evidence, 'discovery.reserve', lambda: models.reserve(job, 'responses', payload),
+                     lambda value: {'result_category':'unexpected_reserved','submit_count':1})
+            self.assertEqual(call(evidence, 'media.finish', lambda: media.finish(job, result={}),
+                lambda value: {'result_category':value,'result_count':1}), 'cancelled')
+            with db.tx() as cur:
+                self.assertTrue(models.unresolved_for_conversation(cur, job['conversation_id']))
+                cur.execute('SELECT status,result FROM media_jobs WHERE id=%s', (job['id'],))
+                original = cur.fetchone()
+                cur.execute('SELECT id FROM turns WHERE conversation_id=%s ORDER BY sequence_id LIMIT 3', (job['conversation_id'],))
+                original_turns = cur.fetchall()
+            def late_receipt():
+                models.receipt(job['id'], token, result={'late':'original response'})
+                telemetry.event('fixture.discovery.receipt_returned', request_key=token, result_count=1)
+            call(evidence, 'discovery.receipt', late_receipt,
+                lambda value: {'result_category':'original_request_settled','result_count':1})
+            def route():
+                self.assertEqual([row['name'] for row in evidence.calls],
+                    ['discovery.reserve','media.cancel','discovery.reserve','media.finish','discovery.receipt'])
+                return {'matched_count':len(evidence.calls),'expected_count':5}
+            def no_duplicates():
+                with db.tx() as cur:
+                    cur.execute('SELECT request_key,state,response FROM discovery_model_attempts WHERE job_id=%s LIMIT 2', (job['id'],))
+                    rows = cur.fetchall()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]['request_key'], token)
+                self.assertEqual(rows[0]['state'], 'completed')
+                self.assertEqual(db.decode(rows[0]['response']), {'late':'original response'})
+                return {'resource_count':len(rows),'expected_count':1}
+            def identity():
+                with db.tx() as cur:
+                    self.assertFalse(models.unresolved_for_conversation(cur, job['conversation_id']))
+                    cur.execute('SELECT status,result FROM media_jobs WHERE id=%s', (job['id'],))
+                    self.assertEqual(cur.fetchone(), original)
+                    cur.execute('SELECT id FROM turns WHERE conversation_id=%s ORDER BY sequence_id LIMIT 3', (job['conversation_id'],))
+                    turns = cur.fetchall()
+                self.assertEqual(turns, original_turns)
+                return {'matched_count':len(turns),'expected_count':len(original_turns)}
+            evidence.assertion('dedicated_tools_first', route)
+            evidence.assertion('no_duplicate_side_effects', no_duplicates)
+            evidence.assertion('original_identity_preserved', identity)
 
     def test_receipt_reuse_survives_lease_change(self):
         job = self.running()

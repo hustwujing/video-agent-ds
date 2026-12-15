@@ -17,6 +17,7 @@ import aliyun
 import check_provider_deletion as fixtures
 from shared import db, sandbox_control, maintenance
 from shared.errors import OperationError
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class SandboxReconciliation(unittest.TestCase):
@@ -125,13 +126,45 @@ class SandboxReconciliation(unittest.TestCase):
 
     def test_duplicate_create_never_calls_provider_twice(self):
         job=self.job(allocated=False)
-        with patch.object(aliyun.sandbox_create,'create',side_effect=TimeoutError('receipt lost')) as create:
-            with self.assertRaises(TimeoutError):aliyun.create_sandbox(job,timeout=600)
-            with self.assertRaises(OperationError) as caught:aliyun.create_sandbox(job,timeout=600)
-        self.assertEqual(create.call_count,1)
-        self.assertEqual(caught.exception.failure.side_effect_state,'unknown')
-        row=aliyun.allocation(job)
-        self.assertGreaterEqual((row['unconfirmed_until']-row['ctime']).total_seconds(),3599)
+        with DirectToolEvidence(self._testMethodName, {'conversation_id':job['conversation_id'],
+                'turn_id':job['turn_id'],'job_id':job['id']}) as evidence, \
+                patch.object(aliyun.sandbox_create,'create',side_effect=TimeoutError('receipt lost')) as create:
+            def failure(error):
+                if isinstance(error,TimeoutError):
+                    code,phase,side,reason='sandbox_create_receipt_timeout','sandbox_allocation','unknown','original_create_receipt_was_lost'
+                else:
+                    self.assertIsInstance(error,OperationError)
+                    actual=error.failure
+                    code,phase,side,reason=actual.code,actual.phase,actual.side_effect_state,actual.message
+                return {'error_code':code,'error_phase':phase,'side_effect_state':side,'reason':reason,
+                        'data':{'submit_count':create.call_count,'result_count':0}}
+            def call():
+                return evidence.call('aliyun.create_sandbox',lambda:aliyun.create_sandbox(job,timeout=600),
+                    lambda _:self.fail('Unknown original allocation must not succeed'),failure=failure,
+                    injection_point='original_sandbox_create_receipt_lost')
+            with self.assertRaises(TimeoutError):call()
+            original=aliyun.allocation(job)
+            with self.assertRaises(OperationError) as caught:call()
+            self.assertEqual(create.call_count,1)
+            self.assertEqual(caught.exception.failure.side_effect_state,'unknown')
+            row=aliyun.allocation(job)
+            self.assertGreaterEqual((row['unconfirmed_until']-row['ctime']).total_seconds(),3599)
+            def route():
+                self.assertEqual([call['name'] for call in evidence.calls],['aliyun.create_sandbox']*2)
+                return {'result_count':len(evidence.calls),'expected_count':2}
+            def no_duplicate():
+                self.assertEqual(create.call_count,1)
+                self.assertEqual(row['id'],original['id']);self.assertEqual(row['allocation_token'],original['allocation_token'])
+                return {'submit_count':create.call_count,'resource_count':1,'expected_count':1}
+            def identity():
+                metadata=create.call_args.args[0]['metadata']
+                self.assertEqual(metadata,{'app':aliyun.APP,'job_id':job['id'],'allocation_token':row['allocation_token']})
+                self.assertEqual(row['job_id'],job['id']);self.assertEqual(row['attempt_no'],job['sandbox_retries'])
+                self.assertIsNone(row['sandbox_id']);self.assertEqual(row['state'],'active')
+                return {'matched_count':1,'result_revision':row['attempt_no']}
+            evidence.assertion('dedicated_tools_first',route)
+            evidence.assertion('no_duplicate_side_effects',no_duplicate)
+            evidence.assertion('original_identity_preserved',identity)
 
     def test_late_create_receipt_preserves_expired_identity_and_never_reopens(self):
         job=self.job(allocated=False)
