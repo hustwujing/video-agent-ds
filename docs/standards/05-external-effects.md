@@ -91,6 +91,7 @@
 
 ## Milvus
 
+- 别名存在性只查询准确 alias，禁止枚举全部别名。仅结构化 AliasNotFound（1600）允许创建；超时、权限或其他错误必须中止，不得视作不存在。SQL 物理 collection 权威与原 lease CAS 不变；见[别名查询边界](../../deploy/MILVUS_ALIAS_BOUNDS.md)。
 - 完整 checksum 的 SDK 迭代器存在内部遗漏 timeout 的调用，必须由只读子进程总期限覆盖初始化、分页与关闭；父进程退出回收子进程，失败不发布未验证候选。健康检查读取固定大小服务版本，不枚举 collection；连接显式有超时。边界与发布见[索引校验时限](../../deploy/MILVUS_AUDIT_BOUNDS.md)。
 - 远端写入期间不持有 MySQL 事务或 leader 行锁，只周期续短租约。
 - 候选 collection 唯一且未发布；完整校验后原子切 alias。

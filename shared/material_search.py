@@ -122,10 +122,13 @@ def drop_collection(name):client().drop_collection(collection_name=name,timeout=
 
 
 def switch_alias(collection):
-    aliases=client().list_aliases(timeout=timeout())
-    existing=alias_name() in (aliases if isinstance(aliases,list) else aliases.get('aliases',[]))
-    if existing:client().alter_alias(collection_name=collection,alias=alias_name(),timeout=timeout())
-    else:client().create_alias(collection_name=collection,alias=alias_name(),timeout=timeout())
+    from pymilvus.exceptions import MilvusException
+    instance=client();alias=alias_name()
+    try:instance.describe_alias(alias=alias,timeout=timeout())
+    except MilvusException as error:
+        if error.code!=1600:raise  # Milvus AliasNotFound; other failures do not prove absence.
+        instance.create_alias(collection_name=collection,alias=alias,timeout=timeout())
+    else:instance.alter_alias(collection_name=collection,alias=alias,timeout=timeout())
 
 
 def collection_count(collection):

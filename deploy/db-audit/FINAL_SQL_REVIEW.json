@@ -29723,12 +29723,12 @@
   },
   {
     "file": "shared/material_search.py",
-    "line": 283,
+    "line": 286,
     "function": "get_document",
     "call": "execute",
     "query_expression": "'SELECT item_id,item_version FROM material_search_documents WHERE doc_key=%s AND is_deleted=0'",
     "parameters_expression": "(key,)",
-    "file_sha256": "00278a123ea532ec283e72b4246f974613fe1edf48454d593d83e95d95df3324",
+    "file_sha256": "b57370f6ba447e76ccaf60f88a2b14b68938f579975552da3211355888609827",
     "key": "c1da9a34e689060a7681",
     "id": "SQL-0671",
     "review_status": "reviewed",
@@ -29766,6 +29766,12 @@
         "sha256": "4a9404bec1f648b72bf13a9dafbc88db9c4404f8a42efb378a1f7291bf7c7fa3",
         "kind": "source_review",
         "scope": "All material_search SQL/functions/parameters/schema/config hashes compared unchanged; bounded checksum runs outside SQL, health response no longer enumerates collections. Existing plans retained, no new capacity claim."
+      },
+      {
+        "path": "deploy/MILVUS_ALIAS_BOUNDS.md",
+        "sha256": "d24a08f9aa36e2ad57ffa707ab575f22df71bf7de871f96a0cdc247877ef6d38",
+        "kind": "source_review",
+        "scope": "All six material_search SQL functions, query expressions, parameters and dependency hashes compared unchanged. Exact alias read replaces enumeration outside SQL; only structured AliasNotFound permits create; original publication CAS and read authority preserved. Existing plans retained, no new capacity certification."
       }
     ],
     "plan_status": "verified",
@@ -29775,12 +29781,12 @@
   },
   {
     "file": "shared/material_search.py",
-    "line": 285,
+    "line": 288,
     "function": "get_document",
     "call": "execute",
     "query_expression": "'SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0'",
     "parameters_expression": "(projection['item_id'],projection['item_version'])",
-    "file_sha256": "00278a123ea532ec283e72b4246f974613fe1edf48454d593d83e95d95df3324",
+    "file_sha256": "b57370f6ba447e76ccaf60f88a2b14b68938f579975552da3211355888609827",
     "key": "01a0588a44e641d8eed0",
     "id": "SQL-0672",
     "review_status": "reviewed",
@@ -29818,6 +29824,12 @@
         "sha256": "4a9404bec1f648b72bf13a9dafbc88db9c4404f8a42efb378a1f7291bf7c7fa3",
         "kind": "source_review",
         "scope": "All material_search SQL/functions/parameters/schema/config hashes compared unchanged; bounded checksum runs outside SQL, health response no longer enumerates collections. Existing plans retained, no new capacity claim."
+      },
+      {
+        "path": "deploy/MILVUS_ALIAS_BOUNDS.md",
+        "sha256": "d24a08f9aa36e2ad57ffa707ab575f22df71bf7de871f96a0cdc247877ef6d38",
+        "kind": "source_review",
+        "scope": "All six material_search SQL functions, query expressions, parameters and dependency hashes compared unchanged. Exact alias read replaces enumeration outside SQL; only structured AliasNotFound permits create; original publication CAS and read authority preserved. Existing plans retained, no new capacity certification."
       }
     ],
     "plan_status": "verified",
@@ -29827,12 +29839,12 @@
   },
   {
     "file": "shared/material_search.py",
-    "line": 296,
+    "line": 299,
     "function": "current_documents",
     "call": "execute",
     "query_expression": "'SELECT id,doc_key,item_id,item_version FROM material_search_documents FORCE INDEX(idx_material_search_entity_page) '\n                    'WHERE entity_type=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s'",
     "parameters_expression": "(entity_type,int(after_id),int(limit))",
-    "file_sha256": "00278a123ea532ec283e72b4246f974613fe1edf48454d593d83e95d95df3324",
+    "file_sha256": "b57370f6ba447e76ccaf60f88a2b14b68938f579975552da3211355888609827",
     "key": "cfa1db4ca8dbbae41b60",
     "id": "SQL-0673",
     "review_status": "reviewed",
@@ -29870,6 +29882,12 @@
         "sha256": "4a9404bec1f648b72bf13a9dafbc88db9c4404f8a42efb378a1f7291bf7c7fa3",
         "kind": "source_review",
         "scope": "All material_search SQL/functions/parameters/schema/config hashes compared unchanged; bounded checksum runs outside SQL, health response no longer enumerates collections. Existing plans retained, no new capacity claim."
+      },
+      {
+        "path": "deploy/MILVUS_ALIAS_BOUNDS.md",
+        "sha256": "d24a08f9aa36e2ad57ffa707ab575f22df71bf7de871f96a0cdc247877ef6d38",
+        "kind": "source_review",
+        "scope": "All six material_search SQL functions, query expressions, parameters and dependency hashes compared unchanged. Exact alias read replaces enumeration outside SQL; only structured AliasNotFound permits create; original publication CAS and read authority preserved. Existing plans retained, no new capacity certification."
       }
     ],
     "plan_status": "verified",
@@ -29879,12 +29897,12 @@
   },
   {
     "file": "shared/material_search.py",
-    "line": 301,
+    "line": 304,
     "function": "current_documents",
     "call": "execute",
     "query_expression": "'SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0'",
     "parameters_expression": "args",
-    "file_sha256": "00278a123ea532ec283e72b4246f974613fe1edf48454d593d83e95d95df3324",
+    "file_sha256": "b57370f6ba447e76ccaf60f88a2b14b68938f579975552da3211355888609827",
     "key": "f37605431fce5637c176",
     "id": "SQL-0674",
     "review_status": "reviewed",
@@ -29922,6 +29940,12 @@
         "sha256": "4a9404bec1f648b72bf13a9dafbc88db9c4404f8a42efb378a1f7291bf7c7fa3",
         "kind": "source_review",
         "scope": "All material_search SQL/functions/parameters/schema/config hashes compared unchanged; bounded checksum runs outside SQL, health response no longer enumerates collections. Existing plans retained, no new capacity claim."
+      },
+      {
+        "path": "deploy/MILVUS_ALIAS_BOUNDS.md",
+        "sha256": "d24a08f9aa36e2ad57ffa707ab575f22df71bf7de871f96a0cdc247877ef6d38",
+        "kind": "source_review",
+        "scope": "All six material_search SQL functions, query expressions, parameters and dependency hashes compared unchanged. Exact alias read replaces enumeration outside SQL; only structured AliasNotFound permits create; original publication CAS and read authority preserved. Existing plans retained, no new capacity certification."
       }
     ],
     "plan_status": "verified",
@@ -29931,12 +29955,12 @@
   },
   {
     "file": "shared/material_search.py",
-    "line": 321,
+    "line": 324,
     "function": "ready_state",
     "call": "execute",
     "query_expression": "\"SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0\"",
     "parameters_expression": null,
-    "file_sha256": "00278a123ea532ec283e72b4246f974613fe1edf48454d593d83e95d95df3324",
+    "file_sha256": "b57370f6ba447e76ccaf60f88a2b14b68938f579975552da3211355888609827",
     "key": "3eb0ae4edd412499c0c8",
     "id": "SQL-0675",
     "review_status": "reviewed",
@@ -29974,6 +29998,12 @@
         "sha256": "4a9404bec1f648b72bf13a9dafbc88db9c4404f8a42efb378a1f7291bf7c7fa3",
         "kind": "source_review",
         "scope": "All material_search SQL/functions/parameters/schema/config hashes compared unchanged; bounded checksum runs outside SQL, health response no longer enumerates collections. Existing plans retained, no new capacity claim."
+      },
+      {
+        "path": "deploy/MILVUS_ALIAS_BOUNDS.md",
+        "sha256": "d24a08f9aa36e2ad57ffa707ab575f22df71bf7de871f96a0cdc247877ef6d38",
+        "kind": "source_review",
+        "scope": "All six material_search SQL functions, query expressions, parameters and dependency hashes compared unchanged. Exact alias read replaces enumeration outside SQL; only structured AliasNotFound permits create; original publication CAS and read authority preserved. Existing plans retained, no new capacity certification."
       }
     ],
     "plan_status": "verified",
@@ -29983,12 +30013,12 @@
   },
   {
     "file": "shared/material_search.py",
-    "line": 322,
+    "line": 325,
     "function": "ready_state",
     "call": "execute",
     "query_expression": "\"SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0\"",
     "parameters_expression": null,
-    "file_sha256": "00278a123ea532ec283e72b4246f974613fe1edf48454d593d83e95d95df3324",
+    "file_sha256": "b57370f6ba447e76ccaf60f88a2b14b68938f579975552da3211355888609827",
     "key": "495b291e6b9d88a71bfb",
     "id": "SQL-0676",
     "review_status": "reviewed",
@@ -30026,6 +30056,12 @@
         "sha256": "4a9404bec1f648b72bf13a9dafbc88db9c4404f8a42efb378a1f7291bf7c7fa3",
         "kind": "source_review",
         "scope": "All material_search SQL/functions/parameters/schema/config hashes compared unchanged; bounded checksum runs outside SQL, health response no longer enumerates collections. Existing plans retained, no new capacity claim."
+      },
+      {
+        "path": "deploy/MILVUS_ALIAS_BOUNDS.md",
+        "sha256": "d24a08f9aa36e2ad57ffa707ab575f22df71bf7de871f96a0cdc247877ef6d38",
+        "kind": "source_review",
+        "scope": "All six material_search SQL functions, query expressions, parameters and dependency hashes compared unchanged. Exact alias read replaces enumeration outside SQL; only structured AliasNotFound permits create; original publication CAS and read authority preserved. Existing plans retained, no new capacity certification."
       }
     ],
     "plan_status": "verified",

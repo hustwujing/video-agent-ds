@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 706,
-  "total_cases": 767,
+  "new_cases": 710,
+  "total_cases": 771,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -18448,6 +18448,98 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
+    },
+    {
+      "id": "RM-MILVUS-ALIAS-001",
+      "title": "existing alias uses one exact read and one alter",
+      "origin": "new",
+      "source": "installed Milvus SDK and owned gRPC alias protocol",
+      "selector": "test_existing_alias_uses_one_exact_read_and_one_alter",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_alias_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned exact-alias gRPC, original SDK error codes and deadline; no production alias mutation"
+    },
+    {
+      "id": "RM-MILVUS-ALIAS-002",
+      "title": "explicit alias not found allows one create",
+      "origin": "new",
+      "source": "installed Milvus SDK and owned gRPC alias protocol",
+      "selector": "test_explicit_alias_not_found_allows_one_create",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_alias_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned exact-alias gRPC, original SDK error codes and deadline; no production alias mutation"
+    },
+    {
+      "id": "RM-MILVUS-ALIAS-003",
+      "title": "other error does not prove alias absent",
+      "origin": "new",
+      "source": "installed Milvus SDK and owned gRPC alias protocol",
+      "selector": "test_other_error_does_not_prove_alias_absent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_alias_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned exact-alias gRPC, original SDK error codes and deadline; no production alias mutation"
+    },
+    {
+      "id": "RM-MILVUS-ALIAS-004",
+      "title": "read deadline closes rpc without alias write",
+      "origin": "new",
+      "source": "installed Milvus SDK and owned gRPC alias protocol",
+      "selector": "test_read_deadline_closes_rpc_without_alias_write",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_alias_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned exact-alias gRPC, original SDK error codes and deadline; no production alias mutation"
     }
   ]
 }
