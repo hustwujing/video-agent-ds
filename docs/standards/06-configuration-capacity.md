@@ -97,3 +97,7 @@
 统一 Media Worker 的图片、视频、编辑、素材发现各有独立调度器和线程预算；均按 MEDIA_WORKER_COUNT 向下均分。素材发现使用 CLUSTER_DISCOVERY_ADMISSION_SLOTS、CLUSTER_DISCOVERY_POLL_SLOTS 与 SQL 集群执行上限。默认 2 个统一实例，共 4 个新执行线程、2 个续办线程、4 个执行任务、20 个已受理任务；模型另限 4 个未决请求/每分钟 12 次，每任务至多 3 次请求。份额为零按既有 standby 规则处理；这些是默认预算，不是供应商吞吐承诺。
 
 供应商生成在途默认上限为集群共 30 个，由 MySQL provider 准入锁统一保护；submitting／accepted／unknown 均占位，包括旧归档未决请求。每分钟提交速率、单任务生成并发及 Worker 线程预算独立，不随在途上限自动提高。恢复必须查询原 task_id；未知提交不重放。
+
+提交使用独立 CLUSTER_SUBMIT_RATE_BURST，默认集群额外 8；每 API 桶容量为 1 + 总额外量 // API_INSTANCE_COUNT。补充速率仍为 CLUSTER_SUBMIT_RPS // API_INSTANCE_COUNT，建会话、复制、消息、确认、工作台操作和素材导入共用提交桶。默认双 API 每实例第六次立即突发受限，不拆分类别绕过总提交速率。增加 API 副本时余数保留，不能自动按每实例各加固定额外额度；若需每实例两次连发，必须显式配置足够总额外量。
+
+普通写入使用独立 CLUSTER_WRITE_RATE_BURST，默认集群额外 32；双 API 各容纳 17 个令牌，覆盖 MAX_INPUT_FILES 默认 8 个附件的申请/完成 16 次请求。持续补充速度仍由 CLUSTER_WRITE_RPS 决定，不能提高速率或绕过普通并发、SQL 与控制预留；自定义附件批次数与实例数时重新核对总预算。登录/注册/SSE 握手继续使用 CLUSTER_API_RATE_BURST，查询/资源/控制保持原 CLUSTER_READ_RATE_BURST。

@@ -28,6 +28,7 @@ class Bounds(unittest.TestCase):
         self.env=patch.dict('os.environ',{'XIAOBAI_API_INSTANCE_COUNT':'1','XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'36',
             'XIAOBAI_CLUSTER_API_RESERVED_REQUESTS':'16','XIAOBAI_CLUSTER_API_CONTROL_RESERVED':'4',
             'XIAOBAI_CLUSTER_READ_RATE_BURST':'32','XIAOBAI_CLUSTER_API_RATE_BURST':'0',
+            'XIAOBAI_CLUSTER_SUBMIT_RATE_BURST':'0',
             'XIAOBAI_CLUSTER_API_DB_CONNECTION_LIMIT':'16','XIAOBAI_CLUSTER_API_DB_CONTROL_RESERVED':'2'})
         self.env.start();self.addCleanup(self.env.stop)
 

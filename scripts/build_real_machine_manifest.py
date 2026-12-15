@@ -298,6 +298,14 @@ def build():
     add(cases,'RM-UPLOAD-DOWNLOAD',methods('tests/check_upload_download.py','UploadDownload'),
         'tests/check_upload_download.py','owned loopback HTTP with real Secure cookies and bounded binary downloads',
         ['upload','storage','test_lifecycle'],'new')
+    add(cases,'RM-SUBMIT-BURST',methods('tests/check_submission_burst.py','SubmissionBurst'),
+        'tests/check_submission_burst.py','real isolated SQL and API request admission with controlled clock',
+        ['mysql','api','admission','capacity'],'new')
+    for case in cases:
+        if case['id'].startswith('RM-SUBMIT-BURST-'):
+            case.update(fidelity='real_dependency_with_fault_injection',
+                asserts=['first_action_pair','bounded_burst','persistent_idempotency','no_paid_execution'],
+                evidence_scope='real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker')
     add(cases,'RM-SSE-REJECTION',methods('tests/check_sse_rejections.py','SSERejections'),
         'tests/check_sse_rejections.py','owned MySQL quotas and actual API rejection middleware',
         ['mysql','api','sse','diagnostics'],'new')

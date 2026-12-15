@@ -12,7 +12,8 @@ from shared.runtime_config import api_capacity, validate
 
 ENV = {'XIAOBAI_API_INSTANCE_COUNT':'1', 'XIAOBAI_CLUSTER_SUBMIT_RPS':'10',
        'XIAOBAI_CLUSTER_API_REQUEST_LIMIT':'0', 'XIAOBAI_CLUSTER_API_RESERVED_REQUESTS':'16',
-       'XIAOBAI_API_TARGET_SECONDS':'2', 'XIAOBAI_CLUSTER_API_RATE_BURST':'0'}
+       'XIAOBAI_API_TARGET_SECONDS':'2', 'XIAOBAI_CLUSTER_API_RATE_BURST':'0',
+       'XIAOBAI_CLUSTER_SUBMIT_RATE_BURST':'0','XIAOBAI_CLUSTER_WRITE_RATE_BURST':'0'}
 
 
 class GateTests(unittest.TestCase):
@@ -89,6 +90,57 @@ class GateTests(unittest.TestCase):
         with patch.dict('os.environ',{'XIAOBAI_CLUSTER_API_RATE_BURST':'2'}):
             gate=Gate()
             self.assertEqual(sum(gate.acquire('POST','/api/login')[0] for _ in range(5)),3)
+
+    def test_submission_burst_is_bounded_and_other_classes_stay_smooth(self):
+        with patch.dict('os.environ', {'XIAOBAI_API_INSTANCE_COUNT':'2',
+                                     'XIAOBAI_CLUSTER_SUBMIT_RATE_BURST':'8'}):
+            gates=[Gate(clock=lambda:self.now) for _ in range(2)]
+        self.assertEqual([gate.submit_burst for gate in gates],[5,5])
+        path='/api/conversations/c/messages'
+        def request(index):
+            gate=gates[index%2]
+            accepted,_=gate.acquire('POST',path)
+            if accepted:gate.release('POST',path)
+            return accepted
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            self.assertEqual(sum(pool.map(request,range(1000))),10)
+        self.now=.2
+        self.assertEqual(sum(request(index) for index in range(1000)),2)
+        self.now=1000
+        self.assertEqual(sum(request(index) for index in range(1000)),10)
+        for gate in gates:
+            self.assertEqual(gate.inflight,0)
+            for method,url in [('POST','/api/login'),('POST','/api/register'),
+                               ('POST','/api/misc-write'),('GET','/api/conversations/c/events')]:
+                self.assertTrue(gate.acquire(method,url)[0])
+                gate.release(method,url)
+                self.assertFalse(gate.acquire(method,url)[0])
+        with patch.dict('os.environ', {'XIAOBAI_API_INSTANCE_COUNT':'3',
+                                     'XIAOBAI_CLUSTER_SUBMIT_RATE_BURST':'5'}):
+            self.assertEqual([Gate().submit_burst for _ in range(3)],[2,2,2])
+
+    def test_write_batch_budget_still_preserves_concurrency_and_control(self):
+        with patch.dict('os.environ', {'XIAOBAI_API_INSTANCE_COUNT':'2',
+                                     'XIAOBAI_CLUSTER_WRITE_RATE_BURST':'32'}):
+            gates=[Gate(clock=lambda:self.now) for _ in range(2)]
+        self.assertEqual([gate.write_burst for gate in gates],[17,17])
+        path='/api/conversations/c/assets/uploads'
+        for gate in gates:
+            for _ in range(gate.ordinary_limit):self.assertTrue(gate.acquire('POST',path)[0])
+            diagnostic={}
+            self.assertFalse(gate.acquire('POST',path,rejection=diagnostic)[0])
+            self.assertEqual(diagnostic['reason'],'ordinary_capacity')
+            self.assertTrue(gate.acquire('POST','/api/conversations/c/turns/t/cancel')[0])
+            gate.release('POST','/api/conversations/c/turns/t/cancel')
+            for _ in range(gate.ordinary_limit):gate.release('POST',path)
+            for _ in range(gate.write_burst-gate.ordinary_limit):
+                self.assertTrue(gate.acquire('POST',path)[0]);gate.release('POST',path)
+            self.assertFalse(gate.acquire('POST',path)[0])
+            self.assertEqual(gate.inflight,0)
+        self.now=.1
+        for gate in gates:
+            self.assertTrue(gate.acquire('POST',path)[0]);gate.release('POST',path)
+            self.assertFalse(gate.acquire('POST',path)[0])
 
     def test_direct_api_rejects_before_database_and_releases_errors(self):
         from api.main import app

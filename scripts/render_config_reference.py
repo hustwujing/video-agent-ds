@@ -51,7 +51,7 @@ CLUSTER_READ_RPS|普通 GET／HEAD 查询集群每秒速率，默认 100；含�
 CLUSTER_RESOURCE_RPS|文件、结果、运行方案和下载读取的集群每秒速率，默认 60；与普通查询分开，保留已受理任务交付通道。
 CLUSTER_CONTROL_RPS|取消与单任务状态查询的集群每秒速率，默认 20；与图片和下载分开，不因预览加载占满令牌。
 CLUSTER_WRITE_RPS|未归入登录、注册、提交的其他写请求集群每秒速率，默认 20；包含文件上传意向、完成确认、素材修改和删除。
-CLUSTER_READ_RATE_BURST|普通查询、资源读取、取消／状态三类各自允许的额外立即突发量，默认集群 32；向下均分后每进程再加 1 个基础令牌，空闲最多累积到此值。写入和提交仍用 CLUSTER_API_RATE_BURST。
+CLUSTER_READ_RATE_BURST|普通查询、资源读取、取消／状态三类各自允许的额外立即突发量，默认集群 32；向下均分后每进程再加 1 个基础令牌，空闲最多累积到此值。提交单独使用 CLUSTER_SUBMIT_RATE_BURST；其他写类使用 CLUSTER_WRITE_RATE_BURST。
 CLUSTER_API_CONTROL_RESERVED|在 CLUSTER_API_RESERVED_REQUESTS 内再预留给取消及单任务查询的集群并发数，默认 4；图片、下载和 SSE 握手也不能占用。不能超过预留总量。
 API_JSON_MAX_BYTES|非流式写请求在解析与鉴权前允许读取的最大字节数，默认 1 MiB；即使没有或伪造 Content-Length 也逐块检查，超限 413；原始 ZIP／附件走独立流式大小限制。
 API_BODY_READ_SECONDS|非流式写请求正文的总接收时限秒数，默认 15；慢速正文返回 408 并释放 API 槽位，不访问数据库。
@@ -145,7 +145,9 @@ BROWSER_IDLE_POLL_MS|空闲会话的状态检查基准毫秒数；实际间隔�
 CLUSTER_API_REQUEST_LIMIT|集群 API 请求并发预算；0 为自动：ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS；正整数直接覆盖总量。每 API 进程向下均分，不包含响应头返回后的流传输时长。
 CLUSTER_API_RESERVED_REQUESTS|API 总预算中预留给查任务、取消、事件和下载的份额；普通请求额度为总额度减预留额度，其中控制专用额度见 CLUSTER_API_CONTROL_RESERVED。
 API_TARGET_SECONDS|自动推导 API 并发额度时采用的可容忍请求处理时长，单位秒，默认 2 秒。仅用于容量计算，不强制取消数据库事务；显式配置并发总量后不参与计算。
-CLUSTER_API_RATE_BURST|API 写类限速额外立即放行的集群突发量；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
+CLUSTER_SUBMIT_RATE_BURST|提交类额外立即放行的集群突发量，默认 8；按 API 进程数向下均分后每进程加 1 个基础令牌。两 API 时各可短时放行 5 次，建会话和第一条消息仍共享提交速率。0 仅保留基础令牌。其他入口不受此项影响，余数不分配。
+CLUSTER_WRITE_RATE_BURST|普通写类额外立即放行的集群突发量，默认 32；按 API 进程数向下均分后加 1 个基础令牌。双 API 时各 17，覆盖最多 8 个附件的申请/完成连续请求；持续速率仍由 CLUSTER_WRITE_RPS 控制，普通并发与控制预留不变。0 只保留基础令牌。
+CLUSTER_API_RATE_BURST|登录、注册和 SSE 握手额外立即放行的集群突发量（查询/资源/控制、提交与普通写入另有配置）；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
 MAX_INPUT_FILES|每条消息或剪辑请求最多附带的文件数。
 MAX_UPLOAD_BYTES|单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。
 MAX_MESSAGE_CHARS|单条用户消息允许的最大字符数。

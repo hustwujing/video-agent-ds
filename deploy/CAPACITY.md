@@ -8,9 +8,9 @@
 
 ## API 自带的准入保护
 
-API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。消息、创建对话、审批确认、素材库导入和工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。普通查询、文件读取、取消／单任务状态和其他写入分别由 CLUSTER_READ_RPS、CLUSTER_RESOURCE_RPS、CLUSTER_CONTROL_RPS、CLUSTER_WRITE_RPS 控制；读类使用 CLUSTER_READ_RATE_BURST，写类使用 CLUSTER_API_RATE_BURST。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
+API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。消息、创建对话、审批确认、素材库导入和工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。普通查询、文件读取、取消／单任务状态和其他写入分别由 CLUSTER_READ_RPS、CLUSTER_RESOURCE_RPS、CLUSTER_CONTROL_RPS、CLUSTER_WRITE_RPS 控制；读类使用 CLUSTER_READ_RATE_BURST，提交使用 CLUSTER_SUBMIT_RATE_BURST，普通写类使用 CLUSTER_WRITE_RATE_BURST，登录/注册/SSE 握手使用 CLUSTER_API_RATE_BURST。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
 
-CLUSTER_API_RATE_BURST 默认 0，表示每进程每类只保留一个即时令牌；速率 10 时约每 100ms 放行一次，空闲不会积攒额外突发。正值是集群额外突发额度，先均分再加基础令牌。超限立即返回 503 和 Retry-After，不在 API 内等待，也不进入鉴权和数据库。
+CLUSTER_API_RATE_BURST 默认 0，表示每进程的登录、注册和 SSE 握手各只保留一个即时令牌；速率 10 时约每 100ms 放行一次，空闲不会积攒额外突发。正值是集群额外突发额度，先均分再加基础令牌。超限立即返回 503 和 Retry-After，不在 API 内等待，也不进入鉴权和数据库。
 
 CLUSTER_API_REQUEST_LIMIT 默认 0，自动计算总并发为 ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS，再均分至各 API。默认值 10 × 2 + 16 = 36；普通请求最多 20 个，16 个名额预留给取消、查任务、事件和下载。正整数覆盖总并发，兼容旧的 64；API_TARGET_SECONDS 仅用于计算，不是强制中断事务的超时。并发统计到响应头产生为止，SSE 完整连接另用本地上限＋MySQL 固定期限预留限制；文件／运行方案完整响应由 CLUSTER_RESOURCE_CONNECTION_LIMIT 限制到响应结束。其中 CLUSTER_API_CONTROL_RESERVED 默认 4 个槽位只能由取消／单任务状态占用。API SQL 连接另限 CLUSTER_API_DB_CONNECTION_LIMIT，控制操作预留 CLUSTER_API_DB_CONTROL_RESERVED。
 
@@ -55,7 +55,7 @@ API 另用 `API_DEPLOYMENT_COUNT` 表示监听服务部署单元数；每个单�
 | QUEUE_GENERATION_MAX_WAIT_SECONDS / QUEUE_EDITING_MAX_WAIT_SECONDS | 生成、剪辑排队最长时间 |
 | QUEUE_RETRY_SECONDS | 过载 Retry-After；浏览器再加 0–100% 抖动 |
 | CLUSTER_API_REQUEST_LIMIT / CLUSTER_API_RESERVED_REQUESTS | 总并发 0 为自动推导，正整数覆盖；均分至 API，后者预留给任务操作；不计响应后的流传输时间 |
-| API_TARGET_SECONDS / CLUSTER_API_RATE_BURST | 自动推导采用的请求处理秒数／API 额外突发额度；默认 2 秒／0 |
+| API_TARGET_SECONDS / CLUSTER_API_RATE_BURST / CLUSTER_SUBMIT_RATE_BURST / CLUSTER_WRITE_RATE_BURST | 请求处理秒数／登录注册SSE额外突发／提交额外突发／普通写额外突发；默认 2 秒／0／8／32 |
 | CLUSTER_DIRECTOR_CONCURRENCY | MySQL 保证的集群运行对话数；每个 Python Worker 按总量除以部署数计算并发，再分配给本地原生 Harness 池 |
 | CLUSTER_DSH_HARNESS_COUNT | 集群原生 Harness 总数；每 Worker 按总数除以 DSH_WORKER_COUNT 向下取整，内部自动分配会话，无实例编号 |
 | CLUSTER_{IMAGE_GENERATION,GENERATION,EDITING,DISCOVERY}_{ADMISSION,POLL}_SLOTS | 四类新执行／续办线程分别按 MEDIA_WORKER_COUNT 向下均分；同类实例配置一致，余数不分配 |
@@ -125,3 +125,9 @@ API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权
 生成 CLI 的受限子进程环境须显式继承已校验的 PROVIDER_INFLIGHT_LIMIT、PROVIDER_REQUESTS_PER_MINUTE 和 PROVIDER_ASSET_RECOVERY_PAGES；只检查父 Worker 环境不能证明覆盖值生效。未知提交在生图和生视频适配器中均先于素材策略中止回退；不清除原 SQL 占位。回归使用 check_generation_batch 的三档路由、真实 SQL 账本与受控上游；连续执行两次只允许一次未知提交，满额时上游调用为零。发布该修复需重启全部生成 Worker 并核对原未决标识、续办、额度与日志；API／导演调用相同共享 CLI 模块的实例同步更新，数据库无迁移。
 
 2026-12-15：每会话限额从 1 调至 2，账号总限额仍为 2，集群仍为 32；两个 API 各 16。正常 focus 不再关闭健康连接，真实关闭增加短暂退避。改动证据与恢复见 [SSE 重连修复](SSE_RECONNECT_20261215.md)。
+
+## 提交短时突发与首次发送
+
+CLUSTER_SUBMIT_RATE_BURST 默认集群额外 8；两个 API 各容纳 1 + 8 // 2 = 5 个提交令牌，每秒仍各补充 5 个。两 API 初始最多共 10 个，随后合计最多每秒补充 10 个；长时间空闲不会无限积累。每实例第六次立即提交受限。账号、队列、并发、SQL 和供应商预算保持原约束，其他 API 类别使用原突发配置。实际额度由 /api/limits 的 local_submit_rate_burst、local_submit_rps 提供。回退把额外值设为 0 并重启 API，不修改原任务或请求身份。专项证据见 [首次发送限流修复](SUBMIT_BURST_20261215.md)。
+
+普通写类使用 CLUSTER_WRITE_RATE_BURST=32，双 API 每实例桶容量 17，每秒仍补充 10；覆盖默认 8 个附件的 16 次申请/完成。/api/limits 暴露 local_write_rps 与 local_write_rate_burst。并发请求仍先受普通槽位与控制预留保护；即使桶有余额，也不能挤占取消通道。其余入口审视结果及证据见同一专项说明。

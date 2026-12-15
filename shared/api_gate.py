@@ -31,6 +31,8 @@ class Gate:
             ('register', 'CLUSTER_REGISTER_RPS'), ('sse', 'CLUSTER_SSE_CONNECT_RPS'))}
         # One immediate request; optional *extra* burst is divided equally.
         self.burst = 1 + allocation('CLUSTER_API_RATE_BURST', 'API_INSTANCE_COUNT')
+        self.submit_burst = 1 + allocation('CLUSTER_SUBMIT_RATE_BURST', 'API_INSTANCE_COUNT')
+        self.write_burst = 1 + allocation('CLUSTER_WRITE_RATE_BURST', 'API_INSTANCE_COUNT')
         self.read_burst = 1 + allocation("CLUSTER_READ_RATE_BURST", "API_INSTANCE_COUNT")
         self.buckets = {}
         self.inflight = self.ordinary = self.noncontrol = self.uploads = 0
@@ -89,6 +91,10 @@ class Gate:
                     return deny('rate_disabled', value('QUEUE_RETRY_SECONDS'))
                 now = self.clock()
                 burst = self.read_burst if category in {"read","resource","control"} else self.burst
+                if category == 'submit':
+                    burst = self.submit_burst
+                elif category == 'write':
+                    burst = self.write_burst
                 bucket = self.buckets.setdefault(category, Bucket(burst, now))
                 bucket.tokens = min(burst, bucket.tokens + max(0, now - bucket.updated) * rate)
                 bucket.updated = now

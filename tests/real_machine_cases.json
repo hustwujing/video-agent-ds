@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 476,
-  "total_cases": 537,
+  "new_cases": 480,
+  "total_cases": 541,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12778,6 +12778,94 @@
         "rejection_scope_trace"
       ],
       "evidence_scope": "real SQL quotas and HTTP middleware; controlled identity/activity, no service startup or paid requests"
+    },
+    {
+      "id": "RM-SUBMIT-BURST-001",
+      "title": "cross api retry does not duplicate original submission",
+      "origin": "new",
+      "source": "real isolated SQL and API request admission with controlled clock",
+      "selector": "test_cross_api_retry_does_not_duplicate_original_submission",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_submission_burst.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "admission",
+        "capacity"
+      ],
+      "asserts": [
+        "first_action_pair",
+        "bounded_burst",
+        "persistent_idempotency",
+        "no_paid_execution"
+      ],
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker"
+    },
+    {
+      "id": "RM-SUBMIT-BURST-002",
+      "title": "first action pair and retry keep one persisted task",
+      "origin": "new",
+      "source": "real isolated SQL and API request admission with controlled clock",
+      "selector": "test_first_action_pair_and_retry_keep_one_persisted_task",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_submission_burst.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "admission",
+        "capacity"
+      ],
+      "asserts": [
+        "first_action_pair",
+        "bounded_burst",
+        "persistent_idempotency",
+        "no_paid_execution"
+      ],
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker"
+    },
+    {
+      "id": "RM-SUBMIT-BURST-003",
+      "title": "zero extra budget reproduces first message rejection",
+      "origin": "new",
+      "source": "real isolated SQL and API request admission with controlled clock",
+      "selector": "test_zero_extra_budget_reproduces_first_message_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_submission_burst.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "admission",
+        "capacity"
+      ],
+      "asserts": [
+        "first_action_pair",
+        "bounded_burst",
+        "persistent_idempotency",
+        "no_paid_execution"
+      ],
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker"
+    },
+    {
+      "id": "RM-SUBMIT-BURST-004",
+      "title": "upload batch recovers original ticket and keeps exact bytes",
+      "origin": "new",
+      "source": "real isolated SQL and API request admission with controlled clock",
+      "selector": "test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_submission_burst.py",
+      "impacts": [
+        "mysql",
+        "api",
+        "admission",
+        "capacity"
+      ],
+      "asserts": [
+        "first_action_pair",
+        "bounded_burst",
+        "persistent_idempotency",
+        "no_paid_execution"
+      ],
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker"
     }
   ]
 }
