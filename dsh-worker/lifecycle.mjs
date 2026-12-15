@@ -1,4 +1,4 @@
-// Application extension pinned to deepseek-harness-sdk/runtime 0.2.1rc2.
+// Application extension pinned to deepseek-harness-sdk/runtime 0.2.3a3.
 // All transport remains private to the owning Python worker.
 import net from 'node:net';
 import {readFile} from 'node:fs/promises';

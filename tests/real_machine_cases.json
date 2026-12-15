@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 455,
-  "total_cases": 516,
+  "new_cases": 457,
+  "total_cases": 518,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12178,6 +12178,88 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim"
+    },
+    {
+      "id": "RM-UPLOAD-EDIT-002",
+      "title": "claude image Harness preserves arbitrary uploaded bytes and exact transparent crop",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_upload_edit_delivery_claude",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "claude",
+        "--output",
+        ".data/real-machine-results/upload-edit-claude.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "exact_downloaded_bytes",
+        "all_output_pixels",
+        "zero_residual_alpha",
+        "exact_content_margins",
+        "sandbox_cleanup"
+      ]
+    },
+    {
+      "id": "RM-UPLOAD-EDIT-003",
+      "title": "codex image Harness preserves arbitrary uploaded bytes and exact transparent crop",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_upload_edit_delivery_codex",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "codex",
+        "--output",
+        ".data/real-machine-results/upload-edit-codex.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "exact_downloaded_bytes",
+        "all_output_pixels",
+        "zero_residual_alpha",
+        "exact_content_margins",
+        "sandbox_cleanup"
+      ]
     }
   ]
 }

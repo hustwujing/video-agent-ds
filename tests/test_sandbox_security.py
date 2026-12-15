@@ -78,9 +78,10 @@ class SandboxSecurityTests(unittest.TestCase):
                          'OPENAI_API_KEY': 'canary-upstream-secret', 'ANTHROPIC_AUTH_TOKEN': 'canary-auth',
                          'HTTP_PROXY': 'http://user:canary-proxy@proxy', 'PATH': '/bin',
                          'XIAOBAI_TASK_REPORT':str(root/'control/reports.ndjson')}):
-                    self.assertTrue(runner.native({'harness': name, 'model': 'fixture'}, 'user task',
+                    self.assertTrue(runner.native({'harness': name, 'model': 'fixture', 'image_harness': True}, 'user task',
                                                  'http://127.0.0.1:1234', None))
                 command, launch = launches[0]
+                self.assertEqual(command[0], name)
                 env = launch['env']
                 self.assertNotIn('canary-', json.dumps(env))
                 self.assertEqual(env['PATH'], '/bin')

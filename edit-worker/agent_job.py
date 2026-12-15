@@ -245,7 +245,7 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
         request = {"revision": revision, "execution_id": execution_id, "cursor": state["event_cursor"],
                    "instruction": "".join(instructions), "user_requests": user_requests,
                    "harness": spec["harness"], "model": spec["model"],
-                   "image_harness": bool(spec.get("sandbox_template")) and spec["harness"] != "codex",
+                   "image_harness": bool(spec.get("sandbox_template")),
                    "capability": token, "gateway": gateway, "expected_artifacts": expected,
                    **{k: contract[k] for k in ("protocol_version", "input_mode", "result_mode") if k in contract},
                    "runtime_options": {
@@ -283,7 +283,7 @@ def run(job, workspace, store, manifest):
         media.progress(job, "sandbox_probing")
         with sandbox_step("configuration"):
             restrict_gateway(sandbox, host, port)
-        stage_runtime(sandbox, spec["harness"], template, bool(template) and spec["harness"] != "codex")
+        stage_runtime(sandbox, spec["harness"], template, bool(template))
         row = owned(jid, lease, {"phase": "executing", "execution_deadline": int(time.time()) + seconds})
 
     state, updates = revisions(job)

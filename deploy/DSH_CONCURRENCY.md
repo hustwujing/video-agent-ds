@@ -1,6 +1,6 @@
 # DS Harness 同进程多会话验证
 
-验证日期：2026-12-08。Python SDK 和原生 runtime 均为当前安装的 `0.2.1rc2`。
+历史验证日期：2026-12-08，使用 SDK/runtime `0.2.1rc2`。2026-12-15 升级至 `0.2.3a3` 的证据见 [升级记录](HARNESS_TEMPLATE_UPGRADE_20261215.md)。
 复现：`TMPDIR=/data3/wujing02/updream-video-agent-ds/.data/tmp .venv/bin/python tests/check_dsh_multiplex.py --output .data/dsh-multiplex-check/result.json`。
 TMPDIR 应使用绝对路径，并先创建目录。测试只访问本地模型桩，使用临时 Harness home、工作目录和测试专属进程，不调用付费模型或业务系统，不操作线上 Harness。
 
@@ -33,7 +33,7 @@ TMPDIR 应使用绝对路径，并先创建目录。测试只访问本地模型�
 
 ## 应用层实现
 
-`dsh-worker/lifecycle.mjs` 为固定的 SDK/runtime 0.2.1rc2 加载应用扩展，提供 `xiaobai/session/cancel` 和 `xiaobai/session/close`。关闭时只取消目标 Agent、等待它空闲并 dispose 对应 handle，从 SDK 会话表移除。其他会话和共享进程保持运行。工具通过私有 Unix socket 按 sessionId 路由，不再共用单一 active 上下文。
+`dsh-worker/lifecycle.mjs` 为固定的 SDK/runtime 0.2.3a3 加载应用扩展，提供 `xiaobai/session/cancel` 和 `xiaobai/session/close`。关闭时只取消目标 Agent、等待它空闲并 dispose 对应 handle，从 SDK 会话表移除。其他会话和共享进程保持运行。工具通过私有 Unix socket 按 sessionId 路由，不再共用单一 active 上下文。
 
 每轮结束先释放该原生会话、等待日志落盘，再将检查点交给现有对象存储并提交 MySQL；最后清理该会话的临时目录。下一轮从已提交检查点恢复到新的工作目录。旧版检查点已通过兼容测试。
 

@@ -5,7 +5,7 @@ service=edit-worker
 source shared/configure.sh
 runtime_dir="$XIAOBAI_DATA/sandbox-runtime"
 mkdir -p "$runtime_dir"
-uv pip install --target "$runtime_dir/python" --python-version 3.13 --python-platform x86_64-manylinux_2_28 --index-url https://mirrors.aliyun.com/pypi/simple --cache-dir "$XIAOBAI_DATA/cache/uv" deepseek-harness-sdk==0.2.1rc2
+uv pip install --target "$runtime_dir/python" --python-version 3.13 --python-platform x86_64-manylinux_2_28 --index-url https://mirrors.aliyun.com/pypi/simple --cache-dir "$XIAOBAI_DATA/cache/uv" deepseek-harness-sdk==0.2.3a3 deepseek-harness-runtime-bin==0.2.3a3
 tar -C "$runtime_dir" -cf - python | gzip -1 > "$runtime_dir/deepseek.tar.gz.next"
 mv "$runtime_dir/deepseek.tar.gz.next" "$runtime_dir/deepseek.tar.gz"
 for vendor in codex claude; do

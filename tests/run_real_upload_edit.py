@@ -125,12 +125,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=600)
+    parser.add_argument('--harness', choices=('deepseek', 'claude', 'codex'), default='deepseek')
+    parser.add_argument('--expected-template', help='Assert the template frozen into the admitted job')
     args = parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_UPLOAD_EDIT') != '1':
         raise RuntimeError('Targeted real upload/sandbox/model acceptance must be authorized')
     if not 30 <= args.timeout <= 900: raise ValueError('timeout must be 30..900 seconds')
     target = args.output.resolve(); require_data_path(target); target.parent.mkdir(parents=True, exist_ok=True)
-    report = {'case':'real_upload_edit_delivery', 'passed':False, 'cleanup':'pending'}
+    report = {'case':'real_upload_edit_delivery'+('' if args.harness=='deepseek' else '_'+args.harness), 'passed':False, 'cleanup':'pending', 'harness':args.harness}
     client = Client(); expected = samples()
     def save(): target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
     try:
@@ -155,7 +157,7 @@ def main():
                   '文件处理不需要外部生成模型；用现有沙箱 Python 完成，全部完成后给出两个可下载文件。')
         client.call('POST', f'/api/conversations/{client.cid}/messages',
                     {'text':prompt, 'request_id':'upload-edit-'+db.ident(), 'asset_ids':asset_ids,
-                     'sandbox_harness':'deepseek'}, expected=(202,))
+                     'sandbox_harness':args.harness}, expected=(202,))
         deadline = time.monotonic()+args.timeout; last = None
         while time.monotonic() < deadline:
             turns, jobs, provider = rows(client.cid)
@@ -167,6 +169,12 @@ def main():
             if any(row['status'] in {'failed','cancelled'} for row in turns+jobs):
                 raise RuntimeError('Real upload/edit workflow reached an unexpected failure')
             if turns and jobs and all(row['status']=='completed' for row in turns+jobs) and all(row['phase']!='cleanup' for row in jobs):
+                with db.connect() as connection, connection.cursor() as cur:
+                    cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (jobs[0]['id'],))
+                    spec = db.decode(cur.fetchone()['payload'])
+                if spec['harness'] != args.harness or (args.expected_template and spec['sandbox_template'] != args.expected_template):
+                    raise RuntimeError('The admitted job used an unexpected Harness/template')
+                report['template'] = spec['sandbox_template']
                 report.update(verify(client, expected)); report['passed'] = True; break
             time.sleep(2)
         else: raise TimeoutError('Real upload/edit acceptance exceeded its deadline; original task retained')

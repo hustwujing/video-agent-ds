@@ -72,7 +72,7 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 | `XIAOBAI_DSH_TIMEOUT` | `240` 秒 | SDK 普通协议响应等待时间；不等于整轮对话最长执行时间，模型转发连接与读取还受 DSH_PROXY_* 控制。 |
 | `DSH_CONTEXT_WINDOW` | `1000000` token | 原生 Harness 的上下文窗口参数；结合模型实际能力设置。 |
 
-共享生命周期扩展严格依赖 `deepseek-harness-sdk==0.2.1rc2` 和对应 runtime。升级版本必须先适配扩展并运行并发、取消、恢复和崩溃回归，不通过时 Worker 不领取任务。Harness 总数、对话并发和 Worker 部署数是三个独立的数值配置，见完整运行配置表。
+共享生命周期扩展严格依赖 `deepseek-harness-sdk==0.2.3a3` 和对应 runtime。升级版本必须先适配扩展并运行并发、取消、恢复和崩溃回归，不通过时 Worker 不领取任务。Harness 总数、对话并发和 Worker 部署数是三个独立的数值配置，见完整运行配置表。
 
 ## 对象存储和直传
 
@@ -93,6 +93,8 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 | `XIAOBAI_TRANSFER_TRUSTED_HOSTS` | 空 | 逗号分隔的外部文件传输可信主机名单；仅为明确允许的私网来源设置，不影响账号鉴权。 |
 
 ## 生成、剪辑和沙箱模型
+
+2026-12-15 沙箱模板升级：三个 Harness 均使用模板内置客户端。模板 ID、版本、迁移／回退及验证记录见 [沙箱模板升级](HARNESS_TEMPLATE_UPGRADE_20261215.md)。宿主导演同时升级并固定到 DeepSeek SDK/runtime 0.2.3a3。
 
 建议使用 `.data/media-worker.env`、`.data/sandbox-agent.env` 及 model-gateway.env。统一 Media Worker 的所有实例加载同一份配置，图片、视频、编辑、检索分别设置集群预算并按 MEDIA_WORKER_COUNT 向下均分。迁移时合并原服务配置，冲突项显式审查；停用并禁用旧生成、编辑和检索单元，禁止新旧同时启动。
 

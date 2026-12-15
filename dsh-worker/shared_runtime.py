@@ -22,8 +22,8 @@ class Pool(Runtime):
         if not os.getenv('DEEPSEEK_BASE_URL'):
             raise RuntimeError('Shared runtime requires explicit DEEPSEEK_BASE_URL for session-aware model handoff')
         for package in ('deepseek-harness-sdk', 'deepseek-harness-runtime-bin'):
-            if importlib.metadata.version(package) != '0.2.1rc2':
-                raise RuntimeError('Shared lifecycle extension requires SDK/runtime 0.2.1rc2')
+            if importlib.metadata.version(package) != '0.2.3a3':
+                raise RuntimeError('Shared lifecycle extension requires SDK/runtime 0.2.3a3')
         super().__init__(directory, socket_path)
         from tools import SCHEMAS
         schemas = directory / 'tools.json'
