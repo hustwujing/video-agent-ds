@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import subprocess
+import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -16,28 +17,76 @@ import check_real_machine_expansion as lab
 from shared import accounts, db, live_state
 
 
+def wait_owned_redis(process, client):
+    deadline = time.monotonic() + 5
+    while True:
+        if process.poll() is not None:
+            raise RuntimeError('Owned Redis exited before readiness')
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Owned Redis readiness deadline exceeded')
+        try:
+            if client.ping():
+                if client.info('server')['process_id'] != process.pid:
+                    raise RuntimeError('Redis port belongs to a different process')
+                if process.poll() is not None:
+                    raise RuntimeError('Owned Redis exited during readiness')
+                return
+        except redis.RedisError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(.03)
+
+
+def stop_owned_redis(process):
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
 class AuthReasons(lab.RealMySQL):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # unittest skips tearDownClass after a setup error; register the owned
+        # database/environment cleanup before acquiring any further resource.
+        cls.addClassCleanup(super().tearDownClass)
+        cls.temp = tempfile.TemporaryDirectory(dir=os.environ['XIAOBAI_DATA'],
+                                               prefix='auth-redis-')
+        cls.addClassCleanup(cls.temp.cleanup)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
         cls.process = subprocess.Popen(['redis-server', '--bind', '127.0.0.1', '--port', str(port),
-            '--save', '', '--appendonly', 'no'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        cls.redis = redis.Redis(host='127.0.0.1', port=port, decode_responses=True, socket_timeout=2)
-        for _ in range(100):
-            try:
-                if cls.redis.ping(): break
-            except redis.RedisError: time.sleep(.03)
-        else: raise RuntimeError('Owned Redis did not start')
-        os.environ.update(XIAOBAI_REDIS_URL=f'redis://127.0.0.1:{port}/0',
-                          XIAOBAI_REDIS_PREFIX='auth-check:'+db.ident()+':',
-                          XIAOBAI_S3_BUCKET='auth-owned-unused', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
+            '--save', '', '--appendonly', 'no', '--maxmemory', '64mb',
+            '--maxmemory-policy', 'noeviction', '--dir', cls.temp.name],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cls.addClassCleanup(stop_owned_redis, cls.process)
+        cls.url = f'redis://127.0.0.1:{port}/0'
+        cls.redis = redis.Redis.from_url(cls.url, decode_responses=True,
+                                        socket_timeout=.5, socket_connect_timeout=.5)
+        cls.addClassCleanup(cls.redis.close)
+        wait_owned_redis(cls.process, cls.redis)
+        os.environ.update(XIAOBAI_REDIS_URL=cls.url, XIAOBAI_REDIS_PREFIX='auth-check:'+db.ident()+':',
+                          XIAOBAI_REDIS_CLUSTER_MODE='0', XIAOBAI_LIBRARY_SYNC_ENABLED='0',
+                          XIAOBAI_S3_BUCKET='auth-owned-unused',
+                          XIAOBAI_S3_ENDPOINT='http://127.0.0.1:1',
+                          AWS_ACCESS_KEY_ID='owned-fixture', AWS_SECRET_ACCESS_KEY='owned-fixture',
+                          AWS_SESSION_TOKEN='', AWS_EC2_METADATA_DISABLED='true')
+        # These state/auth cases never use object storage. Reject any accidental
+        # SDK request instead of inheriting deployed storage credentials.
+        storage = patch('botocore.endpoint.Endpoint.make_request',
+                        side_effect=AssertionError('Owned auth fixture must not call object storage'))
+        blocked_storage = storage.start()
+        cls.addClassCleanup(storage.stop)
+        cls.addClassCleanup(blocked_storage.assert_not_called)
 
     @classmethod
     def tearDownClass(cls):
-        cls.process.terminate(); cls.process.wait(5)
-        super().tearDownClass()
+        # Class cleanups run on both normal completion and setUpClass failure.
+        pass
 
     def setUp(self):
         from api import main, auth
