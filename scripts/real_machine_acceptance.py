@@ -147,7 +147,7 @@ def evaluate(case, evidence):
 
 # Collection is deliberately independent of suite verdicts. No final PASS line
 # substitutes for logs, identities, receipts, or a tool-path assertion.
-IDENTITY_FIELDS = ('conversation_id', 'turn_id', 'job_id', 'request_key', 'execution_id',
+IDENTITY_FIELDS = ('conversation_id', 'turn_id', 'origin_turn_id', 'job_id', 'request_key', 'execution_id',
                    'execution_revision', 'trace_id', 'request_id', 'call_id', 'gate_id', 'task_id', 'model_request_id', 'provider_task_id', 'provider_job_id', 'provider_node_id', 'run_id')
 SAFE_ID = re.compile(r'[A-Za-z0-9_.:/-]{1,160}')
 MAX_SCAN_BYTES = 4 * 1024 * 1024
@@ -161,7 +161,7 @@ def _identifier(value):
 def _identities(record):
     if not isinstance(record, dict): return {}
     return {key: str(record[key]) for key in IDENTITY_FIELDS
-            if key in record and _identifier(str(record[key]))}
+            if key in record and record[key] is not None and _identifier(str(record[key]))}
 
 
 

@@ -17,7 +17,7 @@ POLICY = {'schema_version': 1, 'log_phases': ['execution', 'verification'],
           'expected_errors': [], 'agent_required': True}
 ROLES = frozenset({'api', 'dsh', 'media', 'gateway'})
 DIRECTOR_TOOLS = frozenset({'asset_list', 'workspace_list', 'read_file', 'edit_context',
-    'video_read', 'run_sandbox_task', 'job_status', 'run_get', 'run_list'})
+    'video_read', 'run_sandbox_task', 'job_status', 'run_get', 'run_list', 'report_progress'})
 SANDBOX_TOOLS = frozenset({'execute_python', 'execute_bash', 'Bash', 'Read', 'Write',
     'Edit', 'Glob', 'Grep', 'command_execution', 'file_change', 'mcp_tool_call'})
 ID = re.compile(r'[0-9a-f]{32}')
@@ -149,12 +149,61 @@ class EditCapture:
         for row in models.values():
             if row['execution_id'] not in executions or executions[row['execution_id']]['job_id'] != row['job_id']:
                 violations.add('unknown_original_model_execution')
+        # Director relay requests and sandbox gateway requests use different
+        # ledgers. Admit a director ID only through its complete original DSH
+        # lifecycle, bound to an owned SQL turn; never widen the sandbox set.
+        director_events = {'model.http.start', 'director.model_result', 'model.http.end'}
+        candidates = defaultdict(list)
+        for item in self.collector.observations:
+            ident = item['identities']
+            if item['event'] in director_events and ident.get('model_request_id'):
+                candidates[ident['model_request_id']].append(item)
+        director_models = {}
+        for identity, events in candidates.items():
+            if not any(row['identities'].get('conversation_id') == cid
+                       or row['identities'].get('turn_id') in turns for row in events):
+                continue
+            if len(director_models) >= 256:
+                missing.add('director_model_request_limit_exceeded')
+                break
+            by_event = {kind: [row for row in events if row['event'] == kind] for kind in director_events}
+            if any(len(rows) != 1 for rows in by_event.values()):
+                missing.add('incomplete_director_model_lifecycle')
+                continue
+            start, result, end = (by_event[kind][0] for kind in
+                                 ('model.http.start', 'director.model_result', 'model.http.end'))
+            turn = start['identities'].get('turn_id')
+            if (not ID.fullmatch(identity) or identity in models or turn not in turns
+                    or any(self.roles.get(row['source_id']) != 'dsh'
+                           or row['source_id'] != start['source_id']
+                           or row['identities'].get('conversation_id') != cid
+                           or row['identities'].get('turn_id') != turn
+                           or any(key in row['identities'] for key in
+                                  ('job_id', 'execution_id', 'execution_revision')) for row in events)):
+                violations.add('conflicting_director_model_identity')
+                continue
+            if not start['line'] < result['line'] < end['line']:
+                missing.add('director_model_lifecycle_order_not_proven')
+                continue
+            state = result.get('status')
+            if (state not in {'completed', 'rejected', 'unknown'} or end.get('outcome') != state
+                    or result['data'].get('model_completed') is not (state == 'completed')):
+                violations.add('director_model_outcome_mismatch')
+                continue
+            director_models[identity] = {'turn_id': turn, 'state': state,
+                'source_id': start['source_id'], 'observation_refs': [row['sha256'] for row in events]}
+            if state != 'completed':
+                violations.add('noncompleted_original_director_model')
         # Every supplied identity must agree, not merely one matching field.
         def owned(item):
             ident = item['identities']
-            known = {'conversation_id': {cid}, 'turn_id': set(turns), 'job_id': set(jobs),
+            known = {'conversation_id': {cid}, 'turn_id': set(turns), 'origin_turn_id': set(turns), 'job_id': set(jobs),
                      'execution_id': set(executions), 'model_request_id': set(models),
                      'trace_id': {row['trace_id'] for row in turns.values() if row.get('trace_id')}}
+            director = director_models.get(ident.get('model_request_id'))
+            if (director and item['event'] in director_events
+                    and item['sha256'] in director['observation_refs']):
+                known['model_request_id'] = {ident['model_request_id']}
             matches = any(ident.get(key) in values for key, values in known.items())
             if not matches:
                 return False
@@ -164,7 +213,13 @@ class EditCapture:
             job = jobs.get(ident.get('job_id'))
             execution = executions.get(ident.get('execution_id'))
             model = models.get(ident.get('model_request_id'))
-            conflicts |= bool(job and 'turn_id' in ident and job['turn_id'] != ident['turn_id'])
+            continuation = bool(job and item['event'] == 'turn.enqueued'
+                and self.roles.get(item['source_id']) == 'media'
+                and ident.get('conversation_id') == cid and ident.get('turn_id') in turns
+                and ident.get('turn_id') != job['turn_id']
+                and ident.get('origin_turn_id') == job['turn_id'])
+            conflicts |= bool(job and 'turn_id' in ident and job['turn_id'] != ident['turn_id']
+                              and not continuation)
             conflicts |= bool(execution and ('job_id' in ident and execution['job_id'] != ident['job_id']
                 or 'execution_revision' in ident and str(execution['execution_revision']) != ident['execution_revision']))
             conflicts |= bool(model and ('job_id' in ident and model['job_id'] != ident['job_id']
@@ -278,8 +333,11 @@ class EditCapture:
                     or any(type(call.get('journal_end_sequence')) is not int
                            or call['journal_end_sequence'] >= final_seq for call in actual)):
                 missing.add('sandbox_summary_journal_order_not_proven')
-            expected = {'submit_count': len(actual), 'result_count': len(actual),
-                        'failed_attempt': 0, 'used': 0, 'total': 0, 'requested': 0, 'expected_count': len(actual)}
+            expected = {'submit_count': len(actual),
+                        'result_count': sum(call['outcome'] == 'completed' for call in actual),
+                        'failed_attempt': sum(call['outcome'] == 'failed' for call in actual),
+                        'used': sum(call['outcome'] in {'unknown', 'cancelled'} for call in actual),
+                        'total': 0, 'requested': 0, 'expected_count': len(actual)}
             if (self.roles.get(entry['source_id']) != 'media' or entry.get('outcome') != 'completed' or any(entry['data'].get(key) != value for key, value in expected.items())
                     or entry['identities'].get('job_id') != execution['job_id']
                     or entry['identities'].get('execution_revision') != str(execution['execution_revision'])):
@@ -335,6 +393,7 @@ class EditCapture:
                   'service_observation_counts': {role: len(refs) for role, refs in coverage.items()},
                   'service_roles': self.roles, 'policy': POLICY,
                   'sandbox_calls': sum(map(len, sandbox_calls.values())), 'director_calls': len(director_calls),
+                  'director_model_requests': director_models,
                   'owned_error_count': len(owned_errors), 'owned_error_refs': [row['sha256'] for row in owned_errors[:100]],
                   'collection_sha256': _save(self.directory / 'collection.json', collection),
                   'claim_sha256': _save(self.directory / 'claim.json', claim)}

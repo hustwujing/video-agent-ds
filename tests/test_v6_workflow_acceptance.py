@@ -78,6 +78,14 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual(report['service_observation_counts']['media'], 0)
         self.assertNotIn('reply_coverage', report)
 
+    def test_owned_progress_is_allowed_without_authorizing_an_unknown_route(self):
+        self.events['dsh'].extend({'event': 'mcp.' + suffix, 'operation': 'report_progress',
+            'call_id': 'owned-progress', 'conversation_id': CID, 'turn_id': TID, 'outcome': outcome}
+            for suffix, outcome in (('start', 'started'), ('end', 'completed')))
+        report, claim = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertIn('report_progress', {row['name'] for row in claim['tool_routing']['calls']})
+
     def test_outer_collector_independently_reads_service_bytes_and_assertions(self):
         from scripts.real_machine_acceptance import FileLogCapture, ProcessCollector, evaluate_collected
         from v6_workflow_acceptance import POLICY, runner_claim

@@ -51,6 +51,21 @@ class CollectorTests(unittest.TestCase):
             else:
                 self.assertNotIn('sequence', observed['data'])
 
+    def test_origin_turn_identity_is_preserved_only_from_original_record(self):
+        collector = self.collector()
+        for value in ('a' * 32, None, 'unsafe secret value', 'x' * 161):
+            record = {'event': 'turn.enqueued', 'turn_id': 'b' * 32}
+            record['origin_turn_id'] = value
+            digest = self.emit(collector, record)
+            observed = collector.observations[-1]
+            self.assertEqual(observed['sha256'], digest)
+            if value == 'a' * 32:
+                self.assertEqual(observed['identities']['origin_turn_id'], value)
+            else:
+                self.assertNotIn('origin_turn_id', observed['identities'])
+        self.emit(collector, {'event': 'turn.enqueued', 'turn_id': 'b' * 32})
+        self.assertNotIn('origin_turn_id', collector.observations[-1]['identities'])
+
     def test_observed_failure_overrides_self_reported_success(self):
         collector,case,evidence=self.fixture()
         self.emit(collector,{'case':'owned','event':'provider.submit.end','error_code':'unknown_failure','error_phase':'submission'})

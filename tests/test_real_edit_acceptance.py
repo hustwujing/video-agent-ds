@@ -73,6 +73,135 @@ class EditProcessEvidence(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'once'):
             self.capture.finish(self.snapshot, self.business)
 
+    def director_model(self, identity='1' * 32):
+        ident = {'conversation_id': CID, 'turn_id': TID, 'model_request_id': identity}
+        return [{'event': 'model.http.start', **ident},
+                {'event': 'director.model_result', 'status': 'completed', 'model_completed': True, **ident},
+                {'event': 'model.http.end', 'outcome': 'completed', **ident}]
+
+    def test_director_model_namespace_and_progress_use_exact_original_lifecycle(self):
+        self.events['dsh'].extend(self.director_model())
+        self.events['dsh'].extend(self.call('mcp', 'report_progress', 'progress-call',
+                                          conversation_id=CID, turn_id=TID))
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual(set(report['director_model_requests']), {'1' * 32})
+        self.assertEqual(report['director_calls'], 2)
+
+    def test_director_id_does_not_authorize_wrong_turn_result(self):
+        events = self.director_model()
+        events[1]['turn_id'] = 'f' * 32
+        self.events['dsh'].extend(events)
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'failed')
+        self.assertIn('conflicting_director_model_identity', report['reasons'])
+
+    def test_director_id_does_not_authorize_foreign_conversation(self):
+        events = self.director_model()
+        events[1]['conversation_id'] = 'f' * 32
+        self.events['dsh'].extend(events)
+        report, _ = self.finish()
+        self.assertIn('conflicting_director_model_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_director_id_cannot_be_reused_as_sandbox_request(self):
+        self.events['dsh'].extend(self.director_model(MID))
+        report, _ = self.finish()
+        self.assertIn('conflicting_director_model_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_director_id_cannot_authorize_gateway_or_invented_event(self):
+        self.events['dsh'].extend(self.director_model())
+        self.events['gateway'].append({'event': 'sandbox.model_upstream', 'job_id': JID,
+                                      'model_request_id': '1' * 32, 'status': 200})
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_director_missing_result_cannot_be_accepted_from_final_success(self):
+        self.events['dsh'].extend(self.director_model()[::2])
+        report, _ = self.finish()
+        self.assertIn('incomplete_director_model_lifecycle', report['reasons'])
+        self.assertNotEqual(report['status'], 'passed')
+
+    def test_director_reordered_lifecycle_cannot_be_accepted(self):
+        self.events['dsh'].extend(list(reversed(self.director_model())))
+        report, _ = self.finish()
+        self.assertIn('director_model_lifecycle_order_not_proven', report['reasons'])
+        self.assertNotEqual(report['status'], 'passed')
+
+    def test_director_unknown_receipt_remains_failure(self):
+        events = self.director_model()
+        events[1].update(status='unknown', model_completed=False)
+        events[2]['outcome'] = 'unknown'
+        self.events['dsh'].extend(events)
+        report, _ = self.finish()
+        self.assertIn('noncompleted_original_director_model', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_accurate_failed_summary_still_fails_without_false_count_mismatch(self):
+        self.events['media'][2].update(outcome='failed', exit_code=1)
+        self.events['media'][3].update(result_count=0, failed_attempt=1)
+        self.business['script_issue_counts'][JID] = 1
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'failed')
+        self.assertIn('noncompleted_real_tool_call', report['reasons'])
+        self.assertIn('script_execution_issues_or_missing_receipt', report['reasons'])
+        self.assertNotIn('sandbox_tool_summary_incomplete_or_mismatch', report['reasons'])
+
+    def continuation(self):
+        next_turn = '2' * 32
+        self.snapshot['turns'].append({**self.snapshot['turns'][0], 'id': next_turn})
+        self.events['dsh'].extend({'event': event, 'conversation_id': CID, 'turn_id': next_turn}
+                                 for event in ('turn.start', 'turn.end'))
+        event = {'event': 'turn.enqueued', 'conversation_id': CID, 'job_id': JID,
+                 'turn_id': next_turn, 'origin_turn_id': TID}
+        self.events['media'].append(event)
+        return event
+
+    def test_media_completion_enqueues_exact_owned_continuation(self):
+        self.continuation()
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+
+    def test_continuation_wrong_origin_cannot_override_job_turn(self):
+        self.continuation()['origin_turn_id'] = 'f' * 32
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_continuation_missing_original_origin_is_not_inferred(self):
+        self.continuation().pop('origin_turn_id')
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_continuation_unknown_sql_turn_is_rejected(self):
+        self.continuation()['turn_id'] = 'f' * 32
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_continuation_foreign_conversation_is_rejected(self):
+        self.continuation()['conversation_id'] = 'f' * 32
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_continuation_exception_does_not_authorize_a_tool_event(self):
+        self.continuation()['event'] = 'tool.start'
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
+    def test_continuation_exception_requires_media_source(self):
+        event = self.continuation()
+        self.events['media'].remove(event)
+        self.events['dsh'].append(event)
+        report, _ = self.finish()
+        self.assertIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
+
     def test_no_summary_cannot_use_final_success_or_zero_issues(self):
         self.events['media'] = [row for row in self.events['media'] if row['event'] != 'sandbox.tool_summary']
         report, _ = self.finish()

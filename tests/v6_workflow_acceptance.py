@@ -11,8 +11,9 @@ POLICY = {'schema_version': 1, 'log_phases': ['execution', 'verification'],
 ID = re.compile(r'[a-f0-9]{32}')
 READ_TOOLS = {'catalog_search', 'catalog_get', 'asset_list', 'workspace_list', 'read_file',
               'run_get', 'run_list', 'job_status', 'ask_user'}
-ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init'},
-          'reference': READ_TOOLS | {'reference_discover', 'reference_analyze'}}
+# This dedicated tool emits only an owned turn.progress; it cannot dispatch work.
+ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init', 'report_progress'},
+          'reference': READ_TOOLS | {'reference_discover', 'reference_analyze', 'report_progress'}}
 
 
 def snapshot(cid, uid, kind):
