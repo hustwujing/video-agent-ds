@@ -1,6 +1,6 @@
 # V6 接续与 45 秒真实供应商验收入口
 
-当前接续 Case 已提交唯一原父请求并生成成功，但原结果查询验收失败，尚未启动子镜头；45 秒付费 Case 尚未执行。原失败报告保留。既有 `duration_audio` 的 22 秒结果不能覆盖 45 秒；隔离接续回归的受控供应商也不能作为真实云可用性证据。
+当前接续子镜 Case 已复用唯一原父 Take 完成真实供应商核验、自有清理及独立过程审查，外层 1 passed、0 failed、0 needs_review；首次父查询失败的原报告保留。45 秒独立付费 Case 已提交唯一原请求，仍等待结果。既有 `duration_audio` 的 22 秒结果不能覆盖 45 秒；隔离接续回归的受控供应商也不能作为真实云可用性证据。
 
 入口为 [run_real_v6_video_acceptance.py](../tests/run_real_v6_video_acceptance.py)，辅助检查为 [v6_video_acceptance.py](../tests/v6_video_acceptance.py)。只复用原测试账号、严格确认、`Tools.approval`、`media.submit` 和 `provider_attempts`，不增产品队列、供应商路由或配置。原 [Canary](../tests/run_real_generation_domains.py) 新增可选准确目标与报价上限；原调用默认行为保留。
 
@@ -89,7 +89,7 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 
 `tests/test_v6_real_video_acceptance.py` 覆盖离线 plan、付费门槛、私有 journal、准确子目标/报价超限前拒绝、原身份/unknown/重复请求、22 秒替代拒绝、缺失/脱敏 wire 证据、原 Take/尾帧 hash、真实 45 秒全文件 FFmpeg 解码、真实编译器时长与接续图，以及两个自有真实 service_runner 子进程的共享日志来源/退出检测，本轮共 20 项（含 2 项显式隔离 MySQL）。它是离线契约与本地依赖验证，不登记为两项付费成功。[隔离收尾 SQL 测试](../tests/check_v6_video_fixture_cleanup.py)另验证真实 Redis/SQL 的 unknown/在途拒绝且零修改、替换租约/账号、原 director/turn 取消不可改写完成、准确与无关回调、原后台删除、独立连接竞争、回滚和素材 active/retained 分离；17 条新只读语句均实际 EXPLAIN/ANALYZE，六表各 10000 行历史（媒体/轮次/供应商同 cid、会话同 owner）用于查计划，不当作用户容量。原 state IN 扫描计划与首次失败保留，修订后的等值 UNION 对照记录在私有证据。最终 11 项真实隔离 SQL/Redis 测试全部通过；实际同 cid 大量历史下媒体/轮次分别只读取 5/9 行，同 owner 会话只读取 2 行，所有新只读语句无全表/全索引扫描、无排序。首次取消注入把 DATETIME 列误写为 bool 的夹具失败日志保留，修正为真实 NOW/NULL 后精准复测及完整回归通过；没有据此改产品取消语义。
 
-两个 selector 已登记为 `RM-V6-REAL-VIDEO-CONTINUATION-001` 和 `RM-V6-REAL-VIDEO-45S-001`，`fidelity=end_to_end_no_mock`、`execution_class=exclusive`、`requires_env_values={XIAOBAI_RUN_PAID_MATERIAL_SHOOT:1}`。策略引用辅助文件 `POLICY`，`agent_required=false`。执行还要求测试专用 `XIAOBAI_REAL_VIDEO_MAX_CREDITS` 与 `XIAOBAI_REAL_VIDEO_PROCESS_LOGS`（JSON 路径数组）；仅在缺相应 CLI 参数时读取，仍无默认预算或日志猜测。实际输出必须使用全新私有路径。登记状态不代表执行结果；当前接续真实父请求已完成，首次入口原查询未能确认完成，原报告仍失败且未提交子镜。首次查询未保存回复，原因不能推测为字段分层问题；之后一次原 task 只读查询返回 flat data.status=completed 与准确原 task_id，仅证明该次查询状态。45 秒任务尚未执行；本地验证不计为真实云通过。
+两个 selector 已登记为 `RM-V6-REAL-VIDEO-CONTINUATION-001` 和 `RM-V6-REAL-VIDEO-45S-001`，`fidelity=end_to_end_no_mock`、`execution_class=exclusive`、`requires_env_values={XIAOBAI_RUN_PAID_MATERIAL_SHOOT:1}`。策略引用辅助文件 `POLICY`，`agent_required=false`。执行还要求测试专用 `XIAOBAI_REAL_VIDEO_MAX_CREDITS` 与 `XIAOBAI_REAL_VIDEO_PROCESS_LOGS`（JSON 路径数组）；仅在缺相应 CLI 参数时读取，仍无默认预算或日志猜测。实际输出必须使用全新私有路径。登记状态不代表执行结果；首次接续入口原查询未能确认父任务完成，原报告仍失败且该次未提交子镜。首次查询未保存回复，原因不能推测为字段分层问题；之后原 task 只读查询返回 flat data.status=completed 与准确原 task_id，仅证明对应查询状态。最新接续子镜与独立 45 秒任务的结果见下文；本地验证不计为真实云通过。
 
 ### 原两镜恢复的新增 SQL 证据
 
@@ -112,3 +112,12 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 `start` 与 `observe` 在创建 fixture、journal、观察文件或提交/查询供应商之前要求非空 `UPDREAM_API_KEY`（空白字符同样拒绝），错误只说明缺少原媒体 CLI 凭据，不输出凭据值。执行时加载与实际 `media-worker` 完全相同的私有服务环境后再设置验收服务标识；不能借用操作者 HOME 中的登录账户。`external_reconciliation.query` 使用独立临时 HOME，原任务查询依赖显式环境凭据。`plan` 与 `close` 不新增此要求；已有付费授权、原身份核验及清理门槛保持不变。
 
 `b8f9e45` 后一次原父观察已完成素材 hydrate，但因验收进程未加载媒体服务凭据，原查询返回 `AUTH_INVALID`；该回复及失败报告保留。这是验收环境缺失，不能推断生产生成凭据故障，也不能覆盖原失败。新前置检查仅判断凭据是否存在，不发网络探测、不保证凭据有效。离线测试验证缺失/空串/空白在任何新文件或 fixture 前拒绝，且 plan/close 不被该检查阻断。
+
+### 2026-12-15 真实执行记录
+
+- 接续新 journal：私有 `.data/real-machine-results/v6-continuation-verified-8698d41d31444d89bb91b3b771062114/continuation.json`，SHA256 `523760f5b954354e55fede0122187de30a9ec6def744d3f8f95333ebe0c15f21`。恢复模式 `original_pending_child_without_recompile`，仅原子目标 `shot_02`；父 375、新子 375，累计 750，没有父重提。新子 job `2a96de4b2fac43708bc1b15cd2d023ac`，provider task `c9677acd-b1df-5675-907d-4aecf20bc444`。原任务完成与身份、产物完整解码、原父/尾帧/实际供应商引用字节摘要均通过，business_passed/cleanup_complete 为 true，process_review passed、0 errors、4 tool events。
+- 独立外层 `runner.json` SHA256 `54b348393d6194f2269325c532d64cba63711b7f755143ad718acc068e9d3bb7`，1 passed、0 failed、0 needs_review。该次内层 journal 顶层 passed 未更新，仍为初始 false；已确认为继承的默认字段未更新；入口修复仅影响未来报告，要求 business_passed=true、cleanup_complete=true、process_review.status=passed 且无本次执行异常才置 true。新增 3 项聚合测试与相邻 28 项离线回归全部通过，覆盖业务/清理/过程失败、needs_review、collector/cleanup 异常；不改写旧文件、不仅凭业务成功放行。外层 code_commit 为空（部署目录独立于 Git），版本以本次发布归档和逐文件摘要关联，不补造旧报告字段。
+- 接续执行使用产品修复 `b8f9e45`；其完成后同步已推送的凭据前置检查 `74906a4`，818 个受管文件匹配、九服务健康、同类型实际配置摘要一致，未重启未变化的 Worker。原父观察中验收凭据漏加载的失败与修正后的同 task 只读成功分别保存，未重复生成。
+- 45 秒新 journal：私有 `.data/real-machine-results/v6-duration45-verified-27f650a34d324331bbdef17b404ea99a/duration45.json`，运行版本 `74906a4`。唯一 job `b33d388d584646149a844acbd947ead1`、duration=45、报价 3375、上限 4000；当前 submitted，结果待验，不追加备用路由或第二次生成。
+
+上述接续结果是 direct_tools 人工授权测试，不冒充主导演自主工具选择；视觉连续性仍须内容验收。原首次接续失败、历史缺证据及其他真机失败不被本轮通过覆盖。

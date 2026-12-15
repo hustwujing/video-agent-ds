@@ -557,6 +557,10 @@ def main():
             flow.report['process_review'] = audit.finish(ids, [item['wire_expected'] for item in flow.report['jobs']
                                                                if item.get('wire_expected')], business=business, retained=not flow.report.get('cleanup_complete'))
         finally:
+            flow.report['passed'] = (flow.report.get('business_passed') is True
+                                     and flow.report.get('cleanup_complete') is True
+                                     and flow.report.get('process_review', {}).get('status') == 'passed'
+                                     and not flow.report.get('error_type'))
             flow.save()
 
 
