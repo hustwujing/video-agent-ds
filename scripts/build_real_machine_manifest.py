@@ -111,6 +111,9 @@ def build():
     add(cases,'RM-PROVIDER-DELETION',methods('tests/check_provider_deletion.py','ProviderDeletion'),
         'tests/check_provider_deletion.py','isolated MySQL external receipt and deletion lifecycle',
         ['mysql','provider','deletion','admission','schema','materials'],'new')
+    add(cases,'RM-PROVIDER-CLOSURE',methods('tests/check_provider_closure.py','ProviderClosure'),
+        'tests/check_provider_closure.py','isolated MySQL authorized closure, no replay and backup recovery',
+        ['mysql','provider','maintenance','admission','deletion'],'new')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')

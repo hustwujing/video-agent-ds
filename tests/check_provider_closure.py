@@ -1,0 +1,131 @@
+"""Authorized unknown closure on disposable MySQL; no external submissions."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import check_provider_deletion as fixtures
+from scripts import close_unknown_provider_requests as closure
+from shared import db, maintenance, provider
+from shared.provider_capacity import blocked
+from shared.settings import DATA
+
+
+class ProviderClosure(unittest.TestCase):
+    setUp = fixtures.ProviderDeletion.setUp
+    close_database = fixtures.ProviderDeletion.close_database
+    fixture = fixtures.ProviderDeletion.fixture
+    submit = fixtures.ProviderDeletion.submit
+
+    def plan(self, jobs):
+        with db.tx() as cur:
+            cur.execute('SELECT * FROM provider_attempts WHERE job_id IN %s ORDER BY pk_id LIMIT 101',
+                        (tuple(job['id'] for job in jobs),))
+            rows = cur.fetchall()
+        return {'operation_id': db.ident(), 'authorization': 'owned test approval',
+                'requests': [{'pk_id': row['pk_id'], 'sha256': closure.fingerprint(row)} for row in rows]}
+
+    def test_closure_releases_only_inflight_preserves_history_and_is_idempotent(self):
+        job, key = self.fixture()
+        plan = self.plan([job])
+        with patch.dict(os.environ, {'XIAOBAI_PROVIDER_INFLIGHT_LIMIT': '1',
+                                    'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE': '1'}):
+            with db.tx() as cur:
+                self.assertEqual(blocked(cur, 'video')[0], 'inflight')
+            with maintenance.offline(test_database=True):
+                self.assertEqual(closure.apply(plan)['closed'], 1)
+                self.assertEqual(closure.apply(plan)['already_closed'], 1)
+            with db.tx() as cur:
+                self.assertFalse(provider.unresolved_for_conversation(cur, job['conversation_id']))
+                self.assertEqual(blocked(cur, 'video')[0], 'submission_rate')
+                cur.execute('SELECT * FROM provider_attempts WHERE job_id=%s', (job['id'],))
+                row = cur.fetchone()
+                self.assertEqual((row['state'], row['request_key'], row['is_deleted']),
+                                 ('closed_unknown', key, 0))
+                audit = db.decode(row['receipt'])['administrative_closure']
+                self.assertEqual(audit['original_sha256'], plan['requests'][0]['sha256'])
+                self.assertEqual(audit['side_effect_state'], 'unknown')
+
+    def test_changed_receipt_or_active_parent_refuses_entire_batch(self):
+        first, _ = self.fixture()
+        second, _ = self.fixture()
+        plan = self.plan([first, second])
+        with db.tx() as cur:
+            cur.execute('UPDATE provider_attempts SET receipt=%s WHERE job_id=%s', (db.encode({'node_id': 7}), second['id']))
+        with maintenance.offline(test_database=True), self.assertRaises(RuntimeError):
+            closure.apply(plan)
+        with db.tx() as cur:
+            cur.execute('SELECT state FROM provider_attempts WHERE job_id=%s', (first['id'],))
+            self.assertEqual(cur.fetchone()['state'], 'unknown')
+        active, _ = self.fixture(running=True)
+        with maintenance.offline(test_database=True), self.assertRaises(RuntimeError):
+            closure.apply(self.plan([active]))
+        with self.assertRaises(RuntimeError):
+            closure.apply(self.plan([first]))
+        for bad in ({**plan, 'authorization': ''}, {**plan, 'requests': plan['requests'] * 51}):
+            with self.assertRaises(ValueError):
+                closure.validate(bad)
+
+    def test_late_receipt_keeps_closure_and_replay_never_calls_supplier(self):
+        job, key = self.fixture()
+        with maintenance.offline(test_database=True):
+            closure.apply(self.plan([job]))
+        provider.remember(job, key, state='accepted', task_id='late-original', receipt={'credits_charged': 9})
+        provider.remember(job, key, state='accepted', task_id='late-original', receipt={'credits_charged': 1})
+        with db.tx() as cur:
+            cur.execute('SELECT state,receipt FROM provider_attempts WHERE job_id=%s', (job['id'],))
+            row = cur.fetchone()
+            self.assertEqual(row['state'], 'closed_unknown')
+            self.assertEqual(db.decode(row['receipt'])['credits_charged'], 9)
+            self.assertFalse(provider.unresolved_for_conversation(cur, job['conversation_id']))
+            # Deliberately simulate a faulty future recovery of the parent.
+            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s",
+                        (job['lease'], job['id']))
+        with patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': job['id'], 'XIAOBAI_MEDIA_JOB_LEASE': job['lease']}), \
+                patch.object(provider, 'request_key', return_value=key):
+            self.assertEqual(self.submit('historical-shot', lambda _: self.fail('No remote call allowed'))['error']['code'],
+                             'SUBMISSION_UNKNOWN')
+        provider.remember(job, key, state='completed', receipt={'credits_charged': 2})
+        with db.tx() as cur:
+            cur.execute('SELECT state FROM provider_attempts WHERE job_id=%s', (job['id'],))
+            self.assertEqual(cur.fetchone()['state'], 'closed_unknown')
+
+    def test_snapshot_restore_preserves_original_evidence_and_access_paths(self):
+        job, _ = self.fixture()
+        plan = self.plan([job])
+        target = 'xiaobai_claim_check_closure_restore_' + db.ident()[:10]
+        with self.admin.cursor() as cur:
+            cur.execute('CREATE DATABASE `' + target + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
+        try:
+            with tempfile.TemporaryDirectory(prefix='provider-closure-', dir=DATA) as folder:
+                backup = Path(folder) / 'backup'
+                with maintenance.offline(test_database=True):
+                    maintenance.snapshot(backup)
+                    before = maintenance.data_fingerprints()
+                    before.pop('database_maintenance', None)
+                    closure.apply(plan)
+                    with db.tx() as cur:
+                        for sql, args, expected in (
+                            ('SELECT * FROM provider_attempts WHERE pk_id IN %s ORDER BY pk_id LIMIT 101',
+                             ((plan['requests'][0]['pk_id'],),), 'PRIMARY'),
+                            ('SELECT id,status,phase,lease FROM media_jobs WHERE id IN %s LIMIT 101',
+                             ((job['id'],),), 'uk_media_id'),
+                        ):
+                            cur.execute('EXPLAIN ' + sql, args)
+                            self.assertEqual(cur.fetchone()['key'], expected)
+                with patch.dict(os.environ, {'XIAOBAI_DB_NAME': target}), maintenance.offline(test_database=True):
+                    maintenance.restore_into_empty(backup)
+                    after = maintenance.data_fingerprints()
+                    after.pop('database_maintenance', None)
+                    self.assertEqual(before, after)
+                    with db.tx() as cur:
+                        cur.execute('SELECT * FROM provider_attempts WHERE pk_id=%s', (plan['requests'][0]['pk_id'],))
+                        self.assertEqual(closure.fingerprint(cur.fetchone()), plan['requests'][0]['sha256'])
+        finally:
+            with self.admin.cursor() as cur:
+                cur.execute('DROP DATABASE `' + target + '`')
+
+
+if __name__ == '__main__':
+    unittest.main()

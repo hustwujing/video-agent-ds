@@ -126,7 +126,7 @@ def remember(job, key, *, task_id=None, state, error=None, receipt=None):
             if ((attempt['task_id'] is not None and str(attempt['task_id'])!=str(task_id)) or attempt['state']=='rejected'):
                 raise OperationError(Failure('provider_receipt_conflict','生成回执与原请求记录不一致','reconciliation',
                     '核对原请求和上游任务，不能覆盖原任务或重新提交',False,'unknown'))
-            terminal=attempt['state'] in {'completed','failed'}
+            terminal=attempt['state'] in {'completed','failed','closed_unknown'}
             previous=record(db.decode(attempt['receipt']))
             patch={k:v for k,v in (receipt or {}).items() if not terminal or k not in previous}
             next_state='accepted' if attempt['state'] in {'submitting','unknown'} else attempt['state']
@@ -137,7 +137,7 @@ def remember(job, key, *, task_id=None, state, error=None, receipt=None):
         media.owned(cur, job, lock=True)
         cur.execute("UPDATE provider_attempts SET task_id=COALESCE(%s,task_id),state=%s,error_code=%s,"
                     "receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) "
-                    "WHERE job_id=%s AND request_key=%s AND is_deleted=0", (task_id, state, error, db.encode(receipt or {}), job["id"], key))
+                    "WHERE job_id=%s AND request_key=%s AND is_deleted=0 AND state<>'closed_unknown'", (task_id, state, error, db.encode(receipt or {}), job["id"], key))
 
 
 def attempts(job):
@@ -206,6 +206,8 @@ def submit_and_wait(cmd, item_id, tier, runner):
             media.progress(job,'provider_capacity_wait',item_id=item_id,message='正在等待生成名额')
             return response('PROVIDER_CAPACITY')
         if recorded:
+            if recorded['state']=='closed_unknown':
+                return response('SUBMISSION_UNKNOWN')
             if not recorded["task_id"]:
                 return response(recorded["error_code"] or "SUBMISSION_UNKNOWN")
             if recorded["state"] == "failed":

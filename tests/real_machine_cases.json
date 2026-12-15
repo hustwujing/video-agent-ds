@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 480,
-  "total_cases": 541,
+  "new_cases": 484,
+  "total_cases": 545,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12866,6 +12866,94 @@
         "no_paid_execution"
       ],
       "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker"
+    },
+    {
+      "id": "RM-PROVIDER-CLOSURE-001",
+      "title": "changed receipt or active parent refuses entire batch",
+      "origin": "new",
+      "source": "isolated MySQL authorized closure, no replay and backup recovery",
+      "selector": "test_changed_receipt_or_active_parent_refuses_entire_batch",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_closure.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "maintenance",
+        "admission",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-CLOSURE-002",
+      "title": "closure releases only inflight preserves history and is idempotent",
+      "origin": "new",
+      "source": "isolated MySQL authorized closure, no replay and backup recovery",
+      "selector": "test_closure_releases_only_inflight_preserves_history_and_is_idempotent",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_closure.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "maintenance",
+        "admission",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-CLOSURE-003",
+      "title": "late receipt keeps closure and replay never calls supplier",
+      "origin": "new",
+      "source": "isolated MySQL authorized closure, no replay and backup recovery",
+      "selector": "test_late_receipt_keeps_closure_and_replay_never_calls_supplier",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_closure.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "maintenance",
+        "admission",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-PROVIDER-CLOSURE-004",
+      "title": "snapshot restore preserves original evidence and access paths",
+      "origin": "new",
+      "source": "isolated MySQL authorized closure, no replay and backup recovery",
+      "selector": "test_snapshot_restore_preserves_original_evidence_and_access_paths",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_provider_closure.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "maintenance",
+        "admission",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     }
   ]
 }
