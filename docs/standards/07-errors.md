@@ -98,7 +98,7 @@
 
 沙箱代码工具的参数拒绝以 `script_arguments_invalid/input_validation` 发布归一化事件，明确脚本尚未执行；私有诊断保存固定字段原因，不回显参数值。真实脚本非零退出和超时继续使用原错误码。中间拒绝不改写任务终态、不会自动新建任务，也不能被成功终态抹去私有证据。
 
-沙箱执行中的已知 Python 异常统一归一为 `script_python_error/sandbox_execution`，保留白名单异常类型和有界行号；公开事件只展示固定中文类型与行号，不能展示堆栈、文件路径或参数值。优先报告沙箱脚本调用位置，避免把 JSON 等库内部行号当成调用脚本行号。与原生脚本终态诊断共用解析器；未知类型继续使用通用失败，不臆测类型。分类细化不扩大原任务重试预算，不自动新建或重放任务。
+沙箱执行中的已知 Python 异常统一归一为 `script_python_error/sandbox_execution`，保留白名单异常类型和有界行号；公开事件只展示固定中文类型与行号，不能展示堆栈、文件路径或参数值。优先报告沙箱脚本调用位置，避免把 JSON 等库内部行号当成调用脚本行号。与原生脚本终态诊断共用解析器；未知类型继续使用通用失败，不臆测类型。分类细化不扩大原任务重试预算，不自动新建或重放任务。 无消息的完整异常名（如裸 `AssertionError`）须在当前 traceback 或有效栈帧上下文中识别；普通 shell 输出中的同名单词不能作为 Python 错误依据。异常链只取最后异常所属栈块的有界行号，不借用前次异常的位置；最新 traceback 尚未包含完整异常名时保留通用失败，不猜测截断内容。公开文本仍只输出固定中文类别和数值行号，私有脱敏原错误消息与栈尾继续按原预算保留。
 
 导出错误沿用 `code/message/phase/retryable/side_effect_state`。受理前队列满为 `export_queue_full`（429），原请求／选择保留；同账号活动任务为 `export_owner_busy`（409），提示到任务中心查看。幂等范围冲突、空库、缺失素材、未完成下载和越权均有明确拒绝。执行中的 `export_source_corrupt/export_source_missing/export_snapshot_mismatch/export_too_large/export_revoked/export_timeout/export_interrupted` 保存为任务终态，不能给出部分下载。任务中心显示公开原因，不泄露存储凭证、SQL、租约、服务器路径或异常栈；失败不会自动重建导出任务。只读导出没有模型／生成付费副作用，原素材不受失败影响。
 

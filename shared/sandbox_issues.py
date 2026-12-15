@@ -29,23 +29,38 @@ def python_issue(value):
     if not isinstance(text, str):
         return {}
     lines = text[-65536:].splitlines()
+    exception = r'^([A-Za-z][A-Za-z0-9_]{0,64}(?:Error|Exception))(:|[ \t]*$)'
     found = None
-    for line in reversed(lines):
-        match = re.match(r'^([A-Za-z][A-Za-z0-9_]{0,64}(?:Error|Exception)):', line)
+    for index in range(len(lines) - 1, -1, -1):
+        if lines[index] == 'Traceback (most recent call last):':
+            return {}  # The latest traceback is truncated before its exception.
+        match = re.match(exception, lines[index])
         if match:
-            found = match[1] if match[1] in PYTHON_FAILURES else None
+            found = match
             break
-    if not found:
+    if not found or found[1] not in PYTHON_FAILURES:
         return {}
-    result = {'exception_type': found}
+    # A chained exception must not inherit an older traceback's script line.
+    begin, traceback = 0, False
+    for prior in range(index - 1, -1, -1):
+        if lines[prior] == 'Traceback (most recent call last):':
+            begin, traceback = prior + 1, True
+            break
+        if re.match(exception, lines[prior]):
+            begin = prior + 1
+            break
+    result = {'exception_type': found[1]}
     # Prefer an actual sandbox script frame over json/numpy library internals.
     script_line = None
-    for line in reversed(lines):
+    for line in reversed(lines[begin:index]):
         match = re.match(r'^\s*File "[^"\n]{1,4096}", line ([0-9]{1,6})(?:, in [^\n]*)?$', line)
         if match and 1 <= int(match[1]) <= 100000:
             result.setdefault('line', int(match[1]))
             if script_line is None and re.match(r'^\s*File "(?:<stdin>|<string>|/workspace/edit/[^"\n]+)"', line):
                 script_line = int(match[1])
+    if found[2] != ':' and not traceback and 'line' not in result:
+        # A bare word in shell output is not sufficient Python evidence.
+        return {}
     if script_line is not None: result['line'] = script_line
     return result
 
