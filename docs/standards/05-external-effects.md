@@ -148,3 +148,9 @@ SDK 超时、断流、进程退出、HTTP 5xx 或无法解析响应不能单独�
 用户明确触发的 `video_read` 复用 `discovery_model_attempts(kind=video_review)`，准确原 job/lease/取消围栏及全局发现模型名额/速率必须在发送前生效。单 job 最多一个原模型请求；相同输入 completed 只读取原文本，unknown/started/expired_unknown、改输入和切模型均不能发起新请求。期限从原 job.started_at 计算，不因预处理或恢复重置。完整文本先落账再解析；无效 JSON 不能拼成语义 pass/warn，也不能触发模型回退。完整响应落库失败最多一次按同 request_key/同文本重落 SQL，仍失败保留原围栏和明确诊断，不重发网络。参考分析共享 transport 只继承其活跃原 request_key，不凭字符串参数跳账。取消后回执仅保存原外部事实。详见[定向审片原请求保护](../../deploy/V6_VIDEO_REVIEW_REQUESTS.md)。
 
 审片 rubric 必须校验原响应中每个实际请求问题与有限范围数值；原 verdict 仅允许 pass/warn/fail，缺失项不得用默认分数制造通过。POST前进度检查失败按明确 none 保存；POST已尝试后的进度失败须记录原身份与原因并继续回收原请求结果，旧 lease 不得发布父产物。未知HTTP状态保留unknown；输出截断保留completed副作用与失败原因，不认作完整可用结果。
+
+## 参考候选的只读详情富化
+
+B 站详情 GET 已返回非 200 时，必须使用专用 HTTP 详情异常，保留实际状态码与 `reference_metadata` 阶段；该 GET 的副作用为 none，不能据此改写本轮已完成或未知的模型请求状态。可选富化失败只复用本轮 WBI 搜索中相同准确 BVID 的真实元数据，保留原来源、URL、标题及未知 cid；没有原元数据就跳过该候选，不能猜值或调用模型补造。直接链接入口返回明确 fetch_error，已确认参考的分析入口缺 cid 时仍失败，不能跳过详情身份核验。
+
+详情失败不得重发 Responses、重试详情或绕过站点访问限制。取消、失租、模型 unknown 及其他 RuntimeError 不属于该专用异常，必须继续中止；既有候选上限、线程池、响应字节与原任务期限不变。宿主保留 `reference.detail_unavailable` 的准确 status、固定原因、阶段和 retry_limit=0，拒绝子进程覆盖宿主身份或输出远端正文/URL。详见[详情 HTTP 局部失败](../../deploy/V6_REFERENCE_DETAIL_HTTP.md)。

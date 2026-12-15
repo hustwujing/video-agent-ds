@@ -31,6 +31,7 @@ import gzip
 import hashlib
 import ipaddress
 import json
+import logging
 import math
 import mimetypes
 import os
@@ -196,6 +197,17 @@ _DOTTED_NUM_HOST_RE = re.compile(r"^[0-9a-fx]+(?:\.[0-9a-fx]+){1,3}$", re.IGNORE
 
 class _BilibiliNotFoundError(RuntimeError):
     """Raised when Bilibili view/detail returns an invalid/deleted/private video code."""
+
+
+class _BilibiliDetailHTTPError(RuntimeError):
+    """A completed read-only metadata GET returned a known non-200 status.
+
+    This is not a model outcome or permission to retry the request. Only
+    optional candidate enrichment may reuse already obtained WBI metadata.
+    """
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"B站详情接口 HTTP {status}")
 
 
 def extract_aid(text: str) -> str | None:
@@ -480,7 +492,12 @@ def _fetch_bilibili_view_detail(
         2 * 1024 * 1024,
     )
     if status != 200:
-        raise RuntimeError(f"B站详情接口 HTTP {status}")
+        from shared import telemetry
+        telemetry.event('reference.detail_unavailable', level=logging.ERROR, status=status,
+                        error_code='reference_detail_http_error', error_phase='reference_metadata',
+                        side_effect_state='none', reason='bilibili_detail_http_non200',
+                        retry_limit=0)
+        raise _BilibiliDetailHTTPError(status)
     j = json.loads(raw.decode("utf-8"))
     code = j.get("code")
     if code != 0:
@@ -972,7 +989,8 @@ def _discover_url_reference(
                 "requires_user_confirmation": False,
                 "next_action_rule": "请友好提醒用户核对链接是否有效（若是老 av 号可换 BV 链接），或直接上传本地参考视频片段。",
             }
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        except (_BilibiliDetailHTTPError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            record('discovery_source_unavailable', 'bilibili_detail', exc)
             return {
                 "stage": "discover",
                 "mode": "url",
@@ -1769,7 +1787,7 @@ def _run_stage1_search_once(
         def _safe_bili(bv_id: str) -> dict[str, Any] | None:
             try:
                 return _fetch_bilibili_view_detail(bv_id, fetch_fn, timeout=5)
-            except (OSError, ValueError, KeyError, TypeError) as error:
+            except (_BilibiliDetailHTTPError, OSError, ValueError, KeyError, TypeError) as error:
                 record('discovery_source_unavailable', 'reference_source', error)
                 # Fall back to native WBI search metadata if view/detail throttled
                 return dict(native_by_bv[bv_id]) if bv_id in native_by_bv else None
@@ -2498,7 +2516,7 @@ def discover_reference(
             def _followup_detail(bvid: str) -> dict[str, Any] | None:
                 try:
                     return _fetch_bilibili_view_detail(bvid, fetch_fn)
-                except (OSError, ValueError, KeyError, TypeError) as error:
+                except (_BilibiliDetailHTTPError, OSError, ValueError, KeyError, TypeError) as error:
                     record('discovery_source_unavailable', 'reference_source', error)
                     return None
 

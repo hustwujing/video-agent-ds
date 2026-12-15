@@ -1,0 +1,99 @@
+{
+  "review_format": 2,
+  "reviewer": "root/v6_frontend explicit source and dependency review",
+  "baseline_commit": "5eac3f02e2a021837eec1ee193b0a5b5da48dd58",
+  "scope": "shared/business.py",
+  "before_file_sha256": "5964cee91d1d66b3959910d9e2e9a7580458a767949b6aff802b8e231d7cc5c8",
+  "after_file_sha256": "a614bf14cd5a9f649ba92a8a8b0020dcfa1d26f564ef08d297f051b9a13bf51a",
+  "changed_functions": [
+    {
+      "function": "_forward_child_line",
+      "before_sha256": "b96aae96951d36b144f5627bac6784c138eca8f0e2cc0b8ee8aca71db33b34fe",
+      "after_sha256": "02521b989f63c9e9c9b3e7907edb8ca1d06aa0cac5b46b15d982a619e3227d03"
+    }
+  ],
+  "unchanged_functions": [
+    {
+      "function": "_run_cli",
+      "sha256": "0b4e8a6a5a1e96215dda9da02c0bbe6e53415d186f7e34a5d51880c90cb7805e"
+    },
+    {
+      "function": "allowed_source",
+      "sha256": "18a0072ae4935fd721d32c0f34346f22648bc75b7a8358e2d1dc6289da468d8c"
+    },
+    {
+      "function": "checked_id",
+      "sha256": "480c8bbf642c6559bf036bc96245879cadc7c884235233c3194b44006c3cf0da"
+    },
+    {
+      "function": "options",
+      "sha256": "5cec6d55f2afb17036615af04144c3470544f521b1fc94d20600dd7fd11d069e"
+    },
+    {
+      "function": "run_cli",
+      "sha256": "72fe595d98a0b708d20c1b2082e24c2b1667d2ebc6a5eb678ca2efec9af55aa9"
+    },
+    {
+      "function": "run_id",
+      "sha256": "1155c5fb39171416a1bdd154c1ff1ab021ff4a6cd6cb1e7093e4043818789e4c"
+    }
+  ],
+  "non_function_module_ast_unchanged": true,
+  "sql_inventory_keys": [],
+  "sql_inventory_rows": 0,
+  "global_unchanged_sql_statements": 1185,
+  "global_query_parameters_enclosing_function_and_file_unchanged": true,
+  "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
+  "dependencies": [
+    {
+      "file": "shared/material_schema.sql",
+      "before_sha256": "41dd1c5e9c6b3e0d8423cfca1fbd6582ebca846958538b767bfbd98dace2a474",
+      "after_sha256": "41dd1c5e9c6b3e0d8423cfca1fbd6582ebca846958538b767bfbd98dace2a474",
+      "byte_identical": true
+    },
+    {
+      "file": "shared/schema.sql",
+      "before_sha256": "97ea4a01a4524485016acd6a3fbd650ed9ade9774552a2a3537b2ce7455f31a3",
+      "after_sha256": "97ea4a01a4524485016acd6a3fbd650ed9ade9774552a2a3537b2ce7455f31a3",
+      "byte_identical": true
+    },
+    {
+      "file": "shared/runtime_config.py",
+      "before_sha256": "471d1b55ddffccd95a567cd34625f5df7fa96bb6f5b773c837cb04727a62d9b2",
+      "after_sha256": "471d1b55ddffccd95a567cd34625f5df7fa96bb6f5b773c837cb04727a62d9b2",
+      "byte_identical": true
+    }
+  ],
+  "retained_review_artifacts": [
+    {
+      "file": "deploy/db-audit/FINAL_SQL_REVIEW.json",
+      "sha256": "2adefc5647c5e6993470f68ad2815bdad394ca5bbc812f7482bc172703da4489",
+      "unchanged_from_baseline": true
+    },
+    {
+      "file": "deploy/db-audit/FINAL_SQL_REVIEW.csv",
+      "sha256": "01c1f9b36a1735441df779fa4cf21879813864813cbb5320d960c3ba513555a0",
+      "unchanged_from_baseline": true
+    },
+    {
+      "file": "deploy/db-audit/FINAL_SQL_REVIEW_SUMMARY.json",
+      "sha256": "e472f1fb96b5ca30efd5626ef2f3637161e7171acb41084ec65e6069457bf3bc",
+      "unchanged_from_baseline": true
+    }
+  ],
+  "review_conclusion": "Only a bounded child-log event branch changes. There is no SQL call site in this module and no statement binding to refresh. All 1185 existing SQL/DDL source bindings, query parameters, enclosing functions, dependency hashes and original review artifacts remain unchanged, including the baseline director review. FINAL JSON/CSV deliberately remain byte-identical; no blanket reapproval or new execution-plan measurement.",
+  "resource_and_identity_review": [
+    "Existing 256 KiB child-line bound retained.",
+    "Only exact reference.detail_unavailable event and integer non-200 status in [100,599] accepted.",
+    "One bounded telemetry event; fixed error fields and retry_limit=0; no URL/body or child identity forwarded.",
+    "Original host telemetry identity and all other child branches retained.",
+    "No SQL, network request, retry, pool, configuration or task-state change in this branch."
+  ],
+  "validation": {
+    "sql_gate": "PASS: 1185 SQL/DDL reviews have current source and explicit verified evidence",
+    "component_tests": 31,
+    "component_test_scope": "8 isolated HTTP + 7 child/environment + 10 search migration + 6 isolated MySQL cancellation",
+    "new_execution_plans": "not_applicable: no new or changed SQL",
+    "capacity_claim": "No new 100k-user certification."
+  }
+}

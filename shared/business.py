@@ -61,6 +61,14 @@ def _forward_child_line(raw,operation,job=None):
         return
     if "direction" in entry:
         obs.capture("cli.child", "output", entry, fields={"operation": operation})
+    elif entry.get('event') == 'reference.detail_unavailable':
+        # Only a completed read-only metadata GET; never trust child identity,
+        # arbitrary strings, URLs or response bodies at this log boundary.
+        status = entry.get('status')
+        if type(status) is int and 100 <= status <= 599 and status != 200:
+            obs.event('reference.detail_unavailable', level=logging.ERROR, status=status,
+                      error_code='reference_detail_http_error', error_phase='reference_metadata',
+                      side_effect_state='none', reason='bilibili_detail_http_non200', retry_limit=0)
     elif isinstance(entry.get('event'),str) and re.fullmatch(r'video_review\.[a-z_]{1,64}',entry['event']):
         # Original review receipts and failures must survive the CLI boundary.
         # Accept only diagnostic scalars; never forward model response bodies.

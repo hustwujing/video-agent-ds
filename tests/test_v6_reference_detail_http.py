@@ -1,0 +1,208 @@
+"""Real isolated HTTP metadata faults; no public websites or paid model calls."""
+from collections import Counter
+from copy import deepcopy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from threading import Thread
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, ProxyHandler
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
+from core import web_research as web
+from shared import db, discovery_diagnostics, failure_diagnostics
+from shared.errors import Cancelled, Failure, OperationError
+from shared.http_read import read_body
+
+BV = 'BV1aa411c7xy'
+
+
+class ReferenceDetailHTTP(unittest.TestCase):
+    def setUp(self):
+        self.counts = Counter()
+        self.status = 412
+        self.after_detail = None
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(patch.stopall)
+        patch.object(failure_diagnostics, 'DATA', Path(self.temp.name)).start()
+        # Isolated dependency fixture: never inherit a deployed job/lease.
+        patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': ''}).start()
+        case = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def reply(self, status, value):
+                raw = json.dumps(value).encode()
+                self.send_response(status)
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                route = urlsplit(self.path).path
+                case.counts[route] += 1
+                if route.endswith('/spi'):
+                    self.reply(200, {'data': {'b_3': 'isolated-fixture'}})
+                elif route.endswith('/nav'):
+                    self.reply(200, {'data': {'wbi_img': {
+                        'img_url': 'https://fixture.invalid/' + 'a' * 32 + '.png',
+                        'sub_url': 'https://fixture.invalid/' + 'b' * 32 + '.png'}}})
+                elif route.endswith('/search/type'):
+                    self.reply(200, {'code': 0, 'data': {'result': [{
+                        'bvid': BV, 'title': '雨后街角实拍', 'description': '真实检索元数据夹具',
+                        'pic': '//fixture.invalid/cover.jpg', 'duration': '00:24',
+                        'author': 'fixture-owner', 'typename': 'fixture-category',
+                        'tag': '街角,雨后', 'play': 123, 'like': 7}]}})
+                elif route.endswith('/view/detail'):
+                    if case.status == 200:
+                        self.reply(200, {'code': 0, 'data': {'View': {
+                            'bvid': BV, 'cid': 345, 'title': '详情原题', 'duration': 24,
+                            'pic': 'https://fixture.invalid/detail.jpg',
+                            'pages': [{'cid': 345, 'page': 1, 'duration': 24}]}}})
+                    else:
+                        self.reply(case.status, {'not_logged': 'PRIVATE_REMOTE_BODY'})
+                else:
+                    self.reply(404, {'unexpected_route': True})
+
+            def do_POST(self):
+                case.counts['/responses'] += 1
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 32768:
+                    self.reply(400, {})
+                    return
+                self.rfile.read(size)
+                self.reply(200, {'output_text': json.dumps({'bvid_hints': [BV], 'summary': 'fixture'})})
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.close_server)
+        self.opener = build_opener(ProxyHandler({}))
+        self.origin = 'http://127.0.0.1:' + str(self.server.server_port)
+
+    def close_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(5)
+        self.assertFalse(self.thread.is_alive())
+
+    def fetch(self, url, headers, timeout, maximum):
+        parsed = urlsplit(url)
+        self.assertEqual(parsed.hostname, 'api.bilibili.com')
+        self.assertLessEqual(maximum, 2 * 1024**2)
+        request = Request(self.origin + parsed.path + ('?' + parsed.query if parsed.query else ''), headers=headers)
+        try:
+            response = self.opener.open(request, timeout=min(timeout, 2))
+        except HTTPError as error:
+            response = error
+        with response:
+            raw = read_body(response, maximum, 2)
+            result = response.status, dict(response.headers), raw, url
+        if parsed.path.endswith('/view/detail') and self.after_detail:
+            raise self.after_detail
+        return result
+
+    def responses(self, payload):
+        request = Request(self.origin + '/responses', data=json.dumps(payload).encode(),
+                          headers={'Content-Type': 'application/json'}, method='POST')
+        with self.opener.open(request, timeout=2) as response:
+            return json.loads(read_body(response, 32768, 2))
+
+    def native(self):
+        return web.search_bilibili_videos('雨后街角', limit=2, http_fetcher=self.fetch)
+
+    def stage(self, native):
+        @discovery_diagnostics.observe
+        def run():
+            return web._run_stage1_search_once('雨后街角', '雨后街角 ' + BV, 'bilibili', '', 2,
+                self.responses, self.fetch, precomputed_native_bili=native)
+        return run()
+
+    def test_actual_412_preserves_original_wbi_metadata_and_one_model_request(self):
+        native = self.native()
+        original = deepcopy(native)
+        with self.assertLogs('xiaobai.events', level='INFO') as logs:
+            result = self.stage(native)
+        self.assertEqual(native, original)
+        self.assertEqual(len(result['bili_details']), 1)
+        detail = {k: v for k, v in result['bili_details'][0].items() if k != '_relevance_score'}
+        self.assertEqual(detail, original[0])
+        self.assertEqual(detail['cid'], 0)  # No guessed detail/analysis identity.
+        self.assertEqual(detail['url'], 'https://www.bilibili.com/video/' + BV + '/')
+        self.assertTrue(result['partial_result'])
+        self.assertEqual(result['warning_count'], 1)
+        self.assertEqual(self.counts['/responses'], 1)
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 1)
+        self.assertEqual(self.counts['/x/web-interface/wbi/search/type'], 1)
+        observed = [json.loads(row.getMessage()) for row in logs.records]
+        error = next(row for row in observed if row['event'] == 'reference.detail_unavailable')
+        self.assertEqual((error['status'], error['retry_limit'], error['side_effect_state']), (412, 0, 'none'))
+        self.assertEqual(error['reason'], 'bilibili_detail_http_non200')
+        self.assertNotIn('PRIVATE_REMOTE_BODY', json.dumps(observed))
+
+    def test_other_actual_http_statuses_are_typed_and_never_retried(self):
+        for status in (400, 401, 403, 404, 429, 500, 503):
+            with self.subTest(status=status):
+                self.status = status
+                with self.assertRaises(web._BilibiliDetailHTTPError) as caught:
+                    web._fetch_bilibili_view_detail(BV, self.fetch)
+                self.assertEqual(caught.exception.status, status)
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 7)
+        self.assertEqual(self.counts['/responses'], 0)
+
+    def test_no_original_native_candidate_never_fabricates_a_reference(self):
+        result = self.stage([])
+        self.assertEqual(result['bili_details'], [])
+        self.assertTrue(result['partial_result'])
+        self.assertEqual(self.counts['/responses'], 1)
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 1)
+
+    def test_successful_detail_remains_real_detail_not_native_fallback(self):
+        self.status = 200
+        result = self.stage(self.native())
+        self.assertEqual(result['bili_details'][0]['cid'], 345)
+        self.assertEqual(result['bili_details'][0]['title'], '详情原题')
+        self.assertFalse(result['partial_result'])
+        self.assertEqual(self.counts['/responses'], 1)
+
+    def test_cancel_after_actual_http_response_is_not_swallowed(self):
+        self.after_detail = Cancelled()
+        with self.assertRaises(Cancelled) as raised:
+            self.stage(self.native())
+        self.assertIs(raised.exception, self.after_detail)
+        self.assertEqual(self.counts['/responses'], 1)
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 1)
+
+    def test_lease_loss_after_actual_http_response_is_not_swallowed(self):
+        self.after_detail = db.LeaseLost()
+        with self.assertRaises(db.LeaseLost) as raised:
+            self.stage(self.native())
+        self.assertIs(raised.exception, self.after_detail)
+        self.assertEqual(self.counts['/responses'], 1)
+
+    def test_unknown_model_failure_cannot_be_misclassified_as_metadata_http(self):
+        error = OperationError(Failure('model_unknown', 'unknown', 'model_request', side_effect_state='unknown'))
+        self.after_detail = error
+        with self.assertRaises(OperationError) as raised:
+            self.stage(self.native())
+        self.assertIs(raised.exception, error)
+        self.assertEqual(self.counts['/responses'], 1)
+
+    def test_unrelated_runtime_failure_remains_failure(self):
+        self.after_detail = RuntimeError('distinct local failure')
+        with self.assertRaisesRegex(RuntimeError, 'distinct local failure'):
+            self.stage(self.native())
+        self.assertEqual(self.counts['/responses'], 1)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

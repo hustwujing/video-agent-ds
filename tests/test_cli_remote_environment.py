@@ -15,6 +15,36 @@ from shared.errors import OPERATIONS
 
 
 class RemoteCliEnvironment(unittest.TestCase):
+    def test_reference_detail_http_failure_keeps_safe_status_and_host_identity(self):
+        import json
+        from shared import telemetry as obs
+        from shared.business import _forward_child_line
+        source = '''from shared import telemetry as obs
+obs.event('reference.detail_unavailable', status=412, job_id='wrong-child-job',
+    error_code='PRIVATE_CODE', reason='PRIVATE_BODY', response='PRIVATE_RESPONSE',
+    url='https://example.invalid/?token=PRIVATE_TOKEN', retry_limit=99)
+for status in (True, '412', 200, 600, -1):
+    obs.event('reference.detail_unavailable', status=status)
+obs.event('reference.detail_unavailable_extra', status=412)
+'''
+        child = subprocess.run([sys.executable, '-c', source],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, 'XIAOBAI_SERVICE': 'edit-cli', 'XIAOBAI_LOG_LEVEL': 'INFO'},
+            capture_output=True, text=True, check=True, timeout=10)
+        with obs.bind(job_id='host-original-job'), self.assertLogs('xiaobai.events', level='INFO') as logged:
+            for line in child.stderr.splitlines():
+                _forward_child_line(line, 'reference-discover')
+        self.assertEqual(len(logged.records), 1)
+        self.assertEqual(logged.records[0].levelname, 'ERROR')
+        failure = json.loads(logged.records[0].getMessage())
+        self.assertEqual(failure['job_id'], 'host-original-job')
+        self.assertEqual({key: failure[key] for key in (
+            'status', 'error_code', 'error_phase', 'side_effect_state', 'reason', 'retry_limit')},
+            {'status': 412, 'error_code': 'reference_detail_http_error',
+             'error_phase': 'reference_metadata', 'side_effect_state': 'none',
+             'reason': 'bilibili_detail_http_non200', 'retry_limit': 0})
+        self.assertNotIn('PRIVATE', json.dumps(failure))
+
     def test_image_thread_failure_is_forwarded_at_info(self):
         import json
         from shared.business import _forward_child_line
