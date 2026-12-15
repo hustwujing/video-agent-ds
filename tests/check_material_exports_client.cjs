@@ -15,7 +15,7 @@ const http=require('node:http');
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--no-proxy-server','--host-resolver-rules=MAP export.insecure.test 127.0.0.1']});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];page.setDefaultTimeout(20000);
+  const page=await browser.newPage({viewport:{width:1440,height:1050},hasTouch:true}),errors=[];page.setDefaultTimeout(20000);
   page.on('pageerror',error=>errors.push(String(error)));
   const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false,detailReads=0,rejectList=false;
   const material=(id,kind,title)=>({id,kind,title,description:'完整保留原始文件和版本',tags:['示例'],readiness:'ready',file_count:6,size_bytes:20480,preview_url:null});
@@ -111,6 +111,26 @@ const http=require('node:http');
   await page.locator('#export-refresh').click();await page.locator('#export-refresh').waitFor({state:'visible'});
   await page.locator('[data-close="export-center"]').click();const closedReads=reads;await page.waitForTimeout(1600);assert.equal(reads,closedReads,'closed center kept polling');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'one_second_polling_pauses_and_failure_backoff',passed:true}));
+  for(const viewport of [{width:320,height:568},{width:390,height:844},{width:667,height:280},{width:320,height:260}]){
+   await page.setViewportSize(viewport);await page.locator('#export-all').click();
+   const geometry=await page.locator('#export-confirm').evaluate(dialog=>{
+    const r=dialog.getBoundingClientRect(),button=dialog.querySelector('#export-confirm-submit'),b=button.getBoundingClientRect(),body=dialog.querySelector('.export-confirm-body');
+    return {inside:r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,buttonInside:b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom,hit:document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===button,overflow:body.scrollHeight>body.clientHeight};
+   });
+   assert(geometry.inside&&geometry.buttonInside&&geometry.hit,JSON.stringify({viewport,geometry}));
+   if(viewport.height<=280){
+    assert(geometry.overflow,'short viewport must allow scrolling the copy');
+    await page.locator('.export-confirm-body').evaluate(element=>{element.scrollTop=element.scrollHeight});
+    assert(await page.locator('.export-confirm-body').evaluate(element=>element.scrollTop>0),'confirmation copy cannot scroll');
+   }
+   if(viewport.width===320&&viewport.height===568)await page.screenshot({path:path.resolve(__dirname,'../.data/export-confirm-mobile-fixed.png')});
+   const submitted=posts.length;await page.locator('#export-confirm-submit').tap();
+   await page.waitForFunction(()=>document.querySelector('#export-center[open]'));
+   await page.waitForTimeout(200);assert.equal(posts.length,submitted+1,'touch submission did not send POST');
+   await page.locator('[data-close="export-center"]').click();
+  }
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'mobile_confirmation_visible_actions_and_scroll',passed:true}));
+
 
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve))}
 })().catch(error=>{console.error(error);process.exitCode=1});

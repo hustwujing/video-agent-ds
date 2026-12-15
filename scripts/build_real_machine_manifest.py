@@ -626,11 +626,12 @@ def build():
     for case in cases[-len(delivery_names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
                     evidence_scope='real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately')
-    add(cases,'RM-EXPORT-BROWSER',['cross_page_selection_idempotent_waiting',
-        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','boss_direct_link_and_expired_signature_refresh','ordinary_http_submit_and_visible_local_failure','one_second_polling_pauses_and_failure_backoff'],
+    export_browser_names=['cross_page_selection_idempotent_waiting',
+        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','boss_direct_link_and_expired_signature_refresh','ordinary_http_submit_and_visible_local_failure','one_second_polling_pauses_and_failure_backoff','mobile_confirmation_visible_actions_and_scroll']
+    add(cases,'RM-EXPORT-BROWSER',export_browser_names,
         'tests/check_material_exports_client.cjs','Chromium material export task center with controlled API',
         ['material_exports','browser','materials','user_visible'],'new')
-    for case in cases[-4:]:
+    for case in cases[-len(export_browser_names):]:
         case.update(fidelity='browser_contract',evidence_scope='actual desktop/mobile Chromium, intercepted API responses; live API verified separately')
     for scope in ('selected','all'):
         add(cases,'RM-EXPORT-LIVE',['live_material_export_'+scope],'tests/run_real_material_exports.py',
