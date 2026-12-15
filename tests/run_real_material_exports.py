@@ -8,12 +8,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 import urllib.request
 import zipfile
 
 from shared import db, material_exports as exports
+from shared.process import run as run_process
 from run_real_user_chaos_matrix import Client, BASE
 
 
@@ -95,8 +95,9 @@ def run(scope, output):
             environment={**os.environ,'EXPORT_TEST_COOKIES':json.dumps([
                 {'name':cookie.name,'value':cookie.value} for cookie in client.cookies]),
                 'EXPORT_TEST_JOB':job_key,'EXPORT_TEST_SCREENSHOT':str(output.with_suffix('.png'))}
-            result=subprocess.run(['node',str(Path(__file__).with_name('real_material_exports_browser.cjs'))],
-                                  env=environment,capture_output=True,text=True,timeout=300,check=True)
+            result=run_process(['node',str(Path(__file__).with_name('real_material_exports_browser.cjs'))],
+                               env=environment,timeout=300,output_limit=256*1024,on_stderr=lambda _:None)
+            if result.returncode:raise RuntimeError('Live browser acceptance failed: '+result.stderr.decode(errors='replace')[-2000:])
             browser=json.loads(result.stdout);browser_job=exports.get(uid,browser['job_id'])
             browser_ref=db.decode(browser_job['result_ref'])
             assert browser_ref['size']==browser['size'] and browser_ref['sha256']==browser['sha256']

@@ -19,7 +19,7 @@ const crypto=require('node:crypto');
   await page.locator('#export-confirm-submit').click();const job=await (await accepted).json();
   const row=page.locator('[data-job-id="'+job.id+'"]');
   await row.locator('[data-download]:visible').waitFor({timeout:180000});
-  await page.reload();await page.locator('#open-export-center').click();
+  await page.reload(); // #exports restores the modal automatically.
   await row.locator('[data-download]:visible').waitFor();
   const downloaded=page.waitForEvent('download',{timeout:120000});await row.locator('[data-download]').click();
   const download=await downloaded;assert.equal(await download.failure(),null);
