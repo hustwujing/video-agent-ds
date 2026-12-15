@@ -758,6 +758,8 @@ def start_material_sync():
     from shared.storage_budget import require_shared_object_store
     require_shared_object_store()
     require_ready()
+    from shared.material_exports import require_ready as require_exports_ready
+    require_exports_ready()
     app.state.material_sync=Synchronizer().start()
     from shared.priority_cache import Refresher
     app.state.priority_refresher=Refresher().start()

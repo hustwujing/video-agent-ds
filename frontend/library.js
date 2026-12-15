@@ -29,6 +29,7 @@ async function load(){
   stats[2].querySelector('strong').textContent=(result.counts.character||0)+(result.counts.squad||0);$('#revision').textContent='版本 '+result.revision;
   $('#collection-title').innerHTML=esc(labels[state.kind]||'全部素材')+` <span>${result.total!==undefined?result.total+' 项收藏':'第 '+state.page+' 页'}</span>`;
   $('#grid').innerHTML=rows.length?rows.map(card).join(''):'<div class="empty"><strong>这里还没有找到素材</strong>换个关键词，或上传你的第一份创作素材。</div>';
+  window.LibraryExports?.syncSelection();
   $('#pagination').innerHTML=`<button ${state.page<=1?'disabled':''} data-page="${state.page-1}">← 上一页</button><span>第 ${state.page} 页</span><button ${!result.has_more?'disabled':''} data-page="${state.page+1}">下一页 →</button>`;
  }catch(e){$('#notice').textContent=e.message;$('#grid').innerHTML='<div class="empty"><strong>暂时无法载入素材</strong>请稍后点击刷新。</div>'}
 }
@@ -37,7 +38,7 @@ function card(r){
  const ready=r.readiness==='ready';
  return `<article class="card" data-item="${esc(r.id)}" tabindex="0" role="button" aria-label="查看${esc(r.title)}"><div class="cover" style="--wash:${colors[r.kind]}">
  ${r.preview_url?`<img src="${esc(r.preview_url)}" alt="${esc(r.title)}" loading="lazy">`:`<div class="abstract"></div><span class="symbol">${symbols[r.kind]}</span>`}
- <span class="type-badge">${labels[r.kind]}</span><span class="readiness ${ready?'':'pending'}">${ready?'● 素材齐全':r.readiness==='inherited'?'● 组合素材':'◌ 待补素材'}</span></div>
+ <label class="export-card-select" data-export-select><input type="checkbox" data-export-id="${esc(r.id)}" aria-label="选择${esc(r.title)}" ${window.LibraryExports?.selected(r.id)?'checked':''}><span>选择</span></label><span class="type-badge">${labels[r.kind]||esc(r.kind)}</span><span class="readiness ${ready?'':'pending'}">${ready?'● 素材齐全':r.readiness==='inherited'?'● 组合素材':'◌ 待补素材'}</span></div>
  <div class="card-content"><h3>${esc(r.title)}</h3><p class="description">${esc(r.description||'为下一次精彩创作，准备一份灵感。')}</p>
  <div class="tags">${r.tags.slice(0,3).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
  <div class="attribution"><span>上传：${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</span><time>${esc(date(r.updated_at||r.created_at))}</time></div>
@@ -125,6 +126,7 @@ async function showSync(page=1,referencesPage=1,indexersPage=1){
  }catch(e){toast(e.message)}
 }
 document.addEventListener('click',async e=>{
+ if(e.target.closest('[data-export-select]'))return;
  const detailButton=e.target.closest('[data-detail-page]');if(detailButton){await detailPage(detailButton.dataset.detailId,detailButton.dataset.detailPart,Number(detailButton.dataset.detailPage));return}
  const syncButton=e.target.closest('[data-sync-page]');if(syncButton){const page=Number(syncButton.dataset.syncPage);await showSync(syncButton.dataset.syncPart==='nodes'?page:syncPages.nodes,syncButton.dataset.syncPart==='references'?page:syncPages.references,syncButton.dataset.syncPart==='indexers'?page:syncPages.indexers);return}
  const close=e.target.closest('[data-close]');if(close){$('#'+close.dataset.close).close();return}
@@ -137,7 +139,7 @@ document.addEventListener('click',async e=>{
  const item=e.target.closest('[data-item]');if(item){detail(item.dataset.item);return}
  const page=e.target.closest('[data-page]');if(page){state.page=Number(page.dataset.page);load()}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-item]'))detail(e.target.dataset.item)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-item]')&&!e.target.closest('[data-export-select]'))detail(e.target.dataset.item)});
 const recordDialog=document.createElement('dialog');recordDialog.id='upload-records';recordDialog.innerHTML='<div id="upload-records-content"></div>';document.body.appendChild(recordDialog);
 const actions=document.createElement('div');actions.className='hero-actions';const recordButton=document.createElement('button');recordButton.className='secondary';recordButton.textContent='上传记录';recordButton.onclick=()=>showUploads();$('#open-upload').parentNode.appendChild(actions);actions.append(recordButton,$('#open-upload'));
 const exampleHelp=document.createElement('section');exampleHelp.className='example-help';exampleHelp.innerHTML='<strong>不知道怎么组织素材包？</strong><p>下载对应示例，按填写说明修改。普通图片、视频和音频请在创作工作台直接上传。</p><div class="example-links">'+exampleLinks()+'</div>';$('#upload-progress').after(exampleHelp);

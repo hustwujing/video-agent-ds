@@ -16,6 +16,8 @@ from shared.runtime_config import value
 from shared.settings import DATA
 
 router=APIRouter(prefix='/api/library')
+from .material_exports import router as export_router
+router.include_router(export_router)
 
 
 def active_sync_nodes(cur,cursor,size):

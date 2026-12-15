@@ -2,6 +2,13 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+CLUSTER_LIBRARY_EXPORT_SLOTS|素材导出独立集群执行名额，默认 2；每个媒体服务按部署数向下均分，本地线程与 SQL 集群检查同时生效，不占用剪辑或生成线程。
+LIBRARY_EXPORT_QUEUE_LIMIT|集群排队和运行中的素材导出任务总上限，默认 32；账号同时最多一个，达到上限返回 429，保留原请求标识和选择。
+LIBRARY_EXPORT_MAX_BYTES|一次导出原始 ZIP 包合计字节上限，默认 20 GiB；执行前跨进程预留磁盘，逐块计数，超限明确失败，不提供不完整包。
+LIBRARY_EXPORT_TIMEOUT_SECONDS|单次导出完整墙钟秒数，默认 3600；包含素材读取、打包和对象上传，父子进程双重截止，中断不自动重放。
+LIBRARY_EXPORT_POLL_SECONDS|导出任务中心前台刷新间隔秒数，默认 15；只有当前页含活动任务时刷新，后台和离线暂停，失败退避。
+LIBRARY_EXPORT_BATCH_SIZE|每批最多读取的素材与版本数量，默认 64，可配置 1–128；服务端游标逐批查询，禁止整库读取后再切片。
+LIBRARY_EXPORT_BATCH_PAUSE_MS|两批查询之间强制停顿毫秒数，默认 500，可配置 100–5000；在事务和连接释放后等待，所有同类实例使用相同配置。
 DSH_PRIORITY_PICK_PERCENT|本地轮次与 Harness 有名额后，先尝试优先对话的概率百分比，默认 75；选中类别无可领取任务则尝试另一类，不是运行名额比例，不增加高／普通两套运行计数。
 PRIORITY_USER_CACHE_SECONDS|Redis 用户优先等级缓存 TTL，默认 120 秒；独立于任务标记，注册／等级更新提交后写入，后台定时刷新高等级。未命中／过期／故障按普通消息，不由消息触发回源。
 PRIORITY_ACTIVE_CACHE_SECONDS|每个导演轮次／媒体任务独立活跃标记的 TTL，默认 120 秒；由有效续租和续办刷新，结束只移除自身。必须大于两倍心跳／媒体轮询／清理重试的最大间隔；消息读取不续期。

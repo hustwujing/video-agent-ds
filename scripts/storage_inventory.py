@@ -41,7 +41,8 @@ def referenced():
                     for value in row.values():refs.update(reference_keys(db.decode(value)))
         # Frozen previews may exist only in a historical card. Include archived
         # rows as with the original inventory; this report never authorizes GC.
-        for table, fields in (('interaction_gates','content,response'), ('interaction_receipts','result')):
+        for table, fields in (('interaction_gates','content,response'), ('interaction_receipts','result'),
+                              ('material_export_jobs','result_ref')):
             after = 0
             while True:
                 cur.execute('SELECT id,' + fields + ' FROM ' + table + ' WHERE id>%s ORDER BY id LIMIT 64', (after,))

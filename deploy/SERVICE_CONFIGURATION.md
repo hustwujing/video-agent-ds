@@ -140,3 +140,5 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 线上 Redis 是托管集群，不归本项目运维。本项目不修改服务器内存、淘汰策略、服务部署和 Redis 日志。XIAOBAI_REDIS_URL 指向统一业务入口；原生集群需 XIAOBAI_REDIS_CLUSTER_MODE=1 并确保节点地址可达，代理入口或本机测试服务用 0。SSE 配额存 MySQL 固定预留，无周期续期；Redis 只保存可丢失的缓存和通知数据。
 
 项目 Python／pip／npm／模型缓存由 configure.sh 定向 XIAOBAI_DATA/cache，不改写用户 HOME。独立运行导入脚本、浏览器测试和下载器也应先加载 configure.sh，临时根目录使用数据盘。
+
+素材库导出任务由现有统一媒体服务的独立线程／子进程处理，无需新增服务或凭证。API／媒体启动前必须完成 `scripts/migrate_material_exports.py` 加表迁移。两个实例使用相同 `CLUSTER_LIBRARY_EXPORT_SLOTS` 等配置并均分；导出不占剪辑、生成的业务名额。完整任务、资源、发布与回退说明见 [MATERIAL_EXPORTS.md](MATERIAL_EXPORTS.md)。

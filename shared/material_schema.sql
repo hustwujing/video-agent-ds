@@ -195,7 +195,8 @@ CREATE TABLE IF NOT EXISTS material_revocations (
   id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', item_id BIGINT NOT NULL COMMENT 'material_items.id', item_version INT DEFAULT NULL COMMENT '为空时撤销该素材全部版本',
   reason VARCHAR(500) NOT NULL COMMENT '强制下架原因', revoked_by CHAR(32) DEFAULT NULL COMMENT '操作账号', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间', mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
-  PRIMARY KEY (id), KEY idx_material_revoked_item (item_id,item_version,is_deleted,id), KEY idx_material_revocation_mtime (mtime,id)
+  PRIMARY KEY (id), KEY idx_material_revoked_item (item_id,item_version,is_deleted,id), KEY idx_material_revocation_mtime (mtime,id),
+  KEY idx_material_revocation_active (is_deleted,id), KEY idx_material_revocation_export (item_id,is_deleted,id,item_version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版权安全隐私强制下架记录';
 
 CREATE TABLE IF NOT EXISTS material_sync_status (
@@ -207,3 +208,48 @@ CREATE TABLE IF NOT EXISTS material_sync_status (
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间', PRIMARY KEY (id),
   UNIQUE KEY uk_material_sync_node (node), KEY idx_material_sync_active (is_deleted,checked_at,id),KEY idx_material_sync_page(is_deleted,service,node,id), KEY idx_material_sync_mtime (mtime,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='业务进程素材索引可见水位';
+CREATE TABLE IF NOT EXISTS material_export_control (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  scope_key VARCHAR(32) NOT NULL COMMENT '固定 global，串行化有界准入和领取',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+  PRIMARY KEY(id), UNIQUE KEY uk_export_control(scope_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材导出队列控制锁，不保存可漂移计数';
+INSERT IGNORE INTO material_export_control(scope_key) VALUES('global');
+
+CREATE TABLE IF NOT EXISTS material_export_jobs (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键和稳定分页游标',
+  job_key CHAR(32) NOT NULL COMMENT '对外导出任务标识',
+  owner_id CHAR(32) NOT NULL COMMENT '提交及下载账号',
+  request_key VARCHAR(80) NOT NULL COMMENT '账号内幂等请求标识',
+  request_hash CHAR(64) NOT NULL COMMENT '规范化范围和素材标识摘要',
+  scope VARCHAR(16) NOT NULL COMMENT 'all/selected',
+  selection JSON NOT NULL COMMENT '指定导出的有界素材数字ID，全库为空数组',
+  revision BIGINT NOT NULL COMMENT '受理时固定素材库版本',
+  upper_item_id BIGINT NOT NULL COMMENT '受理时素材主键高水位，限制全库扫描',
+  revocation_id BIGINT NOT NULL COMMENT '受理时撤销高水位，新增撤销使下载失效',
+  status VARCHAR(16) NOT NULL DEFAULT 'queued' COMMENT 'queued/running/completed/failed/cancelled',
+  phase VARCHAR(24) NOT NULL DEFAULT 'queued' COMMENT 'queued/packing/publishing/completed/failed/cancelled',
+  active TINYINT GENERATED ALWAYS AS (IF(is_deleted=0 AND status IN ('queued','running'),1,0)) STORED COMMENT '权威活动索引，不独立维护计数',
+  active_owner CHAR(32) GENERATED ALWAYS AS (IF(is_deleted=0 AND status IN ('queued','running'),owner_id,NULL)) STORED COMMENT '每账号一个未完成任务',
+  cancel_requested TINYINT(1) NOT NULL DEFAULT 0 COMMENT '运行任务取消意图，清理后释放额度',
+  total INT NOT NULL COMMENT '冻结素材总数',
+  processed INT NOT NULL DEFAULT 0 COMMENT '已校验打包素材数',
+  byte_count BIGINT NOT NULL DEFAULT 0 COMMENT '已读取原包字节',
+  result_ref JSON DEFAULT NULL COMMENT '完成导出包的不可变对象引用',
+  error JSON DEFAULT NULL COMMENT '公开code/message/phase/retryable/side_effect_state',
+  lease CHAR(32) DEFAULT NULL COMMENT '执行租约fencing身份',
+  lease_until DATETIME(6) DEFAULT NULL COMMENT '执行心跳截止',
+  deadline_at DATETIME(6) DEFAULT NULL COMMENT '单次执行固定墙钟期限',
+  started_at DATETIME(6) DEFAULT NULL COMMENT '首次领取时间',
+  completed_at DATETIME(6) DEFAULT NULL COMMENT '终态时间',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+  PRIMARY KEY(id), UNIQUE KEY uk_export_job(job_key),
+  UNIQUE KEY uk_export_request(owner_id,request_key), UNIQUE KEY uk_export_active_owner(active_owner),
+  KEY idx_export_owner(owner_id,is_deleted,id), KEY idx_export_active(active,id),
+  KEY idx_export_queue(status,is_deleted,id), KEY idx_export_lease(status,is_deleted,lease_until,id),
+  KEY idx_export_mtime(mtime,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材异步导出权威任务及不可变版本范围';

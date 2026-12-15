@@ -1,0 +1,74 @@
+/* Real Chromium contract with controlled HTTP responses; not a live API claim. */
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const http=require('node:http');
+(async()=>{
+ const root=path.resolve(__dirname,'../frontend');
+ const server=http.createServer((request,response)=>{
+  const name=new URL(request.url,'http://localhost').pathname.replace(/^\//,'')||'library.html';
+  if(!/^[a-zA-Z0-9.-]+$/.test(name)){response.writeHead(404).end();return}
+  const file=path.join(root,name);if(!fs.existsSync(file)){response.writeHead(404).end();return}
+  response.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html');response.end(fs.readFileSync(file));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];
+  page.on('pageerror',error=>errors.push(String(error)));
+  const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false;
+  const material=(id,kind,title)=>({id,kind,title,description:'完整保留原始文件和版本',tags:['示例'],readiness:'ready',file_count:6,size_bytes:20480,preview_url:null});
+  await page.route('**/api/**',async route=>{
+   const request=route.request(),url=new URL(request.url()),pathname=url.pathname;
+   if(pathname==='/api/limits')return route.fulfill({json:{pagination:{default_page_size:24,max_page_size:100}}});
+   if(pathname==='/api/library/items')return route.fulfill({json:{items:url.searchParams.has('cursor')?[material(b,'shared','共享声音与平台资源')]:[material(a,'blueprint','雨夜的小故事')],counts:{blueprint:1,shared:1},revision:8,has_more:!url.searchParams.has('cursor'),next_cursor:url.searchParams.has('cursor')?null:'page2'}});
+   if(pathname==='/api/library/exports'&&request.method()==='POST'){
+    const body=request.postDataJSON();posts.push(body);
+    if(rejectFirst){rejectFirst=false;return route.fulfill({status:429,headers:{'Retry-After':'5'},json:{detail:'导出任务较多，请稍后重试；你的选择会保留'}})}
+    let job=jobs.find(job=>job.request===body.request_id);
+    if(!job){job={id:String(jobs.length+1).padStart(32,'0'),request:body.request_id,scope:body.scope,total:body.scope==='all'?2:body.item_ids.length,processed:0,byte_count:0,status:'queued',phase:'queued',created_at:new Date().toISOString()};jobs.unshift(job)}
+    return route.fulfill({status:202,json:job});
+   }
+   if(pathname==='/api/library/exports'){
+    reads++;const items=structuredClone(url.searchParams.has('cursor')?[]:jobs);
+    if(delayList){delayList=false;await new Promise(resolve=>setTimeout(resolve,800))}
+    return route.fulfill({json:{owner_id:owner,items,poll_seconds:15,selection_limit:500,has_more:items.length>0,next_cursor:items.length?'1':null}});
+   }
+   if(pathname.endsWith('/cancel')){cancellations++;const id=pathname.split('/').at(-2),job=jobs.find(job=>job.id===id);job.status='cancelled';job.phase='cancelled';return route.fulfill({json:job})}
+   return route.fulfill({status:404,json:{detail:'not found'}});
+  });
+  const base='http://127.0.0.1:'+server.address().port;
+  await page.goto(base+'/library.html');await page.locator('[data-export-id="'+a+'"]').check();
+  assert.equal(await page.locator('#detail[open]').count(),0,'select opened item detail');
+  await page.locator('[data-page="2"]').click();await page.locator('[data-export-id="'+b+'"]').check();
+  assert.match(await page.locator('#export-selection-count').textContent(),/2 份/);
+  await page.locator('#export-selected').click();await page.locator('#export-confirm-submit').click();
+  await page.locator('#export-center-notice').filter({hasText:'导出任务较多'}).waitFor();assert.equal(posts.length,1);
+  await page.waitForTimeout(1800);assert.equal(posts.length,1,'retry ignored Retry-After');
+  await page.locator('[data-job-id]').waitFor({timeout:12000});assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.deepEqual(posts[1].item_ids,[a,b]);
+  assert.equal(await page.locator('#export-center [data-download]:visible').count(),0);
+  console.log(JSON.stringify({case:'cross_page_selection_idempotent_waiting',passed:true}));
+  jobs[0]={...jobs[0],status:'running',phase:'packing',processed:1,byte_count:10240};await page.locator('#export-refresh').click();
+  await page.locator('[data-progress]').filter({hasText:'1 / 2'}).waitFor();
+  const node=await page.locator('[data-job-id]').evaluate(element=>{element.dataset.identity='stable';return element.dataset.identity});assert.equal(node,'stable');
+  jobs[0]={...jobs[0],status:'completed',phase:'completed',processed:2,completed_at:new Date().toISOString()};await page.locator('#export-refresh').click();
+  await page.locator('#export-center [data-download]:visible').waitFor();assert.equal(await page.locator('[data-job-id]').getAttribute('data-identity'),'stable');
+  assert.equal(await page.locator('#export-center [data-download]').getAttribute('href'),'./api/library/exports/'+jobs[0].id+'/download');
+  await page.reload();await page.locator('#open-export-center').click();await page.locator('#export-center [data-download]:visible').waitFor();
+  const before=reads;await page.locator('[data-close="export-center"]').click();await page.waitForTimeout(1000);assert.equal(reads,before);
+  console.log(JSON.stringify({case:'task_center_progress_reload_download_and_stable_dom',passed:true}));
+  await page.locator('#export-all').click();delayList=true;await page.locator('#export-confirm-submit').click();
+  await page.locator('[data-title]').filter({hasText:'全库素材导出'}).waitFor();assert.equal(posts.at(-1).scope,'all');assert.deepEqual(posts.at(-1).item_ids,[]);
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-cancel]:visible').click();
+  await page.locator('[data-state]').filter({hasText:'已取消'}).waitFor();assert.equal(cancellations,1);
+  jobs[0]={...jobs[0],status:'failed',phase:'failed',error:{message:'素材原包校验失败，未生成可下载导出包'}};
+  await page.locator('#export-refresh').click();await page.locator('[data-error]:visible').waitFor();
+  assert.match(await page.locator('[data-error]:visible').textContent(),/校验失败/);
+  await page.screenshot({path:process.env.EXPORT_SCREENSHOT||path.resolve(__dirname,'../.data/export-center-desktop.png'),fullPage:true});
+  await page.setViewportSize({width:390,height:844});assert(await page.locator('#export-center').evaluate(element=>element.getBoundingClientRect().width<=window.innerWidth));
+  await page.screenshot({path:process.env.EXPORT_MOBILE_SCREENSHOT||path.resolve(__dirname,'../.data/export-center-mobile.png'),fullPage:true});
+  await page.locator('#export-next').click();await page.locator('.export-empty').waitFor();await page.locator('#export-prev').click();await page.locator('[data-job-id]').first().waitFor();
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'all_library_cancel_failure_pagination_and_mobile',passed:true}));
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve))}
+})().catch(error=>{console.error(error);process.exitCode=1});

@@ -137,3 +137,5 @@ MCP 工具失败在普通 mcp.end 日志保留归一化公开错误 message 经 
 图片内部执行器输出 design_progress 的本轮完成/等待/异常/目标计数，属于 CLI 有界进度，不宣称整项任务或前端百分比完成；用户阶段仍由既有供应商/Worker 状态提供。图片线程未捕获异常记录 generation.image_worker_failed，带目标编号、公开排查编号及最多 3 层异常/每层 8 个栈位置的脱敏诊断；父进程在 INFO 转发，不因 CLI 返回合法 JSON 吞掉内部错误。不向公共事件写异常正文，不据此重放未知请求。
 
 SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection_reason`：owner、conversation、local、cluster、database。不得为诊断额外查询配额或逐请求新增日志。入口速率拒绝沿用聚合 `http.admission.rejected`，不能把 429 一概解释为全局流量高。提前本地拒绝尚未路由匹配，不额外解析用户标识。
+
+素材导出权威记录保留 queued/running/终态、packing/publishing 阶段、冻结素材总数、已校验数量和原包字节数。前端以「排队中／打包中／正在保存／已完成／导出失败／取消中／已取消」表达；上传前完成全部原包打包不代表已可下载。SQL 进度写至多每 5 秒一次（阶段结束另写一次），不得按块或素材逐条查库。任务中心恢复持久状态，后台错误类型日志与公开失败原因分离。

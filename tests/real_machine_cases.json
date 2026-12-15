@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 503,
-  "total_cases": 564,
+  "new_cases": 524,
+  "total_cases": 585,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -13449,6 +13449,552 @@
         "successful_response_preserved"
       ],
       "evidence_scope": "real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation"
+    },
+    {
+      "id": "RM-EXPORT-001",
+      "title": "all types real subprocess archive preserves every original byte",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_all_types_real_subprocess_archive_preserves_every_original_byte",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-002",
+      "title": "cancel and late completion never publish or release twice",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_cancel_and_late_completion_never_publish_or_release_twice",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-003",
+      "title": "concurrent admission and worker claims release for next batch",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_concurrent_admission_and_worker_claims_release_for_next_batch",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-004",
+      "title": "concurrent duplicate request and conflict preserve one job",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_concurrent_duplicate_request_and_conflict_preserve_one_job",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-005",
+      "title": "corrupt missing and over budget sources fail without download",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_corrupt_missing_and_over_budget_sources_fail_without_download",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-006",
+      "title": "expired lease fences progress and late result",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_expired_lease_fences_progress_and_late_result",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-007",
+      "title": "hard deadline and failed publish do not make download available",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_hard_deadline_and_failed_publish_do_not_make_download_available",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-008",
+      "title": "migration reentry and backup restore keep original rows",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_migration_reentry_and_backup_restore_keep_original_rows",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-009",
+      "title": "owner isolation pagination head range and http idempotency",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_owner_isolation_pagination_head_range_and_http_idempotency",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-010",
+      "title": "pagination and snapshot probe use bounded indexes",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_pagination_and_snapshot_probe_use_bounded_indexes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-011",
+      "title": "real remote transfer cancel kills child and releases capacity",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_real_remote_transfer_cancel_kills_child_and_releases_capacity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-012",
+      "title": "revocation blocks packaging and previously completed download",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_revocation_blocks_packaging_and_previously_completed_download",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-013",
+      "title": "selected export freezes versions across updates and soft delete",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_selected_export_freezes_versions_across_updates_and_soft_delete",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-014",
+      "title": "supervisor crash stops child then expiry allows next owner",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_supervisor_crash_stops_child_then_expiry_allows_next_owner",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-015",
+      "title": "transaction rollback preserves authoritative admission",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_transaction_rollback_preserves_authoritative_admission",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-EXPORT-BROWSER-001",
+      "title": "cross page selection idempotent waiting",
+      "origin": "new",
+      "source": "Chromium material export task center with controlled API",
+      "selector": "cross_page_selection_idempotent_waiting",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_material_exports_client.cjs",
+      "impacts": [
+        "material_exports",
+        "browser",
+        "materials",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+    },
+    {
+      "id": "RM-EXPORT-BROWSER-002",
+      "title": "task center progress reload download and stable dom",
+      "origin": "new",
+      "source": "Chromium material export task center with controlled API",
+      "selector": "task_center_progress_reload_download_and_stable_dom",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_material_exports_client.cjs",
+      "impacts": [
+        "material_exports",
+        "browser",
+        "materials",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+    },
+    {
+      "id": "RM-EXPORT-BROWSER-003",
+      "title": "all library cancel failure pagination and mobile",
+      "origin": "new",
+      "source": "Chromium material export task center with controlled API",
+      "selector": "all_library_cancel_failure_pagination_and_mobile",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_material_exports_client.cjs",
+      "impacts": [
+        "material_exports",
+        "browser",
+        "materials",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+    },
+    {
+      "id": "RM-EXPORT-LIVE-001",
+      "title": "live material export selected",
+      "origin": "new",
+      "source": "deployed API/media export worker/object store and independently verified download",
+      "selector": "live_material_export_selected",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "all_material_types",
+        "frozen_versions",
+        "persistent_task_center",
+        "owner_scoped_download",
+        "all_package_hashes",
+        "no_source_mutation",
+        "owned_fixture_cleanup"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_MATERIAL_EXPORT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_MATERIAL_EXPORT": "1"
+      },
+      "suite_args": [
+        "--scope",
+        "selected",
+        "--output",
+        ".data/real-machine-results/material-export-selected.json"
+      ]
+    },
+    {
+      "id": "RM-EXPORT-LIVE-002",
+      "title": "live material export all",
+      "origin": "new",
+      "source": "deployed API/media export worker/object store and independently verified download",
+      "selector": "live_material_export_all",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "all_material_types",
+        "frozen_versions",
+        "persistent_task_center",
+        "owner_scoped_download",
+        "all_package_hashes",
+        "no_source_mutation",
+        "owned_fixture_cleanup"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_MATERIAL_EXPORT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_MATERIAL_EXPORT": "1"
+      },
+      "suite_args": [
+        "--scope",
+        "all",
+        "--output",
+        ".data/real-machine-results/material-export-all.json"
+      ]
+    },
+    {
+      "id": "RM-EXPORT-016",
+      "title": "configured batches pause without holding database connections",
+      "origin": "new",
+      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "selector": "test_configured_batches_pause_without_holding_database_connections",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_exports.py",
+      "impacts": [
+        "material_exports",
+        "materials",
+        "api",
+        "mysql",
+        "storage",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
     }
   ]
 }

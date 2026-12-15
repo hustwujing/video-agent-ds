@@ -16,6 +16,13 @@ GROUPS = {
         ("APPROVAL_ACTIVE_LIMIT", 64, 1, 1000, "Pending or approved confirmations retained per conversation revision"),
     ),
     "Material library": (
+        ("CLUSTER_LIBRARY_EXPORT_SLOTS", 2, 1, 64, "Cluster export execution slots; equal floor shares across media workers"),
+        ("LIBRARY_EXPORT_QUEUE_LIMIT", 32, 1, 1024, "Maximum queued plus running material exports across the cluster"),
+        ("LIBRARY_EXPORT_MAX_BYTES", 20*1024**3, 1024**2, 1024**4, "Maximum original package bytes in one export; scratch reserved before execution"),
+        ("LIBRARY_EXPORT_TIMEOUT_SECONDS", 3600, 30, 21600, "Hard total wall clock for one export subprocess including storage transfers"),
+        ("LIBRARY_EXPORT_POLL_SECONDS", 15, 5, 300, "Visible export task center refresh interval; hidden/offline pauses"),
+        ("LIBRARY_EXPORT_BATCH_SIZE", 64, 1, 128, "Maximum material IDs and versions fetched per export SQL batch"),
+        ("LIBRARY_EXPORT_BATCH_PAUSE_MS", 500, 100, 5000, "Mandatory pause between export SQL batches after releasing transactions and connections"),
         ("CLUSTER_LIBRARY_UPLOAD_CONCURRENCY", 2, 0, 1024, "Concurrent material imports across API processes; equal floor shares"),
         ("LIBRARY_TOTAL_CACHE_MAX_BYTES", 200*1024**3, 1024**2, 10*1024**4, "All process material caches under this local parent, including retained dead processes; preflight budget"),
         ("LIBRARY_CACHE_MAX_BYTES", 20*1024**3, 1024**2, 1024**4, "Per-process material cache peak bytes including staging; referenced releases are never deleted to fit"),
@@ -352,6 +359,10 @@ def api_capacity():
 
 
 def validate():
+    if value('MEDIA_WORKER_COUNT') and value('CLUSTER_LIBRARY_EXPORT_SLOTS') < value('MEDIA_WORKER_COUNT'):
+        raise ValueError('Export slots must provide at least one slot per media worker')
+    if value('LIBRARY_EXPORT_QUEUE_LIMIT') < value('CLUSTER_LIBRARY_EXPORT_SLOTS'):
+        raise ValueError('Export queue must cover export execution slots')
     activity_interval = max(value(name) for name in ('LEASE_HEARTBEAT_SECONDS','GENERATION_POLL_SECONDS',
         'SANDBOX_POLL_SECONDS','MEDIA_RETRY_SECONDS','MEDIA_COLLECTION_RETRY_SECONDS',
         'QUEUE_RETRY_SECONDS','SANDBOX_CLEANUP_RETRY_SECONDS','SANDBOX_CLEANUP_POLL_SECONDS'))

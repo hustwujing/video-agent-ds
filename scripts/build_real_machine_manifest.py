@@ -592,6 +592,27 @@ def build():
             requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},
             suite_args=['--case',name,'--output','.data/real-machine-results/next-generation-'+name+'.json'],
             evidence_scope='actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality')
+    export_names=methods('tests/check_material_exports.py','ExportSQL')
+    add(cases,'RM-EXPORT',export_names,'tests/check_material_exports.py',
+        'owned MySQL, real export subprocess and controlled HTTP storage faults',
+        ['material_exports','materials','api','mysql','storage','media_scheduler','permissions'],'new')
+    for case in cases[-len(export_names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    evidence_scope='real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim')
+    add(cases,'RM-EXPORT-BROWSER',['cross_page_selection_idempotent_waiting',
+        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile'],
+        'tests/check_material_exports_client.cjs','Chromium material export task center with controlled API',
+        ['material_exports','browser','materials','user_visible'],'new')
+    for case in cases[-3:]:
+        case.update(fidelity='browser_contract',evidence_scope='actual desktop/mobile Chromium, intercepted API responses; live API verified separately')
+    for scope in ('selected','all'):
+        add(cases,'RM-EXPORT-LIVE',['live_material_export_'+scope],'tests/run_real_material_exports.py',
+            'deployed API/media export worker/object store and independently verified download',
+            ['material_exports','materials','api','mysql','storage','media_scheduler','user_visible'],'new')
+        cases[-1].update(fidelity='end_to_end_no_mock',execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_REAL_MATERIAL_EXPORT'],requires_env_values={'XIAOBAI_RUN_REAL_MATERIAL_EXPORT':'1'},
+            suite_args=['--scope',scope,'--output','.data/real-machine-results/material-export-'+scope+'.json'],
+            asserts=['all_material_types','frozen_versions','persistent_task_center','owner_scoped_download','all_package_hashes','no_source_mutation','owned_fixture_cleanup'])
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

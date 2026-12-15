@@ -378,6 +378,8 @@ def main():
     from shared.storage_budget import require_shared_object_store
     require_shared_object_store()
     require_ready()
+    from shared.material_exports import require_ready as require_exports_ready
+    require_exports_ready()
     from shared.material_sync import Synchronizer
     from shared.media_queue import CATEGORIES
     from scheduler import reap, run_category
@@ -386,6 +388,8 @@ def main():
     logging.getLogger("httpx").setLevel(logging.WARNING)
     validate()
     stopping = Event()
+    from shared.material_export_worker import start as start_exports
+    export_threads = start_exports(stopping)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopping.set())
     obs.event("media.worker.ready", categories=list(CATEGORIES))
@@ -416,6 +420,8 @@ def main():
                 stopping.wait(0.5)
         finally:
             stopping.set()
+            for thread in export_threads:
+                thread.join(timeout=15)
 
 if __name__ == "__main__":
     main()

@@ -94,3 +94,9 @@
 实现锚点：`shared/admission.py`、`shared/turns.py`、`shared/media.py`、`shared/workflow.py`、`edit-worker/main.py`。
 
 素材发现的 image_search/reference_discover 使用 discovery 类别；reference_analyze 继续使用编辑类别。全局 media_queue_usage 的 discovery 占用在领取事务内检查，恢复租约不重复加计数；原始 started_at 不因模型容量等待、重领或进程退出重置。模型 busy/rate_limit 仅在没有新副作用时延后原任务，未知请求保留原 request_key 和占位。
+
+## 素材导出任务
+
+素材库批量导出使用 `material_export_jobs` 独立权威队列，由统一媒体服务内的独立导出调度线程消费；不得进入剪辑、生成执行池或调用模型。任务按 `queued → running → completed/failed/cancelled` 转换，运行阶段为 packing/publishing。取消运行任务只记录意图，进程组退出后才释放活动名额；排队取消立即终态。租约过期明确失败，不自动重新读取或上传，迟到进度及完成不能发布下载。
+
+集群控制行只串行化短准入／领取事务，不维护易漂移计数；`active` 与唯一 `active_owner` 由权威状态生成，回滚、取消和终态自动维护。请求使用账号内 request_key 和规范化范围摘要幂等，相同请求不能改变范围。领取按主键 FIFO，账号最多一个活动任务，集群排队上限与执行上限分开检查。协议、SQL 审查及发布证据见[素材导出任务中心](../../deploy/MATERIAL_EXPORTS.md)。

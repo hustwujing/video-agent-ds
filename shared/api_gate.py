@@ -43,7 +43,7 @@ class Gate:
         if method == 'POST':
             if path == '/api/login': return 'login'
             if path == '/api/register': return 'register'
-            if path == '/api/library/uploads':return 'submit'
+            if path in {'/api/library/uploads', '/api/library/exports'}:return 'submit'
             if '/approvals/' in path or '/interactions/' in path and path.endswith('/responses'): return 'submit'
             if path == '/api/conversations' or re.fullmatch(r'/api/conversations/[^/]+/(messages|studio-actions)', path):
                 return 'submit'
@@ -55,11 +55,13 @@ class Gate:
 
     @staticmethod
     def control(method, path):
-        return path.endswith('/cancel') or '/turns/' in path
+        return (path.endswith('/cancel') or '/turns/' in path
+                or (method in {'GET', 'HEAD'} and path.startswith('/api/library/exports') and not path.endswith('/download')))
 
     @staticmethod
     def priority(method, path):
         if method in {'GET','HEAD'} and path == '/api/studio/library':return True
+        if path.startswith('/api/library/exports') and (method in {'GET','HEAD'} or path.endswith('/cancel')):return True
         if method in {'GET','HEAD'} and path.startswith('/api/library/items/') and path.endswith('/download'):return True
         return ('/cancel' in path or '/turns/' in path or '/events' in path
                 or (method in {'GET', 'HEAD'} and any(part in path for part in ('/assets/', '/files', '/runs/'))))
