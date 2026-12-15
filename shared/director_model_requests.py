@@ -91,10 +91,9 @@ def record_identity(request_id, provider_id):
 
 def expire_one():
     with db.tx() as cur:
-        cur.execute("SELECT id,request_id,input_id FROM director_model_requests FORCE INDEX(ix_director_model_expiry) "
-                    "WHERE state IN ('started','unknown') AND unconfirmed_until<=NOW(6) "
-                    'ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED')
-        row = cur.fetchone()
+        probe="(SELECT id,request_id,input_id,unconfirmed_until FROM director_model_requests FORCE INDEX(ix_director_model_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)"
+        cur.execute(probe+' UNION ALL '+probe,('started','unknown'))
+        row=min(cur.fetchall(),key=lambda row:(row['unconfirmed_until'],row['id']),default=None)
         if not row:
             return False
         cur.execute("UPDATE director_model_requests SET state='expired_unknown',review_at=NOW(6),"

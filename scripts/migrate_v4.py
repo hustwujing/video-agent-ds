@@ -102,6 +102,10 @@ def apply(*, store=None, runtime_account=None) -> dict:
     maintenance.require_offline()
     before = original_fingerprints()
     install_discovery_structure(runtime_account=runtime_account)
+    # The final migration chain must also satisfy current runtime startup
+    # gates when upgrading an older database, not only fresh-schema fixtures.
+    from scripts.migrate_sql_bounds import apply as migrate_sql_bounds
+    migrate_sql_bounds()
     from scripts.backfill_v4_scripts import backfill
     creative = backfill(store=store)
     rebuild_admission()

@@ -80,10 +80,12 @@ CREATE TABLE IF NOT EXISTS conversation_events (
   kind VARCHAR(32) NOT NULL, ref_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT 'job/approval等结构化引用类型',
   ref_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '结构化业务引用，不再从JSON检索',
   payload JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+  progress_item_hash BINARY(32) GENERATED ALWAYS AS (IF(kind='job.progress',UNHEX(SHA2(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id')),256)),NULL)) STORED COMMENT '进度素材定位摘要，与事件原子生成；原 item_id 仍需复核',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY(pk_id), UNIQUE KEY uk_event_sequence(conversation_id,seq), KEY ix_event_live(conversation_id,is_deleted,seq),
   KEY ix_event_turn_kind(conversation_id,turn_id,is_deleted,kind,seq), KEY ix_event_kind(conversation_id,kind,is_deleted,seq),
-  KEY ix_event_ref(conversation_id,ref_type,ref_id,is_deleted,kind,seq)
+  KEY ix_event_ref(conversation_id,ref_type,ref_id,is_deleted,kind,seq),
+  KEY ix_event_progress_item(conversation_id,ref_type,ref_id,is_deleted,kind,progress_item_hash,seq) COMMENT '按任务素材定位最新进度，避免遍历事件历史'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS approvals (
@@ -432,7 +434,10 @@ CREATE TABLE IF NOT EXISTS sse_connections (
  quota_shard INT NOT NULL COMMENT '固定配额分片，不是实例编号',expires_at DATETIME(6) NOT NULL,is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
  PRIMARY KEY(pk_id),UNIQUE KEY uk_sse_token(token),
  KEY ix_sse_expiry(expires_at), KEY ix_sse_scope(namespace,quota_shard,expires_at),
- KEY ix_sse_owner(namespace,owner_id,expires_at), KEY ix_sse_conversation(namespace,conversation_id,expires_at)
+ KEY ix_sse_owner(namespace,owner_id,expires_at), KEY ix_sse_conversation(namespace,conversation_id,expires_at),
+ KEY ix_sse_active_scope(namespace,is_deleted,quota_shard,expires_at,pk_id) COMMENT '有界分片过期回收',
+ KEY ix_sse_active_owner(namespace,is_deleted,owner_id,expires_at,pk_id) COMMENT '有界账号过期回收',
+ KEY ix_sse_active_conversation(namespace,is_deleted,conversation_id,expires_at,pk_id) COMMENT '有界会话过期回收'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS sse_quota_usage (

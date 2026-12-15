@@ -24,7 +24,7 @@ class DistributedHandoffs(unittest.TestCase):
 
     def setUp(self):
         self.env=patch.dict(os.environ,{'XIAOBAI_DB_NAME':'xiaobai_claim_check_handoff_'+db.ident()[:10],
-            'XIAOBAI_DB_USER':'root','XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD'],'XIAOBAI_REDIS_URL':''})
+            'XIAOBAI_DB_USER':'root','XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD'],'XIAOBAI_REDIS_URL':'','XIAOBAI_S3_BUCKET':''})
         self.env.start();self.addCleanup(self.env.stop)
         self.name=os.environ['XIAOBAI_DB_NAME'];self.created=False
         self.admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),port=int(os.getenv('XIAOBAI_DB_PORT','13307')),

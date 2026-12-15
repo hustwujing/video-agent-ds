@@ -349,9 +349,9 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
             latest=cur.fetchone();previous=db.decode(latest['payload']) if latest else {}
             comparable=previous
             if item_id and previous.get('item_id')!=item_id:
-                cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
-                            "AND kind='job.progress' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id'))=%s "
-                            "ORDER BY seq DESC LIMIT 1",(cid,job['id'],item_id))
+                cur.execute("SELECT payload FROM conversation_events FORCE INDEX(ix_event_progress_item) WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
+                            "AND kind='job.progress' AND is_deleted=0 AND progress_item_hash=UNHEX(SHA2(%s,256)) "
+                            "AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id'))=%s ORDER BY seq DESC LIMIT 1",(cid,job['id'],item_id,item_id))
                 latest_item=cur.fetchone();comparable=db.decode(latest_item['payload']) if latest_item else {}
             metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.stored(cur,cid,row['turn_id'],row)
             display=workflow.media_phase(stage)

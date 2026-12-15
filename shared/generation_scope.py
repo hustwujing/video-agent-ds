@@ -179,7 +179,7 @@ def sync(cur,cid,prepared):
                 'targets=VALUES(targets),creative_hash=VALUES(creative_hash),is_deleted=0',
                 (cid,prepared['run_id'],prepared['plan_version'],db.encode(prepared['targets']),prepared['creative_hash']))
     limit=value('APPROVAL_ACTIVE_LIMIT')
-    cur.execute("SELECT id,scope FROM approvals WHERE conversation_id=%s AND run_id=%s "
+    cur.execute("SELECT id,scope FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND run_id=%s "
                 "AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
                 (cid,prepared['run_id'],limit+1))
     approvals=cur.fetchall()

@@ -23,6 +23,9 @@ def inventory(root):
         tree=ast.parse(source);parents={child:node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         for node in ast.walk(tree):
             if not (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr in {'execute','executemany','executescript'}):continue
+            query_node=node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg in {'query','sql','operation','sql_script'}),None)
+            # Redis pipeline.execute() has no SQL argument. Do not call it SQL.
+            if query_node is None:continue
             scopes=[];ancestor=node;function=None
             while ancestor in parents:
                 ancestor=parents[ancestor]
@@ -30,7 +33,7 @@ def inventory(root):
                     scopes.append(ancestor.name)
                     if function is None and not isinstance(ancestor,ast.ClassDef):function=ancestor
             full='.'.join(reversed(scopes));key=name+':'+full
-            query=ast.get_source_segment(source,node.args[0]) if node.args else '(keyword SQL)'
+            query=ast.get_source_segment(source,query_node)
             records.append({'file':name,'line':node.lineno,'function':full,'call':node.func.attr,'query_expression':query,
                             'parameters_expression':ast.get_source_segment(source,node.args[1]) if len(node.args)>1 else None,'file_sha256':digest})
             contexts[key]={'file':name,'function':full,'line':function.lineno if function else 1,'source':ast.get_source_segment(source,function) if function else source,'file_sha256':digest}

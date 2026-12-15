@@ -128,10 +128,11 @@ class PriorityDispatch(unittest.TestCase):
             cur.execute('SELECT priority_ready_count,normal_eligible FROM director_owner_queue WHERE owner_id=%s',(self.uid,))
             self.assertEqual(cur.fetchone(),{'priority_ready_count':0,'normal_eligible':1})
         from scripts.audit_db_projections import audit
-        self.assertEqual(audit()['error_count'],0)
+        from shared import maintenance
+        with maintenance.offline(test_database=True):self.assertEqual(audit()['error_count'],0)
         with db.tx() as cur:
             cur.execute('UPDATE director_owner_queue SET priority_ready_count=1 WHERE owner_id=%s',(self.uid,))
-        self.assertIn('owner_priority_count_mismatch',audit()['issue_counts'])
+        with maintenance.offline(test_database=True):self.assertIn('owner_priority_count_mismatch',audit()['issue_counts'])
 
     def test_duplicate_message_does_not_upgrade_or_double_count(self):
         first = self.enqueue(key='same')

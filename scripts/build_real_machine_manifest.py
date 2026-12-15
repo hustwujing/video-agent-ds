@@ -666,6 +666,19 @@ def build():
     for case in cases[-len(names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
             evidence_scope='actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries')
+    for prefix,file,klass in (
+        ('RM-SQL-BOUNDED','tests/check_sql_bounded.py','SQLBounded'),
+        ('RM-SQL-SSE','tests/check_sql_sse.py','SQLSSE'),
+        ('RM-SQL-SCAN','tests/check_sql_scan_budget.py','SQLScanBudget'),
+        ('RM-SQL-DDL','tests/check_sql_bounds_migration.py','BoundsDDL'),
+        ('RM-SQL-CACHE','tests/test_material_cache_counter.py','CacheCounter'),
+    ):
+        names=methods(file,klass)
+        add(cases,prefix,names,file,'owned real MySQL/SQLite and controlled concurrent faults',
+            ['mysql','bounded_sql','materials','sse','lease','storage'],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                        evidence_scope='owned SQL/files and injected faults; no production or cloud throughput claim')
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

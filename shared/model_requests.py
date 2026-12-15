@@ -26,15 +26,17 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
         budget=cur.fetchone()
         if budget is None:raise Rejected(401,'invalid_capability')
         if not count_only:
-            cur.execute("SELECT id FROM model_gateway_requests WHERE job_id=%s "
-                        "AND state IN ('started','unknown','expired_unknown') ORDER BY id LIMIT 1",(job_id,))
+            pending="(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1)"
+            cur.execute(' UNION ALL '.join([pending]*3),
+                        (job_id,'started',job_id,'unknown',job_id,'expired_unknown'))
             if cur.fetchone():raise Rejected(409,'model_outcome_unknown')
             cur.execute('SELECT state FROM model_gateway_requests WHERE execution_id=%s AND request_hash=%s '
                         'ORDER BY id DESC LIMIT 1',(execution_id,request_hash))
             prior=cur.fetchone()
             if prior and prior['state']!='rejected':raise Rejected(409,'model_request_duplicate')
             limit=value('GATEWAY_INFLIGHT_LIMIT')
-            cur.execute("SELECT id FROM model_gateway_requests WHERE state IN ('started','unknown') LIMIT %s",(limit,))
+            pending="(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)"
+            cur.execute(pending+' UNION ALL '+pending,('started',limit,'unknown',limit))
             if len(cur.fetchall())>=limit:raise Rejected(429,'model_capacity')
         if budget['requests_left']<=0:raise Rejected(429,'model_budget_exhausted')
         amount=0
@@ -88,10 +90,9 @@ def finish(request_id, *, state, actual_tokens=None, error_code=None):
 
 def expire_one():
     with db.tx() as cur:
-        cur.execute("SELECT id,job_id,request_id FROM model_gateway_requests FORCE INDEX(ix_gateway_expiry) "
-                    "WHERE state IN ('started','unknown') AND unconfirmed_until<=NOW(6) "
-                    'ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED')
-        row=cur.fetchone()
+        probe="(SELECT id,job_id,request_id,unconfirmed_until FROM model_gateway_requests FORCE INDEX(ix_gateway_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)"
+        cur.execute(probe+' UNION ALL '+probe,('started','unknown'))
+        row=min(cur.fetchall(),key=lambda row:(row['unconfirmed_until'],row['id']),default=None)
         if not row:return False
         cur.execute("UPDATE model_gateway_requests SET state='expired_unknown',review_at=NOW(6),"
                     "error_code='model_outcome_unknown' WHERE id=%s",(row['id'],))

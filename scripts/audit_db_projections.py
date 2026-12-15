@@ -1,15 +1,31 @@
 """Read-only consistent-snapshot audit of denormalized runtime state.
 
-No repair or user/task replay. Full scans are offline, cursor-paged and never
-part of API/worker request paths. Parameterized business SQL remains untouched.
+No repair or user/task replay. Requires stopped writers and a live maintenance
+barrier. Full integrity aggregates are an explicit offline-only exception;
+row walks are bounded and pause with no database connection held.
 """
 import argparse
 from collections import Counter
+from contextlib import contextmanager
+import time
 from datetime import timedelta
 import json
 
-from shared import db, media_queue
+from shared import db, media_queue, maintenance
 from shared.runtime_config import value
+
+
+@contextmanager
+def offline_reader():
+    maintenance.require_offline()
+    class Reader:
+        def execute(self,sql,args=None):
+            maintenance.require_offline()
+            with db.tx() as cur:
+                cur.execute(sql,args);self.rows=cur.fetchall()
+        def fetchall(self):return self.rows
+        def fetchone(self):return self.rows[0] if self.rows else None
+    yield Reader()
 
 
 def pages(cur,table,fields,where='1=1',args=(),*,key='id',size=500):
@@ -17,6 +33,7 @@ def pages(cur,table,fields,where='1=1',args=(),*,key='id',size=500):
              'material_task_refs','conversation_material_refs','material_version_usage',
              'material_search_documents','material_item_versions','material_items','conversations','queue_admission_usage'}
     if table not in allowed or key not in {'id','sequence_id'}:raise ValueError('Invalid audit table')
+    maintenance.require_offline()
     after='' if table in {'media_jobs','conversations'} else 0
     while True:
         cur.execute(f'SELECT {fields} FROM {table} WHERE {key}>%s AND ({where}) ORDER BY {key} LIMIT %s',
@@ -25,6 +42,8 @@ def pages(cur,table,fields,where='1=1',args=(),*,key='id',size=500):
         if not rows:return
         yield from rows
         after=rows[-1][key]
+        maintenance.require_offline()
+        time.sleep(0.1)  # Reader releases its SQL connection before yielding rows.
 
 
 def audit():
@@ -33,9 +52,7 @@ def audit():
         severities[severity]+=1
         counts[kind]=counts.get(kind,0)+1
         if sum(x['kind']==kind for x in issues)<sample_limit:issues.append({'kind':kind,'severity':severity,**detail})
-    with db.connect() as connection,connection.cursor() as cur:
-        cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-        cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
+    with offline_reader() as cur:
         cur.execute('SELECT NOW(6) AS observed_at');now=cur.fetchone()['observed_at']
         heads={};high_conversations=set();admission_counts=Counter()
         for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at,queue_class',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
@@ -165,7 +182,6 @@ def audit():
         cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
         cur.execute("SELECT applied_revision,state FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
         lag=max(0,release['current_revision']-index['applied_revision']) if release and index else None
-        connection.rollback()
     return {'observed_at':str(now),'issue_counts':counts,'error_count':severities['error'],'warning_count':severities['warning'],'issues':issues,'samples_per_kind':sample_limit,
             'active_heads':len(heads),'active_queues':len(queues),'running':sum(running.values()),
             'material_active_refs':sum(active.values()),'material_retained_refs':sum(retained.values()),
@@ -174,7 +190,8 @@ def audit():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--output');args=parser.parse_args()
-    result=audit();text=json.dumps(result,ensure_ascii=False,indent=2)
+    with maintenance.offline():result=audit()
+    text=json.dumps(result,ensure_ascii=False,indent=2)
     if args.output:
         from pathlib import Path
         Path(args.output).write_text(text+'\n')

@@ -73,10 +73,16 @@ class Limiter:
 
     def reap(self,owner,conversation,shard):
         with db.tx() as cur:
-            cur.execute('SELECT token,owner_id,conversation_id,quota_shard FROM sse_connections WHERE namespace=%s AND expires_at<=NOW(6) AND is_deleted=0 '
-                        'AND (quota_shard=%s OR owner_id=%s OR conversation_id=%s) '
-                        'ORDER BY expires_at,pk_id LIMIT %s',
-                        (self.namespace,shard,owner,conversation,value('SSE_REAP_BATCH_SIZE')));expired=cur.fetchall()
+            budget=value('SSE_REAP_BATCH_SIZE')
+            probes=[];args=[]
+            for column,index,scope in (('quota_shard','ix_sse_active_scope',shard),('owner_id','ix_sse_active_owner',owner),
+                                       ('conversation_id','ix_sse_active_conversation',conversation)):
+                probes.append('(SELECT pk_id,expires_at,token,owner_id,conversation_id,quota_shard FROM sse_connections FORCE INDEX('+index+') '
+                              'WHERE namespace=%s AND is_deleted=0 AND '+column+'=%s AND expires_at<=NOW(6) ORDER BY expires_at,pk_id LIMIT %s)')
+                args.extend((self.namespace,scope,budget))
+            cur.execute(' UNION ALL '.join(probes),args)
+            candidates={row['token']:row for row in cur.fetchall()}
+            expired=sorted(candidates.values(),key=lambda row:(row['expires_at'],row['pk_id']))[:budget]
             if not expired:return
             # Lock all fixed shard mutexes first, then every dynamic owner key,
             # then every conversation key. Release and admission use the same
@@ -94,7 +100,7 @@ class Limiter:
                     locked[scope_type,scope_key]=row
             tokens=[row['token'] for row in expired];marks=','.join(['%s']*len(tokens))
             cur.execute('SELECT token,owner_id,conversation_id,quota_shard FROM sse_connections WHERE namespace=%s '
-                        'AND expires_at<=NOW(6) AND token IN ('+marks+') FOR UPDATE',(self.namespace,*tokens))
+                        'AND is_deleted=0 AND expires_at<=NOW(6) AND token IN ('+marks+') FOR UPDATE',(self.namespace,*tokens))
             expired=cur.fetchall()
             if not expired:return
             shards=Counter(str(row['quota_shard']) for row in expired)

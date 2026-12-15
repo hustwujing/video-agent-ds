@@ -322,7 +322,7 @@ def job_status(cid: str, jid: str, uid: str = Depends(owner)):
 def delete_conversation(cid: str, uid: str = Depends(owner)):
     with db.tx() as cur:
         row = conversation(cur, cid, uid, lock=True)
-        cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1", (cid,))
+        cur.execute("SELECT id FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1", (cid,))
         pending = cur.fetchone()
         cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND phase='cleanup' AND is_deleted=0 LIMIT 1", (cid,))
         cleaning = cur.fetchone()

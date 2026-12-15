@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 658,
-  "total_cases": 719,
+  "new_cases": 700,
+  "total_cases": 761,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -17302,6 +17302,1014 @@
         "audit_evidence"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-001",
+      "title": "distinct slug and entity matches both require authority",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_distinct_slug_and_entity_matches_both_require_authority",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-002",
+      "title": "entity collision cannot overwrite archived owner",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_entity_collision_cannot_overwrite_archived_owner",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-003",
+      "title": "exact projection audit refuses online execution",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_exact_projection_audit_refuses_online_execution",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-004",
+      "title": "full list queries use ordered index without filesort",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_full_list_queries_use_ordered_index_without_filesort",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-005",
+      "title": "indexer count is bounded and does not report truncated total",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_indexer_count_is_bounded_and_does_not_report_truncated_total",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-006",
+      "title": "item progress lookup uses generated index and rejects expired lease",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_item_progress_lookup_uses_generated_index_and_rejects_expired_lease",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-007",
+      "title": "material same timestamp and inverse business keys do not skip",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_material_same_timestamp_and_inverse_business_keys_do_not_skip",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-008",
+      "title": "recent sync overflow is explicit not a truncated count",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_recent_sync_overflow_is_explicit_not_a_truncated_count",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-009",
+      "title": "recent sync reports exclude old history and keep true totals",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_recent_sync_reports_exclude_old_history_and_keep_true_totals",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-010",
+      "title": "slug collision cannot overwrite foreign owner",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_slug_collision_cannot_overwrite_foreign_owner",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-011",
+      "title": "snapshot keeps revision across concurrent publish and releases transaction",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_snapshot_keeps_revision_across_concurrent_publish_and_releases_transaction",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-012",
+      "title": "storage inventory checkpoint resumes and retains archived refs",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_storage_inventory_checkpoint_resumes_and_retains_archived_refs",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-013",
+      "title": "upload same timestamp and inverse keys do not skip",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_upload_same_timestamp_and_inverse_keys_do_not_skip",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-014",
+      "title": "upload search empty page continues without skipping old match",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_upload_search_empty_page_continues_without_skipping_old_match",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-BOUNDED-015",
+      "title": "upload search match overflow and owner scope are complete",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_upload_search_match_overflow_and_owner_scope_are_complete",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounded.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SSE-001",
+      "title": "batch limit leaves remaining reservations for next cycle",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_batch_limit_leaves_remaining_reservations_for_next_cycle",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_sse.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SSE-002",
+      "title": "concurrent reapers and late close do not underflow",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_concurrent_reapers_and_late_close_do_not_underflow",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_sse.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SSE-003",
+      "title": "failed debit rolls back deletion and all scopes",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_failed_debit_rolls_back_deletion_and_all_scopes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_sse.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SSE-004",
+      "title": "future reservation is not reaped",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_future_reservation_is_not_reaped",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_sse.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SSE-005",
+      "title": "overlapping three scopes debit only once",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_overlapping_three_scopes_debit_only_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_sse.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SSE-006",
+      "title": "process replacement reclaims expired reservation",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_process_replacement_reclaims_expired_reservation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_sse.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-001",
+      "title": "dead cache retirement is bounded resumable and node scoped",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_dead_cache_retirement_is_bounded_resumable_and_node_scoped",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-002",
+      "title": "deletion due order rotates without starving older large job",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_deletion_due_order_rotates_without_starving_older_large_job",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-003",
+      "title": "director model expiry uses state heads after completed history",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_director_model_expiry_uses_state_heads_after_completed_history",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-004",
+      "title": "field retirement skips archived versions",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_field_retirement_skips_archived_versions",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-005",
+      "title": "future deletion does not block due task",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_future_deletion_does_not_block_due_task",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-006",
+      "title": "gateway admission does not walk completed history",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_gateway_admission_does_not_walk_completed_history",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-007",
+      "title": "history active probes skip completed conversation records",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_history_active_probes_skip_completed_conversation_records",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-008",
+      "title": "history cursor skips archived events",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_history_cursor_skips_archived_events",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-009",
+      "title": "index snapshot skips archived document range",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_index_snapshot_skips_archived_document_range",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-010",
+      "title": "provider state heads keep global oldest due order",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_provider_state_heads_keep_global_oldest_due_order",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-011",
+      "title": "retired index cleanup uses due index without sort",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_retired_index_cleanup_uses_due_index_without_sort",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-SCAN-012",
+      "title": "sparse upload search examines only fixed candidate batch",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_sparse_upload_search_examines_only_fixed_candidate_batch",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_scan_budget.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-DDL-001",
+      "title": "backup and new writes survive compatible code rollback",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_backup_and_new_writes_survive_compatible_code_rollback",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounds_migration.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-DDL-002",
+      "title": "existing drift is rejected before any new ddl",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_existing_drift_is_rejected_before_any_new_ddl",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounds_migration.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-DDL-003",
+      "title": "maintenance loss stops before ddl",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_maintenance_loss_stops_before_ddl",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounds_migration.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-DDL-004",
+      "title": "migration requires live maintenance authority",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_migration_requires_live_maintenance_authority",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounds_migration.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-DDL-005",
+      "title": "partial migration is reentrant and preserves original events",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_partial_migration_is_reentrant_and_preserves_original_events",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_bounds_migration.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-CACHE-001",
+      "title": "all state transitions and delete keep exact bytes",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_all_state_transitions_and_delete_keep_exact_bytes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_material_cache_counter.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-CACHE-002",
+      "title": "restart retains committed counter and rejects missing projection",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_restart_retains_committed_counter_and_rejects_missing_projection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_material_cache_counter.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-CACHE-003",
+      "title": "rollback restores both record and counter",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_rollback_restores_both_record_and_counter",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_material_cache_counter.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-CACHE-004",
+      "title": "v1 inventory migration preserves packages and counts",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_v1_inventory_migration_preserves_packages_and_counts",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_material_cache_counter.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
     }
   ]
 }

@@ -82,7 +82,7 @@ def retire_script_receipts(cur, cid, root):
 
 
 def wake_next(cur, cid):
-    cur.execute("SELECT id FROM turns WHERE conversation_id=%s AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1", (cid,))
+    cur.execute("SELECT id FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1", (cid,))
     pending = cur.fetchone()
     if pending:
         wake_after_commit(cur, pending["id"])
@@ -120,7 +120,7 @@ def claim(*, priority_first=False):
         cur.execute("SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_owner_lease) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
                     (row["owner_id"], cid))
         owner_busy = cur.fetchone()['n']>=value('DIRECTOR_OWNER_CONCURRENCY')
-        cur.execute("SELECT * FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') "
+        cur.execute("SELECT * FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') "
                     "ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
         turn = cur.fetchone()
         # Cancellation can remove the last active task after the candidate set

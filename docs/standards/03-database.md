@@ -130,3 +130,7 @@ V4 启动触发器校验：运行账号不授予 TRIGGER/DDL 权限。离线迁�
 模型网关新增 model_gateway_capacity/model_gateway_requests；全局准入锁→原 job→原请求，完成结算一次；到期只锁原记录且不退预算。索引、离线 DDL 校验和历史保护见[模型生命周期](../../deploy/MODEL_REQUEST_LIFECYCLE.md)。
 
 导出两阶段交付使用 `material_export_transfers`：打包前预留唯一 job_key，外部写入前保存独立 local_ref／boss_ref／multipart 身份。`ready/retained` 为 STORED GENERATED 列，分别索引到期领取与保留本地副本；历史行不会参与在线扫描。大小及全量远端 SHA256 校验后，同事务切换任务引用并安排清理。锁顺序 control→export job→transfer；领取过期回收每批 64、队列上界 1025、签名列表按整页共用一次撤销高水位读取，禁止逐行回源。详见[交付 SQL 审查](../../deploy/MATERIAL_EXPORT_DELIVERY.md#sql-审查)。
+
+SQL 有界整改：列表 ORDER BY 必须明确物理表主键，不能与展示 `id` 别名冲突；复杂上传筛选须固定候选预算并返回扫描游标。多状态到期领取分别沿单状态索引取头、有限合并，不能将最终 LIMIT 当作排序前扫描上限。SSE scope 回收候选最多 3B、实际最多 B，配额锁序及到期复核不变。逐素材进度通过事件生成列／索引定位，事件事务与 lease fence 不变。完整设计、扫描预算、写放大、离线例外和迁移入口见 [SQL 有界整改](../../deploy/SQL_BOUNDED_REMEDIATION.md)。全量投影审计必须真实持有维护屏障；在线引用巡检只读报告，不用旧快照覆盖新引用计数。
+
+历史消息窗口沿 `ix_event_live` 的 conversation/is_deleted/seq 前缀分页；活跃轮次、确认和卡片分别固定使用 `ix_turn_active`、`ix_approval_conv`、`idx_interaction_active`。不能让优化器退化为仅按会话读取全部终态历史。跨状态排序只作用于原账号准入、确认上限或单活动卡不变量限制的活跃集合，锁顺序和额度不改变。

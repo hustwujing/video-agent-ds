@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
-port=${XIAOBAI_TEST_FRONTEND_PORT:-3460}
+port=${XIAOBAI_TEST_FRONTEND_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')}
 mkdir -p "$root/.data/browser-suite"
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$root/frontend" >"$root/.data/browser-suite/server.log" 2>&1 &
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
 for _ in $(seq 1 50); do
+  kill -0 "$server_pid" 2>/dev/null || { cat "$root/.data/browser-suite/server.log"; exit 1; }
   if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$port/',timeout=.2)" 2>/dev/null; then break; fi
   sleep .1
 done

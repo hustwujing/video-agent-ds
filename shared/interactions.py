@@ -181,7 +181,7 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
         result = _public(_read(cur, cid, refreshing))
         db.event(cur, cid, 'interaction.required', result, tid)
         return result
-    cur.execute("SELECT gate_id FROM interaction_gates WHERE conversation_id=%s AND state IN ('pending','refreshing') "
+    cur.execute("SELECT gate_id FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') "
                 'AND is_deleted=0 ORDER BY id LIMIT 2', (cid,))
     active = cur.fetchall()
     if len(active) > 1:
@@ -327,7 +327,7 @@ def respond(cur, cid, owner, gate_id, request):
 
 def _refreshing(cur, cid):
     """Caller holds the conversation lock. Indexed, at most one active card."""
-    cur.execute("SELECT *,expires_at<=NOW(6) AS expired FROM interaction_gates "
+    cur.execute("SELECT *,expires_at<=NOW(6) AS expired FROM interaction_gates FORCE INDEX(idx_interaction_active) "
                 "WHERE conversation_id=%s AND state='refreshing' AND is_deleted=0 ORDER BY id LIMIT 2 FOR UPDATE", (cid,))
     rows = cur.fetchall()
     if len(rows) > 1:
@@ -441,7 +441,7 @@ def expire_one(state):
 
 def invalidate(cur, cid, *, reason='plan_updated'):
     """Caller already owns the conversation lock."""
-    cur.execute("SELECT gate_id FROM interaction_gates WHERE conversation_id=%s AND state IN ('pending','refreshing') "
+    cur.execute("SELECT gate_id FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') "
                 'AND is_deleted=0 ORDER BY id LIMIT 2', (cid,))
     rows = cur.fetchall()
     if len(rows) > 1:

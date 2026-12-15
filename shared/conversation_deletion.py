@@ -42,8 +42,8 @@ def _finalize_one():
     # (conversation, then job). A durable finalizing state makes this split
     # crash-safe and lets multiple cleaners repeat both idempotent writes.
     with db.tx() as cur:
-        cur.execute("SELECT id,conversation_id FROM conversation_deletion_jobs WHERE state='finalizing' AND is_deleted=0 "
-                    "AND next_at<=NOW(6) ORDER BY id LIMIT 1")
+        cur.execute("SELECT id,conversation_id FROM conversation_deletion_jobs FORCE INDEX(idx_conversation_deletion_due) WHERE state='finalizing' AND is_deleted=0 "
+                    "AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1")
         job=cur.fetchone()
         if not job:return False
         if _defer_unresolved(cur,job):return True
@@ -73,9 +73,9 @@ def process_one():
     if _finalize_one():return True
     batch=value('CONVERSATION_DELETE_BATCH_SIZE')
     with db.tx() as cur:
-        cur.execute("SELECT id,conversation_id,table_name,last_pk FROM conversation_deletion_jobs WHERE state IN ('queued','running') AND is_deleted=0 "
-                    "AND next_at<=NOW(6) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
-        job=cur.fetchone()
+        probe="(SELECT id,conversation_id,table_name,last_pk,next_at FROM conversation_deletion_jobs FORCE INDEX(idx_conversation_deletion_due) WHERE state=%s AND is_deleted=0 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)"
+        cur.execute(probe+' UNION ALL '+probe,('queued','running'))
+        job=min(cur.fetchall(),key=lambda row:(row['next_at'],row['id']),default=None)
         if not job:return False
         if _defer_unresolved(cur,job):return True
         table_name=job['table_name'] or TABLES[0][0]

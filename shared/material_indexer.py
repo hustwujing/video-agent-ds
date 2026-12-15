@@ -122,7 +122,7 @@ class Indexer:
                 staging=sqlite3.connect(path);staging.execute('CREATE TABLE documents(id INTEGER PRIMARY KEY,doc_key TEXT NOT NULL,item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,doc_hash TEXT NOT NULL)')
                 cursor=0;page=value('LIBRARY_INDEX_BUILD_PAGE_SIZE');count=0;checksum=0
                 while True:
-                    cur.execute('SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s',(cursor,page))
+                    cur.execute('SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents FORCE INDEX(idx_material_search_active_page) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s',(cursor,page))
                     batch=cur.fetchall()
                     if not batch:break
                     staging.executemany('INSERT INTO documents(id,doc_key,item_id,item_version,doc_hash) VALUES(?,?,?,?,?)',[(row['id'],row['doc_key'],row['item_id'],row['item_version'],row['doc_hash']) for row in batch])
@@ -250,7 +250,7 @@ class Indexer:
                         (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS')*10,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))
         with db.tx() as cur:
             keep=value('LIBRARY_INDEX_OLD_COLLECTION_LIMIT')
-            cur.execute("SELECT collection_name FROM material_search_index_builds WHERE state='retired' AND is_deleted=0 AND retired_at<NOW(6)-INTERVAL %s SECOND "
+            cur.execute("SELECT collection_name FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state='retired' AND is_deleted=0 AND retired_at<NOW(6)-INTERVAL %s SECOND "
                         "ORDER BY retired_at DESC,id DESC LIMIT %s",
                         (value('LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS'),keep+value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')));rows=cur.fetchall()
         for row in rows[keep:]:
@@ -260,33 +260,38 @@ class Indexer:
     def reconcile_usage(self):
         from .admission import audit
         audit()
-        budget=value('LIBRARY_USAGE_REPAIR_BATCH_SIZE')
+        budget=min(128,value('LIBRARY_USAGE_REPAIR_BATCH_SIZE'))
         state=self.renew();cursor=state.get('usage_reconcile_cursor') or 0
+        # Online checks are read-only and bounded. Exact totals and repairs need
+        # maintenance exclusion; an old audit must never overwrite new refs.
         with db.tx() as cur:
-            cur.execute('SELECT id FROM material_version_usage WHERE id>%s AND is_deleted=0 ORDER BY id LIMIT %s',(cursor,budget));ids=[row['id'] for row in cur.fetchall()]
-        repaired=0
-        for ident in ids:
-            # This is the same per-version mutex used by pin/release. Each
-            # transaction owns one row only, so business writes never wait for
-            # a full-library audit and an old count cannot overwrite a new ref.
-            with db.tx() as cur:
-                cur.execute('SELECT item_id,item_version,active_count,retained_count FROM material_version_usage WHERE id=%s AND is_deleted=0 FOR UPDATE',(ident,))
-                version=cur.fetchone()
-                if not version:continue
-                pair=(version['item_id'],version['item_version'])
-                cur.execute('SELECT COUNT(*) AS n FROM material_task_refs WHERE item_id=%s AND item_version=%s AND active=1 AND is_deleted=0',pair)
-                active=cur.fetchone()['n']
-                cur.execute('SELECT COUNT(*) AS n FROM conversation_material_refs WHERE item_id=%s AND item_version=%s AND is_deleted=0',pair)
-                retained=cur.fetchone()['n']
-                if (active,retained)!=(version['active_count'],version['retained_count']):
-                    cur.execute('UPDATE material_version_usage SET active_count=%s,retained_count=%s,mtime=NOW(6) WHERE id=%s',(active,retained,ident));repaired+=1
-        completed=len(ids)<budget
-        next_cursor=0 if completed else ids[-1]
+            cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+            cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
+            cur.execute('SELECT id,item_id,item_version,active_count,retained_count,is_deleted FROM material_version_usage FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s',(cursor,budget))
+            rows=cur.fetchall();live=[row for row in rows if not row['is_deleted']]
+            active=set();retained=set()
+            if live:
+                for table,index,condition,target in (
+                    ('material_task_refs','idx_material_task_active','active=1 AND is_deleted=0',active),
+                    ('conversation_material_refs','idx_conversation_material_item','is_deleted=0',retained),
+                ):
+                    probe='(SELECT item_id,item_version FROM '+table+' FORCE INDEX('+index+') WHERE item_id=%s AND item_version=%s AND '+condition+' ORDER BY id LIMIT 1)'
+                    cur.execute(' UNION ALL '.join([probe]*len(live)),[part for row in live for part in (row['item_id'],row['item_version'])])
+                    target.update((ref['item_id'],ref['item_version']) for ref in cur.fetchall())
+            issues=[row['id'] for row in live if row['active_count']<0 or row['retained_count']<0 or
+                    bool(row['active_count'])!=((row['item_id'],row['item_version']) in active) or
+                    bool(row['retained_count'])!=((row['item_id'],row['item_version']) in retained)]
+        completed=len(rows)<budget
+        next_cursor=0 if completed else rows[-1]['id']
         with db.tx() as cur:
             cur.execute("UPDATE material_search_index_state SET usage_reconcile_cursor=%s,last_usage_reconcile_at=IF(%s,NOW(6),last_usage_reconcile_at),mtime=NOW(6) "
                         "WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",(next_cursor,completed,self.token))
             if not cur.rowcount:raise LeaseLost()
-        obs.event('material.usage.reconciled',rows=len(ids),repaired=repaired,completed=completed,next_cursor=next_cursor)
+        obs.event('material.usage.invariants_checked',rows=len(rows),issues=len(issues),sample_ids=issues[:10],
+                  exact_counts_verified=False,repaired=0,completed=completed,next_cursor=next_cursor)
+        if issues:
+            obs.event('material.usage.audit_required',level=logging.ERROR,issues=len(issues),sample_ids=issues[:10],
+                      action='offline_exact_audit_required')
 
     def cycle(self):
         state=self.renew()

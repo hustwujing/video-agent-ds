@@ -57,6 +57,12 @@ class FinalProtocol(unittest.TestCase):
         with db.connect(autocommit=True) as connection,connection.cursor() as cur:
             for file in ('shared/schema.sql','shared/material_schema.sql'):
                 execute_schema(cur,(ROOT/file).read_text())
+            # Remove later additive structures before backdating columns;
+            # DROP COLUMN would otherwise leave a shortened future index.
+            from shared.sql_bounds_schema import INDEXES
+            for table,indexes in INDEXES.items():
+                for name in indexes:cur.execute('ALTER TABLE '+table+' DROP INDEX '+name)
+            cur.execute('ALTER TABLE conversation_events DROP COLUMN progress_item_hash')
             cur.execute('SHOW TRIGGERS')
             for row in cur.fetchall():
                 if row['Trigger'].startswith('conversation_activity_'):
@@ -93,6 +99,7 @@ class FinalProtocol(unittest.TestCase):
             cur.execute('SHOW TRIGGERS');self.assertEqual(len(cur.fetchall()),12)
 
     def test_final_migration_preserves_deployed_rows_and_rebuilds_projections(self):
+        local=patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':''});local.start();self.addCleanup(local.stop)
         old=self.create_database();self.use(old);self.load_deployed()
         uid,cid,tid=(db.ident() for _ in range(3));approval,job,token=(db.ident() for _ in range(3))
         from shared.objects import ObjectStore
@@ -186,7 +193,7 @@ class FinalProtocol(unittest.TestCase):
                 indexer.reconcile_usage();indexer.reconcile_usage()
                 with db.tx() as cur:
                     cur.execute("SELECT usage_reconcile_cursor,last_usage_reconcile_at FROM material_search_index_state WHERE scope_key='global'");done=cur.fetchone()
-                    cur.execute('SELECT SUM(active_count+retained_count) AS n FROM material_version_usage');self.assertEqual(cur.fetchone()['n'],0)
+                    cur.execute('SELECT SUM(active_count+retained_count) AS n FROM material_version_usage');self.assertEqual(cur.fetchone()['n'],410)  # Online audit reports drift; never overwrites concurrent authority.
                 self.assertEqual(done['usage_reconcile_cursor'],0);self.assertIsNotNone(done['last_usage_reconcile_at'])
         finally:indexer.close()
 

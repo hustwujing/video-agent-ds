@@ -951,7 +951,7 @@ class Tools:
                 item=matches[0]
                 return {"approval_id": item["id"], "status": item["status"], "quote": quote}
             approval_limit=configured('APPROVAL_ACTIVE_LIMIT')
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
+            cur.execute("SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
                         (self.cid,approval_limit))
             if len(cur.fetchall())>=approval_limit:raise ValueError('当前方案的确认记录较多，请先修改方案使旧确认失效后再继续')
             approval_id = db.ident()

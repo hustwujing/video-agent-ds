@@ -56,7 +56,7 @@ def window(cid,uid,*,after=0,before=0,tail=False):
         descending=tail or bool(before)
         if before:condition+=' AND e.seq<%s';args.append(before)
         elif not tail:condition+=' AND e.seq>%s';args.append(after)
-        cur.execute(SELECT+'WHERE '+condition+' ORDER BY e.seq '+('DESC' if descending else 'ASC')+' LIMIT %s',(*args,size+1))
+        cur.execute(SELECT+'FORCE INDEX(ix_event_live) WHERE '+condition+' ORDER BY e.seq '+('DESC' if descending else 'ASC')+' LIMIT %s',(*args,size+1))
         fetched=list(cur.fetchall());more=len(fetched)>size;rows=fetched[:size]
         if descending:rows.reverse()
         ids={row['turn_id'] for row in rows if row['turn_id']}
@@ -64,12 +64,12 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             # Control state is bounded by admitted account work, independently of
             # event history. There is no full-history replay on initial loading.
             cap=value('QUEUE_OWNER_LIMIT')+3
-            cur.execute("SELECT id,status FROM turns WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",(cid,cap))
+            cur.execute("SELECT id,status FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",(cid,cap))
             active_turns=cur.fetchall();ids.update(row['id'] for row in active_turns)
-            cur.execute("SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
-            cur.execute("SELECT id FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
+            cur.execute("SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY created_at LIMIT %s",(cid,cap));jobs=cur.fetchall()
+            cur.execute("SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND is_deleted=0 AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
             state={'turns':active_turns,'jobs':jobs,'approvals':approvals}
-            cur.execute("SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates "
+            cur.execute("SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates FORCE INDEX(idx_interaction_active) "
                         "WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY id LIMIT 2", (cid,))
             active_cards=cur.fetchall()
             if len(active_cards)>1:raise RuntimeError('Interaction active-card invariant violated')

@@ -77,10 +77,11 @@ def query(command):
 def claim_provider():
     token = db.ident()
     with db.tx() as cur:
-        cur.execute("SELECT * FROM provider_attempts FORCE INDEX(ix_provider_reconcile) "
-                    "WHERE state IN ('submitting','accepted','unknown') AND reconcile_at<=NOW(6) "
-                    "ORDER BY reconcile_at,pk_id LIMIT 1 FOR UPDATE SKIP LOCKED")
-        row = cur.fetchone()
+        probe = "(SELECT * FROM provider_attempts FORCE INDEX(ix_provider_reconcile) WHERE state=%s AND reconcile_at<=NOW(6) ORDER BY reconcile_at,pk_id LIMIT 1 FOR UPDATE SKIP LOCKED)"
+        # Each state has its own ordered range. Lock at most three state heads,
+        # then choose the oldest; all unselected locks end with this short tx.
+        cur.execute(' UNION ALL '.join([probe]*len(PENDING)), PENDING)
+        row = min(cur.fetchall(), key=lambda row:(row['reconcile_at'],row['pk_id']), default=None)
         if not row:
             return None
         cur.execute('UPDATE provider_attempts SET reconcile_token=%s,reconcile_at=NOW(6)+INTERVAL %s SECOND '
@@ -190,10 +191,9 @@ def reconcile_provider(runner=None):
 def expire_discovery():
     """One original model request per transaction; no replay or budget refund."""
     with db.tx() as cur:
-        cur.execute("SELECT id,job_id,request_key,error,unconfirmed_until FROM discovery_model_attempts "
-                    "FORCE INDEX(idx_discovery_expiry) WHERE state IN ('started','unknown') "
-                    "AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED")
-        row = cur.fetchone()
+        probe = "(SELECT id,job_id,request_key,error,unconfirmed_until FROM discovery_model_attempts FORCE INDEX(idx_discovery_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)"
+        cur.execute(probe+' UNION ALL '+probe, ('started','unknown'))
+        row = min(cur.fetchall(), key=lambda row:(row['unconfirmed_until'],row['id']), default=None)
         if row is None:
             return False
         error = record(db.decode(row['error']))

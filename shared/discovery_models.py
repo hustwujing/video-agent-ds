@@ -71,8 +71,8 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
                     "ON DUPLICATE KEY UPDATE resource=resource")
         cur.execute("SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE")
         inflight = value('DISCOVERY_MODEL_INFLIGHT_LIMIT')
-        cur.execute("SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) "
-                    "WHERE state IN ('started','unknown') LIMIT %s", (inflight,))
+        pending="(SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)"
+        cur.execute(pending+' UNION ALL '+pending,('started',inflight,'unknown',inflight))
         if len(cur.fetchall()) >= inflight:
             raise OperationError(Failure('discovery_model_busy', '检索模型暂时没有可用名额',
                                          'admission', '请稍后发起检索；原未决请求不会重复提交'))

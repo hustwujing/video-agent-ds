@@ -1,0 +1,110 @@
+{
+  "scope": "Owned SQL/Redis/HTTP/Nginx and controlled executor effects; 100000 actual HTTP arrivals, not 100000 stored rows. Shared host, single comparison; not a paid-cloud throughput certification. Final upstream failure-path increments tested separately.",
+  "baseline": {
+    "users": 100000,
+    "status": "passed",
+    "fixture_seconds": 27.914,
+    "http_status": {
+      "202": 3,
+      "503": 99997
+    },
+    "transport_errors": [],
+    "arrival_window_seconds": 6.991,
+    "http_users": 100000,
+    "browser_pages": 4,
+    "active_task_flags_after_cleanup": 0,
+    "elapsed_seconds": 65.844,
+    "completed_count": 3,
+    "replacement_completed_count": 1,
+    "api": {
+      "baseline": {
+        "cpu_percent_one_core": 0,
+        "rss_bytes": 135950336,
+        "fds": 17
+      },
+      "peak": {
+        "cpu_percent_one_core": 202.82,
+        "rss_bytes": 156041216,
+        "fds": 132
+      },
+      "end": {
+        "cpu_percent_one_core": 12.96,
+        "rss_bytes": 156041216,
+        "fds": 26
+      }
+    },
+    "evidence_sha256": "b8ca0df04e3c4b5fe298def4574c68b51eee732761cd67c32b5861899efdf8d6"
+  },
+  "integrated": {
+    "users": 100000,
+    "status": "passed",
+    "fixture_seconds": 27.816,
+    "http_status": {
+      "202": 3,
+      "503": 99997
+    },
+    "transport_errors": [],
+    "arrival_window_seconds": 6.992,
+    "http_users": 100000,
+    "browser_pages": 4,
+    "active_task_flags_after_cleanup": 0,
+    "elapsed_seconds": 66.686,
+    "completed_count": 3,
+    "replacement_completed_count": 1,
+    "api": {
+      "baseline": {
+        "cpu_percent_one_core": 0,
+        "rss_bytes": 130572288,
+        "fds": 17
+      },
+      "peak": {
+        "cpu_percent_one_core": 202.94,
+        "rss_bytes": 164220928,
+        "fds": 111
+      },
+      "end": {
+        "cpu_percent_one_core": 23.9,
+        "rss_bytes": 164220928,
+        "fds": 24
+      }
+    },
+    "evidence_sha256": "383d1cc49d7da957f688ef1432ca3d4b59ff837faf7515daee5b4929768abe22"
+  },
+  "catalog": {
+    "manifest_total": 750,
+    "selected_cases": 750,
+    "passed": 688,
+    "failed": 0,
+    "skipped": 62,
+    "not_run": 0,
+    "duration_seconds": 448.706,
+    "case_concurrency": 4,
+    "max_observed_parallel_units": 4,
+    "evidence_sha256": "4879cb76750bd01fb0543b7e29d46271fd7ffd18d84b36062e362c77aa4374c7",
+    "scope": "dc0f225 plus SQL remediation; paid cloud cases and explicit opt-in cases are separately reported, not counted as pass."
+  },
+  "final_manifest_cases": 761,
+  "additional_regressions": [
+    {
+      "scope": "merged sandbox rejection, original allocation reconciliation, priority dispatch",
+      "passed": 69,
+      "failed": 0,
+      "seconds": 106.974,
+      "evidence_sha256": "a76f943fba02dea385a8c5901c2d82d091aa18693863f0a8c15e9172e2bf86bf"
+    },
+    {
+      "scope": "cabea4c terminal diagnostics and original provider reconciliation",
+      "passed": 20,
+      "failed": 0,
+      "seconds": 27.263,
+      "evidence_sha256": "1309c6d8383a413fe8db0eb4b9fd0f2b47f88dafc6d0fe7f4fec3c79a5deced6"
+    },
+    {
+      "scope": "review gates, cache counter and capacity configuration",
+      "passed": 18,
+      "failed": 0,
+      "seconds": 0.065,
+      "evidence_sha256": "166a19e481e74e542a6a933f18db7892e7ecf92497c833712a8d196b8860492e"
+    }
+  ]
+}

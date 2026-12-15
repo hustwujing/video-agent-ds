@@ -39,7 +39,9 @@ def validate_candidate(descriptor):
             marks=','.join(['%s']*len(documents));cur.execute('SELECT doc_key,item_id FROM material_search_documents WHERE doc_key IN ('+marks+')',[row['doc_key'] for row in documents])
             # The transactional publisher repeats the ownership/item check under locks.
             matched=cur.fetchall()
-            cur.execute('SELECT id FROM material_items WHERE kind=%s AND (slug=%s OR entity_id=%s)',(descriptor['kind'],descriptor['slug'],descriptor['entity_id']))
+            cur.execute('(SELECT id FROM material_items FORCE INDEX(uk_material_slug) WHERE kind=%s AND slug=%s) '
+                        'UNION ALL (SELECT id FROM material_items FORCE INDEX(uk_material_entity) WHERE kind=%s AND entity_id=%s)',
+                        (descriptor['kind'],descriptor['slug'],descriptor['kind'],descriptor['entity_id']))
             own={row['id'] for row in cur.fetchall()}
             conflict=next((row['doc_key'] for row in matched if row['item_id'] not in own),None)
             if conflict:raise materials.MaterialError('素材搜索标识与已有素材冲突：'+conflict)
@@ -87,8 +89,8 @@ class Synchronizer:
         if value('LIBRARY_SYNC_ENABLED'):
             try:
                 self.report('stopped')
+                retire_cache_status(self.node)
                 with db.tx() as cur:
-                    cur.execute('UPDATE material_process_cache_status SET is_deleted=1,mtime=NOW(6) WHERE node=%s AND is_deleted=0',(self.node,))
                     cur.execute('UPDATE material_sync_status SET is_deleted=1,mtime=NOW(6) WHERE node=%s',(self.node,))
             except Exception:pass
 
@@ -150,6 +152,14 @@ def _referenced_packages(root):
     return refs
 
 
+def retire_cache_status(node):
+    """Retire one finite page; a dead process directory preserves retry identity."""
+    with db.tx() as cur:
+        cur.execute('UPDATE material_process_cache_status FORCE INDEX(idx_material_process_active) '
+                    'SET is_deleted=1,mtime=NOW(6) WHERE node=%s AND is_deleted=0 ORDER BY id LIMIT 128',(node,))
+        return cur.rowcount<128
+
+
 def collect_abandoned():
     """Collect only dead process caches with no active task reference or reader."""
     for root in cache_base().glob('process-*'):
@@ -165,11 +175,11 @@ def collect_abandoned():
                 with db.tx() as cur:
                     if materials.has_active_reference(cur,item_id,item_version):raise BlockingIOError()
                 lease=os.open(path/'.lease',os.O_RDONLY);handles.append(lease);fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
-            trash=cache_base()/('.abandoned-'+uuid.uuid4().hex);os.replace(root,trash);shutil.rmtree(trash)
             if owner.get('node'):
+                if not retire_cache_status(owner['node']):continue
                 with db.tx() as cur:
-                    cur.execute('UPDATE material_process_cache_status SET is_deleted=1,mtime=NOW(6) WHERE node=%s AND is_deleted=0',(owner['node'],))
                     cur.execute('UPDATE material_sync_status SET is_deleted=1,mtime=NOW(6) WHERE node=%s',(owner['node'],))
+            trash=cache_base()/('.abandoned-'+uuid.uuid4().hex);os.replace(root,trash);shutil.rmtree(trash)
         except (OSError,ValueError,KeyError,BlockingIOError):continue
         finally:
             for fd in handles:os.close(fd)

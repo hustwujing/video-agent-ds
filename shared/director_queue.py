@@ -175,7 +175,7 @@ def advance(cur, cid, owner_id, finished_turn):
     queue = cur.fetchone()
     if not queue:
         return
-    cur.execute("SELECT id,sequence_id,source,created_at FROM turns WHERE conversation_id=%s "
+    cur.execute("SELECT id,sequence_id,source,created_at FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s "
                 "AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1 FOR UPDATE", (cid,))
     next_turn = cur.fetchone()
     was_running, was_ready = queue['state'] == 'running', queue['state'] == 'ready'

@@ -408,7 +408,7 @@ def event_page(cid, uid, after):
     with db.tx() as cur:
         conversation(cur, cid, uid, full=False)
         cur.execute(
-            "SELECT seq,kind,payload,turn_id FROM conversation_events WHERE conversation_id=%s AND is_deleted=0 AND seq>%s "
+            "SELECT seq,kind,payload,turn_id FROM conversation_events FORCE INDEX(ix_event_live) WHERE conversation_id=%s AND is_deleted=0 AND seq>%s "
             "ORDER BY seq LIMIT %s", (cid, after, configured("EVENT_BATCH_SIZE")),
         )
         return [{**row, "payload": db.decode(row["payload"])} for row in cur.fetchall()]

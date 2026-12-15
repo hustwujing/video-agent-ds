@@ -51,26 +51,20 @@ with fresh():
  save('DBA-030',fixed=True,fresh_schema_api_create=True)
 
 with fresh():
- uid,cid,tid,lease,item=fixture();original=db.tx;injected=[False]
- class Proxy:
-  def __init__(self,c):self.c=c
-  def __getattr__(self,n):return getattr(self.c,n)
-  def execute(self,sql,args=None):
-   if sql.startswith('SELECT id FROM material_version_usage WHERE id>') and not injected[0]:
-    injected[0]=True
-    with original() as other:materials.pin_current(other,cid,'turn',tid,item)
-   return self.c.execute(sql,args)
- @contextmanager
- def wrapped():
-  with original() as c:yield Proxy(c)
+ uid,cid,tid,lease,item=fixture();original=db.tx;injected=[False];execute=pymysql.cursors.Cursor.execute
+ def hooked(cur,sql,args=None):
+  if isinstance(sql,str) and sql.startswith('SELECT id,item_id,item_version,active_count,retained_count,is_deleted FROM material_version_usage') and not injected[0]:
+   injected[0]=True
+   with original() as other:materials.pin_current(other,cid,'turn',tid,item)
+  return execute(cur,sql,args)
  indexer=material_indexer.Indexer();assert indexer.acquire()
  try:
-  with patch.object(db,'tx',wrapped):indexer.reconcile_usage()
+  with patch.object(pymysql.cursors.Cursor,'execute',hooked):indexer.reconcile_usage()
  finally:indexer.close()
  with original() as c:
   c.execute('SELECT active_count,retained_count FROM material_version_usage');usage=c.fetchone()
   c.execute('SELECT COUNT(*) n FROM material_task_refs WHERE active=1');actual=c.fetchone()['n']
- assert actual==1 and usage['active_count']==1 and usage['retained_count']==1
+ assert injected[0] and actual==1 and usage['active_count']==1 and usage['retained_count']==1
  save('DBA-016',fixed=True,actual_active=actual,stored_active=usage['active_count'],stored_retained=usage['retained_count'])
 
 with fresh():

@@ -15,7 +15,7 @@ from threading import Lock
 from .library_paths import cache_root
 from .runtime_config import value
 
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
 _node=None;_service=None;_pid=None
 _initialization_lock=Lock()
 
@@ -42,9 +42,22 @@ def _initialize():
         CREATE INDEX IF NOT EXISTS ix_package_cache_lru ON package_cache(state,last_access_at,id);
         ''')
         with connection:
+            previous=connection.execute('PRAGMA user_version').fetchone()[0]
+            if previous<SCHEMA_VERSION:
+                # Controlled local startup migration, before package workers run.
+                # A restart after migration uses the atomic counter, never SUM.
+                connection.execute('DELETE FROM cache_meta')
+                connection.execute("INSERT INTO cache_meta(rowid,schema_version,reconciled_at,total_ready_bytes) VALUES(1,?,?,COALESCE((SELECT SUM(size_bytes) FROM package_cache WHERE state='ready'),0))",(SCHEMA_VERSION,int(time.time())))
+            for event,delta in (
+                ('INSERT',"CASE WHEN NEW.state='ready' THEN NEW.size_bytes ELSE 0 END"),
+                ('UPDATE',"(CASE WHEN NEW.state='ready' THEN NEW.size_bytes ELSE 0 END)-(CASE WHEN OLD.state='ready' THEN OLD.size_bytes ELSE 0 END)"),
+                ('DELETE',"-(CASE WHEN OLD.state='ready' THEN OLD.size_bytes ELSE 0 END)"),
+            ):
+                connection.execute('CREATE TRIGGER IF NOT EXISTS cache_bytes_'+event.lower()+' AFTER '+event+' ON package_cache BEGIN '
+                                   "SELECT RAISE(ABORT,'cache byte projection missing') WHERE NOT EXISTS(SELECT 1 FROM cache_meta WHERE rowid=1); "
+                                   'UPDATE cache_meta SET total_ready_bytes=total_ready_bytes+('+delta+') WHERE rowid=1; '
+                                   "SELECT RAISE(ABORT,'cache byte projection underflow') WHERE (SELECT total_ready_bytes FROM cache_meta WHERE rowid=1)<0; END")
             connection.execute("UPDATE package_cache SET state='error',error_code='interrupted_download',error_message='进程退出时下载尚未完成',retry_after=? WHERE state='downloading'",(int(time.time()),))
-            connection.execute('DELETE FROM cache_meta')
-            connection.execute('INSERT INTO cache_meta(schema_version,reconciled_at,total_ready_bytes) VALUES(?,?,COALESCE((SELECT SUM(size_bytes) FROM package_cache WHERE state=\'ready\'),0))',(SCHEMA_VERSION,int(time.time())))
             connection.execute('PRAGMA user_version='+str(SCHEMA_VERSION))
         if connection.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise RuntimeError('cache-state SQLite quick_check failed')
     finally:connection.close()
@@ -209,7 +222,9 @@ def cleanup():
     from . import db,materials
     now=int(time.time());limit=value('LIBRARY_CACHE_MAX_BYTES');high=limit*value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT')//100;low=limit*value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')//100
     with connect() as state:
-        total=state.execute("SELECT COALESCE(SUM(size_bytes),0) FROM package_cache WHERE state='ready'").fetchone()[0]
+        counter=state.execute('SELECT total_ready_bytes FROM cache_meta WHERE rowid=1').fetchone()
+        if counter is None or counter[0]<0:raise RuntimeError('Cache byte projection missing or negative')
+        total=counter[0]
         rows=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE state='ready' ORDER BY last_access_at,id LIMIT ?",
                            (value('LIBRARY_CACHE_GC_BATCH_SIZE'),)).fetchall()
     for snapshot in rows:

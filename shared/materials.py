@@ -7,6 +7,7 @@ import re
 import stat
 import struct
 import tempfile
+import time
 import zipfile
 
 from . import db
@@ -326,7 +327,7 @@ def record_item_version(cur,data,item_id,item_version,revision,action='upsert'):
         package=data.get('package_ref') or {}
         cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256,size_bytes,uploader_id) VALUES(%s,%s,%s,%s,%s,%s,%s)',
                     (item_id,item_version,revision,db.encode(data),package.get('sha256'),data.get('size_bytes',0),data.get('owner_id')))
-        cur.execute('UPDATE material_field_values SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(item_id,))
+        cur.execute('UPDATE material_field_values FORCE INDEX(idx_material_field_active) SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(item_id,))
         metadata=data.get('metadata') or {}
         values=[('kind',data.get('kind')),('readiness',data.get('readiness')),('entity_id',data.get('entity_id')),('slug',data.get('slug'))]
         values.extend(('tag',tag) for tag in data.get('tags',[]));values.extend(('member_pack_id',ref) for ref in metadata.get('member_pack_ids',[]))
@@ -363,8 +364,11 @@ def permission_message(row,action):
 
 def authorize_update(descriptor,uid):
     with db.tx() as cur:
-        cur.execute('SELECT owner_id,created_by_name FROM material_items WHERE kind=%s AND (slug=%s OR entity_id=%s)',
-                    (descriptor['kind'],descriptor['slug'],descriptor['entity_id']))
+        # Include archived identities: deletion must not transfer ownership.
+        # Each branch matches a business unique key, so at most two rows are read.
+        cur.execute('(SELECT owner_id,created_by_name FROM material_items FORCE INDEX(uk_material_slug) WHERE kind=%s AND slug=%s) '
+                    'UNION ALL (SELECT owner_id,created_by_name FROM material_items FORCE INDEX(uk_material_entity) WHERE kind=%s AND entity_id=%s)',
+                    (descriptor['kind'],descriptor['slug'],descriptor['kind'],descriptor['entity_id']))
         for row in cur.fetchall():
             if not can_manage(cur,row,uid):raise PermissionError(permission_message(row,'修改'))
 
@@ -427,7 +431,7 @@ def remove(ident,uid):
             cur.execute('SELECT title FROM material_items WHERE id=%s AND is_deleted=0',(reference['item_id'],));other=cur.fetchone()
             if other:raise MaterialError('请先修改或删除引用它的素材：'+other['title'])
         cur.execute('UPDATE material_items SET is_deleted=1,deleted_at=NOW(6),revision=%s,mtime=NOW(6) WHERE id=%s',(revision,row['id']))
-        cur.execute('UPDATE material_field_values SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(row['id'],))
+        cur.execute('UPDATE material_field_values FORCE INDEX(idx_material_field_active) SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0',(row['id'],))
         update_search_projection(cur,state,row['id'],row['current_version'],None);update_item_count(cur,state,row['kind'],-1)
         record_item_version(cur,decode({**row,'id':row['item_key']}),row['id'],row['current_version'],revision,'delete')
         actor='未知用户';cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0',(uid,));account=cur.fetchone()
@@ -439,24 +443,30 @@ def remove(ident,uid):
 
 
 def snapshot(revision=None):
-    rows=[];after=0;page=value('LIBRARY_INDEX_BUILD_PAGE_SIZE')
+    # Fixed revision and upper PK make batches stable without retaining a long
+    # transaction. Immutable version history remains the authority between pages.
+    rows=[];after=0;page=value('LIBRARY_SNAPSHOT_BATCH_SIZE')
     with db.tx() as cur:
         if revision is None:
             cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");row=cur.fetchone();revision=row['current_revision']
-        while True:
-            cur.execute('SELECT i.id,(SELECT c.id FROM material_release_changes c WHERE c.item_id=i.id AND c.is_deleted=0 AND c.revision<=%s ORDER BY c.revision DESC,c.change_seq DESC LIMIT 1) AS change_id FROM material_items i WHERE i.id>%s ORDER BY i.id LIMIT %s',(revision,after,page))
+        cur.execute('SELECT id FROM material_items FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1')
+        last=cur.fetchone();upper=last['id'] if last else 0
+    while after<upper:
+        with db.tx() as cur:
+            cur.execute('SELECT id FROM material_items FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s',(after,upper,page))
             items=cur.fetchall()
             if not items:break
-            after=items[-1]['id'];ids=[r['change_id'] for r in items if r['change_id'] is not None]
-            if not ids:continue
-            cur.execute('SELECT item_id,item_version,action FROM material_release_changes WHERE id IN ('+','.join(['%s']*len(ids))+')',ids)
+            after=items[-1]['id']
+            probe='(SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1)'
+            cur.execute(' UNION ALL '.join([probe]*len(items)),[part for item in items for part in (item['id'],revision)])
             pairs=[(r['item_id'],r['item_version']) for r in cur.fetchall() if r['action']!='delete']
-            if not pairs:continue
-            cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+','.join(['(%s,%s)']*len(pairs))+') AND is_deleted=0',[v for p in pairs for v in p])
-            versions=cur.fetchall()
-            if len(versions)!=len(pairs):raise MaterialError('素材版本变更缺少对应元信息')
-            rows.extend({**db.decode(r['descriptor']),'row_id':r['item_id'],'current_version':r['item_version']} for r in versions)
-            if len(rows)>value('LIBRARY_MAX_ITEMS'):raise MaterialError('素材版本元信息超过读取大小上限')
+            if pairs:
+                cur.execute('SELECT item_id,item_version,descriptor FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN ('+','.join(['(%s,%s)']*len(pairs))+') AND is_deleted=0',[v for p in pairs for v in p])
+                versions=cur.fetchall()
+                if len(versions)!=len(pairs):raise MaterialError('素材版本变更缺少对应元信息')
+                rows.extend({**db.decode(r['descriptor']),'row_id':r['item_id'],'current_version':r['item_version']} for r in versions)
+                if len(rows)>value('LIBRARY_MAX_ITEMS'):raise MaterialError('素材版本元信息超过读取大小上限')
+        if after<upper:time.sleep(value('LIBRARY_SNAPSHOT_BATCH_PAUSE_MS')/1000)
     return revision,sorted(rows,key=lambda row:(row['kind'],row['slug']))
 
 

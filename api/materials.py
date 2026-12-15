@@ -20,16 +20,34 @@ from .material_exports import router as export_router
 router.include_router(export_router)
 
 
-def active_sync_nodes(cur,cursor,size):
-    where="is_deleted=0 AND service<>'' AND state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND";args=[value('LIBRARY_SYNC_SECONDS')*3]
+def recent_sync_nodes(cur):
+    limit=value('LIBRARY_SYNC_ACTIVE_SCAN_LIMIT')
+    cur.execute("SELECT id,node,service,pid,state,revision,checked_at,error FROM material_sync_status FORCE INDEX(idx_material_sync_active) "
+                "WHERE is_deleted=0 AND checked_at>NOW(6)-INTERVAL %s SECOND ORDER BY checked_at DESC,id DESC LIMIT %s",
+                (value('LIBRARY_SYNC_SECONDS')*3,limit+1))
+    rows=cur.fetchall()
+    if len(rows)>limit:raise HTTPException(503,'近期同步进程记录过多，状态暂不可用，请稍后重试',headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
+    return sorted((row for row in rows if row['service'] and row['state']!='stopped'),key=lambda row:(row['service'],row['node'],row['id']))
+
+
+def active_indexer_count(cur):
+    limit=value('LIBRARY_SYNC_ACTIVE_SCAN_LIMIT')
+    cur.execute("SELECT id FROM material_indexer_process_status FORCE INDEX(idx_material_indexer_active) "
+                "WHERE is_deleted=0 AND heartbeat_at>NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at DESC,id DESC LIMIT %s",
+                (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS'),limit+1))
+    rows=cur.fetchall()
+    if len(rows)>limit:raise HTTPException(503,'近期索引进程记录过多，状态暂不可用，请稍后重试',headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
+    return len(rows)
+
+
+def active_sync_nodes(cur,cursor,size,*,recent=None):
+    rows=recent_sync_nodes(cur) if recent is None else recent
     if cursor:
         service,node,row_id=decode_cursor(cursor,3)
         try:row_id=int(row_id)
         except (TypeError,ValueError):raise HTTPException(422,'分页游标无效，请从第一页重新浏览') from None
-        where+=' AND (service>%s OR (service=%s AND (node>%s OR (node=%s AND id>%s))))';args.extend([service,service,node,node,row_id])
-    cur.execute("SELECT id,node,service,pid,state,revision,checked_at,error FROM material_sync_status FORCE INDEX(idx_material_sync_page) WHERE "+where+
-                " ORDER BY service,node,id LIMIT %s",(*args,size+1))
-    rows=cur.fetchall();more=len(rows)>size;rows=rows[:size]
+        rows=[row for row in rows if (row['service'],row['node'],row['id'])>(service,node,row_id)]
+    more=len(rows)>size;rows=[dict(row) for row in rows[:size]]
     next_cursor=encode_cursor(rows[-1]['service'],rows[-1]['node'],rows[-1]['id']) if more else None
     for row in rows:row.pop('id',None)
     return rows,next_cursor
@@ -57,16 +75,16 @@ def item_sync(revision,nodes,cache=(),*,details=False,summary=None):
 
 
 def item_sync_page(cur,row,cursor,page_size):
-    nodes,next_sync=active_sync_nodes(cur,cursor,page_size)
+    recent=recent_sync_nodes(cur)
+    nodes,next_sync=active_sync_nodes(cur,cursor,page_size,recent=recent)
     node_ids=[node['node'] for node in nodes]
     if node_ids:
         cur.execute('SELECT node,state,last_access_at,error FROM material_process_cache_status WHERE item_id=%s AND item_version=%s AND is_deleted=0 AND node IN ('+
                     ','.join(['%s']*len(node_ids))+')',(row['row_id'],row['current_version'],*node_ids));caches=cur.fetchall()
     else:caches=[]
-    cur.execute("SELECT COUNT(*) reported,SUM(state='ready' AND revision>=%s) ready,SUM(state='error') errors FROM material_sync_status "
-                "WHERE is_deleted=0 AND service<>'' AND state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND",
-                (row['revision'],value('LIBRARY_SYNC_SECONDS')*3));summary=cur.fetchone()
-    result=item_sync(row['revision'],nodes,caches,details=True,summary={key:int(summary[key] or 0) for key in ('ready','reported','errors')})
+    summary={'reported':len(recent),'ready':sum(node['state']=='ready' and node['revision']>=row['revision'] for node in recent),
+             'errors':sum(node['state']=='error' for node in recent)}
+    result=item_sync(row['revision'],nodes,caches,details=True,summary=summary)
     result['pagination']={'has_more':next_sync is not None,'next_cursor':next_sync}
     return result
 
@@ -109,8 +127,9 @@ def listing(q:str='',kind:str='',readiness:str='',cursor:str|None=None,page_size
             if kind:where.append('kind=%s');args.append(kind)
             if readiness:where.append('readiness=%s');args.append(readiness)
             if cursor:where.append('(mtime<%s OR (mtime=%s AND id<%s))');args.extend([cursor_values[0],cursor_values[0],cursor_values[1]])
-            index={('', ''):'idx_material_list',(kind and 'kind' or '', ''):'idx_material_kind_list',('',readiness and 'ready' or ''):'idx_material_ready_list',(kind and 'kind' or '',readiness and 'ready' or ''):'idx_material_kind_ready_list'}[(kind and 'kind' or '',readiness and 'ready' or '')]
-            cur.execute('SELECT '+fields+' FROM material_items FORCE INDEX('+index+') WHERE '+' AND '.join(where)+' ORDER BY mtime DESC,id DESC LIMIT %s',(*args,page_size+1));raw_rows=cur.fetchall()
+            index={(False, False):'idx_material_list',(True, False):'idx_material_kind_list',
+                   (False, True):'idx_material_ready_list',(True, True):'idx_material_kind_ready_list'}[(bool(kind),bool(readiness))]
+            cur.execute('SELECT '+fields+' FROM material_items FORCE INDEX('+index+') WHERE '+' AND '.join(where)+' ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s',(*args,page_size+1));raw_rows=cur.fetchall()
         rows=[]
         for raw in raw_rows:
             row=materials.decode(raw);row['can_manage']=materials.can_manage(cur,row,uid)
@@ -156,7 +175,7 @@ def detail(ident:str,files_cursor:str|None=None,history_cursor:str|None=None,syn
         row=item(cur,ident);row['can_manage']=materials.can_manage(cur,row,uid)
         row['sync']=item_sync_page(cur,row,sync_cursor,size)
         cur.execute("SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
-        cur.execute("SELECT COUNT(*) AS n FROM material_indexer_process_status WHERE is_deleted=0 AND heartbeat_at>NOW(6)-INTERVAL %s SECOND",(value('LIBRARY_INDEX_PROCESS_STALE_SECONDS'),));index['active_indexers']=cur.fetchone()['n']
+        index['active_indexers']=active_indexer_count(cur)
         index['expected_indexers']=value('MATERIAL_INDEXER_COUNT');row['search_index']=index
         row['permission_hint']='' if row['can_manage'] else ('该素材由系统迁入，没有个人上传者，当前为只读资源。' if not row['owner_id'] else '仅上传者“'+row['created_by_name']+'”可修改或删除这份素材。')
         files=item_file_page(cur,row,files_cursor,page_size)
@@ -261,26 +280,46 @@ async def upload(request:Request,filename:str='',uid:str=Depends(owner)):
 def upload_records(cursor:str|None=None,page_size:int=10,q:str='',status:str='',mine:bool=True,uid:str=Depends(owner)):
     page_size=bounds(page_size)
     if len(q)>200:raise HTTPException(422,'上传记录分页参数无效')
+    if status not in {'','interrupted','receiving','validating','completed','failed'}:
+        raise HTTPException(422,'上传记录状态筛选无效')
     where=['is_deleted=0'];args=[]
+    fields='id AS row_id,attempt_key AS id,actor_name,filename,size_bytes,item_key AS item_id,error,ctime AS created_at,mtime AS updated_at, '
+    effective="IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status "
+    stale=value('LIBRARY_UPLOAD_STALE_SECONDS')
     with db.tx() as cur:
-        if mine or not materials.is_admin(cur,uid):where.append('actor_id=%s');args.append(uid)
-        if q:where.append('filename LIKE %s');args.append(q+'%')
-        if status:
-            if status=='interrupted':
-                where.append("status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND");args.append(value('LIBRARY_UPLOAD_STALE_SECONDS'))
-            elif status in {'receiving','validating','completed','failed'}:
-                where.append('status=%s');args.append(status)
-                if status in {'receiving','validating'}:where.append('mtime>=NOW(6)-INTERVAL %s SECOND');args.append(value('LIBRARY_UPLOAD_STALE_SECONDS'))
-            else:raise HTTPException(422,'上传记录状态筛选无效')
+        personal=mine or not materials.is_admin(cur,uid)
+        if personal:where.append('actor_id=%s');args.append(uid)
+        index='idx_material_upload_actor' if personal else 'idx_material_upload_list'
         condition=' AND '.join(where)
         if cursor:
             stamp,row_id=decode_time_cursor(cursor);condition+=' AND (ctime<%s OR (ctime=%s AND id<%s))';args.extend([stamp,stamp,row_id])
-        cur.execute("SELECT id AS row_id,attempt_key AS id,actor_name,filename,size_bytes,item_key AS item_id,error,ctime AS created_at,mtime AS updated_at, "
-                    "IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status "
-                    'FROM material_upload_attempts WHERE '+condition+' ORDER BY ctime DESC,id DESC LIMIT %s',
-                    (value('LIBRARY_UPLOAD_STALE_SECONDS'),*args,page_size+1))
-        rows=cur.fetchall()
-    result=pack(rows,page_size);result['next_cursor']=encode_cursor(rows[page_size-1]['created_at'],rows[page_size-1]['row_id']) if result['has_more'] else None
+        source=' FROM material_upload_attempts FORCE INDEX('+index+') WHERE '+condition
+        order=' ORDER BY material_upload_attempts.ctime DESC,material_upload_attempts.id DESC LIMIT %s'
+        if q or status:
+            budget=max(page_size,value('LIBRARY_UPLOAD_SCAN_ROWS'))
+            # Keep LIKE in the projection: the index must visit at most budget+1
+            # candidates even when no filename matches. MySQL retains collation
+            # and wildcard semantics; application filtering sees bounded scalars.
+            cur.execute('SELECT id AS row_id,ctime AS created_at,filename LIKE %s AS filename_matches,'+effective+source+order,
+                        (q+'%',stale,*args,budget+1))
+            candidates=cur.fetchall();more=len(candidates)>budget;candidates=candidates[:budget]
+            matches=[row for row in candidates if row['filename_matches'] and (not status or row['status']==status)]
+            more=more or len(matches)>page_size
+            tail=matches[page_size-1] if len(matches)>page_size else candidates[-1] if candidates else None
+            selected=matches[:page_size];rows=[]
+            if selected:
+                ids=[row['row_id'] for row in selected]
+                cur.execute('SELECT '+fields+effective+'FROM material_upload_attempts FORCE INDEX(PRIMARY) WHERE id IN ('+
+                            ','.join(['%s']*len(ids))+') AND '+' AND '.join(where),
+                            (stale,*ids,*([uid] if personal else [])))
+                found={row['row_id']:row for row in cur.fetchall()}
+                rows=[found[row_id] for row_id in ids if row_id in found]
+        else:
+            cur.execute('SELECT '+fields+effective+source+order,(stale,*args,page_size+1))
+            rows=cur.fetchall();more=len(rows)>page_size;rows=rows[:page_size];tail=rows[-1] if rows else None
+    result={'items':rows,'page_size':page_size,'has_more':more,
+            'next_cursor':encode_cursor(tail['created_at'],tail['row_id']) if more and tail else None,
+            'search_incomplete':bool(more and len(rows)<page_size)}
     for row in result['items']:
         row.pop('row_id')
         for key in ('created_at','updated_at'):row[key]=row[key].isoformat()+'Z'
@@ -339,7 +378,7 @@ def sync_status(cursor:str|None=None,page_size:int=0,references_cursor:str|None=
     size=bounds(page_size)
     ref_cursor=decode_int_cursor(references_cursor,2) if references_cursor else None
     with db.tx() as cur:
-        node_where="is_deleted=0 AND service<>''";node_args=[]
+        node_where="is_deleted=0 AND service>''";node_args=[]
         if cursor:
             service,node,row_id=decode_cursor(cursor,3)
             try:row_id=int(row_id)
@@ -348,8 +387,8 @@ def sync_status(cursor:str|None=None,page_size:int=0,references_cursor:str|None=
         cur.execute("SELECT id,node,revision,checked_at,synced_at,error,service,pid,state,(state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND) AS active "
                     "FROM material_sync_status FORCE INDEX(idx_material_sync_page) WHERE "+node_where+" ORDER BY service,node,id LIMIT %s",
                     (value('LIBRARY_SYNC_SECONDS')*3,*node_args,size+1));rows=cur.fetchall()
-        cur.execute("SELECT service,SUM(state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND) AS n FROM material_sync_status WHERE is_deleted=0 AND service<>'' GROUP BY service",(value('LIBRARY_SYNC_SECONDS')*3,))
-        active={r['service']:int(r['n']) for r in cur.fetchall()}
+        active={role:0 for role in ('api','dsh-worker','media-worker')}
+        for node in recent_sync_nodes(cur):active[node['service']]=active.get(node['service'],0)+1
         refs,next_ref=materials.active_references(cur,limit=size,cursor=ref_cursor)
         indexer_where='is_deleted=0';indexer_args=[]
         if indexers_cursor:
