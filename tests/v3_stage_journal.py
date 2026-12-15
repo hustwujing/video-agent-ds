@@ -147,7 +147,10 @@ class StageJournal:
             if case and not self.uncertain:
                 self.report['cleanup_status'] = 'intent'
                 self.save()
-                self.report['cleanup_complete'] = bool(cleanup(case))
+                # The business alarm has ended. Include ownership checks,
+                # deletion wait and account archival in one fresh total bound.
+                with wall_deadline(300):
+                    self.report['cleanup_complete'] = bool(cleanup(case))
                 self.report['cleanup_status'] = 'done' if self.report['cleanup_complete'] else 'retained'
             else:
                 self.report['cleanup_status'] = 'retained_original_identity'

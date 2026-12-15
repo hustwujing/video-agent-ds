@@ -18,19 +18,22 @@
 
 ## 资源上限
 
-整个业务段使用主线程 7200 秒总墙钟，异常继承 BaseException 避免被 SDK 的普通 Exception 重试分支吞掉；不创建额外计时网络线程。原 SDK 自身的传输线程和连接/读取/重试上限不变。原 CLI 共 8 次，两次合成为 600 秒，其余 45 秒。每个原媒体任务最多等待 1200 秒；沙箱收尾最多 300 秒，每 2 秒检查一次；随后原会话清理最多等待 300 秒。SQL 驱动自身超时仍生效。超时不会创建新媒体任务、续原人工租约或重放供应商请求。
+整个业务段使用主线程 7200 秒总墙钟，异常继承 BaseException 避免被 SDK 的普通 Exception 重试分支吞掉；不创建额外计时网络线程。原 SDK 自身的传输线程和连接/读取/重试上限不变。原 CLI 共 8 次，两次合成为 600 秒，其余 45 秒。每个原媒体任务最多等待 1200 秒；沙箱收尾最多 300 秒，每 2 秒检查一次；业务 alarm 退出后，原会话清理由新的 300 秒总墙钟包住，包含原归属/未决资源检查、提交删除、等待删除和账号归档，不能仅把后台删除的 300 秒轮询称为整个清理期限。SQL 驱动自身超时仍生效。清理超时记录 `StageDeadlineExceeded` 和未完成，不覆盖原业务异常；超时不会创建新媒体任务、续原人工租约或重放供应商请求。
+
+本入口局部 `wait_job` 替代对公共同名 helper 的调用，公共 helper 及其他入口不变。每次通过原 job 唯一键读取一行，SQL 使用 `OCTET_LENGTH` 与 `CASE` 将超过 256 KiB 的 JSON 结果变为 NULL，并返回实际字节数；应用在解码前拒绝超限。返回的原 id/cid/owner/turn/kind 必须全部吻合，不接受其他任务的终态。每 3 秒至多一轮、1200 秒至多 400 次精确查询，每个任务独立等待；四个任务顺序执行，读完事务才休眠。NULL、failed、cancelled 保持原语义，缺行/身份不符/结果超限/超时不触发新提交。256 KiB 是本验收入口的结果读取边界，不改变产品存储上限或截断原结果。
 
 报告记录真实生效的 review/discovery/analysis 模型次数和时间、沙箱请求/token/时间/全局槽位配置。四个原媒体提交顺序执行，不并行提高额度。原任务尚未终态、结果不明或证据失败时不进入下一个阶段。这里不宣称请求数上限等同金额上限。
 
 ## SQL 清单与待验证事项
 
-没有 DDL 或新索引。入口中的八个 SQL 调用点如下；表名、字段和索引来自当前 schema。`seed_parent`、`complete_seed`、素材 pin/release、原媒体提交及清理 helper 继续复用当前事务协议。
+没有 DDL 或新索引。入口中的九个 SQL 调用点如下；表名、字段和索引来自当前 schema。`seed_parent`、`complete_seed`、素材 pin/release、原媒体提交及清理 helper 继续复用当前事务协议。
 
 |函数/操作|准确范围与预期访问路径|最坏返回/锁行|
 |---|---|---|
 |`new_turn` 原 turn SELECT FOR UPDATE|`turns FORCE INDEX (uk_turn_id)`，原 id/cid/owner、completed、cancel NULL，LIMIT 1|1|
 |`new_turn` parent UPDATE|`conversations` 原 id 唯一键；owner、旧 lease、旧 director_turn、期限和取消 CAS|1|
 |`new_turn` INSERT|一个预分配 id 的人工 turn，无冲突重试|1|
+|局部 `wait_job` SELECT|`media_jobs FORCE INDEX (uk_media_id)`，原 job，LIMIT 1；结果 JSON SQL 侧 256 KiB 哨兵|1；超限只返回字节数，不传原 JSON|
 |`wait_cleanup` job SELECT|`media_jobs` 原 id 唯一键加原 cid|1|
 |`wait_cleanup` attempts SELECT|`sandbox_allocation_attempts FORCE INDEX (uk_allocation_attempt)`，原 job，按 attempt_no，LIMIT 65|64 + 1 哨兵|
 |`publish_workspace` UPDATE|已持有原 parent 锁，原 cid 的 workspace/run 更新|1|
@@ -41,9 +44,13 @@
 
 r8 结束后，按单独授权对已完成的原自有图片夹具做了 6 条准确 `EXPLAIN FORMAT=JSON`，没有执行 DML 或 EXPLAIN ANALYZE；所有事务最终 rollback。另两条单行 INSERT VALUES 不适用查询计划且未执行。parent CAS、workspace UPDATE 均为 `uk_conversation_id` range、估算 1 行；conversation SELECT 为同索引 const、估算 1 行；原 job attempts 为 `uk_allocation_attempt` ref、估算 1 行且无需 filesort。原 turn 与 media job 的活动过滤在已归档夹具上返回 `Impossible WHERE noticed after reading const tables`，明确不冒充真实状态转换、锁竞争或扫描实测。私有原计划为 `.data/source-migration/v6-stage-journal/actual-explain.json`。实际并发取消/rollback 的 SQL 状态测试仍未执行。
 
+后续执行前审查发现旧版最终清理没有整体墙钟、公共等待器读取完整结果 JSON；两项均在本入口局部修正。新增 SELECT 的准确查询 SHA256 为 `8ba64dca4182b93d5434bc272d18c84350233ac5ba82ab047e87da8a5aadd788`。新的只读原计划 `.data/source-migration/v6-stage-execution-bounds/actual-explain-v1.json` 保存原已归档自有 job 的准确查询（空匹配），以及仅用于证明原唯一键访问的 `is_deleted=1` 诊断探针（`uk_media_id` const，估算 1 行）；后者不是运行查询通过证据。没有 DML/DDL、新测试库或云调用，没有以归档原行假称活动状态、256 KiB 临界值的真实 MySQL 行执行或并发已验证。
+
 ## 离线验证与之后执行
 
 21 项普通离线组件测试通过，覆盖门控先于任何调用、真实文件权限/原子保存、提交前保存失败、未知原提交仅调用一次、回执保存失败、阶段即时保存/清理后发布、原异常优先、parent/旧 turn CAS、取消、原终态失败、attempt 哨兵、字节/操作上限及真实主线程墙钟恢复。测试阻断 SQL 与网络；不构成真机过程 gate。
+
+最终 26 项普通组件测试全部通过，保留上述 21 项并新增 5 项：真实 SIGALRM 中断清理（有/无原业务异常）、SQL 字节哨兵/准确身份、结果超限/缺行/等待超时、原 cancelled 终态。新增 SQL 的普通测试使用受控 cursor，实际 MySQL 仅完成上述 EXPLAIN；不能混称真实业务执行。原十个阶段断言未删减，清理成功前不输出通过。
 
 ```bash
 PYTHONPATH=.:tests:dsh-worker TMPDIR="$PWD/.data/source-migration/tmp" \

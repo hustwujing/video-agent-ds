@@ -15,9 +15,44 @@ from shared.objects import ObjectStore
 from shared.settings import DATA
 from api.studio import pinned_view
 
-from run_real_material_shoot import create_case,select_items,wait_job,cleanup,require_enabled,seed_parent,complete_seed
+from run_real_material_shoot import create_case,select_items,cleanup,require_enabled,seed_parent,complete_seed
 from shared.runtime_config import value
 from v3_stage_journal import StageJournal, wall_deadline, TOTAL_SECONDS
+
+MAX_RESULT_BYTES = 256 * 1024
+
+
+def wait_job(jid, timeout, *, case, kind):
+    """Read one original job, withholding an oversized JSON value in SQL."""
+    if type(timeout) not in (int, float) or not 0 < timeout <= 1200:
+        raise ValueError('Invalid stage job wait budget')
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        with db.tx() as cur:
+            cur.execute('SELECT id,conversation_id,owner_id,turn_id,kind,status,phase, '
+                        'COALESCE(OCTET_LENGTH(result),0) AS result_bytes, '
+                        'CASE WHEN OCTET_LENGTH(result)<=%s THEN result ELSE NULL END AS result '
+                        'FROM media_jobs FORCE INDEX (uk_media_id) WHERE id=%s AND is_deleted=0 LIMIT 1',
+                        (MAX_RESULT_BYTES, jid))
+            row = cur.fetchone()
+        if not row or (row['id'], row['conversation_id'], row['owner_id'], row['turn_id'], row['kind']) != (
+                jid, case['cid'], case['uid'], case['tid'], kind):
+            raise RuntimeError('Original stage media job missing or identity changed')
+        size = row['result_bytes']
+        if type(size) is not int or not 0 <= size <= MAX_RESULT_BYTES:
+            raise RuntimeError('Original stage job result exceeds byte bound: ' + str(size))
+        state = (row['status'], row['phase'])
+        if state != last:
+            print(json.dumps({'job_id': jid, 'status': state[0], 'phase': state[1]}, ensure_ascii=False), flush=True)
+            last = state
+        if row['status'] in {'completed', 'failed', 'cancelled'}:
+            row['result'] = db.decode(row['result']) if row['result'] is not None else None
+            return row
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(3, remaining))
+    raise TimeoutError('Original stage media job did not reach a terminal state')
 
 
 def finish_turn(case, tid, journal):
@@ -61,7 +96,7 @@ def submit_and_wait(case, kind, run_id, args, journal, timeout=1200):
                            lambda: media.submit(case['cid'],case['lease'],case['tid'],kind,run_id,args),
                            lambda returned: {'job_id': returned['job_id']})
     finish_turn(case,case['tid'],journal)
-    row = wait_job(result['job_id'],timeout)
+    row = wait_job(result['job_id'],timeout,case=case,kind=kind)
     journal.report['operations'][-2]['terminal'] = {'job_id': result['job_id'], 'status': row['status']}
     journal.save()
     if row['status'] != 'completed':
@@ -97,6 +132,7 @@ def stage_limits():
             'total_wall_seconds': TOTAL_SECONDS, 'per_job_wait_seconds': 1200, 'sandbox_cleanup_wait_seconds': 300,
             'final_cleanup_wait_seconds': 300, 'cli_calls': 8, 'post_assemble_cli_timeout_seconds': 600,
             'other_cli_timeout_seconds': 45,
+            'job_result_max_bytes': MAX_RESULT_BYTES, 'job_poll_seconds': 3,
             'scope': 'No generation calls or generation quote; model and sandbox costs remain real',
             'sandbox_attempt_rows': 64, 'sandbox_poll_seconds': 2}
 

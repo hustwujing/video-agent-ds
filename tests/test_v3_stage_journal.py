@@ -249,6 +249,81 @@ class StageJournalContract(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGALRM), before)
         self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0., 0.))
 
+    def test_cleanup_total_deadline_covers_ownership_and_preserves_original_error(self):
+        journal = self.journal()
+        original = ValueError('original business failure')
+        real_deadline = evidence.wall_deadline
+        before = signal.getsignal(signal.SIGALRM)
+        with patch.object(evidence, 'wall_deadline', side_effect=lambda seconds: real_deadline(.02)) as deadline:
+            journal.finalize(self.original, lambda case: time.sleep(1), original)
+        deadline.assert_called_once_with(300)
+        saved = json.loads(journal.output.read_text())
+        self.assertEqual(saved['error_type'], 'ValueError')
+        self.assertEqual(saved['cleanup_error_type'], 'StageDeadlineExceeded')
+        self.assertFalse(saved['cleanup_complete']); self.assertFalse(saved['passed'])
+        self.assertTrue(original.__notes__)
+        self.assertEqual(signal.getsignal(signal.SIGALRM), before)
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0., 0.))
+
+    def test_cleanup_total_deadline_without_business_error_is_not_success(self):
+        journal = self.journal()
+        for selector in evidence.SELECTORS:
+            journal.start(selector); journal.record(selector)
+        real_deadline = evidence.wall_deadline
+        with patch.object(evidence, 'wall_deadline', side_effect=lambda seconds: real_deadline(.02)):
+            with self.assertRaises(evidence.StageDeadlineExceeded):
+                journal.finalize(self.original, lambda case: time.sleep(1))
+        rows = [json.loads(line) for line in self.stdout.getvalue().splitlines()]
+        self.assertEqual(len(rows), 10)
+        self.assertTrue(all(row['business_passed'] and not row['passed'] for row in rows))
+
+    def job_row(self, **changes):
+        return {'id': 'a'*32, 'conversation_id': self.original['cid'], 'owner_id': self.original['uid'],
+                'turn_id': self.original['tid'], 'kind': 'video_read', 'status': 'completed', 'phase': 'done',
+                'result_bytes': 12, 'result': '{"ok": true}', **changes}
+
+    def test_original_job_wait_has_sql_byte_sentinel_and_exact_identity(self):
+        cur = Mock(); cur.fetchone.return_value = self.job_row(result_bytes=stage.MAX_RESULT_BYTES)
+        with self.fake_transaction(cur):
+            row = stage.wait_job('a'*32, 1200, case=self.original, kind='video_read')
+        self.assertEqual(row['result'], {'ok': True})
+        sql, args = cur.execute.call_args.args
+        self.assertIn('COALESCE(OCTET_LENGTH(result),0) AS result_bytes', sql)
+        self.assertIn('CASE WHEN OCTET_LENGTH(result)<=%s THEN result ELSE NULL END AS result', sql)
+        self.assertIn('FORCE INDEX (uk_media_id) WHERE id=%s AND is_deleted=0 LIMIT 1', sql)
+        self.assertEqual(args, (stage.MAX_RESULT_BYTES, 'a'*32))
+        for field in ('id', 'conversation_id', 'owner_id', 'turn_id', 'kind'):
+            with self.subTest(field=field):
+                cur.fetchone.return_value = self.job_row(**{field: 'foreign'})
+                with self.fake_transaction(cur), patch.object(stage.db, 'decode') as decode:
+                    with self.assertRaisesRegex(RuntimeError, 'identity changed'):
+                        stage.wait_job('a'*32, 1200, case=self.original, kind='video_read')
+                decode.assert_not_called()
+
+    def test_job_result_overflow_missing_and_timeout_do_not_decode_or_resubmit(self):
+        cur = Mock()
+        for supplied, reason in ((self.job_row(result_bytes=stage.MAX_RESULT_BYTES + 1, result=None), 'byte bound'),
+                                  (None, 'missing')):
+            cur.fetchone.return_value = supplied
+            with self.fake_transaction(cur), patch.object(stage.db, 'decode') as decode, \
+                    patch.object(stage.media, 'submit') as submit:
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    stage.wait_job('a'*32, 1200, case=self.original, kind='video_read')
+            decode.assert_not_called(); submit.assert_not_called()
+        cur.fetchone.return_value = self.job_row(status='running', phase='review', result=None, result_bytes=0)
+        with self.fake_transaction(cur), patch.object(stage.time, 'monotonic', side_effect=[0, 0, 1200, 1200]), \
+                patch.object(stage.time, 'sleep') as sleep, patch.object(stage.media, 'submit') as submit:
+            with self.assertRaises(TimeoutError):
+                stage.wait_job('a'*32, 1200, case=self.original, kind='video_read')
+        sleep.assert_not_called(); submit.assert_not_called()
+
+    def test_terminal_cancelled_keeps_original_status_without_followup(self):
+        cur = Mock(); cur.fetchone.return_value = self.job_row(status='cancelled', result=None, result_bytes=0)
+        with self.fake_transaction(cur), patch.object(stage.media, 'submit') as submit:
+            result = stage.wait_job('a'*32, 1200, case=self.original, kind='video_read')
+        self.assertEqual(result['status'], 'cancelled'); self.assertIsNone(result['result'])
+        submit.assert_not_called()
+
     def test_completed_reference_rejection_keeps_exact_visible_error(self):
         from shared import discovery_diagnostics as diagnostics
         @diagnostics.observe
