@@ -105,7 +105,7 @@ class FinalProtocol(unittest.TestCase):
         from shared.objects import ObjectStore
         from shared.settings import BUSINESS
         sys.path.insert(0,str(BUSINESS))
-        from core.orchestrator import SHOOTING_RULESET
+        SHOOTING_RULESET = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
         folder=tempfile.TemporaryDirectory(prefix='final-migration-',dir=ROOT/'.data');self.addCleanup(folder.cleanup)
         store=ObjectStore();store.local=Path(folder.name)/'objects'
         source=Path(folder.name)/'run_state.json'

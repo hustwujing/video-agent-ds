@@ -7,17 +7,19 @@ import ctypes
 import ctypes.util
 import functools
 import json
+import math
 import os
 import re
 import subprocess
 import tempfile
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
 from shared import telemetry as obs
-from shared.errors import Failure,OperationError
+from shared.errors import Failure,OperationError,safe_reason
 from shared.runtime_config import value as configured
 from shared.vision import complete as vision_complete
 
@@ -38,7 +40,13 @@ ModelInvoker = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 def _run_ffmpeg_capture(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
-    try:return subprocess.run(args,capture_output=True,text=True,timeout=timeout)
+    from shared import process
+    from shared.runtime_config import value
+    try:
+        result = process.run(args, timeout=timeout, on_stderr=lambda line: None,
+                             output_limit=value('CLI_MAX_OUTPUT_BYTES'))
+        return subprocess.CompletedProcess(args, result.returncode, result.stdout.decode(errors='replace'),
+                                           result.stderr.decode(errors='replace'))
     except subprocess.TimeoutExpired as error:
         raise OperationError(Failure('video_probe_timeout','视频验收时读取媒体超时','video_probe','缩短视频或使用排查编号检查原文件')) from error
 
@@ -100,11 +108,18 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
     is_clipped = False
     warnings: list[str] = []
     blockers: list[str] = []
+    video_cmd = [
+        "ffmpeg", "-v", "info", "-threads", "1", "-filter_threads", "1", "-i", str(video_path),
+        "-vf", "blackdetect=d=0.35:pix_th=0.10,freezedetect=n=-60dB:d=0.8",
+        "-an", "-f", "null", "-",
+    ]
     if has_audio:
-        ap = _run_ffmpeg_capture(
-            ["ffmpeg", "-v", "info", "-i", str(video_path), "-af", "volumedetect", "-vn", "-f", "null", "-"],
-            timeout=30.0,
-        )
+        audio_cmd = ["ffmpeg", "-v", "info", "-threads", "1", "-filter_threads", "1", "-i", str(video_path), "-af", "volumedetect", "-vn", "-f", "null", "-"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            audio_pass = pool.submit(_run_ffmpeg_capture, audio_cmd, timeout=30.0)
+            video_pass = pool.submit(_run_ffmpeg_capture, video_cmd, timeout=45.0)
+            ap = audio_pass.result()
+            vp = video_pass.result()
         if ap.returncode != 0:
             warnings.append(f"音频技术体检执行异常（ffmpeg exit={ap.returncode}）")
         else:
@@ -121,26 +136,12 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
                 is_silent = True
             if max_vol is not None and max_vol >= -0.1:
                 is_clipped = True
+    else:
+        vp = _run_ffmpeg_capture(video_cmd, timeout=45.0)
 
     # 2. Black & freeze detection (fast single pass on video stream)
     black_segments: list[dict[str, float]] = []
     freeze_segments: list[dict[str, float]] = []
-    vp = _run_ffmpeg_capture(
-        [
-            "ffmpeg",
-            "-v",
-            "info",
-            "-i",
-            str(video_path),
-            "-vf",
-            "blackdetect=d=0.35:pix_th=0.10,freezedetect=n=-60dB:d=0.8",
-            "-an",
-            "-f",
-            "null",
-            "-",
-        ],
-        timeout=45.0,
-    )
     if vp.returncode != 0:
         warnings.append(f"视频黑帧/冻结检测执行异常（ffmpeg exit={vp.returncode}）")
     else:
@@ -212,6 +213,7 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
             warnings.append(f"检测到轻微画面停滞（最长 {longest_freeze}s）")
 
     return {
+        "checks_complete": vp.returncode == 0 and (not has_audio or ap.returncode == 0),
         "duration_sec": dur,
         "target_duration_sec": round(float(target_duration_sec), 2) if target_duration_sec is not None else None,
         "duration_delta_sec": dur_delta,
@@ -233,6 +235,59 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
     }
 
 
+def summarize_tech_audit(audit: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the L0 fields used by generation results and saved takes."""
+    blockers = list(audit.get("blockers") or [])
+    return {
+        "tech_ok": False if blockers else True if audit.get('checks_complete') else None,
+        "semantic_reviewed": False,
+        "duration_sec": audit.get("duration_sec"),
+        "width": audit.get("width"),
+        "height": audit.get("height"),
+        "fps": audit.get("fps"),
+        "has_audio": audit.get("has_audio"),
+        "is_silent_audio": audit.get("is_silent_audio"),
+        "tech_blockers": blockers,
+        "tech_warnings": list(audit.get("warnings") or []),
+    }
+
+
+def automatic_tech_check(video_path: Path, *, duration=None, expect_audio=None) -> dict[str, Any]:
+    """Observe an existing output; incomplete checks never authorize regeneration."""
+    try:
+        return summarize_tech_audit(run_tech_audit(video_path, target_duration_sec=duration,
+                                                  expect_audio=expect_audio))
+    except Exception as error:
+        import logging
+        code = error.failure.code if isinstance(error, OperationError) else 'video_tech_check_unavailable'
+        try:
+            path_exists = Path(video_path).is_file()
+        except OSError:
+            path_exists = None
+        obs.event('video.tech_check_failed', level=logging.ERROR, error_code=code,
+                  error_phase=error.failure.phase if isinstance(error, OperationError) else 'technical_check',
+                  reason=safe_reason(error.failure.message if isinstance(error, OperationError) else str(error)),
+                  path_exists=path_exists,
+                  error_type=type(error).__name__, expected_duration=duration, expect_audio=expect_audio)
+        return {'tech_ok': None, 'semantic_reviewed': False, 'error_code': code,
+                'tech_blockers': [], 'tech_warnings': ['技术检查未完成，原视频已保留；不能据此自动重拍']}
+
+
+def generation_tech_fields(result: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    """Attach local L0 observations to the original completed Take and nothing else."""
+    if result.get('status') != 'completed' or result.get('l0_tech_audit'):
+        return result
+    dialogue = str(shot.get('dialogue_text') or '').strip()
+    expect_audio = True if dialogue or shot.get('native_bgm') is True else None
+    summary = automatic_tech_check(Path(result.get('local_path') or '__missing_video__'),
+                                   duration=shot.get('duration_sec'), expect_audio=expect_audio)
+    result.update(l0_tech_audit=summary, tech_ok=summary['tech_ok'],
+                  tech_blockers=summary['tech_blockers'], tech_warnings=summary['tech_warnings'])
+    if summary.get('duration_sec') is not None:
+        result['duration_actual_sec'] = summary['duration_sec']
+    return result
+
+
 def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9) -> dict[str, Any]:
     """Generate a high-resolution multi-frame temporal contact sheet preserving portrait/landscape orientation."""
     info = probe_media(video_path)
@@ -250,6 +305,26 @@ def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9
         round(max(0.05, min(dur - 0.05, dur * (i + 0.5) / n_frames)), 2)
         for i in range(n_frames)
     ]
+    fit_tile = (
+        f"scale={tile_w}:{tile_h}:force_original_aspect_ratio=decrease,"
+        f"pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2:color=black"
+    )
+    # Match the seek path by taking the first frame at or after each timestamp.
+    select = "+".join(f"eq(selected_n,{i})*gte(t,{ts})" for i, ts in enumerate(timestamps))
+    filters = f"select='{select}',{fit_tile},tile={cols}x{rows}:nb_frames={n_frames}:color=black"
+    try:
+        previous_mtime = out_jpg.stat().st_mtime_ns if out_jpg.is_file() else None
+        grid = _run_ffmpeg_capture(
+            ["ffmpeg", "-y", "-i", str(video_path), "-vf", filters, "-frames:v", "1", "-q:v", "3", str(out_jpg)],
+            timeout=45.0,
+        )
+        if grid.returncode == 0 and out_jpg.is_file():
+            output = out_jpg.stat()
+            if output.st_size > 0 and output.st_mtime_ns != previous_mtime:
+                return {"grid_path": str(out_jpg.resolve()), "frame_count": n_frames, "timestamps_sec": timestamps}
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        pass
+
     with tempfile.TemporaryDirectory() as td:
         tdir = Path(td)
         tiles: list[Path] = []
@@ -267,7 +342,7 @@ def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9
                     "-frames:v",
                     "1",
                     "-vf",
-                    f"scale={tile_w}:{tile_h}:force_original_aspect_ratio=decrease,pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2:color=black",
+                    fit_tile,
                     "-q:v",
                     "3",
                     str(fp),
@@ -359,68 +434,84 @@ def _parse_json_lenient(raw: str) -> dict[str, Any]:
     return recovered
 
 
-def _find_whisper_python() -> str | None:
-    """Locate a Python interpreter with ``mlx_whisper`` installed (Apple Silicon local ASR)."""
-    env_py = os.environ.get("VIDEO_AGENT_WHISPER_PYTHON", "").strip()
-    cands = [
-        env_py,
-        str(Path.home() / "whisper-work" / "venv" / "bin" / "python"),
-    ]
-    for c in cands:
-        if c and Path(c).exists():
-            return c
-    return None
+def _sanitize_whisper_segments(
+    segments: list[dict[str, Any]],
+    max_duration_sec: float | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Filter Whisper timestamp hallucinations (backwards/out-of-bounds/runaway repetition loops)."""
+    dur_cap = float(max_duration_sec) if (max_duration_sec is not None and float(max_duration_sec) > 0) else None
+    valid: list[dict[str, Any]] = []
+    for raw in segments or []:
+        if not isinstance(raw, dict):
+            continue
+        txt = str(raw.get("text") or "").strip()
+        if not txt:
+            continue
+        try:
+            st = float(raw.get("start", 0.0))
+            en = float(raw.get("end", 0.0))
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(st) or not math.isfinite(en) or st < 0 or en <= st:
+            continue
+        if dur_cap is not None and st >= dur_cap + 0.5:
+            continue
+        if dur_cap is not None and en > dur_cap + 0.25:
+            en = round(dur_cap + 0.25, 2)
+            if en <= st:
+                continue
+        valid.append({"start": round(st, 2), "end": round(en, 2), "text": txt})
+
+    # Drop runaway Whisper repetition loops (e.g. "I have a look." x23 or "咱们" x30 on quiet tails)
+    def _norm_rep(s: str) -> str:
+        return re.sub(r"[\s，,。！？!?；;：:\"'`~·\-—…]+", "", s).lower()
+
+    deduped: list[dict[str, Any]] = []
+    idx = 0
+    while idx < len(valid):
+        key = _norm_rep(valid[idx]["text"])
+        end_idx = idx + 1
+        while end_idx < len(valid) and key and _norm_rep(valid[end_idx]["text"]) == key:
+            end_idx += 1
+        run_len = end_idx - idx
+        if run_len >= 4 and len(key) <= 24:
+            # Pure hallucination loop — drop entire run
+            idx = end_idx
+            continue
+        deduped.extend(valid[idx:end_idx])
+        idx = end_idx
+
+    # Also drop trailing single-token repetition bursts inside one merged text segment (e.g. "咱们咱们咱们咱们...")
+    cleaned: list[dict[str, Any]] = []
+    for seg in deduped:
+        t = seg["text"]
+        if re.search(r"(.{1,8}?)\1{4,}", _norm_rep(t)):
+            continue
+        cleaned.append(seg)
+
+    joined = "".join(s["text"] for s in cleaned) if any(re.search(r"[\u4e00-\u9fff]", s["text"]) for s in cleaned) else " ".join(s["text"] for s in cleaned)
+    return cleaned, joined.strip()
 
 
-def transcribe_audio_local(video_path: Path, language: str | None = None, timeout_sec: float = 45.0) -> dict[str, Any]:
-    """Run local Apple-Silicon MLX Whisper ASR on a media file's audio track (zero API cost).
-
-    ``language=None`` lets Whisper auto-detect (handling mixed Chinese/English lines like "Let's go").
-    """
-    py_bin = _find_whisper_python()
-    if not py_bin:
-        return {"ok": False, "engine": "unavailable", "text": "", "segments": [], "error": "mlx_whisper venv not found"}
-    t0 = time.time()
-    code = (
-        "import json, sys, mlx_whisper\n"
-        "p = sys.argv[1]\n"
-        "lang = sys.argv[2] or None\n"
-        "kw = {'path_or_hf_repo': 'mlx-community/whisper-large-v3-turbo'}\n"
-        "if lang:\n"
-        "    kw['language'] = lang\n"
-        "r = mlx_whisper.transcribe(p, **kw)\n"
-        "segs = [{'start': round(float(s.get('start', 0)), 2), 'end': round(float(s.get('end', 0)), 2), 'text': str(s.get('text', '')).strip()} for s in (r.get('segments') or []) if str(s.get('text', '')).strip()]\n"
-        "print(json.dumps({'text': str(r.get('text') or '').strip(), 'language': r.get('language'), 'segments': segs}, ensure_ascii=False))\n"
-    )
-    try:
-        proc = subprocess.run(
-            [py_bin, "-c", code, str(video_path), language or ""],
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
-            env={**os.environ, "HF_HUB_OFFLINE": "1"},
-        )
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return {
-                "ok": False,
-                "engine": "mlx_whisper",
-                "text": "",
-                "segments": [],
-                "error": (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-240:],
-            }
-        # Parse last JSON line in case mlx prints download/progress lines
-        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
-        data = json.loads(lines[-1]) if lines else {}
-        return {
-            "ok": True,
-            "engine": "mlx_whisper/whisper-large-v3-turbo",
-            "language": data.get("language"),
-            "text": str(data.get("text") or "").strip(),
-            "segments": list(data.get("segments") or []),
-            "elapsed_sec": round(time.time() - t0, 2),
-        }
-    except Exception as exc:
-        return {"ok": False, "engine": "mlx_whisper", "text": "", "segments": [], "error": str(exc)[:200]}
+def transcribe_audio_local(
+    video_path: Path,
+    language: str | None = None,
+    timeout_sec: float | None = None,
+    max_duration_sec: float | None = None,
+) -> dict[str, Any]:
+    """Use the configured ASR deadline, or a caller's shorter remaining budget."""
+    from shared.local_asr import transcribe
+    duration = max_duration_sec
+    if duration is None:
+        try:
+            duration = float(probe_media(video_path).get('duration_sec') or 0)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            obs.event('asr.probe_failed', reason=type(error).__name__)
+    result = transcribe(video_path, language=language, duration=duration, timeout=timeout_sec)
+    if result.get('ok'):
+        segments, text = _sanitize_whisper_segments(result['segments'], max_duration_sec=duration)
+        result.update(segments=segments, text=text)
+    return result
 
 
 _NON_SPEAKER_PREFIXES = {"记住", "注意", "提示", "警告", "比如", "例如", "说明", "重点", "总结", "结论", "条件", "规则"}
@@ -822,20 +913,49 @@ def _inline_image(path: Path) -> dict[str, str]:
     return {"mime_type": mime, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
 
 
-def _inline_video_url(video: Path, work: Path, duration_sec: float, width: int = 0, height: int = 0) -> str:
+INLINE_LONG_VIDEO_SEC = 18.0
+
+
+def _target_inline_video_profile(duration_sec: float) -> tuple[int, int, str]:
+    """Choose (fps, max_width, audio_bitrate) to keep inline video token/frame budgets fast."""
+    dur = max(0.0, float(duration_sec or 0.0))
+    if dur <= INLINE_LONG_VIDEO_SEC:
+        return 4, 640, "48k"
+    if dur <= 40.0:
+        return 2, 480, "32k"
+    return 1, 480, "32k"
+
+
+def _inline_video_url(
+    video: Path,
+    work: Path,
+    duration_sec: float,
+    width: int = 0,
+    height: int = 0,
+    *,
+    fps: float = 0.0,
+    force_compact: bool = False,
+) -> str:
+    dur = max(0.0, float(duration_sec or 0.0))
+    target_fps, target_width, audio_br = _target_inline_video_profile(dur)
     need_transcode = (
-        video.suffix.lower() != ".mp4"
+        force_compact
+        or video.suffix.lower() != ".mp4"
         or video.stat().st_size > MAX_INLINE_VIDEO_BYTES
         or max(int(width or 0), int(height or 0)) > 960
+        or dur > INLINE_LONG_VIDEO_SEC
+        or (fps > 0 and dur > 12.0 and fps > target_fps + 2.0)
     )
     if need_transcode:
         target = work / "review.mp4"
-        # Compact crisp review copy (<=2MB) avoids 120s gateway read timeouts & 1080p OOM/SIGTERM.
-        bitrate = max(64, min(900, int(MAX_INLINE_VIDEO_BYTES * 0.72 * 8 / max(1, duration_sec) / 1000) - 48))
+        # Compact low-fps review copy keeps frame count & payload small so thinking-enabled VLM stays fast.
+        audio_kbps = int(audio_br.rstrip("k"))
+        bitrate = max(64, min(900, int(MAX_INLINE_VIDEO_BYTES * 0.72 * 8 / max(1.0, dur) / 1000) - audio_kbps))
         subprocess.run([
             "ffmpeg", "-v", "error", "-threads", "4", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0?",
-            "-vf", "fps=8,scale='min(640,iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
-            "-pix_fmt", "yuv420p", "-b:v", f"{bitrate}k", "-c:a", "aac", "-b:a", "48k",
+            "-vf", f"fps={target_fps},scale='min({target_width},iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
+            "-pix_fmt", "yuv420p", "-b:v", f"{bitrate}k", "-maxrate", f"{bitrate}k", "-bufsize", f"{bitrate * 2}k",
+            "-c:a", "aac", "-b:a", audio_br, "-ac", "1",
             "-movflags", "+faststart", "-y", str(target),
         ], check=True, timeout=90, capture_output=True)
         video = target
@@ -844,7 +964,8 @@ def _inline_video_url(video: Path, work: Path, duration_sec: float, width: int =
     return "data:video/mp4;base64," + base64.b64encode(video.read_bytes()).decode("ascii")
 
 
-def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL) -> str:
+def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL, *, request_id=None, max_tokens=None) -> str:
+    from shared.discovery_models import remaining_timeout
     reported=None
     def report(stage,**_details):
         nonlocal reported
@@ -859,18 +980,19 @@ def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL) -> str:
         labels={'video_preparing':'正在准备视频画面检查','video_analyzing':'正在查看视频内容和细节',
                 'video_inference':'推理中，正在分析视频画面','video_reviewing':'正在整理视频检查结果'}
         media.progress({'id':job_id,'lease':lease},phase,message=labels[phase])
-    return vision_complete(messages,model=model,max_tokens=configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS'),
-                           timeout=configured('VIDEO_REVIEW_TIMEOUT_SECONDS'),progress=report,endpoint=GATEWAY_ENDPOINT)
+    return vision_complete(messages,model=model,max_tokens=max_tokens if max_tokens is not None else configured('VIDEO_REVIEW_MAX_OUTPUT_TOKENS'),
+                           timeout=remaining_timeout(configured('VIDEO_REVIEW_TIMEOUT_SECONDS')),progress=report,endpoint=GATEWAY_ENDPOINT,
+                           request_id=request_id)
 
 
-def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]]) -> dict[str, Any]:
+def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]], *, request_id=None, max_tokens=None) -> dict[str, Any]:
     content = [{"type": "text", "text": prompt}]
     for label, path in ref_images:
         img = _inline_image(path)
         url = f"data:{img['mime_type']};base64,{img['data']}"
         content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
     content.append({"type": "video_url", "video_url": {"url": video_url}})
-    answer=_shared_vision([{'role':'user','content':content}])
+    answer=_shared_vision([{'role':'user','content':content}], request_id=request_id, max_tokens=max_tokens)
     if not answer:
         raise RuntimeError("视频理解服务未返回验收正文")
     return _parse_json_lenient(answer)
@@ -883,8 +1005,12 @@ def _call_keyframe_grid_vlm(
     model: str = VIDEO_MODEL,
     *,
     audit: bool = True,
+    idle_timeout: float = 45.0,
+    max_total_sec: float = 105.0,
+    request_id: str | None = None,
+    max_tokens: int | None = None,
 ) -> dict[str, Any]:
-    """Fast L1.5 multimodal fallback: audit HD sequential keyframe grid + reference images (~4-12s)."""
+    """Fast L1.5 multimodal fallback: audit HD sequential keyframe grid + reference images with thinking + SSE streaming."""
     grid_note = (
         prompt
         + "\n\n【附加说明】本次视频以按时间顺序从左到右、从上到下排列的高清关键帧序列网格图提供，"
@@ -899,7 +1025,7 @@ def _call_keyframe_grid_vlm(
     g_img = _inline_image(grid_path)
     content.append({"type": "text", "text": "按时间顺序采样的高清关键帧网格图："})
     content.append({"type": "image_url", "image_url": {"url": f"data:{g_img['mime_type']};base64,{g_img['data']}"}})
-    answer=_shared_vision([{'role':'user','content':content}],model=model)
+    answer=_shared_vision([{'role':'user','content':content}],model=model,request_id=request_id,max_tokens=max_tokens)
     if not answer:
         raise RuntimeError(f"{model} 未返回关键帧验收正文")
     return _parse_json_lenient(answer)
@@ -1020,14 +1146,24 @@ def _build_decision_questions(
     if expect_speech is None:
         expect_speech = bool(context.get("expected_dialogue")) or bool(context.get("expect_audio"))
 
+    is_post_out = bool(context.get("is_post_output"))
+    post_verdict_note = (
+        "（注：当前为后期合片成品，预设自带的规范字幕条、标题框与转场属于预期包装，不算乱码或水印瑕疵）"
+        if is_post_out
+        else ""
+    )
     questions: dict[str, dict[str, Any]] = {
         "verdict": {
             "type": "choice",
-            "instructions": f"综合对照参考图与本次镜头要求（{brief_summary}），给出整段视频的质检结论。",
+            "instructions": f"综合对照参考图与本次镜头要求（{brief_summary}），给出整段视频的质检结论。{post_verdict_note}",
             "criteria": {
-                "pass": "人物、道具、画风、动作连贯性与预期一致，未触发否决红线，无明显崩坏或乱码水印。",
+                "pass": f"人物、道具、画风、动作连贯性与预期一致，未触发否决红线，无明显崩坏或乱码水印。{post_verdict_note}",
                 "warn": "整体基本可用，但存在轻微瑕疵或局部细节偏差。",
-                "fail": "出现严重串脸/角色漂移、多手多脚/穿模/克隆分身、明显旧背景或禁项残留、乱码水印、缺失关键道具或预期对白明显错误。",
+                "fail": (
+                    "出现严重串脸/角色漂移、多手多脚/穿模/克隆分身、明显旧背景或禁项残留、外部水印或乱码文字、缺失关键道具或预期对白明显错误（规范后期字幕与标题框不计入此列）。"
+                    if is_post_out
+                    else "出现严重串脸/角色漂移、多手多脚/穿模/克隆分身、明显旧背景或禁项残留、乱码水印、缺失关键道具或预期对白明显错误。"
+                ),
             },
         },
         "visual_score": {
@@ -1287,9 +1423,16 @@ def _call_gemini_decision_audit(
 
     has_blocker = any(i["severity"] == "blocker" for i in issues)
     has_warn = any(i["severity"] == "warn" for i in issues)
-    if has_blocker or raw_verdict == "fail":
+    conservative_high_score_fail = (
+        not has_blocker
+        and not has_warn
+        and raw_verdict == "fail"
+        and vis_score >= 8
+        and mot_score >= 8
+    )
+    if has_blocker or (raw_verdict == "fail" and not conservative_high_score_fail):
         verdict = "fail"
-    elif has_warn or raw_verdict == "warn":
+    elif has_warn or raw_verdict == "warn" or conservative_high_score_fail:
         verdict = "warn"
     else:
         verdict = "pass"
@@ -1304,6 +1447,11 @@ def _call_gemini_decision_audit(
             badness = p if info["kind"] == "defect" else (1.0 - p)
             ranked_weak.append((badness, info["category"], f"{info['label']}（异常倾向 {int(round(badness * 100))}%）"))
         ranked_weak.sort(key=lambda x: x[0], reverse=True)
+        score_prefix = (
+            f"总评倾向保守（视觉 {vis_score}/10、动作 {mot_score}/10，单项红线均通过）"
+            if conservative_high_score_fail
+            else f"综合评分偏低（视觉 {vis_score}/10、动作 {mot_score}/10）"
+        )
         if ranked_weak:
             _, cat_w, desc_w = ranked_weak[0]
             issues.append(
@@ -1311,7 +1459,7 @@ def _call_gemini_decision_audit(
                     "time_range": "full",
                     "category": cat_w,
                     "severity": "blocker" if verdict == "fail" else "warn",
-                    "description": f"综合评分偏低（视觉 {vis_score}/10、动作 {mot_score}/10），最弱项：{desc_w}",
+                    "description": f"{score_prefix}，相对最弱项：{desc_w}",
                 }
             )
         else:
@@ -1320,7 +1468,7 @@ def _call_gemini_decision_audit(
                     "time_range": "full",
                     "category": "visual",
                     "severity": "blocker" if verdict == "fail" else "warn",
-                    "description": f"综合判定未达预期（视觉 {vis_score}/10、动作 {mot_score}/10）",
+                    "description": f"{score_prefix}，建议结合抽帧与实听人工复核",
                 }
             )
 
@@ -1609,13 +1757,21 @@ def read_video(
 
     sources = list(ctx["ref_images"]) if include_refs else []
 
-    # Local Apple-Silicon Whisper ASR channel for spoken/dialogue verification (also enabled when inspecting source clips)
+    # Fixed offline Linux Whisper channel for spoken/dialogue verification.
     asr_res: dict[str, Any] | None = None
+    low_ambient_unvoiced = (
+        not bool(ctx.get("expected_dialogue"))
+        and not bool(ctx.get("expect_speech"))
+        and tech.get("mean_volume_db") is not None
+        and float(tech["mean_volume_db"]) <= -38.0
+        and (tech.get("max_volume_db") is None or float(tech["max_volume_db"]) <= -22.0)
+    )
     should_run_asr = (
         invoker is None
         and not offline_fallback
         and tech.get("has_audio")
         and not tech.get("is_silent_audio")
+        and not low_ambient_unvoiced
         and (
             bool(ctx.get("expected_dialogue"))
             or (bool(ctx.get("expect_speech")) if ctx.get("expect_speech") is not None else bool(ctx.get("expect_audio")))
@@ -1624,7 +1780,13 @@ def read_video(
         )
     )
     if should_run_asr:
-        asr_res = transcribe_audio_local(video_path)
+        exp_dlg_txt = str(ctx.get("expected_dialogue") or "")
+        asr_lang = "zh" if len(re.findall(r"[\u4e00-\u9fff]", exp_dlg_txt)) >= 2 else None
+        asr_res = transcribe_audio_local(
+            video_path,
+            language=asr_lang,
+            max_duration_sec=tech.get("duration_sec"),
+        )
         if asr_res.get("ok") and asr_res.get("text"):
             ctx["asr_transcript"] = asr_res["text"]
 
@@ -1682,7 +1844,14 @@ def read_video(
                 if engine_errors:
                     prompt_text += "\n" + "\n".join(engine_errors) + "。请说明缺失对照的素材。"
                 try:
-                    video_url = _inline_video_url(video_path, tdir, tech["duration_sec"], tech.get("width", 0), tech.get("height", 0))
+                    video_url = _inline_video_url(
+                        video_path,
+                        tdir,
+                        tech["duration_sec"],
+                        tech.get("width", 0),
+                        tech.get("height", 0),
+                        fps=float(tech.get("fps") or 0.0),
+                    )
                     analysis = _call_doubao_video_understand(video_url, prompt_text, ref_images)
                     engine_used = VIDEO_ENGINE
                 except Exception as exc:
@@ -1907,6 +2076,7 @@ def read_video(
         "fallback_grid_path": fallback_grid_path,
         "engine_errors": engine_errors,
         "audio_evidence": "asr" if (asr_res and asr_res.get("ok") and _meaningful_asr_text(asr_res.get("text", ""))) else "technical_only",
+        "asr_error": asr_res.get("error") if asr_res and not asr_res.get("ok") else None,
     }
     if ctx.get("is_post_output"):
         report["audio_expectation"] = {

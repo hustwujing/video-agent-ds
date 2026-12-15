@@ -40,11 +40,18 @@ def script_arguments(language, args):
     return language, code
 
 
-def execute(language, args):
+def execute(language, args, *, request_id=None):
     language, code = script_arguments(language, args)
-    identity=begin()
-    try:return _execute(language, code)
-    finally:finish(identity)
+    operation = 'execute_' + language
+    identity = begin(operation=operation, request_id=request_id)
+    result = None
+    try:
+        result = _execute(language, code)
+        return result
+    finally:
+        exit_code = result.get('exit_code') if isinstance(result, dict) else None
+        finish(identity, operation=operation, exit_code=exit_code,
+               outcome=('completed' if exit_code == 0 else 'failed') if type(exit_code) is int else 'unknown')
 
 
 def _execute(language, code):
@@ -81,12 +88,12 @@ def _execute(language, code):
         return {"exit_code": 124 if timed_out else child.returncode, "stdout": stdout, "stderr": stderr}
 
 
-def call(params):
+def call(params, *, request_id=None):
     try:
         name = params.get('name') if isinstance(params, dict) else None
         if not isinstance(name, str) or name not in TOOL_LANGUAGES:
             raise InvalidCodeArguments('tools/call requires execute_python or execute_bash and arguments={"code":"your script"}')
-        return execute(TOOL_LANGUAGES[name], params.get('arguments'))
+        return execute(TOOL_LANGUAGES[name], params.get('arguments'), request_id=request_id)
     except InvalidCodeArguments as error:
         message = 'Invalid script tool arguments: ' + str(error) + '. No script was started.'
         return {'exit_code': 1, 'stdout': '', 'stderr': message,
@@ -125,7 +132,7 @@ def main():
         elif method == "tools/list":
             result = {"tools": TOOLS}
         elif method == "tools/call":
-            value = call(params)
+            value = call(params, request_id=request["id"])
             if value["exit_code"] and os.environ.get("XIAOBAI_SCRIPT_ISSUES"):
                 issue = failure_issue(value)
                 if value.get("syntax_line"):

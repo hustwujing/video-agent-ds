@@ -74,6 +74,17 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 
 共享生命周期扩展严格依赖 `deepseek-harness-sdk==0.2.3a3` 和对应 runtime。升级版本必须先适配扩展并运行并发、取消、恢复和崩溃回归，不通过时 Worker 不领取任务。Harness 总数、对话并发和 Worker 部署数是三个独立的数值配置，见完整运行配置表。
 
+V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿主模型全局请求账本；不是独立 Worker 或队列。以下配置在所有导演实例保持一致，凭证只在可信宿主 transport 中读取，纯编译 CLI 不接收凭证。
+
+| 参数 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_STORYBOARD_MODEL` | `hy4-flash` | 固定的分镜模型；创建后不能用修改配置的方式给同一分镜任务换模型。 |
+| `XIAOBAI_STORYBOARD_ENDPOINT` | `https://llmapi.bilibili.co/v1/chat/completions` | HTTPS 完整接口地址，禁止在地址中携带凭证、查询参数或片段。 |
+| `BILIBILI_LLM_GATEWAY_API_KEY` | 必填或使用下行私有文件 | 分镜模型与可信视觉工具使用的网关凭证，不传给主导演／子 Agent 的消息或用户脚本。 |
+| `XIAOBAI_VISION_API_KEY_FILE` | `.data/vision-api-key`，0600 | 未设置上行环境变量时读取的私有凭证文件。 |
+
+调用次数、输入／输出、累计保守 token、累计预留秒数与反问轮数见 [配置参考](CONFIGURATION.md)。这些是准入预算，不冒充上游实际用量或费用；未知请求不自动重发。发布验收必须包含真实网关能力及全局占位检查。
+
 ## 对象存储和直传
 
 建议放在 `.data/storage.env`，供 API、导演和媒体 Worker 读取。

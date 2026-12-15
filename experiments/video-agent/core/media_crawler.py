@@ -164,6 +164,42 @@ _IMG_NOISE_PATTERNS = (
 _WBI_CACHE_LOCK = threading.Lock()
 _WBI_CACHE: dict[str, Any] = {"ts": 0.0, "buvid3": "", "img_key": "", "sub_key": ""}
 _WBI_CACHE_TTL_SEC = 1800.0
+from .loader import RUNS_ROOT
+_WBI_CACHE_PATH = RUNS_ROOT / "_research" / "cache" / "wbi_context.json"
+
+
+def _load_disk_wbi_cache(now: float) -> tuple[str, str, str] | None:
+    try:
+        if not _WBI_CACHE_PATH.is_file() or _WBI_CACHE_PATH.is_symlink() or _WBI_CACHE_PATH.stat().st_size > 4096:
+            return None
+        data = json.loads(_WBI_CACHE_PATH.read_text(encoding="utf-8"))
+        ts = float(data.get("ts") or 0.0)
+        img_key = str(data.get("img_key") or "").strip()
+        sub_key = str(data.get("sub_key") or "").strip()
+        buvid3 = str(data.get("buvid3") or "").strip()
+        if (re.fullmatch(r"[A-Za-z0-9]{1,128}", img_key) and re.fullmatch(r"[A-Za-z0-9]{1,128}", sub_key)
+                and len(buvid3) <= 128 and 0 <= now - ts < _WBI_CACHE_TTL_SEC):
+            return buvid3, img_key, sub_key
+    except Exception:
+        return None
+    return None
+
+
+def _save_disk_wbi_cache(ts: float, buvid3: str, img_key: str, sub_key: str) -> None:
+    tmp = None
+    try:
+        _WBI_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _WBI_CACHE_PATH.with_name(f".wbi_context.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+        tmp.write_text(
+            json.dumps({"ts": ts, "buvid3": buvid3, "img_key": img_key, "sub_key": sub_key}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        os.replace(tmp, _WBI_CACHE_PATH)
+    except (OSError, ValueError, TypeError):
+        pass
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 _RETRYABLE_HTTP_STATUSES = {403, 408, 429, 500, 502, 503, 504}
 
@@ -501,6 +537,11 @@ def _get_bilibili_wbi_context(
                     str(_WBI_CACHE["img_key"]),
                     str(_WBI_CACHE["sub_key"]),
                 )
+            disk_hit = _load_disk_wbi_cache(now)
+            if disk_hit:
+                d_buvid3, d_img, d_sub = disk_hit
+                _WBI_CACHE.update({"ts": now, "buvid3": d_buvid3, "img_key": d_img, "sub_key": d_sub})
+                return d_buvid3, d_img, d_sub
 
     fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m, allow_trusted_cdn=True))
     buvid3 = ""
@@ -512,7 +553,7 @@ def _get_bilibili_wbi_context(
         st, _h, raw, _u = fetch(
             "https://api.bilibili.com/x/frontend/finger/spi",
             {"Referer": "https://www.bilibili.com/"},
-            8,
+            5,
             512 * 1024,
         )
         if st == 200 and raw:
@@ -531,7 +572,7 @@ def _get_bilibili_wbi_context(
         st, _h, raw, _u = fetch(
             "https://api.bilibili.com/x/web-interface/nav",
             {"Referer": "https://www.bilibili.com/", "Cookie": cookie_hdr},
-            8,
+            5,
             512 * 1024,
         )
         if st == 200 and raw:
@@ -548,6 +589,7 @@ def _get_bilibili_wbi_context(
     if use_cache and http_fetcher is None and img_key and sub_key:
         with _WBI_CACHE_LOCK:
             _WBI_CACHE.update({"ts": now, "buvid3": buvid3, "img_key": img_key, "sub_key": sub_key})
+        _save_disk_wbi_cache(now, buvid3, img_key, sub_key)
     return buvid3, img_key, sub_key
 
 
@@ -591,7 +633,7 @@ def search_bilibili_videos(
                 "Origin": "https://search.bilibili.com",
                 "Cookie": _bilibili_cookie_header(buvid3),
             },
-            10,
+            6,
             2 * 1024 * 1024,
         )
         if st != 200 or not raw:
@@ -674,7 +716,7 @@ def search_bilibili_articles(
                 "Origin": "https://search.bilibili.com",
                 "Cookie": _bilibili_cookie_header(buvid3),
             },
-            10,
+            6,
             2 * 1024 * 1024,
         )
         if st != 200 or not raw:
@@ -1591,7 +1633,7 @@ def crawl_xiaohongshu_url(
 
     try:
         st, _h, raw, final_u = fetch(target, dict(XHS_NAV_HEADERS), 15, 4 * 1024 * 1024)
-    except Exception as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         return {
             "ok": False,
             "platform": "xiaohongshu",
@@ -1906,7 +1948,7 @@ def search_bing_images(
                 "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
                 "Referer": "https://cn.bing.com/images",
             },
-            10,
+            6,
             2 * 1024 * 1024,
         )
         if st != 200 or not raw:
@@ -1974,7 +2016,7 @@ def search_360_images(
         st, _h, raw, _u = fetch(
             url,
             {"Referer": "https://image.so.com/", "Accept": "application/json, text/plain, */*"},
-            10,
+            6,
             2 * 1024 * 1024,
         )
         if st != 200 or not raw:

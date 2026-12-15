@@ -19,7 +19,9 @@ Fixes all gaps discovered from static ``compiled_plans/``:
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -27,13 +29,14 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterator
 
 from shared.errors import Failure,OperationError
 from shared.settings import MAX_INPUT_FILES
 
-SHOOTING_RULESET = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
+from shared.generation_scope import RUN_STATE_SCHEMA, SHOOTING_RULESET
 
 from .loader import (
     ASPECT_RATIO_MAP,
@@ -48,6 +51,7 @@ from .loader import (
     load_shared_assets,
 )
 from .shot_compiler import (
+    _strip_multiline_speaker_prefixes,
     build_qc_rubric,
     deduplicate_superseded_refs,
     estimate_dialogue_timing,
@@ -517,10 +521,10 @@ def _resolve_video_routes(
         if gen_mode == "文生视频":
             params.pop("keep_original_sound", None)
         field_map_eff = dict(rc.get("updream_field_map", {}))
-        if swap_with_audio and rc["model"] in ("wan-3.0", "happywan"):
+        if swap_with_audio and rc["model"] in ("wan-3.0", "wan-3.0-enhanced", "happywan"):
             params["generate_type"] = "ref2v"
             params["sound"] = True
-            if rc["model"] == "wan-3.0":
+            if rc["model"] in ("wan-3.0", "wan-3.0-enhanced"):
                 params["keep_original_sound"] = False
             field_map_eff.setdefault("ref_videos", "ref_videos")
             field_map_eff.setdefault("ref_images", "ref_images")
@@ -547,6 +551,48 @@ def _resolve_video_routes(
         ))
         return dict(zip(tiers, ordered))
     return resolved
+
+
+_PREFER_ROUTE_MODEL_ALIASES: dict[str, tuple[str, ...]] = {
+    "wan3": ("wan-3.0-enhanced", "wan-3.0"),
+    "wan-3": ("wan-3.0-enhanced", "wan-3.0"),
+    "wan3.0": ("wan-3.0-enhanced", "wan-3.0"),
+    "wan-3.0": ("wan-3.0-enhanced", "wan-3.0"),
+    "wan3-enhanced": ("wan-3.0-enhanced",),
+    "wan3.0-enhanced": ("wan-3.0-enhanced",),
+    "wan-3.0-enhanced": ("wan-3.0-enhanced",),
+    "seedance": ("sed2-5", "sed2", "sed2-fast"),
+    "seedance2.5": ("sed2-5", "sed2", "sed2-fast"),
+    "seedance-2.5": ("sed2-5", "sed2", "sed2-fast"),
+    "sed2.5": ("sed2-5",),
+    "kling": ("kling-v3-omni",),
+    "kling-omni": ("kling-v3-omni",),
+}
+
+
+def _resolve_prefer_route(raw_route: str, routes: dict[str, Any]) -> str:
+    """Resolve prefer_route accepting either a tier slot (primary/fallback_1/fallback_2) or a configured model name/alias."""
+    pr = str(raw_route or "").strip()
+    if pr in routes:
+        return pr
+    low = pr.lower()
+    ordered_tiers = [t for t in ("primary", "fallback_1", "fallback_2") if t in routes] + [
+        t for t in routes if t not in ("primary", "fallback_1", "fallback_2")
+    ]
+    for tier in ordered_tiers:
+        model = str((routes.get(tier) or {}).get("model") or "").strip().lower()
+        if model and model == low:
+            return tier
+    for cand_model in _PREFER_ROUTE_MODEL_ALIASES.get(low, ()):
+        for tier in ordered_tiers:
+            model = str((routes.get(tier) or {}).get("model") or "").strip().lower()
+            if model == cand_model:
+                return tier
+    valid_desc = [
+        f"{k} ({(routes.get(k) or {}).get('model')})" if (routes.get(k) or {}).get("model") else str(k)
+        for k in ordered_tiers
+    ]
+    raise ValueError(f"非法 prefer_route='{pr}'，合法路由为: {valid_desc}")
 
 
 def _is_concrete_ref(ref: dict[str, Any]) -> bool:
@@ -1921,6 +1967,40 @@ def _set_shot_options(shot: dict[str, Any], values: dict[str, Any]) -> None:
             shot[key] = value
         else:
             raise ValueError(f"{key} 请使用 true、false 或 null")
+    if "continue_from_shot" in values:
+        cfs = values["continue_from_shot"]
+        if cfs is None or not str(cfs).strip():
+            shot.pop("continue_from_shot", None)
+        else:
+            shot["continue_from_shot"] = str(cfs).strip()
+
+
+def _set_shot_directing_fields(shot: dict[str, Any], values: dict[str, Any]) -> bool:
+    """Apply optional structured directing fields (blocking / beats) onto shot and shot_spec. Returns True if mutated."""
+    mutated = False
+    if "blocking" in values:
+        blk = values["blocking"]
+        if blk is None or (isinstance(blk, (str, dict, list)) and not blk):
+            shot.pop("blocking", None)
+            if isinstance(shot.get("shot_spec"), dict):
+                shot["shot_spec"].pop("blocking", None)
+        else:
+            shot["blocking"] = blk
+            if isinstance(shot.get("shot_spec"), dict):
+                shot["shot_spec"]["blocking"] = blk
+        mutated = True
+    if "beats" in values:
+        bts = values["beats"]
+        if bts is None or (isinstance(bts, list) and not bts):
+            shot.pop("beats", None)
+            if isinstance(shot.get("shot_spec"), dict):
+                shot["shot_spec"].pop("beats", None)
+        elif isinstance(bts, list):
+            shot["beats"] = list(bts)
+            if isinstance(shot.get("shot_spec"), dict):
+                shot["shot_spec"]["beats"] = list(bts)
+        mutated = True
+    return mutated
 
 
 def _set_voice_direction(shot: dict[str, Any], values: dict[str, Any]) -> None:
@@ -2088,6 +2168,53 @@ def _refresh_shot_timing(state: dict[str, Any]) -> None:
         state.pop("dialogue_timing_warnings", None)
 
 
+def _infer_research_visual_domain(rec: dict[str, Any] | None) -> str:
+    """Resolve a research_img's visual domain from persisted retrieval metadata (zero character-name hardcoding)."""
+    if not isinstance(rec, dict):
+        return ""
+    vdom = str(rec.get("visual_domain") or "").strip()
+    if vdom and vdom != "混合风格":
+        return vdom
+    sh = str(rec.get("style_hint") or "").strip().lower()
+    tt = str(rec.get("task_type") or "").strip().lower()
+    sk = str(rec.get("source_kind") or "").strip().lower()
+    if sh == "photo" or tt == "real_photo":
+        return "写实真人"
+    if sh in ("anime", "illustration", "concept_art"):
+        return "二维动漫"
+    if tt == "character_art" and sh != "photo" and sk != "bilibili_cover":
+        return "二维动漫"
+    if sk in ("bwiki_art", "bilibili_opus_art"):
+        return "二维动漫"
+    return ""
+
+
+_CONCRETE_VISUAL_DOMAINS = {"写实真人", "二维动漫", "二维绘本", "三维卡通"}
+
+
+def _resolve_run_target_visual_domain(state: dict[str, Any]) -> tuple[str, str]:
+    """Return (target_visual_domain, target_style_display_name) for cross-style character checks."""
+    wa = state.get("world_anchor") or {}
+    wad = state.get("world_adaptation") or {}
+    t_dom = str(wa.get("target_visual_domain") or "").strip()
+    t_name = str(wad.get("target_style_name") or wa.get("base_visual_style") or t_dom).strip()
+    if not t_dom and t_name:
+        if t_name in _CONCRETE_VISUAL_DOMAINS:
+            t_dom = t_name
+        else:
+            try:
+                styles_map = load_shared_assets().get("styles") or {}
+                for st_obj in styles_map.values():
+                    if t_name in (st_obj.get("name"), st_obj.get("style_id")):
+                        t_dom = str(st_obj.get("visual_domain") or "").strip()
+                        break
+            except Exception:
+                pass
+    if not t_dom or t_dom == "混合风格":
+        return "", t_name
+    return t_dom, t_name or t_dom
+
+
 def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
     if state.get("blueprint_id") == "free_create":
         speaking = [sh for sh in state["video_shots"] if sh.get("shot_state") == "generate"
@@ -2108,6 +2235,135 @@ def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
     if smoke_id is None:
         smoke_id = next((s["shot_id"] for s in shots if s["shot_state"] == "generate"), None)
     active_ms = sum(int(round(float(s["duration_sec"]) * 1000)) for s in shots if s["shot_state"] != "skip")
+    bound_by_pid = {str(bc.get("pack_id") or ""): bc for bc in state.get("bound_characters", []) if bc.get("pack_id")}
+    style_frame_tokens = [
+        f"frame:{sf['frame_id']}" for sf in (state.get("style_frames") or []) if sf.get("frame_id")
+    ]
+    non_char_cues = ("场景", "空镜", "道具", "首帧", "关键帧", "群像", "伴舞", "合图", "合影", "背景", "双人", "多人", "画风")
+    design_source_warnings: list[str] = []
+    for d in state.get("design_image_stage", []):
+        if d.get("status") not in ("pending", "pending_repair") or (d.get("ref_images") or []):
+            continue
+        lrole = str(d.get("layer_role") or "").strip().lower()
+        rt_title = f"{d.get('role_tag') or ''} {d.get('title') or ''}"
+        if lrole in ("scene", "style", "prop") or any(k in rt_title for k in non_char_cues):
+            continue
+        rpid = str(d.get("replaces_pack_id") or "").strip()
+        bc = bound_by_pid.get(rpid) if rpid else None
+        if bc and bc.get("has_ready_media"):
+            src_hint = (
+                f"research_img:{rpid.removeprefix('research_')}"
+                if rpid.startswith("research_")
+                else f"char:{rpid}"
+            )
+            design_source_warnings.append(
+                f"{d['design_id']}（{d.get('title') or bc.get('canonical_name') or rpid}）对应角色已有参考图（{src_hint}），当前未传 source_refs 走纯文生图；建议用 update_ref_image 传入 source_refs 走图生图锁脸。"
+            )
+        elif style_frame_tokens:
+            design_source_warnings.append(
+                f"{d['design_id']}（{d.get('title') or '角色定妆'}）当前未传 source_refs（纯文生图）；如该角色有网络/上传参考图或需对齐原片画风，建议通过 update_ref_image 传入 research_img:<id> / {style_frame_tokens[0]} 走图生图。"
+            )
+
+    # Detect cross-style character assets that have NOT been adapted to the target visual style
+    # (applies to free_create and explicit cross_style_full world_adapt unless user opted into mixed style).
+    cross_style_character_warnings: list[str] = []
+    cross_style_unadapted_characters: list[dict[str, Any]] = []
+    wad_obj = state.get("world_adaptation") or {}
+    keep_orig_char_style = bool(wad_obj.get("keep_original_character_style"))
+    enforce_cross_style = (
+        state.get("blueprint_id") == "free_create"
+        or str(wad_obj.get("style_mode") or "") == "cross_style_full"
+    )
+    target_vdom, target_style_label = _resolve_run_target_visual_domain(state)
+    if enforce_cross_style and target_vdom and not keep_orig_char_style:
+        replaced_pids: set[str] = set()
+        for d in state.get("design_image_stage") or []:
+            if d.get("replaces_pack_id"):
+                replaced_pids.add(str(d["replaces_pack_id"]))
+            for rp in d.get("replaces_pack_ids") or []:
+                if rp:
+                    replaced_pids.add(str(rp))
+        frame_hint = style_frame_tokens[0] if style_frame_tokens else ""
+        for bc in state.get("bound_characters") or []:
+            pid = str(bc.get("pack_id") or "").strip()
+            if not pid or not bc.get("has_ready_media") or pid in replaced_pids:
+                continue
+            c_dom = str(bc.get("visual_domain") or "").strip()
+            if not c_dom or c_dom == "混合风格" or c_dom == target_vdom:
+                continue
+            raw_shots = [
+                s["shot_id"]
+                for s in shots
+                if s.get("shot_state") == "generate"
+                and any(r.get("pack_id") == pid and not r.get("stage_ref") for r in (s.get("ref_images") or []))
+            ]
+            if not raw_shots:
+                continue
+            cname = str(bc.get("canonical_name") or pid)
+            src_tok = (
+                f"research_img:{pid.removeprefix('research_')}"
+                if pid.startswith("research_")
+                else f"char:{pid}"
+            )
+            cross_style_unadapted_characters.append(
+                {
+                    "pack_id": pid,
+                    "canonical_name": cname,
+                    "source_visual_domain": c_dom,
+                    "target_visual_domain": target_vdom,
+                    "target_style_name": target_style_label,
+                    "source_ref_token": src_tok,
+                    "shot_ids": raw_shots,
+                }
+            )
+            sf_part = f", style_frame_refs=['{frame_hint}']" if frame_hint else ""
+            src_list = f"['{src_tok}', '{frame_hint}']" if frame_hint else f"['{src_tok}']"
+            cross_style_character_warnings.append(
+                f"角色「{cname}」当前参考图画风为「{c_dom}」，与本片目标画风「{target_style_label}（{target_vdom}）」不一致且尚未规划跨画风人物定妆资产。"
+                f"请先调用 plan_patch_stage(stage='world_adapt', payload={{target_style_name:'{target_style_label}', stylize_characters:true{sf_part}}}) "
+                f"或 add_ref_image(replaces_pack_id='{pid}', source_refs={src_list}) 生成目标画风人物定妆图（图生图锁脸）；"
+                "仅当用户明确要求破次元混搭时才调用 world_adapt(keep_original_character_style=true) 保留原画风。"
+            )
+
+    missing_ref_vid_sids = [
+        sh["shot_id"] for sh in shots if sh["shot_state"] == "generate" and needs_source_video(sh)
+        and not (sh.get("source_clip_local") or sh.get("source_clip_asset_id") or sh.get("uploaded_clip_url"))
+    ]
+    missing_ref_vid_warnings: list[str] = []
+    if missing_ref_vid_sids:
+        ownership = str((state.get("research_reference") or {}).get("media_ownership") or "")
+        ext_hint = "（当前外部参考仅有拆解支架、无本地原片切片）" if ownership == "external_reference_only" else ""
+        missing_ref_vid_warnings.append(
+            f"镜头 {', '.join(missing_ref_vid_sids)} 标记了沿用原片但未绑定本地参考视频{ext_hint}："
+            "请立即用 plan_patch_stage(stage='script') 设为 requires_source_video=false 并补全独立景别/动作/运镜，或绑定本地参考切片，切勿拖到试拍阶段再返工。"
+        )
+
+    directing_warnings: list[str] = []
+    if state.get("blueprint_id") == "free_create" and not (state.get("world_anchor") or {}).get("has_source_clips"):
+        active_gen = [sh for sh in shots if sh.get("shot_state") == "generate"]
+        for sh in active_gen:
+            dur_s = float(sh.get("duration_sec") or 0)
+            pr_s = str(sh.get("prompt") or "")
+            has_tc = bool(re.search(r"\d+\s*[-~～]\s*\d+\s*s", pr_s))
+            if dur_s >= 6.0 and not sh.get("beats") and not has_tc:
+                directing_warnings.append(
+                    f"{sh['shot_id']}({dur_s:g}s) 建议补充时间码节拍 beats（起幅→中段变化→落幅），避免视频模型站桩摆拍。"
+                )
+            pslots = sh.get("present_slots") or []
+            if len(pslots) >= 2 and not sh.get("blocking") and not sh.get("custom_prompt_override"):
+                directing_warnings.append(
+                    f"{sh['shot_id']} 为多人同框（{len(pslots)}人）建议补充 blocking（前景/后景、画左/画右、视线落点）。"
+                )
+        if (
+            len(active_gen) >= 4
+            and sum(float(sh.get("duration_sec") or 0) for sh in active_gen) <= 40.0
+            and not any(sh.get("continue_from_shot") for sh in active_gen)
+            and all(float(sh.get("duration_sec") or 0) <= 10.0 for sh in active_gen)
+        ):
+            directing_warnings.append(
+                f"当前 {len(active_gen)} 镜短切总时长 <=40s，同场景连续戏建议合并为“1 镜首拍锚点 + 1 条带时间码的连续多镜长段（continue_from_shot='shot_01'）”，连贯性更稳。"
+            )
+
     state["summary"] = {
         "total_shots": len(shots),
         "generate_shots": gen_cnt,
@@ -2124,10 +2380,12 @@ def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
             r.get("ref_token") or _image_ref_token(r) for sh in shots if sh["shot_state"] == "generate"
             for r in sh.get("ref_images", []) if r.get("source_kind") == "bilibili_cover"
         )),
-        "missing_reference_video_shot_ids": [
-            sh["shot_id"] for sh in shots if sh["shot_state"] == "generate" and needs_source_video(sh)
-            and not (sh.get("source_clip_local") or sh.get("source_clip_asset_id") or sh.get("uploaded_clip_url"))
-        ],
+        "missing_reference_video_shot_ids": missing_ref_vid_sids,
+        "missing_reference_video_warnings": missing_ref_vid_warnings,
+        "directing_warnings": directing_warnings,
+        "design_source_warnings": design_source_warnings,
+        "cross_style_character_warnings": cross_style_character_warnings,
+        "cross_style_unadapted_characters": cross_style_unadapted_characters,
     }
     state["budget"] = estimate_plan_credits(state)
     state["updated_at"] = _now_iso()
@@ -2181,8 +2439,8 @@ def load_run_state(run_id: str) -> dict[str, Any]:
     if not sp.exists():
         raise FileNotFoundError(f"Run state not found: {run_id}")
     state=load_json(sp)
-    if state.get("schema_version")!="video_agent.run_state/v2" or state.get("shooting_ruleset")!=SHOOTING_RULESET:
-        raise ValueError("旧拍摄方案已归档，请基于当前 V3 素材重新建立方案")
+    if state.get("schema_version")!=RUN_STATE_SCHEMA or state.get("shooting_ruleset")!=SHOOTING_RULESET:
+        raise ValueError("历史拍摄方案尚未完成 V6 离线转换，原素材与成片保留，请联系管理员完成迁移")
     return state
 
 
@@ -2195,7 +2453,7 @@ def list_runs() -> list[dict[str, Any]]:
         if sp.exists():
             try:
                 st = load_json(sp)
-                if st.get("schema_version")!="video_agent.run_state/v2" or st.get("shooting_ruleset")!=SHOOTING_RULESET:
+                if st.get("schema_version")!=RUN_STATE_SCHEMA or st.get("shooting_ruleset")!=SHOOTING_RULESET:
                     continue
                 out.append(
                     {
@@ -2281,7 +2539,7 @@ _GENERIC_RESEARCH_IMAGE_TITLES = {
 }
 
 
-def _make_research_image_character(ref_token: str, canonical_name: str = "", appearance: str = "", visual_domain: str = "混合风格") -> dict[str, Any]:
+def _make_research_image_character(ref_token: str, canonical_name: str = "", appearance: str = "", visual_domain: str = "") -> dict[str, Any]:
     from .web_research import resolve_research_image
 
     rec = resolve_research_image(ref_token)
@@ -2291,6 +2549,12 @@ def _make_research_image_character(ref_token: str, canonical_name: str = "", app
     # A search result title identifies the source, not the depicted character.
     char_hint = str(rec.get("character_name") or "").strip()
     cname = str(canonical_name or char_hint or f"外部角色_{img_id[:6]}").strip()[:32]
+    explicit_vdom = str(visual_domain or "").strip()
+    eff_vdom = (
+        explicit_vdom
+        if explicit_vdom and explicit_vdom != "混合风格"
+        else _infer_research_visual_domain(rec)
+    ) or "混合风格"
     view = {
         "view_id": f"research_{img_id}",
         "source_kind": rec.get("source_kind"),
@@ -2309,7 +2573,7 @@ def _make_research_image_character(ref_token: str, canonical_name: str = "", app
         "entry_type": "单角色",
         "canonical_name": cname,
         "aliases": [cname],
-        "visual_domain": visual_domain or "混合风格",
+        "visual_domain": eff_vdom,
         "safety_risk_tier": "low",
         "asset_readiness": "ready",
         "audio_readiness": "missing",
@@ -2352,7 +2616,7 @@ def _resolve_slot_character_flexible(
                 r_tok,
                 canonical_name=str(spec.get("name") or spec.get("canonical_name") or ""),
                 appearance=str(spec.get("appearance") or spec.get("appearance_features") or ""),
-                visual_domain=str(spec.get("visual_domain") or "混合风格"),
+                visual_domain=str(spec.get("visual_domain") or ""),
             )
             return _attach_locked_views([rc])
         # 2) Explicit ad-hoc text character declaration
@@ -2579,6 +2843,7 @@ def init_run_plan(
     _borrow_structure_only: bool = False,
     _locked_views_override: dict[str, str] | None = None,
     _persist: bool = True,
+    staging_bible: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     """Compile a clean, dynamic Stage-1 execution state (single blueprint, free_create, or multi-segment blend)."""
     if script_doc is not None:
@@ -2697,6 +2962,8 @@ def init_run_plan(
             research_ref_id=research_ref_id,
             script_shots=script_shots,
             hero_smoke_shot=hero_smoke_shot,
+            script_doc=script_doc,
+            staging_bible=staging_bible,
             _persist=False,
         )
         if eff_project_id:
@@ -3755,7 +4022,7 @@ def init_run_plan(
 
     has_any_source_clip = any(bool(s.get("source_clip_local") and Path(str(s["source_clip_local"])).exists()) for s in video_shots)
     state: dict[str, Any] = {
-        "schema_version": "video_agent.run_state/v2",
+        "schema_version": RUN_STATE_SCHEMA,
         "shooting_ruleset": SHOOTING_RULESET,
         "plan_version": 1,
         "billing_scope_version": 1,
@@ -4177,7 +4444,7 @@ def _init_blended_plan(
             blended_risk = cr
 
     state: dict[str, Any] = {
-        "schema_version": "video_agent.run_state/v2",
+        "schema_version": RUN_STATE_SCHEMA,
         "shooting_ruleset": SHOOTING_RULESET,
         "plan_version": 1,
         "billing_scope_version": 1,
@@ -4387,6 +4654,8 @@ def _init_free_create_plan(
     script_shots: list[dict[str, Any]] | None = None,
     hero_smoke_shot: str = "",
     _persist: bool = True,
+    script_doc: dict[str, Any] | None = None,
+    staging_bible: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     research_analysis: dict[str, Any] | None = None
     if str(research_ref_id or "").strip():
@@ -4418,6 +4687,11 @@ def _init_free_create_plan(
 
     # Fill smart defaults from Stage-2 research analysis when caller did not override explicitly
     if research_analysis:
+        if staging_bible is None and research_analysis.get("staging_layout"):
+            staging_bible = {
+                "setting": str(research_analysis.get("scene_env") or ""),
+                "layout_axes": str(research_analysis.get("staging_layout") or ""),
+            }
         if not topic:
             topic = str(research_analysis.get("title") or "参考视频二创短片")
         if not style_id:
@@ -4437,7 +4711,10 @@ def _init_free_create_plan(
     # Resolve any optional character slots passed into free_create
     bound_chars: list[dict[str, Any]] = []
     seen_cids: set[str] = set()
-    target_vdom = (world_style_override or {}).get("visual_domain")
+    # Do NOT force style_anime_cel when caller left style_id empty!
+    # Honor explicit style_id or world_style_override; otherwise leave visual style open to LLM prompt / bound characters.
+    style: dict[str, Any] = shared["styles"][style_id] if style_id else {}
+    target_vdom = str((world_style_override or {}).get("visual_domain") or style.get("visual_domain") or "").strip() or None
     slot_packs: dict[str, set[str]] = {}
     for slot, spec in (slot_args or {}).items():
         slot_packs[slot] = set()
@@ -4447,9 +4724,6 @@ def _init_free_create_plan(
                 bound_chars.append(c)
                 seen_cids.add(c["pack_id"])
 
-    # Do NOT force style_anime_cel when caller left style_id empty!
-    # Honor explicit style_id or world_style_override; otherwise leave visual style open to LLM prompt / bound characters.
-    style: dict[str, Any] = shared["styles"][style_id] if style_id else {}
     if world_style_override and world_style_override.get("desc"):
         style_desc = str(world_style_override["desc"])
     elif style:
@@ -4513,21 +4787,46 @@ def _init_free_create_plan(
     else:
         effective_max_shots = max_shots if (max_shots and max_shots > 0) else 3
 
-    # Build deterministic slot_bindings for shot_compiler
+    # Build deterministic slot_bindings for shot_compiler, preserving explicit caller slot keys so
+    # present_slots and downstream replace_slot(slot_id=...) match the exact keys passed to plan_init.
     detected_slots = list((research_analysis or {}).get("detected_cast_slots") or [])
+    detected_by_id = {
+        str(ds.get("slot_id") or "").strip(): ds
+        for ds in detected_slots
+        if isinstance(ds, dict) and str(ds.get("slot_id") or "").strip()
+    }
+    char_by_pid = {c["pack_id"]: c for c in bound_chars}
     slot_bindings_template: dict[str, list[dict[str, Any]]] = {}
-    for idx_c, c in enumerate(bound_chars):
-        sl_meta = detected_slots[idx_c] if idx_c < len(detected_slots) else {}
-        sl_id = str(sl_meta.get("slot_id") or f"Slot_Lead_{chr(65 + idx_c)}")
-        slot_bindings_template.setdefault(sl_id, []).append(
-            {
-                "pack_id": c["pack_id"],
-                "name": c["canonical_name"],
-                "anchor": str(sl_meta.get("original_anchor") or ""),
-                "features": c.get("appearance_features") or "",
-                "proportions": c.get("absolute_proportions") or "",
-            }
-        )
+    if slot_packs:
+        for idx_s, (sl_key, pids) in enumerate(slot_packs.items()):
+            sl_id = str(sl_key).strip() or f"Slot_Lead_{chr(65 + idx_s)}"
+            sl_meta = detected_by_id.get(sl_id) or (detected_slots[idx_s] if idx_s < len(detected_slots) else {})
+            for pid in pids:
+                c = char_by_pid.get(pid)
+                if not c:
+                    continue
+                slot_bindings_template.setdefault(sl_id, []).append(
+                    {
+                        "pack_id": c["pack_id"],
+                        "name": c["canonical_name"],
+                        "anchor": str(sl_meta.get("original_anchor") or ""),
+                        "features": c.get("appearance_features") or "",
+                        "proportions": c.get("absolute_proportions") or "",
+                    }
+                )
+    else:
+        for idx_c, c in enumerate(bound_chars):
+            sl_meta = detected_slots[idx_c] if idx_c < len(detected_slots) else {}
+            sl_id = str(sl_meta.get("slot_id") or f"Slot_Lead_{chr(65 + idx_c)}")
+            slot_bindings_template.setdefault(sl_id, []).append(
+                {
+                    "pack_id": c["pack_id"],
+                    "name": c["canonical_name"],
+                    "anchor": str(sl_meta.get("original_anchor") or ""),
+                    "features": c.get("appearance_features") or "",
+                    "proportions": c.get("absolute_proportions") or "",
+                }
+            )
 
     voice_upload_auds = [
         {
@@ -4564,9 +4863,14 @@ def _init_free_create_plan(
         present = (sc_shot or {}).get("present_slots")
         visible = seen_cids
         if present is not None:
-            if not isinstance(present, list) or any(not isinstance(sl, str) or sl not in slot_packs for sl in present):
+            if not isinstance(present, list) or any(not isinstance(sl, str) for sl in present):
                 raise ValueError(f"{sid} 的 present_slots 须为 slots 中的槽位名列表，可用槽位 {list(slot_packs)}")
-            visible = {pid for sl in present for pid in slot_packs[sl]}
+            if slot_packs:
+                if any(sl not in slot_packs for sl in present):
+                    raise ValueError(f"{sid} 的 present_slots 须为 slots 中的槽位名列表，可用槽位 {list(slot_packs)}")
+                visible = {pid for sl in present for pid in slot_packs[sl]}
+            else:
+                visible = set()
         user_img_refs = [dict(r) for r in char_img_refs if r["pack_id"] in visible]
         seen_upl_in_shot = set(bound_upload_ids)
         for u in img_uploads:
@@ -4738,6 +5042,7 @@ def _init_free_create_plan(
             **({"source_segment_sec": shot_segment_sec} if shot_segment_sec else {}),
             "ref_images": user_img_refs,
             "ref_audios": shot_auds,
+            **({"present_slots": list(present), "present_pack_ids": sorted(visible)} if present is not None else {}),
             **({"explicit_ref_audios": True} if explicit_ref_aud_flag else {}),
             "speakers": norm_speakers,
             "dialogue_mode": shot_dialogue_mode,
@@ -4749,6 +5054,7 @@ def _init_free_create_plan(
 
         if sc_shot:
             _set_shot_options(shot_entry, sc_shot)
+            _set_shot_directing_fields(shot_entry, sc_shot)
             shot_entry["duration_explicit"] = float(sc_shot.get("duration_sec") or 0) > 0
             explicit_full_prompt = str(sc_shot.get("prompt") or "").strip()
             vis_act = str(sc_shot.get("visual_action") or sc_shot.get("motion_prompt") or explicit_full_prompt or shot_title).strip()
@@ -4760,8 +5066,13 @@ def _init_free_create_plan(
                     else dlg_text_sc
                 )
                 dur_ms = int(round(dur * 1000))
-                init_subtitles.append({"shot_id": sid, "start_ms": cursor_ms + 250, "end_ms": cursor_ms + max(1200, dur_ms - 250), "text": dlg_text_sc})
+                clean_sub_txt = _strip_multiline_speaker_prefixes(dlg_text_sc) or dlg_text_sc
+                init_subtitles.append({"shot_id": sid, "start_ms": cursor_ms + 250, "end_ms": cursor_ms + max(1200, dur_ms - 250), "text": clean_sub_txt})
             shot_entry["visual_summary"] = vis_act
+            sc_slot_bindings = {
+                slot: entries for slot, cast in slot_bindings_template.items()
+                if (entries := [dict(x) for x in cast if x["pack_id"] in visible])
+            }
             shot_entry["shot_spec"] = {
                 "mode": gen_mode,
                 "scene_mode": "keep_original" if use_vid else "replace_scene",
@@ -4771,14 +5082,14 @@ def _init_free_create_plan(
                 "scene_override_desc": str(sc_shot.get("scene") or sc_shot.get("scene_desc") or ""),
                 "motion_and_camera": vis_act,
                 "base_must_keep": list(sc_shot.get("qc_must_keep") or []),
-                "slot_bindings": {
-                    slot: entries for slot, cast in slot_bindings_template.items()
-                    if (entries := [dict(x) for x in cast if x["pack_id"] in visible])
-                },
+                "present_slots": list(sc_slot_bindings.keys()),
+                "slot_bindings": sc_slot_bindings,
                 "audio_enabled": shot_audio_on,
                 "dialogue_mode": shot_dialogue_mode,
                 "dialogue_goal": dlg_text_sc,
                 "style_bridge_desc": style_desc,
+                **({"blocking": shot_entry["blocking"]} if shot_entry.get("blocking") else {}),
+                **({"beats": shot_entry["beats"]} if shot_entry.get("beats") else {}),
             }
             if explicit_full_prompt:
                 # Preserve LLM's explicit shot prompt verbatim (only sync binding header & validate ref tags!)
@@ -4802,6 +5113,7 @@ def _init_free_create_plan(
                 "scene_leak_guards": list(r_shot.get("scene_leak_guards") or (research_analysis or {}).get("scene_leak_guards") or []),
                 "base_must_keep": r_must_keep,
                 "qc_must_keep": r_must_keep,
+                "present_slots": list(slot_bindings_template.keys()),
                 "slot_bindings": {k: [dict(x) for x in v] for k, v in slot_bindings_template.items()},
                 "audio_enabled": bool(enable_audio),
                 "dialogue_mode": shot_dialogue_mode,
@@ -4823,6 +5135,7 @@ def _init_free_create_plan(
                 "scene_override_desc": "",
                 "motion_and_camera": default_motion,
                 "base_must_keep": [],
+                "present_slots": list(slot_bindings_template.keys()),
                 "slot_bindings": {k: [dict(x) for x in v] for k, v in slot_bindings_template.items()},
                 "audio_enabled": shot_audio_on,
                 "dialogue_mode": shot_dialogue_mode,
@@ -4880,7 +5193,7 @@ def _init_free_create_plan(
         missing_assets_init.append("尚未绑定出场角色参考图（建议选用库内角色包或上传角色设定图，或用 add_ref_image 补定妆图）。")
 
     state: dict[str, Any] = {
-        "schema_version": "video_agent.run_state/v2",
+        "schema_version": RUN_STATE_SCHEMA,
         "shooting_ruleset": SHOOTING_RULESET,
         "plan_version": 1,
         "billing_scope_version": 1,
@@ -4901,12 +5214,20 @@ def _init_free_create_plan(
         "resolution": resolution,
         "aspect_ratio": aspect_ratio,
         "effective_safety_risk_tier": free_effective_risk,
-        "cross_domain_style_bridge": False,
+        "cross_domain_style_bridge": bool(
+            target_vdom
+            and target_vdom != "混合风格"
+            and any(
+                c.get("has_ready_media") and str(c.get("visual_domain") or "").strip() not in ("", "混合风格", target_vdom)
+                for c in bound_chars
+            )
+        ),
         "style_bridge_desc": style_desc,
         "world_anchor": {
             "blueprint_id": "free_create",
             "title": topic,
             "base_visual_style": (world_style_override or {}).get("visual_domain") or style.get("name"),
+            "target_visual_domain": target_vdom,
             "base_visual_style_desc": style_desc,
             "asset_readiness": "ready" if vid_uploads else "free_create",
             "has_source_clips": bool(vid_uploads),
@@ -4927,6 +5248,7 @@ def _init_free_create_plan(
             "prompt": f"围绕「{topic}」输出 {effective_max_shots} 镜 JSON 分镜剧本（可含 title/duration_sec/motion_prompt/speaker/new_dialogue/subtitle_hook；按需可另调 add_ref_image 补充参考图）。",
         },
         "script_output": norm_script_shots or None,
+        **({"staging_bible": staging_bible} if staging_bible else {}),
         "design_image_stage": design_stage,
         "video_shots": shots,
         "subtitles": init_subtitles,
@@ -5351,6 +5673,381 @@ def patch_run_stage(run_id: str, stage: str, payload: dict[str, Any]) -> dict[st
         return _patch_run_stage_unlocked(run_id, stage, payload)
 
 
+def _patch_existing_storyboard(state: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any]:
+    """Revise exact existing shots without guessing template/segment/source bindings."""
+    from shared import video_continuation
+    from shared.business import checked_id
+    from shared.runtime_config import value
+    from shared.script_contract import validate_edits
+    if not isinstance(artifact, dict) or set(artifact) != {'script_shots', 'staging_bible', 'script_doc'}:
+        raise ValueError('分镜修订必须包含镜头、布局和创作概要')
+    rows = artifact['script_shots']
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= value('GENERATION_SCOPE_TARGET_LIMIT')
+            or any(not isinstance(row, dict) for row in rows)):
+        raise ValueError('分镜修订数量超出计划上限')
+    if not isinstance(artifact['staging_bible'], dict) or not artifact['staging_bible']:
+        raise ValueError('分镜修订缺少 staging_bible')
+    edits = validate_edits(artifact['script_doc'])
+    result = deepcopy(state)
+    shots = {shot['shot_id']: shot for shot in result['video_shots']}
+    identities = [checked_id(row.get('shot_id')) for row in rows]
+    if len(set(identities)) != len(identities):
+        raise ValueError('分镜修订镜头 ID 重复')
+    if set(identities) - set(shots):
+        raise ValueError('模板/融合修订仅支持准确既有镜头；允许 shot_id：' + ','.join(shots))
+    allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
+               'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
+               'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
+               'beats','dialogue_mode','enable_audio'}
+    policy = load_adapter_policy()
+    for row in rows:
+        sid = row['shot_id']
+        shot = shots[sid]
+        if set(row) - allowed:
+            raise ValueError('分镜修订包含未授权字段：' + sid)
+        duration = row.get('duration_sec')
+        if type(duration) not in (int, float) or not math.isfinite(duration) or not 2 <= duration <= 45:
+            raise ValueError('分镜时长必须为 2–45 秒：' + sid)
+        if not isinstance(row.get('visual_action'), str) or not row['visual_action'].strip():
+            raise ValueError('分镜缺少明确动作：' + sid)
+        for key in (*_SHOT_OPTIONS, 'enable_audio', 'is_hero_smoke_shot'):
+            if key in row and type(row[key]) is not bool:
+                raise ValueError('分镜布尔字段无效：' + key)
+        spec = shot.get('shot_spec')
+        if not isinstance(spec, dict):
+            raise ValueError('既有镜头缺少可安全修订的结构化规格：' + sid)
+        slots = row.get('present_slots', shot.get('present_slots') or [])
+        if (not isinstance(slots, list) or len(slots) > 24 or any(not isinstance(slot, str) for slot in slots)
+                or slots != (shot.get('present_slots') or [])):
+            raise ValueError('模板/融合修订须保留原镜头精确槽位；角色改绑请单独操作：' + sid)
+        has_source = bool(shot.get('source_clip_local') or shot.get('source_clip_asset_id') or shot.get('uploaded_clip_url'))
+        if 'requires_source_video' in row and row['requires_source_video'] != has_source:
+            raise ValueError('模板/融合修订不能创建或移除原片映射，原引用已保留：' + sid)
+        lines = row.get('dialogue_lines', [])
+        if not isinstance(lines, list) or any(not isinstance(line, dict) or not isinstance(line.get('text'), str) for line in lines):
+            raise ValueError('分镜对白必须为明确的结构化台词：' + sid)
+        dialogue = '\n'.join((str(line.get('speaker') or '') + '：' if line.get('speaker') else '') + line['text'] for line in lines)
+        audio = row.get('enable_audio', bool(spec.get('audio_enabled')))
+        mode = shot.get('generation_mode') or spec.get('mode')
+        if audio and not has_source:
+            mode = '多图配干声重拍'
+        spec.update(motion_and_camera=row['visual_action'], scene_override_desc=str(row.get('scene') or ''),
+                    base_must_keep=deepcopy(row.get('qc_must_keep') or []), audio_enabled=audio,
+                    dialogue_mode=row.get('dialogue_mode') or ('spoken' if dialogue else 'none'),
+                    dialogue_goal=dialogue, mode=mode, staging_bible=deepcopy(artifact['staging_bible']))
+        shot.update(title=row.get('title') or sid, duration_sec=duration, duration_explicit=True,
+                    visual_summary=row['visual_action'], dialogue_text=dialogue, dialogue_mode=spec['dialogue_mode'],
+                    speakers=deepcopy(row.get('speakers') or []), voice_direction=row.get('voice_direction') or '',
+                    generation_mode=mode, status='pending', shot_state='generate', takes=[],
+                    active_take_index=None, attempts=[])
+        shot.pop('custom_prompt_override', None)
+        for key in ('task_id','active_task_id','result_url','generated_local_path','local_path',
+                    'model_used','route_used','duration_actual_sec','continuation_binding',
+                    'l0_tech_audit','tech_ok','tech_blockers','tech_warnings'):
+            shot.pop(key, None)
+        shot['needs_regen'] = True
+        shot['stale_reason'] = '分镜已修订；原 Take 已归档，须重新确认后拍摄'
+        if 'is_hero_smoke_shot' in row:
+            shot['is_hero_smoke_shot'] = row['is_hero_smoke_shot']
+        _set_shot_options(shot, row)
+        _set_shot_directing_fields(shot, row)
+        shot['adapter_routes'] = _resolve_video_routes(policy, mode,
+            state.get('effective_safety_risk_tier','standard'), duration,
+            state.get('resolution',DEFAULT_VIDEO_RESOLUTION), state.get('aspect_ratio','16:9'),
+            '用角色预装干声说新台词' if audio else '纯音乐后期贴回')
+        recompile_shot(shot, result)
+    video_continuation.graph(result['video_shots'])
+    # Validate only touched timing; never refresh an untouched template/catalog.
+    timing = {**result, 'blueprint_id':'free_create', 'video_shots':[shots[sid] for sid in identities]}
+    _refresh_shot_timing(timing)
+    warnings = [row for row in state.get('dialogue_timing_warnings', []) if row.get('shot_id') not in identities]
+    result['dialogue_timing_warnings'] = warnings + timing.get('dialogue_timing_warnings', [])
+    for item in result.get('post_assembly', {}).get('video_sequence', []):
+        if item.get('shot_id') in identities:
+            item['target_duration_ms'] = round(shots[item['shot_id']]['duration_sec'] * 1000)
+    subtitles = {item['shot_id']: item for item in result.get('subtitles', [])}
+    cursor = 0
+    for shot in result['video_shots']:
+        sid = shot['shot_id']; end = cursor + round(shot['duration_sec'] * 1000)
+        if sid in identities:
+            subtitles.pop(sid, None)
+            if shot['dialogue_text']:
+                subtitles[sid] = {'shot_id':sid,'start_ms':cursor,'end_ms':end,
+                    'text':_strip_multiline_speaker_prefixes(shot['dialogue_text']) or shot['dialogue_text']}
+        elif sid in subtitles:
+            subtitles[sid].update(start_ms=cursor, end_ms=end)
+        cursor = end
+    result['subtitles'] = list(subtitles.values())
+    result['script_doc'] = build_default_script_doc(result, {**state.get('script_doc', {}), **edits})
+    result['script_output'] = deepcopy(rows)
+    result['script_stage'] = {**state.get('script_stage', {}), 'status':'completed'}
+    result['post_outputs'] = []
+    result['phase'] = 'PLAN'
+    return result
+
+
+def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any]:
+    """Compile a complete free-create revision using only this run's pinned bindings."""
+    from shared import db, video_continuation
+    from shared.business import checked_id
+    from shared.runtime_config import value
+    from shared.script_contract import validate_edits
+    if state.get("blueprint_id") != "free_create":
+        raise ValueError("模板或融合方案缺少完整新旧镜头映射，不能整批替换；请创建明确的新方案")
+    if not isinstance(artifact, dict) or set(artifact) != {"script_shots", "staging_bible", "script_doc"}:
+        raise ValueError("分镜修订必须包含完整的镜头、布局和创作概要")
+    rows = artifact['script_shots']
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= value('GENERATION_SCOPE_TARGET_LIMIT')
+            or any(not isinstance(row, dict) for row in rows)):
+        raise ValueError('分镜修订数量超出计划上限')
+    video_continuation.graph(rows)
+    edits = validate_edits(artifact['script_doc'])
+    if not isinstance(artifact['staging_bible'], dict) or not artifact['staging_bible']:
+        raise ValueError('完整分镜修订缺少 staging_bible')
+    result = deepcopy(state)
+    old_shots = {shot['shot_id']: shot for shot in state['video_shots']}
+    bindings = deepcopy(state.get('storyboard_slot_bindings') or {})
+    for old in old_shots.values():
+        for slot, entries in (old.get('shot_spec') or {}).get('slot_bindings', {}).items():
+            if slot in bindings and bindings[slot] != entries:
+                raise ValueError('原方案存在不同的槽位绑定，须明确映射后再替换分镜：' + slot)
+            bindings[slot] = deepcopy(entries)
+    if len(bindings) > 24:
+        raise ValueError('原方案角色槽位数量超过上限')
+    result['storyboard_slot_bindings'] = deepcopy(bindings)
+    # Shot-specific generated references describe the old creative input. They
+    # remain in the full historical state, not as outputs of the new revision.
+    result['design_image_stage'] = [deepcopy(item) for item in state.get('design_image_stage', [])
+                                    if not item.get('shot_id')]
+    designs = {item['design_id']: item for item in result['design_image_stage']}
+    for item in designs.values():
+        item['bind_to_shots'] = []
+    pinned_refs = deepcopy(state.get('storyboard_reference_bindings') or [])
+    seen_refs = {db.fingerprint(ref) for ref in pinned_refs}
+    for old in old_shots.values():
+        for ref in old.get('ref_images', []):
+            if not (ref.get('pack_id') or ref.get('replaces_pack_id')):
+                continue
+            key = db.fingerprint(ref)
+            if key not in seen_refs:
+                pinned_refs.append(deepcopy(ref))
+                seen_refs.add(key)
+    if len(pinned_refs) > MAX_INPUT_FILES:
+        raise ValueError('原方案角色参考数量超过上限')
+    result['storyboard_reference_bindings'] = deepcopy(pinned_refs)
+    allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
+               'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
+               'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
+               'beats','dialogue_mode','enable_audio'}
+    policy = load_adapter_policy()
+    result['video_shots'] = []
+    result['subtitles'] = []
+    result['staging_bible'] = deepcopy(artifact['staging_bible'])
+    sequence = []
+    cursor = 0
+    for index, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or set(row) - allowed:
+            raise ValueError('分镜修订包含未授权的镜头字段')
+        sid = checked_id(row.get('shot_id'))
+        duration = row.get('duration_sec')
+        if type(duration) not in (int, float) or not math.isfinite(duration) or not 2 <= duration <= 45:
+            raise ValueError('分镜时长必须为 2–45 秒')
+        if not isinstance(row.get('visual_action'), str) or not row['visual_action'].strip():
+            raise ValueError('分镜缺少明确动作：' + sid)
+        for key in (*_SHOT_OPTIONS, 'enable_audio', 'is_hero_smoke_shot'):
+            if key in row and type(row[key]) is not bool:
+                raise ValueError('分镜布尔字段无效：' + key)
+        if row.get('requires_source_video'):
+            raise ValueError('整批修订尚不支持原片映射，原计划已保留')
+        slots = row.get('present_slots', list(bindings))
+        if not isinstance(slots, list) or len(slots) > 24 or any(not isinstance(slot, str) for slot in slots):
+            raise ValueError('分镜角色槽位须为最多 24 个槽位名的列表：' + sid)
+        # Free creation can describe abstract cast before material binding, just
+        # as plan_init does. Once actual bindings exist, only their exact keys
+        # may select pinned character references; never invent a pack binding.
+        if bindings and any(slot not in bindings for slot in slots):
+            raise ValueError('分镜引用未绑定的角色槽位：' + sid)
+        selected_bindings = {slot: deepcopy(bindings[slot]) for slot in slots if slot in bindings}
+        pack_ids = {entry['pack_id'] for entries in selected_bindings.values() for entry in entries}
+        old = old_shots.get(sid, {})
+        selected_refs = old.get('ref_images', []) if old else pinned_refs
+        refs = [deepcopy(ref) for ref in selected_refs
+                if (ref.get('pack_id') or ref.get('replaces_pack_id')) in pack_ids]
+        if not old:
+            for pid in pack_ids:
+                candidates = [ref for ref in refs if (ref.get('pack_id') or ref.get('replaces_pack_id')) == pid]
+                if len(candidates) > 1:
+                    raise ValueError('新增镜头的角色参考不唯一，原计划已保留：' + pid)
+        # Explicit media already bound to this exact shot retains its original
+        # object/version; no current catalog lookup or positional source guess.
+        refs.extend(deepcopy(ref) for ref in old.get('ref_images', [])
+                    if not (ref.get('pack_id') or ref.get('replaces_pack_id'))
+                    and not str(ref.get('stage_ref') or '').startswith('design:'))
+        refs = [ref for ref in refs if not str(ref.get('stage_ref') or '').startswith('design:')
+                or str(ref['stage_ref'])[7:] in designs]
+        lines = row.get('dialogue_lines', [])
+        if not isinstance(lines, list) or any(not isinstance(line, dict) or not isinstance(line.get('text'), str) for line in lines):
+            raise ValueError('分镜对白必须为明确的结构化台词')
+        dialogue = '\n'.join((str(line.get('speaker') or '') + '：' if line.get('speaker') else '') + line['text'] for line in lines)
+        audio = row.get('enable_audio', bool(dialogue or row.get('voice_direction') or row.get('native_bgm')))
+        mode = '多图配干声重拍' if audio else ('定妆图生视频' if refs else '文生视频')
+        spec = {'mode':mode, 'scene_mode':'replace_scene', 'style_mode':'original_preserve',
+                'target_style_name':(state.get('world_anchor') or {}).get('base_visual_style') or '',
+                'target_style_desc':state.get('style_bridge_desc') or '',
+                'style_bridge_desc':state.get('style_bridge_desc') or '',
+                'scene_override_desc':str(row.get('scene') or ''), 'motion_and_camera':row['visual_action'],
+                'base_must_keep':deepcopy(row.get('qc_must_keep') or []), 'present_slots':list(selected_bindings),
+                'slot_bindings':selected_bindings, 'audio_enabled':audio,
+                'dialogue_mode':row.get('dialogue_mode') or ('spoken' if dialogue else 'none'), 'dialogue_goal':dialogue}
+        shot = {'shot_id':sid, 'index':index, 'title':row.get('title') or sid,
+                'duration_sec':duration, 'duration_explicit':True, 'shot_state':'generate', 'status':'pending',
+                'generation_mode':mode, 'is_hero_smoke_shot':row.get('is_hero_smoke_shot', index == 1),
+                'shot_spec':spec, 'visual_summary':row['visual_action'], 'dialogue_text':dialogue,
+                'dialogue_mode':spec['dialogue_mode'], 'speakers':deepcopy(row.get('speakers') or []),
+                'present_slots':deepcopy(slots), 'present_pack_ids':sorted(pack_ids),
+                'voice_direction':row.get('voice_direction') or '', 'ref_images':refs,
+                'ref_audios':deepcopy(old.get('ref_audios') or []) if audio else [],
+                'takes':[], 'active_take_index':None, 'attempts':[],
+                'adapter_routes':_resolve_video_routes(policy, mode, state.get('effective_safety_risk_tier','standard'),
+                    duration, state.get('resolution',DEFAULT_VIDEO_RESOLUTION), state.get('aspect_ratio','16:9'),
+                    '用角色预装干声说新台词' if audio else '纯音乐后期贴回')}
+        _set_shot_options(shot, row)
+        _set_shot_directing_fields(shot, row)
+        deps = _collect_shot_design_deps(shot)
+        _set_shot_design_deps(shot, deps)
+        for did in deps:
+            designs[did]['bind_to_shots'].append(sid)
+        result['video_shots'].append(shot)
+        sequence.append({'shot_id':sid,'target_duration_ms':round(duration*1000),
+                         'transition_in':'硬切','transition_out':'硬切'})
+        if dialogue:
+            result['subtitles'].append({'shot_id':sid,'start_ms':cursor,
+                'end_ms':cursor+round(duration*1000),'text':_strip_multiline_speaker_prefixes(dialogue) or dialogue})
+        cursor += round(duration*1000)
+    result['post_assembly']['video_sequence'] = sequence
+    result['post_assembly']['sfx_cues'] = []
+    result['post_outputs'] = []
+    result['qc_sheets'] = []
+    result['qc_reports'] = []
+    result['script_output'] = deepcopy(rows)
+    result['script_stage'] = {**(state.get('script_stage') or {}), 'status':'completed'}
+    result['phase'] = 'PLAN'
+    result['script_doc'] = build_default_script_doc(result, edits)
+    for shot in result['video_shots']:
+        recompile_shot(shot, result)
+    _refresh_shot_timing(result)
+    return result
+
+
+def replace_storyboard_revision(run_id: str, envelope: dict[str, Any]) -> dict[str, Any]:
+    """Private host-only entry; DSH verifies completed task/revision and SQL fence.
+
+    This is deliberately not a plan_patch stage or a model-controlled flag.
+    Objects are prepared locally before the host publishes its workspace CAS.
+    """
+    from shared import db
+    from shared.business import checked_id
+    from shared.runtime_config import value
+    if not isinstance(envelope, dict) or set(envelope) != {
+            'task_id','revision','expected_plan_version','expected_state_hash','artifact'}:
+        raise ValueError('完整分镜修订缺少宿主身份与原计划校验')
+    task_id = checked_id(envelope['task_id'])
+    if type(envelope['revision']) is not int or envelope['revision'] < 1:
+        raise ValueError('分镜修订版本无效')
+    maximum = value('STORYBOARD_REVISION_STATE_BYTES')
+    if len(db.encode(envelope).encode()) > maximum:
+        raise ValueError('分镜修订超过字节上限')
+    with _run_state_lock(run_id):
+        path = run_dir_of(run_id) / 'run_state.json'
+        with path.open('rb') as stream:
+            original = stream.read(maximum + 1)
+        if len(original) > maximum:
+            raise ValueError('原计划超过历史归档字节上限')
+        state = json.loads(original)
+        from shared.generation_scope import require_run_protocol
+        require_run_protocol(state)
+        if state.get('run_id') != run_id:
+            raise ValueError('原计划身份与工作区路径不一致')
+        target_limit = value('GENERATION_SCOPE_TARGET_LIMIT')
+        if any(len(state.get(key) or []) > target_limit for key in ('video_shots','design_image_stage')):
+            raise ValueError('原计划生成对象数量超过上限')
+        identity = {key:envelope[key] for key in ('task_id','revision','expected_plan_version','expected_state_hash')}
+        identity['artifact_hash'] = db.fingerprint(envelope['artifact'])
+        if state.get('storyboard_revision') == identity:
+            return state
+        if (type(envelope['expected_plan_version']) is not int
+                or state.get('plan_version') != envelope['expected_plan_version']
+                or db.fingerprint(state) != envelope['expected_state_hash']):
+            raise ValueError('原计划已更新，分镜修订尚未发布')
+        previous = state.get('storyboard_history') or {}
+        count = int(previous.get('count') or 0) + 1
+        total = int(previous.get('bytes') or 0) + len(original)
+        if count > value('STORYBOARD_REVISION_HISTORY_LIMIT') or total > value('STORYBOARD_REVISION_HISTORY_BYTES'):
+            raise ValueError('分镜历史数量或字节达到上限，原计划已保留')
+        floors = deepcopy(state.get('take_version_floors') or {})
+        if not isinstance(floors, dict) or any(type(version) is not int or not 0 <= version < 2**31
+                                             for version in floors.values()):
+            raise ValueError('历史 Take 版本下界无效')
+        for shot in state.get('video_shots', []):
+            sid = checked_id(shot['shot_id'])
+            versions = [take.get('version') for take in shot.get('takes', [])]
+            if any(type(version) is not int or not 1 <= version < 2**31 for version in versions):
+                raise ValueError('历史 Take 版本缺失，不能安全归档并复用镜头编号')
+            if type(shot.get('take_version_floor',0)) is not int or not 0 <= shot.get('take_version_floor',0) < 2**31:
+                raise ValueError('历史 Take 版本下界无效')
+            floors[sid] = max([floors.get(sid,0),shot.get('take_version_floor',0),*versions])
+        if len(floors) > value('GENERATION_SCOPE_TARGET_LIMIT') * value('STORYBOARD_REVISION_HISTORY_LIMIT'):
+            raise ValueError('历史镜头身份数量达到上限')
+        replace_all = state.get('blueprint_id') == 'free_create'
+        result = (_compile_storyboard_revision if replace_all else _patch_existing_storyboard)(state, envelope['artifact'])
+        touched = [row['shot_id'] for row in envelope['artifact']['script_shots']]
+        result['storyboard_revision_scope'] = {'semantics':'replace_all' if replace_all else 'patch_existing',
+                                               'shot_ids':touched}
+        result['take_version_floors'] = floors
+        for shot in result['video_shots']:
+            if replace_all or shot['shot_id'] in touched:
+                shot['take_version_floor'] = floors.get(shot['shot_id'], 0)
+        result['plan_version'] = state['plan_version'] + 1
+        result['storyboard_revision'] = identity
+        digest = hashlib.sha256(original).hexdigest()
+        # Read-only raw JSON: .snapshot deliberately bypasses portable_json's
+        # path rewriting so archive SHA and original metadata stay immutable.
+        relative = f'history/storyboard/{state["plan_version"]}-{digest}.snapshot'
+        result['storyboard_history'] = {'count':count,'bytes':total,'latest':{
+            'format':'video_agent.run_state.snapshot/v1','schema_version':state['schema_version'],
+            'path':f'runs/{run_id}/{relative}','sha256':digest,'size':len(original),
+            'plan_version':state['plan_version'],
+            'removed_shot_ids':sorted(set(shot['shot_id'] for shot in state['video_shots'])-
+                                      set(shot['shot_id'] for shot in result['video_shots']))}}
+        _invalidate_generation_auth_domains(result, True, True, 'storyboard_revision')
+        auth = result.get('generation_auth')
+        if isinstance(auth, dict):
+            auth['stale'] = True
+            for scope in (auth.get('scopes') or {}).values():
+                if isinstance(scope, dict):scope['stale'] = True
+        result['updated_at'] = _now_iso()
+        _recompute_summary(result)
+        if len(json.dumps(result,ensure_ascii=False,indent=2).encode()) > maximum:
+            raise ValueError('新计划超过字节上限，原计划已保留')
+        archive = path.parent / relative
+        archive.parent.mkdir(parents=True,exist_ok=True)
+        temporary = archive.with_name('.' + archive.name + '.' + uuid.uuid4().hex + '.tmp')
+        try:
+            with temporary.open('xb') as stream:
+                stream.write(original)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, archive)
+            except FileExistsError:
+                if archive.stat().st_size != len(original) or archive.read_bytes() != original:
+                    raise ValueError('分镜历史文件冲突，原计划已保留')
+        finally:
+            temporary.unlink(missing_ok=True)
+        save_run_state(result)
+        return result
+
+
 # Pure lifecycle/metadata stages that do NOT alter the creative plan or invalidate generation_auth
 _META_NON_VERSIONED_STAGES = {
     "phase",
@@ -5667,6 +6364,23 @@ def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) 
         ops = payload.get("operations") or payload.get("ops") or []
         if not isinstance(ops, list) or not ops:
             raise ValueError("batch stage requires non-empty 'operations' list")
+        # A split can reference the new shot IDs before they exist, or remove the only
+        # shot used as the insertion anchor. Materialize new shots first in such batches.
+        kinds = {str(op.get("stage")) for op in ops if isinstance(op, dict)}
+        if ({"add_shots", "remove_shots"} <= kinds
+                and kinds <= {"add_shots", "remove_shots", "shot_refs", "update_ref_image", "update_design_image"}
+                and all(isinstance(op, dict) for op in ops)):
+            existing_ids = {s["shot_id"] for s in state["video_shots"]}
+            # Preserve remove-then-recreate semantics when a caller reuses an existing ID.
+            new_ids = set()
+            for op in ops:
+                if op.get("stage") == "add_shots":
+                    data = op.get("payload") or {}
+                    rows = data.get("shots") or data.get("items") or []
+                    for row in ([rows] if isinstance(rows, dict) else rows):
+                        new_ids.add(row.get("shot_id"))
+            if new_ids.isdisjoint(existing_ids):
+                ops = sorted(ops, key=lambda op: op.get("stage") != "add_shots")
 
     # Compare the effective plan once, including script and qc_repair changes inside a batch.
     before_durations = _video_durations(state)
@@ -5920,6 +6634,32 @@ def _apply_patch_stage_in_memory(
                 if len(char_targets) == 1:
                     replaces_pid_val = char_targets.pop()
                     layer_role_val = layer_role_val or "lead"
+                elif not char_targets and not resolved_refs:
+                    # For text-only adhoc characters (which carry no ref_images on shots), exact role_tag match
+                    # safely associates the character's design image so bind_to_shots='all' honors present_slots.
+                    rtag_norm = role_tag.strip().lower()
+                    adhoc_hits = [
+                        str(bc.get("pack_id") or "")
+                        for bc in state.get("bound_characters", [])
+                        if str(bc.get("pack_id") or "").startswith("adhoc_")
+                        and str(bc.get("canonical_name") or "").strip().lower() == rtag_norm
+                    ]
+                    if len(adhoc_hits) == 1:
+                        replaces_pid_val = adhoc_hits[0]
+                        layer_role_val = layer_role_val or "lead"
+
+        if bind_raw == "all" and (replaces_pid_val or replaces_pids_val):
+            target_packs = ({replaces_pid_val} if replaces_pid_val else set()) | set(replaces_pids_val)
+            shot_by_id = {s["shot_id"]: s for s in state.get("video_shots", [])}
+            scoped = [
+                sid for sid in bind_sids
+                if (
+                    shot_by_id.get(sid, {}).get("present_pack_ids") is None
+                    or bool(target_packs & set(shot_by_id[sid]["present_pack_ids"]))
+                )
+            ]
+            if scoped:
+                bind_sids = scoped
 
         design_entry: dict[str, Any] = {
             "design_id": raw_did,
@@ -6251,6 +6991,18 @@ def _apply_patch_stage_in_memory(
                     if not dup:
                         sh.setdefault("ref_images", []).append(ref_e)
                 _set_shot_design_deps(sh, _collect_shot_design_deps(sh, state))
+                for ref in resolved_add:
+                    stage_ref = str(ref.get("stage_ref") or "")
+                    if not stage_ref.startswith("design:"):
+                        continue
+                    did = stage_ref.removeprefix("design:")
+                    design = next((d for d in state.get("design_image_stage", []) if d["design_id"] == did), None)
+                    if design is not None:
+                        bound = list(design.get("bind_to_shots") or ([design["shot_id"]] if design.get("shot_id") else []))
+                        if sid not in bound:
+                            bound.append(sid)
+                        design["bind_to_shots"] = bound
+                        design["shot_id"] = bound[0] if len(bound) == 1 else None
 
             if "dialogue_mode" in payload and payload["dialogue_mode"] is not None:
                 dm_val = _validate_dialogue_mode(payload["dialogue_mode"])
@@ -6312,6 +7064,9 @@ def _apply_patch_stage_in_memory(
 
     elif stage == "script":
         # Backfill LLM-generated script lines/timecodes into video_shots, design_image_stage & subtitles
+        if 'script_doc' in payload:
+            from shared.script_contract import validate_edits
+            _sync_script(state, validate_edits(payload['script_doc']))
         policy = load_adapter_policy()
         items = payload.get("items") or payload.get("scenes") or payload.get("shots") or []
         if not isinstance(items,list) or not items:
@@ -6365,6 +7120,16 @@ def _apply_patch_stage_in_memory(
                 }
         except Exception:
             pass
+
+        if "staging_bible" in payload:
+            sb_val = payload.get("staging_bible")
+            if sb_val:
+                state["staging_bible"] = sb_val
+            else:
+                state.pop("staging_bible", None)
+            for sh_sb in state.get("video_shots", []):
+                if isinstance(sh_sb.get("shot_spec"), dict) and not sh_sb.get("custom_prompt_override"):
+                    recompile_shot(sh_sb, state)
 
         touched_subs = False
         initial_state_sound_mode = state.get("sound_mode")
@@ -6472,6 +7237,7 @@ def _apply_patch_stage_in_memory(
                     if isinstance(shot.get("shot_spec"), dict):
                         shot["shot_spec"]["dialogue_mode"] = dm_val
                 _set_shot_options(shot, item)
+                dir_fields_changed = _set_shot_directing_fields(shot, item)
                 _set_voice_direction(shot, item)
 
                 # Optional explicit prop_refs / add_refs binding (replaces template-specific filter_visible hack)
@@ -6630,8 +7396,11 @@ def _apply_patch_stage_in_memory(
                         shot["prompt"] = p
                         _sync_shot_ref_index_block(shot, state)
                     shot["prompt_needs_script_fill"] = False
-                elif any(k in item for k in ("dialogue", "new_dialogue", "dialogue_lines", "voice_direction", "audio_prompt")) or want_activate_audio or explicit_enable_audio is False or raw_speakers_item or explicit_item_ref_audios is not None:
-                    _sync_shot_ref_index_block(shot, state)
+                elif dir_fields_changed or any(k in item for k in ("dialogue", "new_dialogue", "dialogue_lines", "voice_direction", "audio_prompt")) or want_activate_audio or explicit_enable_audio is False or raw_speakers_item or explicit_item_ref_audios is not None:
+                    if dir_fields_changed and isinstance(shot.get("shot_spec"), dict) and not shot.get("custom_prompt_override"):
+                        recompile_shot(shot, state)
+                    else:
+                        _sync_shot_ref_index_block(shot, state)
 
                 if item.get("scene_direction") and item["scene_direction"] in dir_view_map:
                     new_dir = item["scene_direction"]
@@ -7086,9 +7855,8 @@ def _apply_patch_stage_in_memory(
 
             if payload.get("prefer_route"):
                 pr = str(payload["prefer_route"]).strip()
-                if pr not in shot.get("adapter_routes", {}):
-                    raise ValueError(f"非法 prefer_route='{pr}'，合法路由为: {list(shot.get('adapter_routes', {}).keys())}")
-                shot["prefer_route"] = pr
+                routes_map = shot.get("adapter_routes", {})
+                shot["prefer_route"] = _resolve_prefer_route(pr, routes_map)
 
     elif stage == "bind_uploads":
         # Bind user-uploaded assets to an existing run (images / videos / audio with explicit role: 'bgm' vs 'voice')
@@ -7744,7 +8512,7 @@ def _apply_patch_stage_in_memory(
             state["post_assembly"]["video_sequence"] = [q for q in seq_list if q.get("shot_id") not in rm_set]
         if isinstance(state.get("subtitles"), list):
             state["subtitles"] = [sub for sub in state["subtitles"] if sub.get("shot_id") not in rm_set]
-        # Cascade-clean orphan design_image_stage entries that were bound exclusively to removed shots!
+        # Detach generated designs so a later patch can reuse them without paying again.
         kept_designs: list[dict[str, Any]] = []
         for d in state.get("design_image_stage", []):
             was_bound_to_removed = (d.get("shot_id") in rm_set) or any(
@@ -7752,11 +8520,14 @@ def _apply_patch_stage_in_memory(
             )
             if isinstance(d.get("bind_to_shots"), list):
                 d["bind_to_shots"] = [sid for sid in d["bind_to_shots"] if sid not in rm_set]
-            if d.get("shot_id") in rm_set:
+            if was_bound_to_removed and (d.get("shot_id") in rm_set or not d.get("shot_id")):
                 d["shot_id"] = d["bind_to_shots"][0] if (d.get("bind_to_shots") and len(d["bind_to_shots"]) == 1) else None
-            # Drop orphan design if it was bound to removed shots and now has zero remaining bound shots
             if was_bound_to_removed and not d.get("bind_to_shots") and not d.get("shot_id"):
-                continue
+                if not (d.get("status") == "completed" or d.get("local_path") or d.get("result_url")
+                        or d.get("takes") or d.get("active_task_id") or d.get("active_idempotency_key")):
+                    continue
+                d["bind_to_shots"] = []
+                d["shot_id"] = None
             kept_designs.append(d)
         state["design_image_stage"] = kept_designs
 
@@ -7884,6 +8655,10 @@ def _apply_patch_stage_in_memory(
             shot.pop("needs_regen", None)
             shot.pop("stale_reason", None)
             shot["latest_qc_report"] = _active_shot_qc(shot, state)
+            for field in ('l0_tech_audit', 'tech_ok', 'tech_blockers', 'tech_warnings'):
+                shot.pop(field, None)
+                if field in tk:
+                    shot[field] = tk[field]
 
     elif stage in ("world_adapt", "style_transfer"):
         # High-level declarative cross-style / world / stage / backup-dancer / crowd adaptation in ONE atomic call!
@@ -7892,6 +8667,7 @@ def _apply_patch_stage_in_memory(
         target_style_name = str(payload.get("target_style_name") or payload.get("style_name") or "").strip()
         target_style_desc = str(payload.get("target_style_desc") or payload.get("style_desc") or target_style_name).strip()
         keep_orig_scene = bool(payload.get("keep_original_scene", False))
+        keep_orig_char_style = bool(payload.get("keep_original_character_style", False))
         scene_override_desc = str(payload.get("scene_override_desc") or payload.get("scene_desc") or "").strip()
         if keep_orig_scene:
             scene_override_desc = ""
@@ -7950,6 +8726,7 @@ def _apply_patch_stage_in_memory(
             "scene_override_desc": scene_override_desc,
             "style_frame_refs": style_frame_refs,
             "stylize_characters": stylize_chars,
+            "keep_original_character_style": keep_orig_char_style,
             "backup_dancers_mode": bd_mode or "keep_original",
             "crowd_mode": crowd_mode or "keep_original",
         }
@@ -8211,15 +8988,24 @@ def _apply_patch_stage_in_memory(
                             if r_nm.get("pack_id") == pid and r_nm.get("owner_name") == old_cname:
                                 r_nm["owner_name"] = cname
                 custom_cp = str(character_prompts_override.get(pid) or character_prompts_override.get(cname) or "").strip()
+                anti_leak_guard = (
+                    "仅参考画风帧的光影色调与写实/画风质感，严禁复制原图人物构图、背景杂人、水印、台标与字幕；输出干净单人定妆照，零图面文字标签、无水印。"
+                    if style_frame_refs
+                    else "输出干净单人定妆照，零图面文字标签、无水印。"
+                )
                 if custom_cp:
-                    c_prompt = _sync_design_prompt_refs(custom_cp, c_refs)
+                    guarded_cp = custom_cp
+                    if not all(k in custom_cp for k in ("水印", "字幕")):
+                        sep = "" if custom_cp.endswith(("。", "！", "!", ".", "；", ";")) else "。"
+                        guarded_cp = f"{custom_cp}{sep}{anti_leak_guard}"
+                    c_prompt = _sync_design_prompt_refs(guarded_cp, c_refs)
                 else:
                     c_prompt = (
                         (f"参考 {_format_ref_image_binding(c_refs)}。\n" if c_refs else "")
                         + f"将角色「{cname}」完整转绘为「{target_style_name or '目标画风'}」标准角色定妆图（完整全身立绘或标准三视图，正常头身比，避免仅裁切半身特写）："
                         + f"严格保留角色原设定的发型、发色、瞳色、服饰标志元素与辨识度，画风、线条与光影质感严格对齐"
                         + ("画风参考帧与" if style_frame_refs else "")
-                        + f"「{target_style_desc}」；纯净浅色背景，零图面文字标签、无水印。"
+                        + f"「{target_style_desc}」；纯净浅色背景，{anti_leak_guard}"
                     )
                 char_designs[pid] = _upsert_world_design(
                     cdid,
@@ -8488,9 +9274,13 @@ def _apply_patch_stage_in_memory(
         for sh in state.get("video_shots", []):
             spec = sh.get("shot_spec")
             present = list((spec or {}).get("present_slots") or [])
+            sh_present = list(sh.get("present_slots") or [])
+            slot_keys = set(((spec or {}).get("slot_bindings") or {}).keys())
             matches_slot = (
                 (target_shot_ids_opt is not None and sh["shot_id"] in target_shot_ids_opt)
                 or slot_id in present
+                or slot_id in sh_present
+                or slot_id in slot_keys
                 or (is_cutaway_slot and bool((spec or {}).get("is_crowd_shot")))
                 or (is_bg_cast_slot and bool((spec or {}).get("has_dancers")))
                 or is_env_slot
@@ -8619,6 +9409,12 @@ def _apply_patch_stage_in_memory(
                         }
                         for c in resolved_chars
                     ]
+                    if isinstance(sh.get("present_pack_ids"), list):
+                        updated_pp = [p for p in sh["present_pack_ids"] if p not in old_pids]
+                        for c in resolved_chars:
+                            if c["pack_id"] not in updated_pp:
+                                updated_pp.append(c["pack_id"])
+                        sh["present_pack_ids"] = sorted(set(updated_pp))
                     shot_wants_aud = bool(
                         spec.get("audio_enabled")
                         or sh.get("generation_mode") == "多图配干声重拍"
@@ -8725,6 +9521,27 @@ def _active_take(shot: dict[str, Any]) -> dict[str, Any]:
     takes = shot.get("takes") or []
     index = shot.get("active_take_index", len(takes) - 1)
     return takes[index] if isinstance(index, int) and 0 <= index < len(takes) else {}
+
+
+def _l0_tech_summary(shot: dict[str, Any]) -> dict[str, Any] | None:
+    """Expose only bounded technical observations from the selected Take."""
+    take = _active_take(shot)
+    raw = take.get("l0_tech_audit") if isinstance(take, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    ok = raw.get("tech_ok")
+    fields_valid = all(isinstance(raw.get(key), list)
+                       and all(isinstance(value, str) for value in raw[key][:16])
+                       for key in ("tech_blockers", "tech_warnings"))
+    if not fields_valid or (ok is True and raw.get("tech_blockers")):
+        ok = None
+    def messages(key: str) -> list[str]:
+        values = raw.get(key)
+        return [v[:280] for v in values[:16] if isinstance(v, str)] if isinstance(values, list) else []
+    return {"tech_ok": ok if type(ok) is bool else None,
+            "semantic_reviewed": False,
+            "tech_blockers": messages("tech_blockers"),
+            "tech_warnings": messages("tech_warnings")}
 
 
 def audit_ref_sources(shots: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -8868,6 +9685,7 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
         "segment_label": sh.get("segment_label") or "",
         "duration_sec": float(sh.get("duration_sec") or 0),
         "duration_actual_sec": sh.get("duration_actual_sec"),
+        "l0_tech_audit": _l0_tech_summary(sh),
         "shot_state": sh.get("shot_state", "generate"),
         "status": sh.get("status", "pending"),
         "status_label": _SHOT_STATUS_LABELS.get(sh.get("status", "pending"), sh.get("status", "pending")),
@@ -8888,6 +9706,7 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
         "model_used": sh.get("model_used"),
         "route_used": sh.get("route_used"),
         "active_task_id": sh.get("active_task_id"),
+        "submission_pending": bool(sh.get("active_idempotency_key")),
         "repair_note": sh.get("repair_note") or "",
         "prompt": sh.get("prompt") or "",
         "takes": takes,
@@ -9054,6 +9873,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "active_take_index": rs["active_take_index"],
                     "qc_verdict": (rs.get("latest_qc_report") or {}).get("verdict"),
                     "qc_report": rs.get("latest_qc_report"),
+                    "l0_tech_audit": rs.get("l0_tech_audit"),
                 }
             )
         for ti, tk in enumerate(rs["takes"]):
@@ -9181,6 +10001,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
             for bc in (state.get("bound_characters") or [])
         ],
         "readable_shots": readable_shots,
+        "storyboard_history": deepcopy(state.get("storyboard_history")),
         "artifacts": artifacts,
         "budget": estimate_plan_credits(state),
         "generation_auth": state.get("generation_auth"),

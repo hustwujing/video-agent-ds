@@ -6,6 +6,16 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_v6_deadlines_cover_original_response_and_analysis_budgets(self):
+        for overrides, message in (
+            ({'XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS': '400'}, 'storyboard preparation'),
+            ({'XIAOBAI_REFERENCE_ANALYSIS_TIMEOUT_SECONDS': '120'}, 'Reference analysis deadline'),
+            ({'XIAOBAI_STORYBOARD_REVISION_HISTORY_BYTES': str(8 * 1024**2),
+              'XIAOBAI_STORYBOARD_REVISION_STATE_BYTES': str(16 * 1024**2)}, 'history byte budget')):
+            with self.subTest(overrides=overrides), patch.dict('os.environ', overrides):
+                with self.assertRaisesRegex(ValueError, message):
+                    validate()
+
     def test_admission_audit_configuration_is_bounded(self):
         with patch.dict('os.environ', {'XIAOBAI_ADMISSION_AUDIT_RETRY_SECONDS':'60',
                                        'XIAOBAI_ADMISSION_AUDIT_RETRY_MAX_SECONDS':'30'}):

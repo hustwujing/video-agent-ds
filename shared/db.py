@@ -157,6 +157,41 @@ def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
     return seq
 
 
+def approval_invalidated_events(cur, conversation, approval_ids):
+    """Append one bounded invalidation batch under the caller's conversation lock.
+
+    Retain an event per approval, but reserve the contiguous sequence range once.
+    These events neither advance media activity nor change priority projections.
+    """
+    if not isinstance(approval_ids, (list, tuple)) or len(approval_ids) > value('APPROVAL_ACTIVE_LIMIT'):
+        raise ValueError('Approval invalidation event batch exceeds configured bound')
+    if any(not isinstance(ident, str) or len(ident) != 32 or
+           any(character not in '0123456789abcdef' for character in ident) for ident in approval_ids):
+        raise ValueError('Approval invalidation events require exact approval identities')
+    if len(set(approval_ids)) != len(approval_ids):
+        raise ValueError('Approval invalidation event batch contains duplicate identities')
+    if not approval_ids:
+        return []
+    cur.execute('SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations '
+                'WHERE id=%s AND is_deleted=0 FOR UPDATE', (conversation,))
+    row = cur.fetchone()
+    if row is None:
+        raise LeaseLost()
+    start = row['next_seq']
+    context = obs.context.get()
+    common = {'at': int(row['event_at']), **{key: context[key] for key in
+              ('root_turn_id', 'root_queued_at') if context.get(key) is not None}}
+    rows = [(conversation, start + offset, None, 'approval.invalidated', 'approval', identifier,
+             encode({**common, 'id': identifier, 'status': 'invalidated'}))
+            for offset, identifier in enumerate(approval_ids)]
+    cur.execute('UPDATE conversations SET next_seq=next_seq+%s WHERE id=%s AND is_deleted=0',
+                (len(rows), conversation))
+    cur.executemany('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) '
+                    'VALUES (%s,%s,%s,%s,%s,%s,%s)', rows)
+    cur.changed_conversations.add(conversation)
+    return list(range(start, start + len(rows)))
+
+
 def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *, queue_class=None, priority_reason="normal"):
     if queue_class is not None and queue_class not in (0,1):
         raise ValueError("Invalid server queue class")

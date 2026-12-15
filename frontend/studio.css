@@ -5609,3 +5609,18 @@ body {background: #171717}
 .interaction-script p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .interaction-card button:disabled { opacity: .5; cursor: default; }
 .interaction-script-field{display:grid;gap:6px;margin:12px 0}.interaction-script-field textarea{width:100%;min-height:64px;padding:10px;border:1px solid var(--border);border-radius:10px;background:transparent;color:inherit;resize:vertical;font:inherit}.interaction-script-editor{padding:12px 0}
+
+/* V6 selection presentation uses the durable card and stable option DOM. */
+.interaction-options.avatar-grid { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
+.interaction-options.avatar-grid img { aspect-ratio: 1; border-radius: 50%; object-fit: contain; }
+.interaction-options.reference-list, .interaction-options.text-list { grid-template-columns: minmax(0, 1fr); }
+.interaction-options.reference-list video { max-height: 320px; }
+.interaction-options.reference-list a { display: inline-block; padding: 8px 0; }
+#archive[hidden] { display: none; }
+@media (max-width: 480px) {
+  .interaction-options.avatar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #archive .bar-toggle { flex-shrink: 0; }
+}
+
+.interaction-audition { display: block; font-size: 12px; margin-top: 8px; }
+.interaction-audition audio { display: block; width: 100%; min-width: 0; margin-top: 6px; }

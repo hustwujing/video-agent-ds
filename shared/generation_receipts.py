@@ -7,15 +7,9 @@ def committed_result(item,kind):
     takes=item.get('takes') or []
     if not job or not takes:return None
     matches=[t for t in takes if t.get('media_job_id')==job]
-    if not matches:
-        # Backward compatibility for checkpoints saved before job markers existed.
-        from . import db
-        with db.tx() as cur:
-            cur.execute("SELECT task_id FROM provider_attempts WHERE job_id=%s AND item_id=%s AND state='completed' AND is_deleted=0",
-                        (job,item.get('shot_id') if kind=='video' else item.get('design_id')))
-            ids={r['task_id'] for r in cur.fetchall()}
-        matches=[t for t in takes if t.get('task_id') in ids]
     if not matches:return None
+    if any(not take.get('task_id') for take in matches):
+        raise ValueError('Committed Take is missing its original provider task identity')
     take=matches[-1]
     return {**take,('shot_id' if kind=='video' else 'design_id'):item.get('shot_id') if kind=='video' else item.get('design_id'),
             'status':'completed','model':take.get('model'),'attempts':[],'reused':True}
@@ -25,10 +19,12 @@ def reuse_completion(item,result):
     tid=result.get('task_id')
     existing=next((take for take in item.get('takes',[]) if tid and take.get('task_id')==tid),None)
     if existing:
+        job=os.getenv('XIAOBAI_MEDIA_JOB_ID')
+        if job and existing.get('media_job_id')!=job:
+            raise ValueError('Original Take does not belong to this media job; offline identity migration required')
         for key in ('local_path','result_url','version','model','route_used','duration_actual_sec'):
             if existing.get(key) is not None:result[key]=existing[key]
         result['reused']=True
-        if os.getenv('XIAOBAI_MEDIA_JOB_ID'):existing['media_job_id']=os.environ['XIAOBAI_MEDIA_JOB_ID']
     return bool(result.get('reused'))
 
 

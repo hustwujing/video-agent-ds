@@ -36,7 +36,9 @@ def cancel(cur, cid, jid):
                     (jid,))
         media_queue.cancel_queued(cur,job)
         if job['kind']=='reference_analyze':
-            cur.execute("UPDATE reference_candidates SET state='available',analysis_job_id=NULL,mtime=NOW(6) WHERE conversation_id=%s AND analysis_job_id=%s AND is_deleted=0",(cid,jid))
+            original_reference=(db.decode(job['payload']) or {}).get('ref_id')
+            if original_reference:
+                cur.execute("UPDATE reference_candidates SET state='available',analysis_job_id=NULL,mtime=NOW(6) WHERE conversation_id=%s AND ref_id=%s AND analysis_job_id=%s AND is_deleted=0",(cid,original_reference,jid))
         publish(cur, job, "cancelled", {"message": "任务已取消"}, [])
         from .materials import release
         release(cur,'media',jid)
@@ -180,7 +182,7 @@ def submit(cid, lease, turn, kind, selected, args):
                 if not selected_reference and (not source_turn or source_turn['source']!='user'):
                     raise ValueError('只有用户消息或参考选择卡片可以授权分析上传的视频')
             else:
-                cur.execute('SELECT pk_id,ctime,state,direct_confirmed,discovery_turn_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 FOR UPDATE',(cid,ref_id));candidate=cur.fetchone()
+                cur.execute('SELECT pk_id,ctime,state,direct_confirmed,discovery_turn_id,discovery_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 FOR UPDATE',(cid,ref_id));candidate=cur.fetchone()
                 if not candidate:raise ValueError('当前对话没有这个参考候选，请先重新查找')
                 later_user=bool(source_turn and source_turn['source']=='user' and source_turn['created_at']>candidate['ctime'])
                 direct_followup=bool(source_turn and source_turn['source']=='media' and candidate['direct_confirmed'] and source_turn['origin_turn_id']==candidate['discovery_turn_id'])
@@ -208,6 +210,9 @@ def submit(cid, lease, turn, kind, selected, args):
             return {"job_id": existing["id"], "status": existing["status"]}
         if active_media(cur, cid):
             raise ValueError("当前对话已有媒体任务在运行")
+        if kind in {'image_search','reference_discover'}:
+            from .research_selection import available_budget
+            available_budget(cur,cid)
         generation_domain='video'
         jid=db.ident()
         if kind in {"run_generation","post_assemble"}:
@@ -244,6 +249,8 @@ def submit(cid, lease, turn, kind, selected, args):
                      obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at'],wait_seconds))
         cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         if candidate:
+            from .research_selection import authorize_video_analysis
+            authorize_video_analysis(cur,cid,ref_id,candidate['discovery_job_id'])
             cur.execute("UPDATE reference_candidates SET state='analyzing',analysis_job_id=%s,mtime=NOW(6) WHERE pk_id=%s",(jid,candidate['pk_id']))
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
@@ -462,6 +469,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         script_diagnostic = continuation(script_diagnostic)
     with db.tx() as cur:
         cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
+        parent_exists=cur.fetchone() is not None
         current = owned(cur, job, lock=True)
         if current["kind"] == "agent_edit" and revision is not None and not current["cancel_requested"]:
             cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (jid,))
@@ -481,7 +489,10 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             )}
         if current["kind"] in {"agent_edit", "edit_script"}:
             result = {**result, "execution": execution_summary(cur, job, outputs)}
-        if current['kind']=='reference_discover' and outcome=='completed':
+        if parent_exists and current['kind'] in {'image_search','reference_discover'} and outcome=='completed':
+            from .research_selection import record_completion
+            result=record_completion(cur,current,result)
+        if parent_exists and current['kind']=='reference_discover' and outcome=='completed':
             candidates=list(result.get('video_candidates') or [])[:5]
             if result.get('ref_id'):candidates.append({'ref_id':result['ref_id']})
             for item in candidates:
@@ -492,8 +503,13 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                                 "ON DUPLICATE KEY UPDATE discovery_job_id=VALUES(discovery_job_id),discovery_turn_id=VALUES(discovery_turn_id),direct_confirmed=VALUES(direct_confirmed),state='available',analysis_job_id=NULL,is_deleted=0,mtime=NOW(6)",
                                 (cid,ref_id,jid,current['turn_id'],int(bool(args.get('direct_analyze')))))
         if current['kind']=='reference_analyze':
-            cur.execute("UPDATE reference_candidates SET state=%s,mtime=NOW(6) WHERE conversation_id=%s AND analysis_job_id=%s AND is_deleted=0",
-                        ('analyzed' if outcome=='completed' else 'available',cid,jid))
+            original_reference=(db.decode(current['payload']) or {}).get('ref_id')
+            if original_reference:
+                # Submit binds one exact original reference. Attachment-only
+                # analysis has no candidate; late completion cannot settle a
+                # candidate that has since been bound to another job.
+                cur.execute("UPDATE reference_candidates SET state=%s,mtime=NOW(6) WHERE conversation_id=%s AND ref_id=%s AND analysis_job_id=%s AND is_deleted=0",
+                            ('analyzed' if outcome=='completed' else 'available',cid,original_reference,jid))
         final_phase="done" if clean or not current["allocation_deadline"] else "cleanup"
         if final_phase == 'cleanup':
             cur.priority_cleanup.add(jid)
@@ -521,7 +537,10 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media_type, db.encode(ref)))
             assets.append({"id": asset_id, "name": name, "media_type": media_type,
                            "url": f"./api/conversations/{cid}/assets/{asset_id}"})
-        publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic)
+        # A deleted discovery parent retains its original result and releases
+        # the original slot, but cannot publish events or schedule a new turn.
+        if parent_exists or current['kind'] not in {'image_search','reference_discover'}:
+            publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic)
         from .materials import release
         release(cur,'media',jid)
         return outcome

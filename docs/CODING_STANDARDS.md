@@ -109,6 +109,8 @@
 
 ## 变更时如何使用
 
+- 新增或改变任务、子 Agent、依赖图及内部／外部供应商链路，编码前必须逐项完成[任务扩展检查清单](checklists/task-extension.md)的设计前置和恢复矩阵；实现后逐项补齐证据。复用已有 Worker 不构成豁免。
+- 所有真机 Case 的通过条件包含过程日志和工具路径验收，不限 V6；最终成功不能覆盖过程错误、违规绕路或重复副作用。缺失证据记待核查，故障注入只允许明确断言的预期错误，见[统一过程验收](standards/12-testing-release.md#所有真机-case-的统一过程验收)。
 - 先按改动主题阅读对应分章中的“当前实现锚点”和“强制规则”。
 - 在设计或 PR 描述中写出：权威数据、幂等键、状态转换、超时、重试、最坏数据量、并发数、失败恢复和用户可见结果。
 - 使用 [Code Review 清单](checklists/code-review.md)。涉及 SQL 使用 [数据库变更清单](checklists/database-change.md)，涉及发布使用 [部署清单](checklists/deployment.md)。

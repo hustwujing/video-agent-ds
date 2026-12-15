@@ -48,7 +48,7 @@ class GenerationBatch(unittest.TestCase):
                 patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
                                        'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1' if capacity else '30'}), \
                 self.assertLogs('xiaobai.events',level='INFO') as logged:
-            state={'schema_version':'video_agent.run_state/v2','shooting_ruleset':orchestrator.SHOOTING_RULESET,
+            state={'schema_version':'video_agent.run_state/v6','shooting_ruleset':orchestrator.SHOOTING_RULESET,
                    'run_id':'isolated-unresolved','video_shots':[item] if kind=='video' else [],
                    'design_image_stage':[item] if kind=='image' else []}
             executor.save_run_state(state)
@@ -87,7 +87,8 @@ class GenerationBatch(unittest.TestCase):
         self.exercise_unresolved('video',capacity=True)
         self.exercise_unresolved('image',capacity=True)
 
-    def exercise_pending(self, *, collected=False, cancelled=False, preaccepted=True, kind="video"):
+    def exercise_pending(self, *, collected=False, cancelled=False, preaccepted=True, kind="video", dependent=False, missing_refs=False,
+                         fatal=False, worker_counts=(1, 2)):
         names = ('harbor', 'garden', 'snowfield', 'station', 'orchard', 'island', 'forest')
         job, _ = self.fixture(state=None, running=True)
         with db.tx() as cur:
@@ -122,6 +123,9 @@ class GenerationBatch(unittest.TestCase):
                 calls[cmd[-1]] += 1
             try:
                 time.sleep(.01)
+                if fatal and cmd[-1] == 'original-' + sorted(names)[0]:
+                    return {'ok': True, 'data': {'task_id': cmd[-1], 'status': 'failed',
+                                                'error': {'code': 'TASK_FAILED', 'message': '原任务执行失败'}}}
                 return {'ok': True, 'data': {'task_id': cmd[-1], 'status': 'running'}}
             finally:
                 with lock:
@@ -131,7 +135,7 @@ class GenerationBatch(unittest.TestCase):
                 patch.object(orchestrator, 'RUNS_ROOT', Path(folder)), \
                 patch.object(executor, 'default_updream_runner', upstream), \
                 patch.object(executor, 'preprocess_run_media', return_value={}):
-            state = {'schema_version': 'video_agent.run_state/v2', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
+            state = {'schema_version': 'video_agent.run_state/v6', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
                      'run_id': 'isolated-batch', 'phase': 'PLAN', 'resolution': '720p', 'aspect_ratio': '16:9',
                      'updream_project_id': 'isolated', 'credits_spent': 0, 'design_image_stage': [],
                      'video_shots': [{'shot_id': name, 'shot_state': 'generate', 'duration_sec': 4,
@@ -143,6 +147,13 @@ class GenerationBatch(unittest.TestCase):
                 for item in state['design_image_stage']:
                     del item['shot_id']
                 state['video_shots'] = []
+                if dependent:
+                    for item in state['design_image_stage'][1:]:
+                        item['depends_on_design_id'] = names[0]
+            if missing_refs:
+                for item in state['design_image_stage'] or state['video_shots']:
+                    item['ref_images'] = [{'stage_ref': 'missing-original-reference'}]
+                    item['require_source_refs'] = True
             executor.save_run_state(state)
             phase = 'design' if kind == 'image' else 'batch'
             orchestrator.authorize_run_generation('isolated-batch',phase,list(names))
@@ -151,7 +162,7 @@ class GenerationBatch(unittest.TestCase):
                     'XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT': '0' if kind == 'image' else '8',
                     'XIAOBAI_PROVIDER_IMAGE_REQUESTS_PER_MINUTE': '20' if kind == 'image' else '0',
                     'XIAOBAI_PROVIDER_VIDEO_REQUESTS_PER_MINUTE': '0' if kind == 'image' else '20'}):
-                for workers in (1, 2):
+                for workers in worker_counts:
                     calls.clear()
                     peak = 0
                     progress = io.StringIO()
@@ -163,12 +174,15 @@ class GenerationBatch(unittest.TestCase):
                     if kind == 'image':self.assertEqual(peak, workers)
                     self.assertEqual(len(result['design_results' if kind=='image' else 'video_results']), len(names))
                     self.assertFalse(result['ok'])
+                    self.assertEqual(result['execution_mode'],'parallel' if workers>1 else 'single')
                     events = [json.loads(line.removeprefix('[PROGRESS] ')) for line in progress.getvalue().splitlines()
                               if line.startswith('[PROGRESS] ')]
                     batch = [event for event in events if event['stage'] == ('design_progress' if kind=='image' else 'batch_progress')][-1]
-                    self.assertEqual((batch['waiting'], batch['failed']), (len(names), 0))
-                    self.assertNotIn('失败/中止', batch['message'])
-                    self.assertTrue(all(r['error']['code'] == ('COLLECTION_FAILED' if collected else 'PROVIDER_PENDING')
+                    self.assertEqual((batch['waiting'], batch['failed']), (len(names) - int(fatal), int(fatal)))
+                    if not fatal:
+                        self.assertNotIn('失败/中止', batch['message'])
+                    self.assertTrue(all(r['error']['code'] in ({'TASK_FAILED', 'PROVIDER_PENDING'} if fatal else
+                                                              {'COLLECTION_FAILED' if collected else 'PROVIDER_PENDING'})
                                         for r in result['design_results' if kind=='image' else 'video_results']))
                     # Resume under a different lease; old ownership cannot write or poll.
                     job['lease'] = db.ident()
@@ -182,7 +196,7 @@ class GenerationBatch(unittest.TestCase):
                     rows = cur.fetchall()
                 self.assertEqual(len(rows), len(names))
                 self.assertEqual({row['task_id'] for row in rows}, {'original-' + name for name in names})
-                self.assertEqual({row['state'] for row in rows}, {'completed' if collected else 'accepted'})
+                self.assertEqual({row['state'] for row in rows}, {'failed', 'accepted'} if fatal else {'completed' if collected else 'accepted'})
                 self.assertEqual(submissions, Counter() if preaccepted else Counter({name: 1 for name in names}))
                 self.assertEqual(executor.load_run_state('isolated-batch')['credits_spent'], 0)
 
@@ -208,8 +222,25 @@ class GenerationBatch(unittest.TestCase):
     def test_cancelled_image_job_reconciles_all_accepted_siblings(self):
         self.exercise_pending(kind='image', cancelled=True)
 
+    def test_cancelled_image_dag_still_reconciles_previously_accepted_children(self):
+        self.exercise_pending(kind='image', cancelled=True, dependent=True)
+
+    def test_cancelled_image_takeover_recovers_originals_without_local_references(self):
+        self.exercise_pending(kind='image', cancelled=True, dependent=True, missing_refs=True)
+
+    def test_cancelled_video_takeover_recovers_originals_without_local_references(self):
+        self.exercise_pending(cancelled=True, missing_refs=True)
+
     def test_independent_images_submit_once_with_bounded_parallelism(self):
         self.exercise_pending(kind='image', preaccepted=False)
+
+    def test_fatal_original_image_still_drains_accepted_siblings_outside_current_wave(self):
+        for workers in (1, 2):
+            self.exercise_pending(kind='image', fatal=True, worker_counts=(workers,))
+
+    def test_fatal_original_video_still_drains_accepted_siblings_outside_current_wave(self):
+        for workers in (1, 2):
+            self.exercise_pending(fatal=True, worker_counts=(workers,))
 
 
 if __name__ == '__main__':

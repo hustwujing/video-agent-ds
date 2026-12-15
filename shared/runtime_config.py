@@ -6,6 +6,32 @@ import os
 
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
+    "Local speech recognition": (
+        ("ASR_TIMEOUT_SECONDS", 90, 5, 300, "Hard wall clock for one offline ASR process; no model downloads at runtime"),
+        ("ASR_MAX_DURATION_SECONDS", 600, 1, 1800, "Maximum audio duration for local transcription; reject rather than truncate"),
+        ("ASR_MEMORY_BYTES", 8 * 1024**3, 512 * 1024**2, 8 * 1024**3, "Address-space ceiling for each offline ASR subprocess; validated large-v3-turbo needs 8 GiB virtual space"),
+        ("ASR_CPU_THREADS", 1, 1, 4, "CPU threads per ASR subprocess; runs within existing media admission pools"),
+        ("ASR_OUTPUT_BYTES", 1024**2, 65536, 4 * 1024**2, "Maximum encoded transcription output; overflow is explicit failure"),
+        ("ASR_SEGMENT_LIMIT", 2000, 1, 10000, "Maximum transcription segments returned by an offline ASR process"),
+        ("REFERENCE_ANALYSIS_MODEL_CALL_LIMIT", 4, 1, 4, "Maximum original model calls for one reference analysis; no implicit replay"),
+        ("REFERENCE_ANALYSIS_TIMEOUT_SECONDS", 900, 60, 3600, "Reference analysis total deadline from the original job start, including ASR and all model segments"),
+    ),
+    "Storyboard director": (
+        ("STORYBOARD_REVISION_HISTORY_LIMIT", 100, 1, 1000, "Maximum archived full storyboard revisions per plan; never discard old records at the limit"),
+        ("STORYBOARD_REVISION_STATE_BYTES", 8 * 1024**2, 1024**2, 32 * 1024**2, "Maximum bytes per archived storyboard plan state"),
+        ("STORYBOARD_REVISION_HISTORY_BYTES", 128 * 1024**2, 8 * 1024**2, 1024**3, "Total archived storyboard plan-state bytes; refuse new revisions before exceeding"),
+        ("STORYBOARD_TASK_LIMIT", 8, 1, 32, "Maximum storyboard tasks per conversation; includes completed tasks"),
+        ("STORYBOARD_REQUEST_LIMIT", 8, 1, 16, "Lifetime model steps per storyboard; failures do not refund reservations"),
+        ("STORYBOARD_CLARIFICATION_LIMIT", 2, 0, 3, "Maximum child clarification rounds; only the main director contacts users"),
+        ("STORYBOARD_STEP_SECONDS", 180, 10, 300, "Hard wall clock for one child model request; no automatic resend"),
+        ("STORYBOARD_STORAGE_SECONDS", 30, 1, 120, "Hard wall clock per immutable child object transfer; process killed on cancellation"),
+        ("STORYBOARD_EXECUTION_SECONDS", 1440, 10, 4800, "Lifetime reserved child model wall clock per task; user waiting excluded"),
+        ("STORYBOARD_TOKEN_BUDGET", 4000000, 16384, 8000000, "Lifetime conservative token reservation; input UTF-8 bytes plus output ceiling"),
+        ("STORYBOARD_OUTPUT_TOKENS", 16384, 1024, 32768, "Maximum output tokens per storyboard model request"),
+        ("STORYBOARD_INPUT_BYTES", 1048576, 16384, 1048576, "Maximum encoded request bytes per step; reject overflow without truncation"),
+        ("STORYBOARD_RESPONSE_BYTES", 1048576, 65536, 2097152, "Maximum upstream response bytes; excludes unbounded reasoning streams"),
+        ("STORYBOARD_SESSION_BYTES", 4194304, 262144, 4194304, "Maximum immutable context/result object bytes"),
+    ),
     "Admission audit": (
         ("ADMISSION_AUDIT_INTERVAL_SECONDS", 86400, 60, 604800, "Successful category audit interval; report only"),
         ("ADMISSION_AUDIT_GAP_SECONDS", 5, 1, 300, "Cluster pause between category audits outside transactions"),
@@ -394,6 +420,20 @@ def api_capacity():
 
 
 def validate():
+    if value('STORYBOARD_REVISION_HISTORY_BYTES') < value('STORYBOARD_REVISION_STATE_BYTES'):
+        raise ValueError('Storyboard history byte budget must cover one archived state')
+    if value('REFERENCE_ANALYSIS_TIMEOUT_SECONDS') < (value('ASR_TIMEOUT_SECONDS')
+            + value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT') * value('VIDEO_REVIEW_TIMEOUT_SECONDS') + 120):
+        raise ValueError('Reference analysis deadline must cover ASR, model segments and preprocessing')
+    if value('DSH_TOOL_TIMEOUT_SECONDS') <= (value('STORYBOARD_STEP_SECONDS')
+                                            + 3 * value('STORYBOARD_STORAGE_SECONDS') + 150):
+        raise ValueError('Director tool timeout must cover storyboard preparation, model, storage and publication')
+    if value('STORYBOARD_EXECUTION_SECONDS') < value('STORYBOARD_STEP_SECONDS'):
+        raise ValueError('Storyboard lifetime must cover one model step')
+    if value('STORYBOARD_TOKEN_BUDGET') < value('STORYBOARD_OUTPUT_TOKENS'):
+        raise ValueError('Storyboard lifetime token budget must cover one output reservation')
+    if value('STORYBOARD_SESSION_BYTES') < 2 * value('STORYBOARD_INPUT_BYTES') + value('STORYBOARD_RESPONSE_BYTES'):
+        raise ValueError('Storyboard object bound must cover session, messages and response')
     if value('ADMISSION_AUDIT_RETRY_MAX_SECONDS') < value('ADMISSION_AUDIT_RETRY_SECONDS'):
         raise ValueError('Admission audit retry maximum must cover initial delay')
     if value('ADMISSION_AUDIT_LEASE_SECONDS') <= 2*value('ADMISSION_AUDIT_QUERY_MS')/1000 + 10:

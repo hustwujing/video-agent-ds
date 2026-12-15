@@ -296,13 +296,47 @@ def _resolve_real_sfx_path(cue: dict[str, Any], sfx_catalog: dict[str, dict[str,
     return resolve_sfx(cue, sfx_catalog)
 
 
-def _audio_has_audible_signal(
+_NON_SPEAKER_SUBTITLE_PREFIXES = {
+    "记住", "注意", "提示", "警告", "比如", "例如", "说明", "重点", "总结", "结论",
+    "条件", "规则", "场景", "画面", "旁白", "画外音", "内心独白", "字幕", "标题",
+    "http", "https", "ftp", "mailto",
+}
+
+
+def _strip_subtitle_speaker_prefix(text: str) -> str:
+    """Remove leading speaker labels like 'Claude娘：' from subtitle lines while keeping spoken colons."""
+    raw = str(text or "")
+    if not raw.strip():
+        return ""
+    cleaned_lines: list[str] = []
+    for line in raw.splitlines():
+        m = re.match(r"^\s*([^：:\n]{1,18})([：:])\s*(.+?)\s*$", line)
+        if m:
+            prefix_raw = m.group(1).strip()
+            body = m.group(3).strip()
+            prefix_norm = re.sub(r"[（(][^）)]*[）)]\s*$", "", prefix_raw).strip()
+            is_time_or_num = bool(re.fullmatch(r"[\d\s.\-]+", prefix_norm))
+            has_sentence_punct = any(ch in prefix_norm for ch in "，。！？!?,.、/\\")
+            if (
+                prefix_norm
+                and len(prefix_norm) <= 14
+                and not is_time_or_num
+                and not has_sentence_punct
+                and prefix_norm.lower() not in _NON_SPEAKER_SUBTITLE_PREFIXES
+                and body
+            ):
+                cleaned_lines.append(body)
+                continue
+        cleaned_lines.append(line.strip())
+    return "\n".join(ln for ln in cleaned_lines if ln).strip()
+
+
+def _probe_audio_levels(
     src_media: Path,
     trim_ms: tuple[int, int] | None = None,
-    floor_db: float = -65.0,
     max_duration_sec: float | None = None,
-) -> bool:
-    """Return True when ``src_media`` contains non-silent audio above ``floor_db`` (guards FFmpeg loudnorm against NaN on digital silence)."""
+) -> tuple[float | None, float | None]:
+    """Return ``(mean_volume_db, max_volume_db)`` for ``src_media`` via FFmpeg volumedetect."""
     cmd = ["ffmpeg", "-hide_banner", "-nostats"]
     if trim_ms:
         dur_s = max(0.2, (trim_ms[1] - trim_ms[0]) / 1000.0)
@@ -316,12 +350,44 @@ def _audio_has_audible_signal(
     cmd += ["-vn", "-af", "volumedetect", "-f", "null", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
-        m = re.search(r"max_volume:\s*([-\d.]+)\s*dB", r.stderr)
-        if not m:
-            return False
-        return float(m.group(1)) > floor_db
+        m_mean = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", r.stderr)
+        m_max = re.search(r"max_volume:\s*([-\d.]+)\s*dB", r.stderr)
+        mean_db = float(m_mean.group(1)) if m_mean else None
+        max_db = float(m_max.group(1)) if m_max else None
+        return mean_db, max_db
     except (subprocess.SubprocessError, OSError, ValueError):
+        return None, None
+
+
+def _audio_has_audible_signal(
+    src_media: Path,
+    trim_ms: tuple[int, int] | None = None,
+    floor_db: float = -65.0,
+    max_duration_sec: float | None = None,
+) -> bool:
+    """Return True when ``src_media`` contains non-silent audio above ``floor_db`` (guards FFmpeg loudnorm against NaN on digital silence)."""
+    _mean_db, max_db = _probe_audio_levels(src_media, trim_ms=trim_ms, max_duration_sec=max_duration_sec)
+    if max_db is None:
         return False
+    return max_db > floor_db
+
+
+def _should_apply_clip_loudnorm(
+    src_media: Path,
+    trim_ms: tuple[int, int] | None = None,
+    max_duration_sec: float | None = None,
+    *,
+    is_silent_or_ambient_shot: bool = False,
+) -> bool:
+    """Guard per-clip loudnorm so near-silent/ambient shots (e.g. -42 dB room tone) are never boosted by +25 dB."""
+    if is_silent_or_ambient_shot:
+        return False
+    mean_db, max_db = _probe_audio_levels(src_media, trim_ms=trim_ms, max_duration_sec=max_duration_sec)
+    if max_db is None or max_db <= -65.0:
+        return False
+    if mean_db is not None and mean_db <= -36.0:
+        return False
+    return True
 
 
 def _normalize_single_clip(
@@ -339,6 +405,7 @@ def _normalize_single_clip(
     max_speed: float,
     trim_ms: tuple[int, int] | None = None,
     clip_loudnorm_lufs: float | None = None,
+    is_silent_or_ambient_shot: bool = False,
 ) -> dict[str, Any]:
     info = probe_media(src_video)
     raw_actual = max(0.2, info["duration_sec"])
@@ -390,9 +457,14 @@ def _normalize_single_clip(
             if abs(atempo - 1.0) > 0.01:
                 af_parts.append(f"atempo={atempo:.4f}")
             af_parts.append("aresample=48000")
-            # Per-clip dialogue loudness leveling across cuts (skip on pure digital silence to avoid FFmpeg loudnorm NaN crash)
+            # Per-clip dialogue loudness leveling across cuts (skip on digital silence & low-level ambient noise floors)
             probe_dur = min(actual_sec, out_target) if align_mode == "按目标时长裁剪" else None
-            if clip_loudnorm_lufs is not None and _audio_has_audible_signal(src_video, trim_ms, max_duration_sec=probe_dur):
+            if clip_loudnorm_lufs is not None and _should_apply_clip_loudnorm(
+                src_video,
+                trim_ms,
+                max_duration_sec=probe_dur,
+                is_silent_or_ambient_shot=is_silent_or_ambient_shot,
+            ):
                 af_parts.append(f"loudnorm=I={float(clip_loudnorm_lufs):.1f}:TP=-2.0:LRA=11")
             # Pad audio with silence to match tpad-extended video duration so concat never drifts A/V sync
             af_parts.append(f"apad=whole_dur={out_target:.3f}")
@@ -623,9 +695,24 @@ def post_assemble(
                 raw_preset_lufs = audio_mix_cfg["loudnorm_lufs"]
             else:
                 raw_preset_lufs = -16.0
+            any_shot_has_dialogue = any(
+                bool(str(s_chk.get("dialogue_text") or "").strip())
+                for s_chk in active_shots
+            )
+            shot_has_spoken = bool(
+                str(shot.get("dialogue_text") or "").strip()
+                or shot.get("speakers")
+                or shot.get("ref_audios")
+            )
+            shot_is_ambient_only = (
+                any_shot_has_dialogue
+                and not shot_has_spoken
+                and shot.get("shot_state") == "generate"
+                and not bool(shot.get("native_bgm"))
+            )
             clip_level_lufs = (
                 float(raw_preset_lufs)
-                if (keep_clip_audio and raw_preset_lufs is not None)
+                if (keep_clip_audio and raw_preset_lufs is not None and not shot_is_ambient_only)
                 else None
             )
             sinfo = _normalize_single_clip(
@@ -643,6 +730,7 @@ def post_assemble(
                 max_speed=max_sp,
                 trim_ms=trim_ms,
                 clip_loudnorm_lufs=clip_level_lufs,
+                is_silent_or_ambient_shot=shot_is_ambient_only,
             )
             shot_start_ms_map[sid] = cursor_ms
             cursor_ms += int(round(sinfo["out_sec"] * 1000))
@@ -787,6 +875,13 @@ def post_assemble(
                     ne = win_start + max(int(round(rel_s * win_dur)) + 250, int(round(rel_e * win_dur)))
                     subtitles.append({**it, "start_ms": ns, "end_ms": min(win_start + win_dur, ne)})
         subtitles.extend(unscoped_subs)
+        cleaned_subtitles: list[dict[str, Any]] = []
+        for sub_item in subtitles:
+            clean_txt = _strip_subtitle_speaker_prefix(str(sub_item.get("text") or ""))
+            if not clean_txt:
+                continue
+            cleaned_subtitles.append({**sub_item, "text": clean_txt})
+        subtitles = cleaned_subtitles
         subtitles.sort(key=lambda x: int(x.get("start_ms", 0)))
         write_subtitle_files(subtitles, sub_style, final_w, final_h, out_ass, out_srt)
 
@@ -1248,6 +1343,10 @@ def post_assemble(
         "file_size_bytes": out_mp4.stat().st_size,
         "shots": shot_reports,
     }
+    from .video_read import automatic_tech_check
+    post_config = state.get('post_assembly') or {}
+    expect_audio = post_config.get('expect_audio', state.get('sound_mode') != '无声')
+    report['l0_tech_audit'] = automatic_tech_check(out_mp4, duration=report['final_duration_sec'], expect_audio=expect_audio)
     report_path = out_mp4.with_suffix(".assemble_report.json")
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -1268,6 +1367,7 @@ def post_assemble(
                 "duration_sec": report["final_duration_sec"],
                 "audio_availability": audio_availability,
                 "bgm_applied": bgm_applied,
+                "l0_tech_audit": report['l0_tech_audit'],
             }
         )
         _recompute_summary(live)

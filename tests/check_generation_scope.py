@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import check_v4_discovery_queue as fixtures
-from shared import db
+from shared import db, generation_scope
 
 
 class GenerationScope(unittest.TestCase):
@@ -19,7 +19,8 @@ class GenerationScope(unittest.TestCase):
     job = fixtures.DiscoveryQueue.job
 
     def state(self):
-        return {'run_id':'scope_run','plan_version':1,'aspect_ratio':'16:9','resolution':'720p',
+        return {'schema_version':generation_scope.RUN_STATE_SCHEMA,'shooting_ruleset':generation_scope.SHOOTING_RULESET,
+                'run_id':'scope_run','plan_version':1,'aspect_ratio':'16:9','resolution':'720p',
                 'design_image_stage':[{'design_id':'image_a','prompt':'blue room'},
                                       {'design_id':'image_b','prompt':'red room'}],
                 'video_shots':[{'shot_id':'shot_01','shot_state':'generate','duration_sec':6,
@@ -133,6 +134,55 @@ class GenerationScope(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT status FROM approvals WHERE id=%s',(aid,))
             self.assertEqual(cur.fetchone()['status'],'pending')
+
+    def test_full_revision_invalidates_unconsumed_confirmations_atomically(self):
+        from shared import materials
+        from check_material_refs import descriptor
+        cid=self.context();prepared=generation_scope.prepare(self.state(),{})
+        frozen=generation_scope.freeze(prepared,'image','design',['image_a'])
+        ids={status:db.ident() for status in ('pending','approved','consumed')}
+        with patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'1'}):
+            with db.tx() as cur:
+                cur.execute('SELECT owner_id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                owner=cur.fetchone()['owner_id']
+                generation_scope.sync(cur,cid,prepared)
+                revision=materials.lock_state(cur)+1
+                item=materials.publish_item(descriptor('revision_'+db.ident(),'revision fixture'),owner,
+                                            cur=cur,revision=revision)
+                materials.record_release(cur,revision)
+                cur.execute('SELECT id FROM material_items WHERE item_key=%s',(item['id'],))
+                item_id=cur.fetchone()['id']
+                for status,aid in ids.items():
+                    cur.execute('INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) '
+                                "VALUES(%s,%s,'scope_run','design',%s,'owned consent',%s,%s)",
+                                (aid,cid,aid,db.encode(frozen),status))
+                    materials.pin_current(cur,cid,'approval',aid,item_id)
+            with self.assertRaisesRegex(RuntimeError,'rollback revision'),db.tx() as cur:
+                cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                generation_scope.sync(cur,cid,prepared,invalidate_all=True)
+                raise RuntimeError('rollback revision')
+            with db.tx() as cur:
+                cur.execute('SELECT id,status FROM approvals WHERE conversation_id=%s ORDER BY id',(cid,))
+                self.assertEqual({row['id']:row['status'] for row in cur.fetchall()},
+                                 {aid:status for status,aid in ids.items()})
+                cur.execute('SELECT active_count FROM material_version_usage WHERE item_id=%s',(item_id,))
+                self.assertEqual(cur.fetchone()['active_count'],3)
+                cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
+                generation_scope.sync(cur,cid,prepared,invalidate_all=True)
+            with db.tx() as cur:
+                cur.execute('SELECT id,status,scope FROM approvals WHERE conversation_id=%s ORDER BY id',(cid,))
+                rows=cur.fetchall()
+                self.assertEqual({r['id']:r['status'] for r in rows},
+                                 {aid:'consumed' if status=='consumed' else 'invalidated' for status,aid in ids.items()})
+                self.assertTrue(all(db.decode(r['scope'])==frozen for r in rows))
+                cur.execute('SELECT active_count,retained_count FROM material_version_usage WHERE item_id=%s',(item_id,))
+                self.assertEqual(cur.fetchone(),{'active_count':1,'retained_count':1})
+                cur.execute("SELECT task_id,active FROM material_task_refs WHERE conversation_id=%s AND ref_type='approval'",(cid,))
+                self.assertEqual({r['task_id']:r['active'] for r in cur.fetchall()},
+                                 {aid:int(status=='consumed') for status,aid in ids.items()})
+                cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='approval.invalidated'",(cid,))
+                self.assertEqual({db.decode(r['payload'])['id'] for r in cur.fetchall()},
+                                 {ids['pending'],ids['approved']})
 
     def test_progress_and_revision_do_not_change_target_content_identity(self):
         from shared import generation_scope as scope

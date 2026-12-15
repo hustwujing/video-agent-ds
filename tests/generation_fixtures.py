@@ -10,8 +10,11 @@ def authorize(cur, job_id, targets, *, domain='video', phase='batch', run_id='fi
     cid=cur.fetchone()['conversation_id']
     prepared=generation_scope.prepare(state,{}) if state else {
         'run_id':run_id,'plan_version':1,'creative_hash':None,
-        'targets':{'image':{},'video':{},'post':{'post':'0'*64}}}
+        'targets':{'scope_protocol':generation_scope.SCOPE_VERSION,'image':{},'video':{},'post':{'post':'0'*64}}}
     if state is None:prepared['targets'][domain]={name:db.fingerprint(name) for name in targets}
+    if state is None:
+        prepared['targets'].update(image_inputs=dict(prepared['targets']['image']),
+                                   image_refs={name:{} for name in prepared['targets']['image']},video_inputs=dict(prepared['targets']['video']), video_parents={}, video_outputs={})
     run_id=prepared['run_id']
     frozen=generation_scope.freeze(prepared,domain,phase,list(targets))
     aid=db.ident()

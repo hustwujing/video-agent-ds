@@ -1,0 +1,583 @@
+{
+  "scope": "Current19 offline migration callpoints expanded to21 variants:18 actual EXPLAIN and3 executed transaction controls. SQL unchanged after bounded transaction-external pause;3 pacing boundary tests separately passed. Production uses batch-size1/pause-ms100. Prior material/source preservation tests retain their original scope; no production writes.",
+  "measured_artifacts": [
+    {
+      "source_sha256": "a8b2309620c5106eb67be16d459a2b19b501758cd4c298f0ca3d9df26e9fcaee",
+      "data": [
+        {
+          "key": "ab85daf736c1ad148e25",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "inspect_current",
+          "variant": {},
+          "sql": "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+          "parameter_count": 0,
+          "sql_sha256": "e67fda05dacea7a0b6290e8b69932ad27e5a0dd128af9273d1d6179e60f9ea0b",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "statement_execution": "actual_transaction_control",
+          "explain": null
+        },
+        {
+          "key": "ff82b3ac5f0c5e35ba42",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "inspect_current",
+          "variant": {},
+          "sql": "SET TRANSACTION READ ONLY",
+          "parameter_count": 0,
+          "sql_sha256": "6c20e5345ee8028f61cc0541aeb60699e5cffa99c8f79ff7f8c62b0a8dad1837",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "statement_execution": "actual_transaction_control",
+          "explain": null
+        },
+        {
+          "key": "426111444e1abec78caa",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "inspect_current",
+          "variant": {},
+          "sql": "START TRANSACTION WITH CONSISTENT SNAPSHOT",
+          "parameter_count": 0,
+          "sql_sha256": "2888cec6c061e2b5309d93d10e83beaf31a25d5e8363cefdb91671327fd7bf80",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "statement_execution": "actual_transaction_control",
+          "explain": null
+        },
+        {
+          "key": "f45170dd6f2b145e3706",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "inspect_current",
+          "variant": {},
+          "sql": "SELECT current_revision,item_count,kind_counts FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+          "parameter_count": 0,
+          "sql_sha256": "aa679f88ebc1752f9099097f38569307c49eb3c53d21d1a88e711972c6928abb",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "material_release_state",
+              "partitions": null,
+              "type": "const",
+              "possible_keys": "uk_material_release_scope",
+              "key": "uk_material_release_scope",
+              "key_len": "259",
+              "ref": "const,const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": null
+            }
+          ]
+        },
+        {
+          "key": "9a657f248b1128fc1157",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "inspect_current",
+          "variant": {
+            "column": "slug",
+            "index": "uk_material_slug"
+          },
+          "sql": "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items FORCE INDEX(uk_material_slug) WHERE kind='blueprint' AND slug IN (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) LIMIT 46",
+          "parameter_count": 23,
+          "sql_sha256": "892975fde4ee8cd31d118535d0a5ff8760b6f9ac21cbd68188cbe7dad9e5aaeb",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "material_items",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "uk_material_slug",
+              "key": "uk_material_slug",
+              "key_len": "468",
+              "ref": null,
+              "rows": 23,
+              "filtered": 100.0,
+              "Extra": "Using index condition"
+            }
+          ]
+        },
+        {
+          "key": "9a657f248b1128fc1157",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "inspect_current",
+          "variant": {
+            "column": "entity_id",
+            "index": "uk_material_entity"
+          },
+          "sql": "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items FORCE INDEX(uk_material_entity) WHERE kind='blueprint' AND entity_id IN (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) LIMIT 46",
+          "parameter_count": 23,
+          "sql_sha256": "c221ed1627ce28b8c854c6b315d5e028076848e0513f3b916af4541eda3e8a2e",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "material_items",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "uk_material_entity",
+              "key": "uk_material_entity",
+              "key_len": "468",
+              "ref": null,
+              "rows": 23,
+              "filtered": 100.0,
+              "Extra": "Using index condition"
+            }
+          ]
+        },
+        {
+          "key": "41096fec9d5da4768046",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "read_rows",
+          "variant": {},
+          "sql": "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items WHERE id IN (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) LIMIT 23",
+          "parameter_count": 23,
+          "sql_sha256": "64c54755f04bb2704a4200edee0fecce95ecada613b743f79c9047f8131a8f04",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "material_items",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "PRIMARY",
+              "key": "PRIMARY",
+              "key_len": "8",
+              "ref": null,
+              "rows": 23,
+              "filtered": 100.0,
+              "Extra": "Using where"
+            }
+          ]
+        },
+        {
+          "key": "56ca246434528fe8b69c",
+          "file": "scripts/migrate_v6_materials.py",
+          "function": "commit_one",
+          "variant": {},
+          "sql": "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items WHERE id=%s FOR UPDATE",
+          "parameter_count": 1,
+          "sql_sha256": "7e7e14e8f23c6629ff303cc2c3d2acd1976231c35e5e20ef84e09b37f4132459",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "material_items",
+              "partitions": null,
+              "type": "const",
+              "possible_keys": "PRIMARY",
+              "key": "PRIMARY",
+              "key_len": "8",
+              "ref": "const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": null
+            }
+          ]
+        },
+        {
+          "key": "d0f521405febd2377f33",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "assert_quiescent",
+          "variant": {
+            "table": "turns"
+          },
+          "sql": "SELECT id FROM turns WHERE status IN ('queued','running') AND is_deleted=0 LIMIT 1",
+          "parameter_count": 0,
+          "sql_sha256": "20747a99a4ca18944fe3363fa359ee7512c3ef36876836efe97441504394f2ec",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "turns",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "ix_turn_queue",
+              "key": "ix_turn_queue",
+              "key_len": "82",
+              "ref": null,
+              "rows": 2,
+              "filtered": 100.0,
+              "Extra": "Using index condition"
+            }
+          ]
+        },
+        {
+          "key": "d0f521405febd2377f33",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "assert_quiescent",
+          "variant": {
+            "table": "media_jobs"
+          },
+          "sql": "SELECT id FROM media_jobs WHERE status IN ('queued','running') AND is_deleted=0 LIMIT 1",
+          "parameter_count": 0,
+          "sql_sha256": "4aab5397166a05388e3b0e381e2d63777856f633e3fea93657332c02e6d2794e",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "media_jobs",
+              "partitions": null,
+              "type": "index",
+              "possible_keys": "ix_media_claim,ix_media_conversation,ix_media_conversation_active,ix_media_queue_deadline",
+              "key": "ix_media_claim",
+              "key_len": "219",
+              "ref": null,
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using where; Using index"
+            }
+          ]
+        },
+        {
+          "key": "129b38deeb59ebcff476",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "assert_quiescent",
+          "variant": {},
+          "sql": "SELECT pk_id FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') AND is_deleted=0 LIMIT 1",
+          "parameter_count": 0,
+          "sql_sha256": "8df3f7c2547835b301315ec569103472c6ac8ecce89521fc93d59b216d42edae",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "provider_attempts",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "ix_provider_state,ix_provider_reconcile",
+              "key": "ix_provider_state",
+              "key_len": "98",
+              "ref": null,
+              "rows": 3,
+              "filtered": 100.0,
+              "Extra": "Using index condition; Using where"
+            }
+          ]
+        },
+        {
+          "key": "900f2343542445f0c427",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "assert_quiescent",
+          "variant": {},
+          "sql": "SELECT id FROM conversations WHERE lease IS NOT NULL AND lease_until>NOW(6) AND is_deleted=0 LIMIT 1",
+          "parameter_count": 0,
+          "sql_sha256": "1447b2a4b9558bb59a539b861b10774f1ed8d5fa249aa848bcb5143385fd3472",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "conversations",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "ix_conversation_lease_owner",
+              "key": "ix_conversation_lease_owner",
+              "key_len": "9",
+              "ref": null,
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using index condition; Using where"
+            }
+          ]
+        },
+        {
+          "key": "1f71005efc36fdd2bab3",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "receipt_evidence",
+          "variant": {},
+          "sql": "SELECT job_id,conversation_id,media_kind,item_id,task_id,state FROM provider_attempts FORCE INDEX(ix_provider_conversation) WHERE conversation_id IN (%s) AND is_deleted=0 LIMIT %s",
+          "parameter_count": 2,
+          "sql_sha256": "9dbaabe1dc93d95c04a333cc66f4ee113dfcf389a8280e4963218d73d5b0f9a2",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "provider_attempts",
+              "partitions": null,
+              "type": "ref",
+              "possible_keys": "ix_provider_conversation",
+              "key": "ix_provider_conversation",
+              "key_len": "129",
+              "ref": "const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using index condition; Using where"
+            }
+          ]
+        },
+        {
+          "key": "1b2f1a191e56356cf8ef",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "receipt_evidence",
+          "variant": {},
+          "sql": "SELECT id,owner_id,conversation_id,run_id,generation_domain,kind FROM media_jobs WHERE id IN (%s) AND is_deleted=0 LIMIT 100",
+          "parameter_count": 1,
+          "sql_sha256": "40b92a7697e4c892871ad3174832dc6db8692b8afe9f474144339ae8e8098da7",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "media_jobs",
+              "partitions": null,
+              "type": "const",
+              "possible_keys": "uk_media_id",
+              "key": "uk_media_id",
+              "key_len": "128",
+              "ref": "const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": null
+            }
+          ]
+        },
+        {
+          "key": "db58a703e2bf5ee83128",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "creative_evidence",
+          "variant": {},
+          "sql": "SELECT conversation_id,run_id,plan_version,content_hash,mtime,CASE WHEN OCTET_LENGTH(script_doc)<=49152 THEN SHA2(CAST(script_doc AS CHAR CHARACTER SET utf8mb4),256) ELSE NULL END AS script_sha256,OCTET_LENGTH(script_doc) AS script_bytes,CASE WHEN OCTET_LENGTH(script_doc)<=49152 THEN script_doc ELSE NULL END AS script_doc FROM creative_plans WHERE conversation_id IN (%s) AND is_deleted=0 LIMIT %s",
+          "parameter_count": 2,
+          "sql_sha256": "a4eb2d8939d4b6776201f73a2f8ac81fa60f9dde060d2ef4b34f3540f4bb434b",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "creative_plans",
+              "partitions": null,
+              "type": "ref",
+              "possible_keys": "uk_creative_plan,idx_creative_plan_page",
+              "key": "uk_creative_plan",
+              "key_len": "128",
+              "ref": "const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using index condition; Using where"
+            }
+          ]
+        },
+        {
+          "key": "70c72074e7f9978a1d06",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "commit_conversation",
+          "variant": {},
+          "sql": "SELECT owner_id,workspace,checkpoint,mtime,is_deleted FROM conversations WHERE id=%s FOR UPDATE",
+          "parameter_count": 1,
+          "sql_sha256": "df885c9a19be3f99d47a836dae253fce684ff72b60761a34965ea8968ed9d0ce",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "conversations",
+              "partitions": null,
+              "type": "const",
+              "possible_keys": "uk_conversation_id",
+              "key": "uk_conversation_id",
+              "key_len": "128",
+              "ref": "const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": null
+            }
+          ]
+        },
+        {
+          "key": "37fc1c162a56a1250e7d",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "commit_conversation",
+          "variant": {},
+          "sql": "SELECT run_id,plan_version,targets,creative_hash FROM generation_plans WHERE conversation_id=%s AND run_id IN (%s) AND is_deleted=0 LIMIT 100",
+          "parameter_count": 2,
+          "sql_sha256": "bbb084ff5d13195eca32536cd6e69495d4b5539b3fd58727d81bba2ece559571",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "generation_plans",
+              "partitions": null,
+              "type": "const",
+              "possible_keys": "uk_generation_plan,idx_generation_plan_page",
+              "key": "uk_generation_plan",
+              "key_len": "450",
+              "ref": "const,const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": null
+            }
+          ]
+        },
+        {
+          "key": "bc7ee8cc64fd97bcb1a2",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "commit_conversation",
+          "variant": {},
+          "sql": "SELECT run_id,plan_version,content_hash,mtime,CASE WHEN OCTET_LENGTH(script_doc)<=49152 THEN SHA2(CAST(script_doc AS CHAR CHARACTER SET utf8mb4),256) ELSE NULL END AS script_sha256 FROM creative_plans WHERE conversation_id=%s AND run_id IN (%s) AND is_deleted=0 LIMIT 100",
+          "parameter_count": 2,
+          "sql_sha256": "7529238c467e5e933b602a8248200bec4bd959732a944d52b0822ce6e8a62d6d",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "creative_plans",
+              "partitions": null,
+              "type": "const",
+              "possible_keys": "uk_creative_plan,idx_creative_plan_page",
+              "key": "uk_creative_plan",
+              "key_len": "450",
+              "ref": "const,const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": null
+            }
+          ]
+        },
+        {
+          "key": "2e8dc681746709d9c296",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "commit_conversation",
+          "variant": {},
+          "sql": "UPDATE conversations SET workspace=%s WHERE id=%s AND owner_id=%s AND mtime=%s AND is_deleted=0",
+          "parameter_count": 4,
+          "sql_sha256": "81d4eec9e4578c42d27953b803955dbd1c202b2ead3024efb2362c5f9bfa7ecf",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "UPDATE",
+              "table": "conversations",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "uk_conversation_id,ix_owner_created,ix_conversation_owner_lease",
+              "key": "uk_conversation_id",
+              "key_len": "128",
+              "ref": "const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using where"
+            }
+          ]
+        },
+        {
+          "key": "3f8ed4f78e541a284776",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "commit_conversation",
+          "variant": {},
+          "sql": "UPDATE creative_plans SET confirmed_hash=NULL,confirmation_gate_id=NULL WHERE conversation_id=%s AND run_id=%s AND is_deleted=0",
+          "parameter_count": 2,
+          "sql_sha256": "857c570ce9f87ab96614bf707f13c23fbfc7b246953c6933e87a56e3a95e9f62",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "UPDATE",
+              "table": "creative_plans",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "uk_creative_plan,idx_creative_plan_page",
+              "key": "uk_creative_plan",
+              "key_len": "450",
+              "ref": "const,const",
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using where"
+            }
+          ]
+        },
+        {
+          "key": "e81d09cac9f513767232",
+          "file": "scripts/migrate_v6_source_data.py",
+          "function": "apply_receipts",
+          "variant": {},
+          "sql": "SELECT pk_id,id,owner_id,mtime,OCTET_LENGTH(workspace) AS workspace_bytes,OCTET_LENGTH(checkpoint) AS checkpoint_bytes,CASE WHEN OCTET_LENGTH(workspace)<=%s THEN workspace ELSE NULL END AS workspace,CASE WHEN OCTET_LENGTH(checkpoint)<=%s THEN checkpoint ELSE NULL END AS checkpoint FROM conversations WHERE pk_id>%s AND is_deleted=0 ORDER BY pk_id LIMIT %s",
+          "parameter_count": 4,
+          "sql_sha256": "724921b6b758e05dcfe7c8461dffd58b3805bffa54b6da65111073c11fc7f80d",
+          "environment": "owned_disposable_mysql_127.0.0.1_13307",
+          "production_write": false,
+          "explain": [
+            {
+              "id": 1,
+              "select_type": "SIMPLE",
+              "table": "conversations",
+              "partitions": null,
+              "type": "range",
+              "possible_keys": "PRIMARY",
+              "key": "PRIMARY",
+              "key_len": "8",
+              "ref": null,
+              "rows": 1,
+              "filtered": 100.0,
+              "Extra": "Using where"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "provenance": [
+    {
+      "source_name": "v6-template-migration-sql-plans.json",
+      "kind": "actual_mysql_explain",
+      "scope": "All 19 callpoints expanded to 21 variants: 18 actual EXPLAIN and 3 executed transaction controls; isolated local DB only.",
+      "sha256": "a8b2309620c5106eb67be16d459a2b19b501758cd4c298f0ca3d9df26e9fcaee"
+    },
+    {
+      "source_name": "review_template_sql.py",
+      "kind": "reproduction_source",
+      "scope": "Exact inventory AST expressions expanded using owned fixture parameters; no production parameters, DML statements only EXPLAIN, no fake execution plans.",
+      "sha256": "654e059187eb787b5f6aa1bd9c9fc30b0c5519bcbcbc232ed90bd97811107149"
+    },
+    {
+      "source_name": "v6-material-release-tests.log",
+      "kind": "actual_test_log",
+      "scope": "6 isolated SQL/material-object tests: immutable publication,22 active+1 archived,exact prefix resume,global/row CAS,transaction failure rollback,pins/history,restore/index checks.",
+      "sha256": "a74410ae1b7a468269a20668cb2fb71fe6691e674d77bc8b9ee515c80f9ba259"
+    },
+    {
+      "source_name": "v6-material-corpus-replay.log",
+      "kind": "actual_test_log",
+      "scope": "Isolated replay of the actual23 prepared packages;22 publish/1 archived and replay0 new versions. No production write.",
+      "sha256": "cdb920f5e38f5c9ac896f2bb1b8b7ace5dcf21ad3ae1634f6fb28af82c295972"
+    },
+    {
+      "source_name": "v6-source-migration-final-review-digest.log",
+      "kind": "actual_test_log",
+      "scope": "22 tests, including10 isolated SQL tests: repeated migration, original consent/Take/cancellation, row and SQL-doc CAS, rollback, snapshot restore, archival skip,1000 unrelated docs+10 selected creative EXPLAIN.",
+      "sha256": "5f33dc1927ae9b29071574df7a8bdfcf915ee14ade18f177718df651e7c671f2"
+    },
+    {
+      "source_name": "v6-migration-pacing-tests.log",
+      "kind": "pure_boundary_tests",
+      "scope": "3 pure injection tests: batch/pause exact bounds, sleep after committed transactions, no sleep or following query after failure; no new SQL plans claimed.",
+      "sha256": "bad7ed565e29fc07106a14fe960c3203403787443e2a8bcce6a7eab5c1416a50"
+    }
+  ]
+}

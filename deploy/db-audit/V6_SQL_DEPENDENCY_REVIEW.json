@@ -1,0 +1,75 @@
+{
+  "baseline": "bd695421b99bf0a7a7a867eb21701185976fca56",
+  "existing_config_groups_preserved": [
+    "API and browser",
+    "API rates and legacy ingress",
+    "Admission audit",
+    "Database and storage",
+    "Deployment",
+    "Maintenance bounds",
+    "Material library",
+    "Sandbox and model gateway",
+    "Scheduling"
+  ],
+  "added_config_groups": [
+    "Local speech recognition",
+    "Storyboard director"
+  ],
+  "sql_files": [
+    {
+      "path": "shared/material_schema.sql",
+      "original_statements": 27,
+      "preserved_structure": true,
+      "new_statements": 0,
+      "before_sha256": "41dd1c5e9c6b3e0d8423cfca1fbd6582ebca846958538b767bfbd98dace2a474",
+      "after_sha256": "41dd1c5e9c6b3e0d8423cfca1fbd6582ebca846958538b767bfbd98dace2a474"
+    },
+    {
+      "path": "shared/schema.sql",
+      "original_statements": 67,
+      "preserved_structure": true,
+      "new_statements": 5,
+      "before_sha256": "dded1189b8a5e047e50136bae1f39d9bd01eec8174e19213dfb1e3ef116414ed",
+      "after_sha256": "9586c155439ad6872ee5d8dfb745998fa3a8e11e87fd966ba68d0224e5b6a4e4"
+    }
+  ],
+  "scope": "Structural evidence only; new SQL and functions require separate explicit review; does not prove runtime performance.",
+  "runtime_config_sha256": "a8739f8420b195c92d98d20f0ea30afb25b5d42b5cec04daa5f109a25404aa6c",
+  "reviewer": "root/V6 structural dependency review",
+  "review": [
+    "All nine original GROUPS AST definitions are byte-semantic identical; two added groups bound ASR and storyboard work within existing admission pools.",
+    "Original 94 DDL statements preserve all column types, primary/unique/secondary index definitions and trigger bodies. Only two discovery column COMMENT values change; four new tables and one readiness row are additive.",
+    "New storyboard and research tables have no foreign keys or new triggers on existing tables; their online writes and logical deletion consumers require their own statement review.",
+    "Existing untouched query/function plans remain applicable to unchanged indexes. This is dependency re-review only; changed SQL/function/caller boundaries are reviewed separately.",
+    "Live resolved configuration validate() passed read-only preflight. No production DDL or data conversion has run."
+  ],
+  "tests": {
+    "v6-schema-final-migration.log": {
+      "sha256": "cf45337eff27ff8784a4e6ab9e77095fea7003b39177e5b2106b6ccf92ad4d09",
+      "summary": [
+        "----------------------------------------------------------------------",
+        "Ran 3 tests in 5.975s",
+        "",
+        "OK"
+      ]
+    },
+    "v6-retired-backfill.log": {
+      "sha256": "aec4ff60e82cf8d7b940b17a8210abcda4b2a3216c817abcf34a2be0fe0361b7",
+      "summary": [
+        "----------------------------------------------------------------------",
+        "Ran 5 tests in 13.558s",
+        "",
+        "OK"
+      ]
+    },
+    "v6-capacity-config.log": {
+      "sha256": "21b86a3fb8271c3aa2dd2503106c7098d4e9d1d2c4a5e8426d765857d2a873a7",
+      "summary": [
+        "----------------------------------------------------------------------",
+        "Ran 13 tests in 0.026s",
+        "",
+        "OK"
+      ]
+    }
+  }
+}

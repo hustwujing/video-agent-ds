@@ -70,7 +70,7 @@ def install_discovery_structure(*, runtime_account=None) -> None:
         v4_schema.install_trigger_reader(cur, runtime_account=runtime_account)
         cur.execute("INSERT INTO media_queue_usage(category,running_count,is_deleted) VALUES('discovery',0,0) "
                     "ON DUPLICATE KEY UPDATE is_deleted=0")
-        v4_schema.verify(cur, definitions)
+        v4_schema.verify_offline_v4_stage(cur, definitions)
 
 
 def rebuild_admission() -> None:
@@ -102,8 +102,8 @@ def apply(*, store=None, runtime_account=None) -> dict:
     maintenance.require_offline()
     before = original_fingerprints()
     install_discovery_structure(runtime_account=runtime_account)
-    # The final migration chain must also satisfy current runtime startup
-    # gates when upgrading an older database, not only fresh-schema fixtures.
+    # Historical SQL bounds belong to this stage; V6 migrations run outside
+    # both original-column fingerprint scopes and cannot be declared ready here.
     from scripts.migrate_sql_bounds import apply as migrate_sql_bounds
     migrate_sql_bounds()
     from scripts.backfill_v4_scripts import backfill
@@ -121,7 +121,8 @@ def apply(*, store=None, runtime_account=None) -> dict:
         cur.execute("UPDATE runtime_protocol_state SET state='ready' WHERE protocol='v4' AND state='migrating' AND is_deleted=0")
         if cur.rowcount != 1:
             raise RuntimeError('V4 migration completion fence was lost')
-    v4_schema.require_ready()
+    with db.tx() as cur:
+        v4_schema.verify_offline_v4_stage(cur, v4_schema.trigger_definitions(), completed=True)
     return creative
 
 
@@ -140,11 +141,12 @@ def main() -> None:
         if before != after:
             raise RuntimeError('V4 authority digest changed; keep writers stopped and preserve backup')
         (args.backup_dir / 'v4-verified.json').write_text(json.dumps({
+            'migration_scope': 'historical_v4', 'current_runtime_ready_verified': False,
             'original_data_preserved': True, 'backup_sha256': manifest['file_sha256'],
             'row_counts': manifest['counts'],
             'creative_metadata': creative,
         }, indent=2) + '\n')
-    print('V4 database migration verified; original authority preserved. Backup:', args.backup_dir)
+    print('Historical V4 stage verified; original authority preserved; current runtime readiness not verified. Backup:', args.backup_dir)
 
 
 if __name__ == '__main__':

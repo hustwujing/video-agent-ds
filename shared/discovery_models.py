@@ -1,6 +1,9 @@
 """Durable, bounded model attempts for discovery; unknown requests never replay."""
 import os
 import re
+from threading import Lock
+from contextvars import ContextVar
+from time import monotonic
 from typing import Callable, Any
 
 from . import db, media
@@ -9,10 +12,22 @@ from .media_queue import DISCOVERY_KINDS
 from .runtime_config import value
 
 
+_analysis_submission = Lock()
+_request_deadline = ContextVar('discovery_request_deadline', default=None)
+
 MAX_CALLS = 3
 MAX_REQUEST_BYTES = 512 * 1024
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_OUTPUT_TOKENS = 4096
+
+
+def remaining_timeout(maximum):
+    deadline = _request_deadline.get()
+    remaining = maximum if deadline is None else min(maximum, deadline - monotonic())
+    if remaining <= 0:
+        raise OperationError(Failure('discovery_timeout', '本次分析已达到执行期限',
+                                     'reference_research', '请查看原任务与已返回结果'))
+    return remaining
 
 
 def unresolved() -> OperationError:
@@ -22,7 +37,7 @@ def unresolved() -> OperationError:
 
 
 def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
-    if kind not in {'responses', 'image_filter'}:
+    if kind not in {'responses', 'image_filter', 'reference_analysis'}:
         raise ValueError('Unknown discovery model operation')
     if len(db.encode(payload).encode()) > MAX_REQUEST_BYTES:
         raise ValueError('检索模型输入超过字节上限')
@@ -39,12 +54,15 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
         if not cur.fetchone():
             raise db.LeaseLost()
         current = media.owned(cur, job, lock=True)
-        if current['kind'] not in DISCOVERY_KINDS or current['status'] != 'running':
+        analysis = current['kind'] == 'reference_analyze'
+        if (current['kind'] not in DISCOVERY_KINDS | {'reference_analyze'} or current['status'] != 'running'
+                or (kind == 'reference_analysis') != analysis):
             raise db.LeaseLost()
         if current['cancel_requested']:
             raise Cancelled()
+        maximum = value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT') if analysis else MAX_CALLS
         cur.execute('SELECT request_key,call_key,state,response,error FROM discovery_model_attempts '
-                    'WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE', (job['id'], MAX_CALLS + 1))
+                    'WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE', (job['id'], maximum + 1))
         attempts = cur.fetchall()
         for attempt in attempts:
             if attempt['call_key'] != key:
@@ -55,16 +73,21 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
                 failure = db.decode(attempt['error'])
                 raise OperationError(Failure(**{name: failure[name] for name in Failure.__dataclass_fields__}))
             raise unresolved()
-        if any(attempt['state'] in {'started', 'unknown', 'expired_unknown'} for attempt in attempts):
+        blocked = {'started', 'unknown', 'expired_unknown'}
+        if any(attempt['state'] in blocked for attempt in attempts):
             raise unresolved()
-        if len(attempts) >= MAX_CALLS:
+        if len(attempts) >= maximum:
             raise OperationError(Failure('discovery_model_budget', '本次检索已达到模型调用上限',
                                          'reference_research', '请查看已有候选，或明确发起新的检索'))
-        cur.execute('SELECT started_at IS NOT NULL AND started_at>NOW(6)-INTERVAL %s SECOND AS within_deadline '
-                    'FROM media_jobs WHERE id=%s', (value('DISCOVERY_TIMEOUT_SECONDS'), job['id']))
-        if not cur.fetchone()['within_deadline']:
+        clock_started = monotonic()
+        limit = value('REFERENCE_ANALYSIS_TIMEOUT_SECONDS' if analysis else 'DISCOVERY_TIMEOUT_SECONDS')
+        cur.execute('SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining '
+                    'FROM media_jobs WHERE id=%s', (limit, job['id']))
+        remaining = cur.fetchone()['remaining']
+        if remaining is None or remaining <= 0:
             raise OperationError(Failure('discovery_timeout', '本次素材检索已达到执行期限',
                                          'reference_research', '请查看原任务与已返回结果'))
+        job['_model_deadline'] = clock_started + float(remaining)
         # INSERT IGNORE takes a shared duplicate-key lock: competing callers
         # then upgrading it to FOR UPDATE deadlock. Acquire X directly.
         cur.execute("INSERT INTO media_admission(resource) VALUES('discovery_model') "
@@ -115,6 +138,13 @@ def unresolved_for_conversation(cur, cid):
 
 
 def invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
+    if kind == 'reference_analysis':
+        with _analysis_submission:
+            return _invoke(kind, payload, send)
+    return _invoke(kind, payload, send)
+
+
+def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
     job_id = os.getenv('XIAOBAI_MEDIA_JOB_ID')
     if not job_id:
         return send(None)  # Offline source tests / local CLI; no production job.
@@ -126,11 +156,13 @@ def invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
         row = cur.fetchone()
     if not row:
         raise db.LeaseLost()
-    if row['kind'] not in DISCOVERY_KINDS:
+    if row['kind'] not in DISCOVERY_KINDS | {'reference_analyze'}:
         return send(None)
-    request_key, cached = reserve({'id': job_id, 'lease': lease}, kind, payload)
+    job = {'id': job_id, 'lease': lease}
+    request_key, cached = reserve(job, kind, payload)
     if request_key is None:
         return cached
+    deadline_token = _request_deadline.set(job['_model_deadline'])
     try:
         result = send(request_key)
         receipt(job_id, request_key, result=result)
@@ -146,3 +178,5 @@ def invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
             obs.event('discovery.receipt_unconfirmed', job_id=job_id, request_key=request_key,
                       error_type=type(persistence_error).__name__)
         raise
+    finally:
+        _request_deadline.reset(deadline_token)

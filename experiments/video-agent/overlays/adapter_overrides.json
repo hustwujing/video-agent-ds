@@ -1,6 +1,6 @@
 {
-  "schema_version": "experiment.adapter_overrides/v5",
-  "description": "实验台积分估算、默认视频路由（HappyWan 主路 + Wan 3.0 / Seedance / Kling 容错回退）、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制。",
+  "schema_version": "experiment.adapter_overrides/v6",
+  "description": "实验台积分估算、默认视频路由（HappyWan 主路 + Wan 3.0 增强版优先降级 + Seedance / Kling 容错回退）、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制。",
   "credit_estimates": {
     "image_per_task": 25,
     "video_per_sec_by_resolution": {
@@ -15,6 +15,12 @@
       "max_ref_images": 50,
       "max_ref_videos": 10,
       "max_ref_audios": 10,
+      "supports_audio_url": true
+    },
+    "wan-3.0-enhanced": {
+      "max_ref_images": 10,
+      "max_ref_videos": 5,
+      "max_ref_audios": 5,
       "supports_audio_url": true
     }
   },
@@ -124,7 +130,7 @@
               "1080p": "1080P"
             },
             "aspect_ratio_mode": "inherit_template",
-            "duration_mode": "round_clamp_2_30",
+            "duration_mode": "round_clamp_2_45",
             "extra_params": {
               "mode": "standard",
               "sound": false,
@@ -140,7 +146,7 @@
             }
           },
           "fallback_1": {
-            "model": "wan-3.0",
+            "model": "wan-3.0-enhanced",
             "generate_type": "ref2v",
             "resolution_map": {
               "480p": "480P",
@@ -196,7 +202,7 @@
             "1080p": "1080P"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_30",
+          "duration_mode": "round_clamp_2_45",
           "extra_params": {
             "mode": "standard",
             "sound": false,
@@ -212,7 +218,7 @@
           }
         },
         "fallback_1": {
-          "model": "wan-3.0",
+          "model": "wan-3.0-enhanced",
           "generate_type": "ref2v",
           "resolution_map": {
             "480p": "480P",
@@ -272,7 +278,7 @@
               "1080p": "1080P"
             },
             "aspect_ratio_mode": "inherit_template",
-            "duration_mode": "round_clamp_2_30",
+            "duration_mode": "round_clamp_2_45",
             "extra_params": {
               "mode": "standard",
               "sound": false,
@@ -288,7 +294,7 @@
             }
           },
           "fallback_1": {
-            "model": "wan-3.0",
+            "model": "wan-3.0-enhanced",
             "generate_type": "ref2v",
             "resolution_map": {
               "480p": "480P",
@@ -344,7 +350,7 @@
             "1080p": "1080P"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_30",
+          "duration_mode": "round_clamp_2_45",
           "extra_params": {
             "mode": "standard",
             "sound": false,
@@ -360,7 +366,7 @@
           }
         },
         "fallback_1": {
-          "model": "wan-3.0",
+          "model": "wan-3.0-enhanced",
           "generate_type": "ref2v",
           "resolution_map": {
             "480p": "480P",
@@ -419,7 +425,7 @@
             "1080p": "1080P"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_30",
+          "duration_mode": "round_clamp_2_45",
           "extra_params": {
             "mode": "standard",
             "sound": true,
@@ -434,7 +440,7 @@
           }
         },
         "fallback_1": {
-          "model": "wan-3.0",
+          "model": "wan-3.0-enhanced",
           "generate_type": "ref2v",
           "resolution_map": {
             "480p": "480P",
@@ -490,7 +496,7 @@
             "1080p": "1080P"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_30",
+          "duration_mode": "round_clamp_2_45",
           "extra_params": {
             "mode": "standard",
             "sound": true,
@@ -505,7 +511,7 @@
           }
         },
         "fallback_1": {
-          "model": "wan-3.0",
+          "model": "wan-3.0-enhanced",
           "generate_type": "ref2v",
           "resolution_map": {
             "480p": "480P",
@@ -564,7 +570,7 @@
             "1080p": "1080P"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_30",
+          "duration_mode": "round_clamp_2_45",
           "extra_params": {
             "mode": "standard",
             "sound": false,
@@ -578,7 +584,7 @@
           }
         },
         "fallback_1": {
-          "model": "wan-3.0",
+          "model": "wan-3.0-enhanced",
           "generate_type": "ref2v",
           "resolution_map": {
             "480p": "480P",
@@ -633,7 +639,7 @@
             "1080p": "1080P"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_30",
+          "duration_mode": "round_clamp_2_45",
           "extra_params": {
             "mode": "standard",
             "sound": false,
@@ -647,7 +653,7 @@
           }
         },
         "fallback_1": {
-          "model": "wan-3.0",
+          "model": "wan-3.0-enhanced",
           "generate_type": "ref2v",
           "resolution_map": {
             "480p": "480P",
@@ -715,6 +721,41 @@
         "max_ref_images": 50,
         "max_ref_videos": 10,
         "max_ref_audios": 10,
+        "supports_audio_url": true
+      },
+      "i2v": {
+        "max_ref_images": 1,
+        "max_ref_videos": 0,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      },
+      "t2v": {
+        "max_ref_images": 0,
+        "max_ref_videos": 0,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      }
+    },
+    "wan-3.0-enhanced": {
+      "aspect_ratios": [
+        "adaptive",
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16"
+      ],
+      "video_edit": {
+        "max_ref_images": 10,
+        "max_ref_videos": 1,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      },
+      "ref2v": {
+        "max_ref_images": 10,
+        "max_ref_videos": 5,
+        "max_ref_audios": 5,
         "supports_audio_url": true
       },
       "i2v": {

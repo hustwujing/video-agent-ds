@@ -150,3 +150,17 @@ SQL 有界整改：列表 ORDER BY 必须明确物理表主键，不能与展示
 容量探测可对原索引、原 LIMIT 内层结果做 COUNT，只返回一个标量；不得将 LIMIT 放在 COUNT 外层。有限状态 UNION 必须保留每支边界，供应商检查顺序、归档未决占位和速率窗口不得变化。须分别实测空集、默认／大额度、满额与多连接竞争：减少传输不等于减少扫描，派生表的服务端成本必须报告。见[任务调度 SQL 优化](../../deploy/SQL_SCHEDULING_COUNTS.md)。
 
 无锁存在性探测还须覆盖“删除了大量历史行、旧快照仍保留版本”的计划。仅返回常量的覆盖索引探测可能选整段索引扫描；本项目调度探测投影非覆盖列并只消费标记，在该场景验证范围计划。`FORCE INDEX` 和 `LIMIT 1` 本身不构成有界扫描证明。
+
+搜索参考选择必须以 `research_selection_groups/candidates` 保存准确原job/modality及token，不以名称或进程集合授权。提交搜索在原会话父锁、既有全媒体单在途检查后查询pending预算（≤126预留最多2组）；完成结果、原job终态、选择投影及接续同事务。128只限制当前pending，已选择/跳过/替换历史保留但不永久占预算。点击/刷新沿原owner、gate revision、lease锁序；plan在CLI前与发布事务内复查，batch无来源角色检查整个阶段最多一次SQL，不逐项查询。旧数据必须停写备份后准确回填，旧待用卡失效、歧义保持未授权，新服务缺协议ready拒绝启动；两表沿原分页删除协议软归档。查询索引、1601候选保护行、128组预算证明、故障与恢复矩阵见[搜索参考选择围栏](../../deploy/V6_RESEARCH_SELECTION.md)。
+
+V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个准确引用、128 个待选组及每组 12 个候选；已不可用历史不能进入匹配范围。两张研究表的软删除分页固定各自 `(conversation_id,is_deleted,id)` page 索引，避免优化器按其他 cid 前缀扫描保留历史。参考分析完成/排队取消复用已锁定原任务 payload.ref_id，以 `(conversation_id,ref_id)` 唯一键并保留原 analysis_job_id 围栏更新；附件解析不写候选。实际 EXPLAIN/ANALYZE、迟到回执与取消测试见 [V6 研究 SQL 边界](../../deploy/V6_RESEARCH_SQL_BOUNDS.md)。
+
+
+删除页面的批量 PK 更新，以及 material_task_refs/conversation_material_refs 的原引用加锁读取和软归档，必须保留原 IN 精确集合并增加 min/max PK 范围与准确 PRIMARY 访问路径；不能因密集页面退化为扫描全部历史。min/max 不依赖输入排序，空批不发引用 SQL，游标使用最大 PK。素材 ref→usage 锁序及原计数协议不变，计数 helper 的已有逐计数更新预算须独立报告，不能用有界返回行数声称整批固定 SQL 数。稠密/稀疏 5,000 条、无序、空批、外会话空洞、重复释放及回滚须覆盖。
+
+## 历史迁移阶段与准确允许变化
+
+- 历史V4迁移只能验证该阶段的固定结构、触发器和v4标记，必须持有离线维护屏障。不得通过重放新建库schema中的INSERT ready，假称后续V6迁移完成；旧阶段输出必须明确不代表当前运行ready。当前运行入口仍验证全部当前结构及协议，无旧运行兼容开关。
+- V6分镜与研究选择迁移在历史阶段之外独立执行。原历史业务列摘要包含interaction_gates，不能为了跨阶段通过而排除整张业务表或所有控制字段。
+- 研究选择允许变化按迁移开始时准确gate/conversation与素材item/version集合确定；非目标行、原卡content/response/revision、零释放计数行mtime必须保持原摘要。缺行、额外行、无关控制变化或错误释放量均阻止ready。失败报告仅携带有界身份、字段名、计数和hash。
+- 离线一次性SQLite摘要索引是明确维护例外：MySQL和正式原始备份保持权威；索引不保存正文、不进入服务运行、不复用断点，256MiB文件/4MiB缓存硬界。原卡正文读取前检查单行1MiB、每批100行且8MiB；纯标量表每批100行。每批MySQL事务必须关闭后才进行SQLite/文件I/O。PK点查、顺序扫描、无排序聚合在固定磁盘界内；资源失败和进程中断必须停在未ready，保留正式备份。详见[历史阶段与迁移校验](../../deploy/V6_HISTORICAL_MIGRATION.md)。

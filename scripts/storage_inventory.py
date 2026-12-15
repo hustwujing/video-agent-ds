@@ -65,6 +65,8 @@ REFERENCE_TABLES=(
     ('material_examples','id','object_ref'),('asset_uploads','pk_id','object_ref'),
     ('interaction_gates','id','content,response'),('interaction_receipts','id','result'),
     ('material_export_jobs','id','result_ref'),
+    ('storyboard_tasks','id','session_ref'),
+    ('storyboard_operations','id','input_ref,response_ref,result_ref'),
     ('material_export_transfers','id',"IF(state='done',NULL,local_ref) AS local_ref,boss_ref"),
 )
 

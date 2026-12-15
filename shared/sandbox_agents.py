@@ -1,10 +1,11 @@
 """Durable inputs to a sandbox agent and the cursor for its public output."""
 
 import os
+import re
 
 from . import db, media, sandbox_issues, task_sources, workflow, telemetry as obs
 from .errors import Failure, OperationError
-from .task_activity import snapshot as activity_snapshot
+from .task_activity import snapshot as activity_snapshot, IDENTITY
 from .runtime_config import value
 
 LABELS = {"deepseek": "DeepSeek", "claude": "Claude Code", "codex": "Codex"}
@@ -94,16 +95,53 @@ def update(cur, cid, turn, job_id, instruction, attachments, artifacts=None, *, 
     return {"status": "accepted", "job_id": job_id, "revision": revision}
 
 
+TOOL_OPERATIONS = frozenset({'execute_python','execute_bash','Bash','Read','Write','Edit','Glob','Grep',
+                             'command_execution','file_change','mcp_tool_call'})
+TOOL_IDENTITY = re.compile(r'[A-Za-z0-9_.:-]{1,160}')
+TOOL_SUMMARY_COUNTS = ('submit_count','result_count','failed_attempt','used','total','requested','expected_count')
+
+
+def _tool_event(event, execution_id):
+    if not execution_id or event.get('execution_id') != execution_id:
+        raise ValueError('Invalid sandbox tool execution identity')
+    kind = event['kind']
+    if kind == 'sandbox.tool_summary':
+        if event.get('outcome') not in {'completed','unknown'} or any(
+                type(event.get(key)) is not int or not 0 <= event[key] <= 2**31-1 for key in TOOL_SUMMARY_COUNTS):
+            raise ValueError('Invalid sandbox tool summary')
+        return {'outcome':event['outcome'], **{key:event[key] for key in TOOL_SUMMARY_COUNTS}}
+    if (not isinstance(event.get('call_id'),str) or not TOOL_IDENTITY.fullmatch(event['call_id']) or not event['call_id'].startswith(execution_id + ':')
+            or event.get('operation') not in TOOL_OPERATIONS
+            or event.get('outcome') not in ({'started'} if kind == 'tool.start' else {'completed','failed','unknown','cancelled'})):
+        raise ValueError('Invalid sandbox tool event')
+    result = {key:event[key] for key in ('call_id','operation','outcome')}
+    if kind == 'tool.end':
+        result['result_category'] = 'sandbox_tool_result'
+    if 'exit_code' in event:
+        if type(event['exit_code']) is not int or not -2**31 <= event['exit_code'] < 2**31:
+            raise ValueError('Invalid sandbox tool exit code')
+        result['exit_code'] = event['exit_code']
+    if event['outcome'] in {'failed','unknown','cancelled'}:
+        result['reason'] = ('actual_tool_result_failed' if event['outcome'] == 'failed'
+                            else 'tool_result_not_confirmed' if event['outcome'] == 'unknown' else 'tool_cancelled')
+    if event['outcome'] == 'failed':
+        result.update(error_code='sandbox_tool_failed',error_phase='execution',side_effect_state='unknown')
+    native = event.get('native_call_id')
+    if isinstance(native,str) and IDENTITY.fullmatch(native):result['native_call_id'] = native
+    return result
+
+
 def commit_events(job, events):
     if not events:
         return
+    tool_events = []
     with db.tx() as cur:
         cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (job["conversation_id"],))
         row = media.owned(cur, job, lock=True)
         if row["cancel_requested"]:
             return
         publish_text=(db.decode(row["payload"]) or {}).get("result_mode")=="text"
-        cur.execute("SELECT event_cursor,last_issue,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
+        cur.execute("SELECT event_cursor,last_issue,execution_revision,execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (job["id"],))
         state = cur.fetchone(); cursor = state["event_cursor"]
         issue_state = db.decode(state['last_issue'])
         issue_changed = False
@@ -124,6 +162,15 @@ def commit_events(job, events):
                 raise ValueError("Invalid sandbox event revision")
             cursor += 1
             kind = event["kind"]
+            if kind in {'tool.start','tool.end','sandbox.tool_summary'}:
+                cleaned = _tool_event(event, state['execution_id'])
+                if len(tool_events) >= 4097:
+                    raise ValueError('Sandbox tool event batch exceeds record limit')
+                tool_events.append((kind, {'conversation_id':row['conversation_id'], 'turn_id':row['turn_id'],
+                    'job_id':row['id'], 'execution_id':state['execution_id'],
+                    'execution_revision':state['execution_revision'], 'revision':state['execution_revision'],
+                    'sequence':cursor, 'phase':'execution', **cleaned}))
+                continue
             if kind=='activity':
                 cleaned=activity_snapshot(event.get('activity'))
                 if cleaned is not None:pending_activity=cleaned;pending_revision=event['revision']
@@ -158,3 +205,7 @@ def commit_events(job, events):
             cur.execute("UPDATE sandbox_agent_jobs SET last_issue=%s WHERE job_id=%s AND is_deleted=0",
                         (db.encode(issue_state),job["id"]))
         cur.execute("UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s AND is_deleted=0", (cursor, job["id"]))
+    # Cursor, lease and revision have committed. This diagnostic projection does
+    # not add per-call SQL or publish a partial/rolled-back batch as successful.
+    for kind, fields in tool_events:
+        obs.event(kind, **fields)

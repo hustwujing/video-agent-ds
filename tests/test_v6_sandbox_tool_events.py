@@ -1,0 +1,137 @@
+"""Actual local MCP/script execution plus controlled native event streams, no cloud."""
+import io
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import test_task_activity as fixture
+from shared.settings import ROOT
+runner=fixture.runner
+
+
+class SandboxToolEvents(unittest.TestCase):
+    def test_activity_lock_contention_does_not_block_and_records_gap(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'activity'
+            with path.open('a+b') as locked:
+                fcntl.flock(locked.fileno(),fcntl.LOCK_EX)
+                completed=subprocess.run([sys.executable,'-c',
+                    'import activity;activity.begin(operation="execute_python",request_id="original")'],
+                    env={**os.environ,'PYTHONPATH':str(ROOT/'sandbox-runtime'),
+                         'XIAOBAI_TASK_ACTIVITY':str(path)},capture_output=True,timeout=2)
+            self.assertEqual(completed.returncode,0,completed.stderr)
+            self.assertEqual(path.stat().st_size,0)
+            self.assertTrue(Path(str(path)+'.gap').is_file())
+
+    def test_real_mcp_operations_preserve_original_request_and_exit_result(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            bootstrap=('import sys,code_tool\noriginal=code_tool.subprocess.Popen\n'
+                       'def local(*a,**k):\n k["cwd"]=sys.argv[1]\n return original(*a,**k)\n'
+                       'code_tool.subprocess.Popen=local\ncode_tool.main()')
+            requests=[{'id':identifier,'method':'tools/call','params':{'name':name,'arguments':{'code':code}}}
+                for identifier,name,code in [('first','execute_python','print(2)'),
+                    ('second','execute_bash','exit 7'),('third','execute_python','import time;time.sleep(3)')]]
+            completed=subprocess.run([sys.executable,'-c',bootstrap,str(root)],
+                input=''.join(json.dumps(row)+'\n' for row in requests),text=True,capture_output=True,timeout=10,
+                env={**os.environ,'PYTHONPATH':str(ROOT/'sandbox-runtime')+':'+str(ROOT/'shared'),
+                     'XIAOBAI_TASK_ACTIVITY':str(root/'activity'),'XIAOBAI_SANDBOX_CODE_TIMEOUT_SECONDS':'1'})
+            self.assertEqual(completed.returncode,0,completed.stderr)
+            notices=[json.loads(line) for line in (root/'activity').read_text().splitlines()]
+            self.assertEqual(len(notices),6)
+            self.assertEqual([row['native_call_id'] for row in notices[::2]],['first','second','third'])
+            self.assertEqual([row['operation'] for row in notices[::2]],['execute_python','execute_bash','execute_python'])
+            self.assertEqual([row['exit_code'] for row in notices[1::2]],[0,7,124])
+            self.assertEqual([row['outcome'] for row in notices[1::2]],['completed','failed','failed'])
+            for start,end in zip(notices[::2],notices[1::2]):self.assertEqual(start['id'],end['id'])
+            self.assertNotIn('time.sleep',json.dumps(notices))
+
+    def native(self,harness,events):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);control=root/'control';control.mkdir()
+            journal=runner.Journal(root/'journal',0,0,execution_id='owned-execution')
+            class Process:
+                def __init__(self,*args,**kwargs):
+                    self.stdin=io.StringIO();self.stdout=io.StringIO(''.join(json.dumps(row)+'\n' for row in events))
+                def __enter__(self):return self
+                def __exit__(self,*args):pass
+                def wait(self):return 0
+            with patch.object(runner,'ROOT',root),patch.object(runner,'CONTROL',control),patch.object(runner.subprocess,'Popen',Process):
+                runner.native({'harness':harness,'model':'fixture'},'fixture task','http://localhost',journal)
+            journal.tool_summary()
+            return [json.loads(line) for line in (root/'journal').read_text().splitlines()]
+
+    def test_claude_actual_ids_explicit_outcomes_and_missing_success_is_unknown(self):
+        records=self.native('claude',[
+            {'type':'stream_event','event':{'type':'content_block_start','content_block':{'type':'tool_use','id':'read-1','name':'Read','input':'PRIVATE'}}},
+            {'type':'assistant','message':{'content':[{'type':'tool_use','id':'read-1','name':'Read'}]}},
+            {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'read-1','is_error':False,'content':'PRIVATE'}]}},
+            {'type':'assistant','message':{'content':[{'type':'tool_use','id':'read-2','name':'Read'}]}},
+            {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'read-2','content':'PRIVATE'}]}}])
+        calls=[row for row in records if row['kind'].startswith('tool.')]
+        self.assertEqual([row['call_id'] for row in calls],['owned-execution:claude:1:read-1','owned-execution:claude:1:read-1','owned-execution:claude:1:read-2','owned-execution:claude:1:read-2'])
+        self.assertEqual([row['outcome'] for row in calls],['started','completed','started','unknown'])
+        self.assertEqual(records[-1]['outcome'],'unknown')
+        self.assertEqual(records[-1]['used'],1)
+        self.assertNotIn('PRIVATE',json.dumps(records))
+
+    def test_native_restarted_item_ids_have_distinct_call_namespaces(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            journal=runner.Journal(Path(temporary)/'journal',0,0,execution_id='execution')
+            first=journal.tool_namespace('codex')
+            second=journal.tool_namespace('codex')
+            self.assertNotEqual(first,second)
+            for prefix in (first,second):
+                journal.tool(prefix+'item_0','command_execution','started',native_call_id='item_0')
+                journal.tool(prefix+'item_0','command_execution','completed',exit_code=0,native_call_id='item_0')
+            journal.tool_summary()
+            self.assertEqual(journal.tool_counts['started'],2)
+            self.assertEqual(journal.tool_counts['completed'],2)
+
+    def test_codex_completed_item_without_result_never_claims_success(self):
+        records=self.native('codex',[
+            {'type':'item.started','item':{'id':'command-1','type':'command_execution','command':'PRIVATE'}},
+            {'type':'item.completed','item':{'id':'command-1','type':'command_execution','exit_code':0}},
+            {'type':'item.started','item':{'id':'files-2','type':'file_change'}},
+            {'type':'item.completed','item':{'id':'files-2','type':'file_change'}},
+            {'type':'item.started','item':{'id':'open-3','type':'mcp_tool_call'}}])
+        self.assertEqual(records[-1]['submit_count'],3)
+        self.assertEqual(records[-1]['result_count'],1)
+        self.assertEqual(records[-1]['used'],1)
+        self.assertEqual(records[-1]['total'],1)
+        self.assertEqual(records[-1]['outcome'],'unknown')
+        self.assertNotIn('PRIVATE',json.dumps(records))
+
+    def test_journal_retains_all_tool_events_and_late_end_after_checking(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'journal';journal=runner.Journal(path,2,7,execution_id='execution')
+            for index in range(8):
+                journal.tool(str(index),'Read','started')
+                if index==7:journal.stage('agent_checking')
+                journal.tool(str(index),'Read','completed')
+            journal.tool_summary();journal.tool_summary()
+            records=[json.loads(line) for line in path.read_text().splitlines()]
+            self.assertEqual(len([row for row in records if row['kind'].startswith('tool.')]),16)
+            self.assertEqual(records[-1]['result_count'],8)
+            self.assertEqual(records[-1]['outcome'],'completed')
+            self.assertEqual([row['sequence'] for row in records],list(range(8,8+len(records))))
+
+    def test_journal_budget_marks_missing_without_new_operation_or_unbounded_log(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'journal';journal=runner.Journal(path,0,0,byte_limit=12288,execution_id='execution')
+            for index in range(100):
+                journal.tool(str(index),'Read','started');journal.tool(str(index),'Read','completed')
+            journal.tool_summary()
+            summary=json.loads(path.read_text().splitlines()[-1])
+            self.assertLess(path.stat().st_size,12288)
+            self.assertGreater(summary['requested'],0)
+            self.assertEqual(summary['outcome'],'unknown')
+
+
+if __name__=='__main__':unittest.main(verbosity=2)

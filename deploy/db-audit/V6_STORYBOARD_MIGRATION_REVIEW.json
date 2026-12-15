@@ -1,0 +1,49 @@
+{
+  "reviewer": "root",
+  "statements": 8,
+  "runtime_queries_added": 0,
+  "tests": 3,
+  "test_seconds": 6.965,
+  "process_cases": {
+    "raw_log_sha256": "50d981bbc9ada65f7a15a3bcb3bc31b371344ee3705273576771e96c4a928173",
+    "case_scopes_from_registered_suite": true,
+    "cases": [
+      {
+        "id": "RM-V6-STORYBOARD-MIGRATION-001",
+        "selector": "test_additive_migration_and_repeat_preserve_original_business_data",
+        "status": "passed",
+        "reasons": [],
+        "observed_errors": 0,
+        "observed_tool_events": 4,
+        "source_ids": [
+          "process_output"
+        ]
+      },
+      {
+        "id": "RM-V6-STORYBOARD-MIGRATION-002",
+        "selector": "test_backup_restore_preserves_child_refs_audit_times_and_original_records",
+        "status": "passed",
+        "reasons": [],
+        "observed_errors": 0,
+        "observed_tool_events": 6,
+        "source_ids": [
+          "process_output"
+        ]
+      },
+      {
+        "id": "RM-V6-STORYBOARD-MIGRATION-003",
+        "selector": "test_schema_drift_rejects_before_creating_missing_table",
+        "status": "passed",
+        "reasons": [],
+        "observed_errors": 1,
+        "observed_tool_events": 2,
+        "source_ids": [
+          "process_output"
+        ]
+      }
+    ],
+    "all_passed": true
+  },
+  "raw_log_sha256": "50d981bbc9ada65f7a15a3bcb3bc31b371344ee3705273576771e96c4a928173",
+  "limits": "Owned isolated MySQL; no production migration. One exact expected schema-drift error; all original data and restored snapshot assertions passed."
+}

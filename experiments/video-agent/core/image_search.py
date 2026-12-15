@@ -8,7 +8,7 @@ import os
 import re
 import urllib.parse
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor
+from .search_runtime import SearchPool, check_wave
 from pathlib import Path
 from typing import Any, Callable
 
@@ -16,7 +16,7 @@ from . import media_crawler as crawler
 from . import web_research as web
 from .catalog import _tokenize
 from .media_crawler import HttpFetcher, load_search_site_profiles
-from contextvars import ContextVar, copy_context
+from contextvars import ContextVar
 from shared.discovery_contract import HTTP_WORKERS, MAX_CANDIDATES, MAX_PAGE, validate_options
 from shared.discovery_diagnostics import observe, record
 
@@ -71,10 +71,111 @@ def _domain_score(cand, profile, preferred_sites, profiles):
     return score, tier
 
 
+_GENERIC_IMAGE_TERMS = {
+    "立绘", "人设", "设定", "设定图", "概念设定图", "拟人", "拟人化", "二创", "插画", "图片",
+    "参考图", "高清", "动漫", "萌娘百科", "百科", "场景", "背景", "无人物", "表情包", "梗图",
+    "原图", "头像", "封面", "三视图", "角色", "人物", "全身", "半身", "特写", "风格", "画风",
+    "anime", "portrait", "landscape", "photo", "art", "character",
+}
+
+
+def _infer_image_visual_domain(task_type: str, style_hint: str = "", source_kind: str = "") -> str:
+    """Derive a coarse visual domain solely from explicit retrieval task/style metadata."""
+    st = str(style_hint or "").strip().lower()
+    tt = str(task_type or "").strip().lower()
+    sk = str(source_kind or "").strip().lower()
+    if st == "photo" or tt == "real_photo":
+        return "写实真人"
+    if st in ("anime", "illustration", "concept_art"):
+        return "二维动漫"
+    if tt == "character_art" and st != "photo" and sk != "bilibili_cover":
+        return "二维动漫"
+    return ""
+
+
+def _primary_subject_keys(query: str) -> list[str]:
+    """Extract the leading subject anchor(s) from a search query so off-topic hits do not win on domain/adjectives."""
+    raw_parts = [p.strip() for p in re.split(r"[\s/、,，·|]+", str(query or "")) if p.strip()]
+    seed_games = {k.lower() for k in load_search_site_profiles().get("bwiki_slug_seeds", {})}
+    non_generic = [
+        p.lower() for p in raw_parts
+        if p.lower() not in _GENERIC_IMAGE_TERMS and not p.lower().startswith("site:")
+    ]
+    if not non_generic:
+        return []
+    # Skip a leading game-name prefix (e.g. "原神 胡桃") when a character/subject token immediately follows.
+    start = 1 if len(non_generic) >= 2 and non_generic[0] in seed_games else 0
+    first = non_generic[start]
+    keys: list[str] = []
+
+    def _add(tok: str) -> None:
+        if tok and tok not in keys:
+            keys.append(tok)
+
+    _add(first)
+    if first.endswith("娘") and len(first) >= 3:
+        _add(first[:-1])
+    for latin in re.findall(r"[a-z0-9]{2,}", first):
+        _add(latin)
+
+    # Optionally include a distinct ASCII identifier in the immediate next token (e.g. "Claude娘 ZipZipPipe"
+    # or "GPT娘 ChatGPT拟人"), without swallowing CJK appearance adjectives like "橙发" or "银发".
+    if start + 1 < len(non_generic):
+        second = non_generic[start + 1]
+        second_latins = re.findall(r"[a-z0-9]{2,}", second)
+        for latin in second_latins:
+            _add(latin)
+        if second_latins and re.fullmatch(r"[a-z0-9._-]+", second):
+            _add(second)
+    return keys
+
+
+def _concise_subject_query(query: str) -> str:
+    """Return a concise subject query for strict article search engines (e.g. Bilibili opus)."""
+    raw_parts = [p.strip() for p in re.split(r"[\s/、,，·|]+", str(query or "")) if p.strip()]
+    kept = [p for p in raw_parts if p.lower() not in _GENERIC_IMAGE_TERMS and not p.lower().startswith("site:")]
+    if not kept:
+        return str(query or "").strip()
+    if len(kept) == 1:
+        return kept[0]
+    seed_games = {k.lower() for k in load_search_site_profiles().get("bwiki_slug_seeds", {})}
+    if kept[0].lower() in seed_games:
+        return f"{kept[0]} {kept[1]}"
+    # Keep first subject anchor plus any immediate ASCII alias (drop trailing CJK appearance adjectives).
+    if re.search(r"[a-z0-9]{2,}", kept[1], re.IGNORECASE):
+        return f"{kept[0]} {kept[1]}"
+    return kept[0]
+
+
+def _matches_primary_subject(cand: Candidate, query: str) -> bool | None:
+    """Return True/False when title/URL can be checked against primary subject anchors, else None."""
+    title = str(cand.get("title") or "").strip()
+    if not title:
+        return None
+    keys = _primary_subject_keys(query)
+    if not keys:
+        return None
+    source_url = urllib.parse.unquote(str(cand.get("source_url") or ""))
+    haystack = f"{title} {source_url}".lower()
+    return any(k in haystack for k in keys)
+
+
+def _is_offtopic_web_candidate(cand: Candidate, query: str) -> bool:
+    if cand.get("engine") not in ("bing", "360"):
+        return False
+    return _matches_primary_subject(cand, query) is False
+
+
 def score_image_candidate(cand, query, task_type, aspect_hint, preferred_sites, profiles) -> float:
     score, _ = _domain_score(cand, profiles["profiles"][task_type], preferred_sites, profiles)
     tokens = _tokenize(query)
     score += len(tokens & _tokenize(cand.get("title") or "")) / max(1, len(tokens))
+    subject_hit = _matches_primary_subject(cand, query)
+    if _is_offtopic_web_candidate(cand, query):
+        # Strip positive domain bonus and demote off-topic search hits below genuine subject matches.
+        score = min(score, 0.0) - 2.5
+    elif subject_hit is True and cand.get("source_kind") == "bilibili_cover":
+        score += 1.5
     w, h = int(cand.get("width") or 0), int(cand.get("height") or 0)
     if min(w, h) > 0:
         aspect = "square" if 0.9 <= w / h <= 1.1 else "portrait" if w < h else "landscape"
@@ -105,11 +206,10 @@ def _parallel(items, fn, workers=HTTP_WORKERS, *, phase='source'):
 
     if _nested_search.get():
         return [result for item in items for result in invoke(item)][:MAX_CANDIDATES]
-    with ThreadPoolExecutor(max_workers=min(workers, HTTP_WORKERS)) as pool:
-        futures = [pool.submit(copy_context().run, invoke, item) for item in items]
+    with SearchPool(max_workers=min(workers, HTTP_WORKERS)) as pool:
         results = []
-        for future in futures:
-            results.extend(future.result())
+        for result in pool.map(invoke, items):
+            results.extend(result)
         return results[:MAX_CANDIDATES]
 
 
@@ -180,8 +280,11 @@ class BilibiliOpusArtProvider(ImageSearchProvider):
     def search(self, query, *, task_type, page, limit, http_fetcher, **kwargs):
         if task_type not in ("character_art", "scene_env", "prop_weapon", "meme_frame"):
             return []
-        articles = crawler.search_bilibili_articles(query, page=page, limit=min(limit, 5), http_fetcher=http_fetcher)
-        tokens = _tokenize(query)
+        search_q = _concise_subject_query(query) if task_type == "character_art" else query
+        articles = crawler.search_bilibili_articles(search_q, page=page, limit=min(limit, 5), http_fetcher=http_fetcher)
+        if not articles and search_q != query:
+            articles = crawler.search_bilibili_articles(query, page=page, limit=min(limit, 5), http_fetcher=http_fetcher)
+        tokens = _tokenize(search_q) or _tokenize(query)
         matched = [a for a in articles if not tokens or tokens & _tokenize(a["title"])][:3]
         images = [
             {"image_url": u, "title": a["title"], "source_url": a["url"],
@@ -225,11 +328,6 @@ def _source_images(query, sources, hints, wiki, limit, http_fetcher, *, task_typ
             src = {"url": src}
         if isinstance(src, dict) and not src.get("low_quality") and src.get("url"):
             pages[str(src["url"])] = src.get("title") or query
-    if wiki:
-        images.extend(wiki.from_urls(
-            [*pages, *(im["image_url"] for im in images)], query, limit, http_fetcher, task_type=task_type
-        ))
-
     def extract(url):
         if not url.startswith(("http://", "https://")) or web.extract_bvid(url):
             return []
@@ -239,7 +337,7 @@ def _source_images(query, sources, hints, wiki, limit, http_fetcher, *, task_typ
         if crawler.extract_bilibili_opus_or_cv_id(url)[1]:
             return _opus_images(url, pages[url], http_fetcher)
         fetch = http_fetcher or web._default_http_fetch
-        status, headers, raw, final = fetch(web.validate_public_http_url(url), {}, 4, 2 * 1024 * 1024)
+        status, headers, raw, final = fetch(web.validate_public_http_url(url), {}, 3, 2 * 1024 * 1024)
         if status != 200 or not raw:
             record('discovery_source_unavailable', 'source_page', ValueError(f'HTTP {status}; empty={not raw}'))
             return []
@@ -249,8 +347,15 @@ def _source_images(query, sources, hints, wiki, limit, http_fetcher, *, task_typ
         return [{**im, "image_url": im["url"], "source_url": final, "title": im.get("title") or pages[url],
                  "engine": "web", "source_kind": "wiki_image"} for im in found["images"]]
 
+    # Run BWIKI URL extraction and webpage media extraction in parallel.
+    tasks: list[Callable[[], list[Candidate]]] = []
+    if wiki:
+        wiki_urls = [*pages, *(im["image_url"] for im in images)]
+        tasks.append(lambda: wiki.from_urls(wiki_urls, query, limit, http_fetcher, task_type=task_type))
     if pages:
-        images.extend(_parallel(list(pages)[:4], extract))
+        tasks.append(lambda: _parallel(list(pages)[:4], extract))
+    if tasks:
+        images.extend(_parallel(tasks, lambda fn: fn(), workers=len(tasks)))
     return images
 
 
@@ -266,11 +371,11 @@ class SiteGuidedWebImageProvider(ImageSearchProvider):
         constraints = " ".join("site:" + h for h in sites)
         payload = {
             "model": web.SEARCH_MODEL, "tools": [{"type": "deepseek_web_search"}],
-            "instructions": "按优先顺序逐站检索高清原图，搜索词仅带一个站点约束：" + constraints
-                            + '。只输出真实链接 JSON {"image_url_hints":[],"sources":[{"url":""}]}。',
-            "input": f"{query} 第{page}页", "max_output_tokens": 1500,
+            "instructions": "最多执行 1 次精准检索，按优先顺序检索高清原图，搜索词仅带一个站点约束：" + constraints
+                            + '。拿到链接后立即输出真实链接 JSON {"image_url_hints":[],"sources":[{"url":""}]}。',
+            "input": f"{query} 第{page}页", "max_output_tokens": 1000,
         }
-        raw = self.invoke(payload) if self.invoke else web._default_responses_call(payload, timeout=18)
+        raw = self.invoke(payload) if self.invoke else web._default_responses_call(payload, timeout=12)
         parsed = web._parse_responses_output(raw)
         data = parsed["parsed_json"] or raw
         sources = [*parsed["sources"], *parsed["opened_pages"], *(data.get("sources") or [])]
@@ -286,19 +391,21 @@ def _vlm_order(query: str, images: list[Candidate]) -> list[int]:
     if not sheet:
         raise ValueError("无法生成快筛拼图")
     encoded = base64.b64encode(Path(sheet).read_bytes()).decode("ascii")
-    prompt = (f"按与「{query}」的相关性和画面洁净度排序。忽略编号栏，剔除营销大字、水印、跑题和视频封面。"
-              '只输出从好到差保留的编号，左上角为 1，按行排列。JSON 格式 {"keep":[2,1]}。')
+    prompt = (f"按与「{query}」的相关性和画面洁净度排序。忽略编号栏，剔除营销大字、水印、跑题和无关角色图；"
+              '若全部跑题则返回 {"keep":[]}。只输出从好到差保留的编号，左上角为 1，按行排列。JSON 格式 {"keep":[2,1]}。')
     payload = {
-        "model": web.FALLBACK_GRID_VLM, "max_tokens": 200,
+        "model": web.FALLBACK_GRID_VLM,
+        "max_tokens": 512,
+        "thinking": {"type": "disabled"},
         "messages": [{"role": "user", "content": [
             {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded}},
         ]}],
     }
     from shared.vision import complete
-    from shared.discovery_models import invoke
+    from shared.discovery_models import invoke, remaining_timeout
     answer = invoke('image_filter', payload, lambda request_key: complete(
-        payload['messages'], model=payload['model'], max_tokens=200, timeout=15, request_id=request_key))
+        payload['messages'], model=payload['model'], max_tokens=200, timeout=remaining_timeout(15), request_id=request_key))
     return web._parse_json_lenient(answer)["keep"]
 
 
@@ -326,6 +433,53 @@ def _digest(record):
     return hashlib.sha1(Path(record["local_path"]).read_bytes()).hexdigest()
 
 
+def prefetch_direct_candidates(
+    query: str,
+    task_type: str = "character_art",
+    *,
+    aspect_hint: str = "any",
+    style_hint: str = "any",
+    preferred_sites: list[str] | None = None,
+    page: int = 1,
+    limit: int = 4,
+    http_fetcher: HttpFetcher | None = None,
+) -> tuple[list[Candidate], BWikiImageProvider | None]:
+    """Run direct image connectors in parallel so callers (e.g. discover_reference) can overlap them with LLM search."""
+    q = str(query or "").strip()
+    if not q:
+        return [], None
+    profiles = load_search_site_profiles()
+    profile = profiles["profiles"].get(task_type)
+    if not profile:
+        return [], None
+    if aspect_hint == "any":
+        aspect_hint = profile.get("default_aspect_hint", "any")
+    if style_hint == "any":
+        style_hint = profile.get("default_style_hint", "any")
+    limit, page = max(1, int(limit)), max(1, int(page))
+    sites = preferred_sites or []
+    connectors = profile["direct_connectors"]
+    wiki = BWikiImageProvider() if "bwiki_files" in connectors else None
+    providers = {
+        "bwiki_files": wiki, "bilibili_opus": BilibiliOpusArtProvider(),
+        "bing_images": BingImageProvider(), "so360_images": So360ImageProvider(),
+    }
+    provider_limit = max(4, limit * 2)
+
+    def _run_provider(provider: ImageSearchProvider) -> list[Candidate]:
+        return provider.search(
+            q, task_type=task_type, aspect_hint=aspect_hint, style_hint=style_hint,
+            page=page, limit=provider_limit, preferred_sites=sites, http_fetcher=http_fetcher,
+        )
+
+    candidates = _parallel([providers[c] for c in connectors if providers.get(c)], _run_provider)
+    if wiki:
+        candidates.extend(wiki.from_urls(
+            [c.get("source_url") or "" for c in candidates], q, provider_limit, http_fetcher, task_type=task_type,
+        ))
+    return candidates, wiki
+
+
 @observe
 def search_images(
     query: str,
@@ -348,6 +502,9 @@ def search_images(
     character_name: str = "",
     build_preview: bool = True,
     enforce_min_dim: bool = True,
+    prefetched_candidates: list[Candidate] | None = None,
+    prefetched_wiki: BWikiImageProvider | None = None,
+    prefetched_query: str = "",
 ) -> dict[str, Any]:
     """Retrieve images directly or reuse already researched sources from discover_reference.
 
@@ -361,7 +518,7 @@ def search_images(
         **({'enable_vlm_filter': enable_vlm_filter} if enable_vlm_filter is not None else {}),
     }, images=True)
     query = checked['query']
-    for values in (sources, image_url_hints, bili_details):
+    for values in (sources, image_url_hints, bili_details, prefetched_candidates):
         if values is not None and (not isinstance(values, list) or len(values) > MAX_CANDIDATES):
             raise ValueError('检索源候选超过服务端边界')
     profiles = load_search_site_profiles()
@@ -375,7 +532,7 @@ def search_images(
         style_hint = profile.get("default_style_hint", "any")
     sites = preferred_sites or []
     connectors = profile["direct_connectors"]
-    wiki = BWikiImageProvider() if "bwiki_files" in connectors else None
+    wiki = prefetched_wiki if prefetched_wiki is not None else (BWikiImageProvider() if "bwiki_files" in connectors else None)
     providers = {
         "bwiki_files": wiki, "bilibili_opus": BilibiliOpusArtProvider(),
         "bing_images": BingImageProvider(), "so360_images": So360ImageProvider(),
@@ -386,15 +543,38 @@ def search_images(
         return provider.search(query, task_type=task_type, aspect_hint=aspect_hint, style_hint=style_hint,
                                page=page, limit=provider_limit, preferred_sites=sites, http_fetcher=http_fetcher)
 
-    candidates = _parallel([providers[c] for c in connectors if providers.get(c)], search)
-    if wiki:
-        candidates.extend(wiki.from_urls(
-            [c.get("source_url") or "" for c in candidates], query, provider_limit, http_fetcher, task_type=task_type
-        ))
-    if sources or image_url_hints:
-        candidates.extend(_source_images(
-            query, sources or [], image_url_hints or [], wiki, provider_limit, http_fetcher, task_type=task_type
-        ))
+    candidates: list[Candidate] = []
+    if prefetched_candidates is not None:
+        candidates.extend(prefetched_candidates)
+        if sources or image_url_hints:
+            candidates.extend(_source_images(
+                query, sources or [], image_url_hints or [], wiki, provider_limit, http_fetcher, task_type=task_type
+            ))
+        # Only re-run direct connectors if canonical refinement changed the subject AND prefetch + sources came up short.
+        if prefetched_query and prefetched_query.strip().casefold() != query.strip().casefold():
+            ontopic_so_far = [c for c in candidates if not _is_offtopic_web_candidate(c, query)]
+            if len(ontopic_so_far) < min(limit, 2):
+                candidates.extend(_parallel([providers[c] for c in connectors if providers.get(c)], search))
+                if wiki:
+                    candidates.extend(wiki.from_urls(
+                        [c.get("source_url") or "" for c in candidates], query, provider_limit, http_fetcher, task_type=task_type
+                    ))
+    else:
+        # Overlap direct search connectors with source-page extraction when caller passed sources/hints.
+        stage_tasks: list[Callable[[], list[Candidate]]] = [
+            lambda p=providers[c]: search(p) for c in connectors if providers.get(c)
+        ]
+        if sources or image_url_hints:
+            stage_tasks.append(
+                lambda: _source_images(
+                    query, sources or [], image_url_hints or [], wiki, provider_limit, http_fetcher, task_type=task_type
+                )
+            )
+        candidates = _parallel(stage_tasks, lambda fn: fn(), workers=max(1, len(stage_tasks)))
+        if wiki:
+            candidates.extend(wiki.from_urls(
+                [c.get("source_url") or "" for c in candidates], query, provider_limit, http_fetcher, task_type=task_type
+            ))
     candidates.extend(
         {"image_url": det["pic"], "title": det.get("title"), "source_url": det.get("url"),
          "source_kind": "bilibili_cover", "engine": "bilibili_videos"}
@@ -418,9 +598,13 @@ def search_images(
                 and "research_img:" + hashlib.sha1(url.encode()).hexdigest()[:12] not in excluded)
 
     candidates = [c for c in candidates if usable(c)]
-    t1 = {c["image_url"] for c in candidates if _domain_score(c, profile, sites, profiles)[1] == "tier1"}
+    direct_good = {
+        c["image_url"]
+        for c in candidates
+        if _domain_score(c, profile, sites, profiles)[1] != "fallback" and not _is_offtopic_web_candidate(c, query)
+    }
     force_guided = any(_matches(_host(s), profiles["waf_domains"]) for s in sites)
-    if enable_site_guided and (len(t1) < 2 or force_guided) and (responses_invoker or not http_fetcher):
+    if enable_site_guided and (len(direct_good) < min(2, limit) or force_guided) and (responses_invoker or not http_fetcher):
         guided = SiteGuidedWebImageProvider(responses_invoker, wiki)
         candidates.extend(c for c in _parallel([guided], search) if usable(c))
 
@@ -433,37 +617,65 @@ def search_images(
 
     def download(c):
         fallback = c.get("fallback_url") or ""
+        src_kind = c.get("source_kind") or "web_image"
+        vdom = _infer_image_visual_domain(task_type, style_hint, src_kind)
         rec = web.download_public_reference_image(
             c["image_url"], http_fetcher=http_fetcher, title=c.get("title") or query,
             character_name=character_name, source_url=c.get("source_url") or c["image_url"],
-            source_kind=c.get("source_kind") or "web_image", enforce_min_dim=enforce_min_dim,
+            source_kind=src_kind, enforce_min_dim=enforce_min_dim,
             fallback_url="" if crawler.is_watermark_or_blocked_image_url(fallback) else fallback,
+            timeout=4, visual_domain=vdom, style_hint=style_hint, task_type=task_type,
         )
         if rec["ref_token"] in excluded or crawler.is_watermark_or_blocked_image_url(rec["image_url"]):
             return []
         w, h = rec["width"], rec["height"]
         rec.update(source_domain=_host(c["image_url"]), domain_tier=_domain_score(c, profile, sites, profiles)[1],
                    engine=c.get("engine") or "web", aspect_ratio=round(w / h, 4) if h else None)
+        if vdom:
+            rec["visual_domain"] = vdom
         return [(rec, _digest(rec))]
 
     images = []
-    batch_size = max(4, limit * 2)
+    batch_size = min(max(4, limit + 2), 10)
     ordered = list(unique.values())[:MAX_CANDIDATES]
-    for start in range(0, len(ordered), batch_size):
-        for rec, digest in _parallel(ordered[start:start + batch_size], download, phase='download'):
-            if digest in seen_hashes or digest in excluded:
-                continue
-            seen_hashes.add(digest)
-            images.append(rec)
+    on_topic_ordered = [c for c in ordered if not _is_offtopic_web_candidate(c, query)]
+    off_topic_ordered = [c for c in ordered if _is_offtopic_web_candidate(c, query)]
+    # Download on-topic candidates first so huge off-topic files do not waste bandwidth or latency.
+    dl_queues = [on_topic_ordered, off_topic_ordered] if on_topic_ordered else [ordered]
+    for q_idx, queue in enumerate(dl_queues):
+        if q_idx > 0 and len(images) >= min(limit, 2):
+            break
+        for start in range(0, len(queue), batch_size):
+            for rec, digest in _parallel(queue[start:start + batch_size], download, phase="download"):
+                if digest in seen_hashes or digest in excluded:
+                    continue
+                seen_hashes.add(digest)
+                images.append(rec)
+            if len(images) >= limit:
+                break
         if len(images) >= limit:
             break
     images.sort(key=rank, reverse=True)
+    # Deterministically shed off-topic generic web hits when enough subject-matched images already exist.
+    on_topic = [im for im in images if not _is_offtopic_web_candidate(im, query)]
+    if len(on_topic) >= min(limit, 2) and len(on_topic) < len(images):
+        images = on_topic
+    env_vlm = os.getenv("VIDEO_AGENT_IMAGE_VLM_FILTER", "auto").strip().lower()
     if enable_vlm_filter is None:
-        enable_vlm_filter = os.getenv("VIDEO_AGENT_IMAGE_VLM_FILTER", "1") != "0"
+        if env_vlm == "0":
+            enable_vlm_filter = False
+        elif env_vlm == "1":
+            enable_vlm_filter = True
+        else:
+            # Auto mode: avoid duplicating a slow VLM pass when on-topic hits exist (director already inspects the sheet).
+            enable_vlm_filter = vlm_filter_fn is not None or any(_is_offtopic_web_candidate(im, query) for im in images)
     filtered = False
-    generic = sum(im["engine"] in ("bing", "360") and im["domain_tier"] != "tier1" for im in images)
-    if (enable_vlm_filter and len(images) > limit and generic * 2 > len(images)
-            and (vlm_filter_fn or not http_fetcher)):
+    offtopic = sum(_is_offtopic_web_candidate(im, query) for im in images)
+    generic = sum(im["engine"] in ("bing", "360") and (im["domain_tier"] != "tier1" or _is_offtopic_web_candidate(im, query)) for im in images)
+    needs_vlm = (offtopic > 0 and bool(images)) or (
+        (env_vlm == "1" or vlm_filter_fn is not None) and len(images) > limit and generic * 2 > len(images)
+    )
+    if enable_vlm_filter and needs_vlm and (vlm_filter_fn or not http_fetcher):
         images, filtered = _filter_images(query, images, vlm_filter_fn)
     has_more = len(images) >= limit and page < MAX_PAGE
     images = [dict(rec, index=i) for i, rec in enumerate(images[:limit], 1)]

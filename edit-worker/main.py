@@ -87,8 +87,23 @@ def stage_workspace(job, args, workspace, store, manifest, check=None):
         names = set(references([clips, state.get("post_assembly")], workspace, manifest))
     else:
         from shared.workspace import generation_inputs
-        names = set(references(generation_inputs(state) if job['kind']=='run_generation' else state, workspace, manifest))
+        names = set(references(generation_inputs(state, job_id=job['id']) if job['kind']=='run_generation' else state, workspace, manifest))
     hydrate_named(store, manifest, workspace, names,progress=progress)
+
+
+def reference_analysis_remaining(job):
+    started = job.get('processing_started_at')
+    budget = configured('REFERENCE_ANALYSIS_TIMEOUT_SECONDS')
+    if started is None:
+        raise OperationError(Failure('reference_analysis_start_missing',
+            '参考分析缺少原执行起点（processing_started_at 为空），已停止本次处理',
+            'reference_analysis', '保留原任务，使用排查编号核对执行记录', False, 'unknown'))
+    elapsed = max(0, time.time() - started / 1000)
+    if elapsed >= budget:
+        raise OperationError(Failure('reference_analysis_timeout',
+            f'参考分析达到原任务执行期限：已用 {elapsed:.1f} 秒，上限 {budget} 秒',
+            'reference_analysis', '请查看原任务及已返回结果；不会重新请求模型', False, 'unknown'))
+    return budget - elapsed
 
 
 def process(job, workspace, store, prior, check=None):
@@ -99,6 +114,8 @@ def process(job, workspace, store, prior, check=None):
         raise ValueError("该任务执行入口已移除；请交给沙箱 Agent 处理")
     if kind == "agent_edit":
         return agent_job.run(job, workspace, store, prior)
+    if kind == 'reference_analyze':
+        reference_analysis_remaining(job)
     media.progress(job, "workspace_preparing")
     obs.event("workspace.stage.start", file_count=len(prior))
     stage_workspace(job, args, workspace, store, prior, check=check)
@@ -163,6 +180,8 @@ def process(job, workspace, store, prior, check=None):
     if kind in {'image_search', 'reference_discover'}:
         from shared.discovery_staging import remaining
         timeout = remaining(job)
+    elif kind == 'reference_analyze':
+        timeout = reference_analysis_remaining(job)
     return run_cli(command, workspace, editing=True, job=job, timeout=timeout, check=check)
 
 

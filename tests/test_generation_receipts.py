@@ -66,7 +66,7 @@ class ReceiptTests(unittest.TestCase):
         def load(_):return copy.deepcopy(state)
         def save(data):state.clear();state.update(copy.deepcopy(data))
         def summary(data):data['budget']={'spent_credits':data['credits_spent']}
-        def result(run,root,shot,*args):
+        def result(run,root,shot,*args,original_attempts=None):
             sid=shot['shot_id']
             if sid=='b' and round_number[0]==1:return {'shot_id':sid,'status':'failed','error':{'code':'PROVIDER_PENDING'}}
             tid='new-task' if round_number[0]==4 and sid=='a' else 'task-'+sid
@@ -91,7 +91,7 @@ class ReceiptTests(unittest.TestCase):
         lock=threading.RLock();calls=[]
         def load(_):return copy.deepcopy(state)
         def save(data):state.clear();state.update(copy.deepcopy(data))
-        def result(run,root,shot,policy,project,dry,runner,repair,snapshot,cancel):
+        def result(run,root,shot,policy,project,dry,runner,repair,snapshot,cancel,*,original_attempts=None):
             calls.append(shot['shot_id'])
             if shot['shot_id']!='0':self.assertTrue(cancel.wait(timeout=3))
             return {'shot_id':shot['shot_id'],'status':'halted','error':{'code':'INSUFFICIENT_CREDIT'},'attempts':[]}

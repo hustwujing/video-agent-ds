@@ -1,8 +1,7 @@
-"""Dual v1+v2 template, character, shared-asset & adapter-policy loader.
+"""Read declared V3 blueprints and V2 characters from the exact material view.
 
-Strictly READ-ONLY against ``templates/``. Whenever formal v2 files or new fields
-land in ``templates/``, this loader automatically prefers them over local
-compatibility overlays in ``experiments/video-agent/overlays/``.
+Historical formats are converted offline. Runtime does not infer missing schema
+contracts or silently upgrade old packages.
 """
 
 from __future__ import annotations
@@ -72,21 +71,7 @@ ASPECT_RATIO_MAP = {
     "1:1": "1:1",
 }
 
-V1_VIEW_TAG_MAP = {
-    "three_view": "三视图",
-    "front": "正面",
-    "side": "侧面",
-    "back": "背面",
-    "face_closeup": "面部特写",
-    "expressions": "常用表情",
-}
 
-V1_DOMAIN_MAP = {
-    "anime_2d": "二维动漫",
-    "2d_french_picturebook": "二维绘本",
-    "3d_cartoon": "三维卡通",
-    "live_action": "写实真人",
-}
 
 
 def _verified_https_url(val: Any) -> str | None:
@@ -445,42 +430,6 @@ def load_character_pack(pack_id: str, _visited: set[str] | None = None) -> dict[
             "pack_dir": str(cdir.resolve()),
         }
 
-    if raw.get("schema_version") == "template.character/v1":
-        domain = V1_DOMAIN_MAP.get(raw.get("visual_domain", ""), raw.get("visual_domain", "二维动漫"))
-        views = []
-        for v in raw.get("views", []):
-            local_path = _resolve_local_file(cdir, v.get("path"))
-            views.append(
-                {
-                    "role_tag": V1_VIEW_TAG_MAP.get(v["role_tag"], v["role_tag"]),
-                    "orig_tag": v["role_tag"],
-                    "path": v["path"],
-                    "local_path": local_path,
-                    "cloud_asset_id": f"local://{local_path}" if local_path else f"pending_upload://{pack_id}_{v['role_tag']}.png",
-                    "desc": v["desc"],
-                }
-            )
-        views, primary_view = _annotate_character_views(views, domain)
-        va = raw["visual_anchors"]
-        clean_props = overrides.get("clean_absolute_proportions", va["proportions_note"])
-        return {
-            "schema_version": "template.character/v2-compat",
-            "pack_id": raw["pack_id"],
-            "entry_type": "单角色",
-            "canonical_name": raw["canonical_name"],
-            "aliases": list(dict.fromkeys(raw.get("aliases", []) + overrides.get("aliases_extra", []))),
-            "visual_domain": domain,
-            "safety_risk_tier": "low" if raw.get("safety_tier") == "safe_original" else raw.get("safety_risk_tier", "low"),
-            "views": views,
-            "primary_view": primary_view,
-            "preview_local": (primary_view or {}).get("local_path"),
-            "appearance_features": va["short_prompt_desc"],
-            "absolute_proportions": clean_props,
-            "preloaded_audio": [],
-            "persona_summary": raw.get("tagline", ""),
-            "pack_dir": str(cdir.resolve()),
-            "has_local_media": any(bool(v["local_path"]) for v in views),
-        }
 
     # Standard v2 character (supports formal style_variants[] & verified HTTPS cloud_asset_id)
     domain = raw["visual_domain"]
@@ -905,11 +854,12 @@ def extract_v3_adaptability(
     bid = raw["blueprint_id"]
     if raw.get("schema_version") != "template.blueprint/v3":
         raise ValueError(f"Blueprint material must use template.blueprint/v3: {bid}")
-    is_native_v3 = True
     cat = raw.get("template_category", "纯视觉替换")
-    ret = raw.get("retrieval") or {}
-    wspec = raw.get("world_spec") if isinstance(raw.get("world_spec"), dict) else {}
-    cpol = raw.get("cast_policy") if isinstance(raw.get("cast_policy"), dict) else {}
+    for field in ("world_spec", "cast_policy"):
+        if not isinstance(raw.get(field), dict) or not raw[field]:
+            raise ValueError(f"Blueprint {bid}: missing or invalid {field}")
+    wspec = raw["world_spec"]
+    cpol = raw["cast_policy"]
 
     # 1. Build composable_layers purely from declarative slot schema
     composable_layers: dict[str, dict[str, Any]] = {}
@@ -922,18 +872,13 @@ def extract_v3_adaptability(
 
         kind = str(sl.get("layer_kind") or "").strip()
         if not kind:
-            # Strict structural fallback for legacy un-upgraded v1/v2 manifests (ZERO domain keyword guessing)
-            if stype == "场景":
-                kind = "environment"
-            elif stype == "核心道具":
-                kind = "fixed_prop" if sl.get("default_prop_kit_refs") else "rewritable_prop"
-            elif stype == "主角":
-                kind = "primary_cast"
-            else:
-                kind = "supporting_cast"
-
-        modes = list(sl.get("supported_modes") or _default_modes_for_layer_kind(kind, str(sl.get("default_action") or "")))
-        default_mode = str(sl.get("default_mode") or ("keep_original" if sl.get("default_action") == "保留原片" and "keep_original" in modes else modes[0]))
+            raise ValueError(f"Blueprint {bid}/{sid}: missing layer_kind")
+        modes = sl.get("supported_modes")
+        if not isinstance(modes, list) or not modes:
+            raise ValueError(f"Blueprint {bid}/{sid}: missing or invalid supported_modes")
+        default_mode = sl.get("default_mode")
+        if default_mode not in modes:
+            raise ValueError(f"Blueprint {bid}/{sid}: default_mode={default_mode!r} is not in supported_modes={modes!r}")
         req_mods = ["visual", "audio"] if (cat in ("借壳改写", "角色自由演绎") and kind in ("primary_cast", "supporting_cast")) else ["visual"]
         layer_entry: dict[str, Any] = {
             "kind": kind,
@@ -954,29 +899,20 @@ def extract_v3_adaptability(
             "default_original_prop_name": sl.get("default_original_prop_name"),
         }
         composable_layers[sid] = layer_entry
-        # Ensure normalized slot carries resolved layer_kind back for downstream consumers
-        sl["layer_kind"] = kind
-
-    # Structural safety net only for un-upgraded legacy blueprints missing an explicit environment slot
-    if not any(v.get("kind") == "environment" for v in composable_layers.values()):
-        composable_layers["Slot_Environment"] = {
-            "kind": "environment",
-            "role_name": "场景环境背景",
-            "supported_modes": ["keep_original", "replace_scene", "style_transfer_scene"],
-            "default_mode": "keep_original",
-            "cross_style_default_mode": "replace_scene",
-            "appears_in_shots": list(shot_ids_all),
-        }
+    if not any(v["kind"] == "environment" for v in composable_layers.values()):
+        raise ValueError(f"Blueprint {bid}: missing declared environment slot")
 
     # 2. World spec & leak guards (directly from manifest.world_spec on v3)
-    base_style_desc = str(wspec.get("default_scene_env") or raw.get("base_visual_style_desc") or raw.get("base_visual_style") or "").strip()
+    if not isinstance(wspec.get("default_scene_env"), str) or not wspec["default_scene_env"].strip():
+        raise ValueError(f"Blueprint {bid}: missing world_spec.default_scene_env")
+    if not isinstance(wspec.get("scene_leak_guards"), list):
+        raise ValueError(f"Blueprint {bid}: missing world_spec.scene_leak_guards")
+    base_style_desc = wspec["default_scene_env"].strip()
     guards = [str(g).strip() for g in (wspec.get("scene_leak_guards") or []) if str(g).strip()]
-    if not guards:
-        guards = ["原片旧背景环境残留"]
     content_safety_directives = [str(x).strip() for x in (wspec.get("content_safety_directives") or []) if str(x).strip()]
 
-    # 3. Dialogue timing policy (from manifest.dialogue_timing_policy or legacy execution/)
-    raw_dtp = raw.get("dialogue_timing_policy") or exec_policies.get("dialogue_timing_policy") or {}
+    # Optional for non-dialogue templates; dialogue templates declare it in manifest.
+    raw_dtp = raw.get("dialogue_timing_policy") or {}
     dialogue_timing_policy: dict[str, Any] = {
         "cjk_chars_per_sec": float(raw_dtp.get("cjk_chars_per_sec", 4.2)),
         "en_words_per_sec": float(raw_dtp.get("en_words_per_sec", 2.4)),
@@ -995,35 +931,21 @@ def extract_v3_adaptability(
     }
 
     # 4. Cast policy (directly from manifest.cast_policy on v3)
-    qp = exec_policies.get("quality_policy") or {}
-    if cpol:
-        req_by_cm = dict(cpol.get("required_slots_by_cast_mode") or {})
-        cast_mode_policy = {cm: {"required_slots": list(rslots)} for cm, rslots in req_by_cm.items()}
-        cast_policy_norm = {
-            "supported_cast_modes": list(cpol.get("supported_cast_modes") or list(req_by_cm.keys()) or ["multi"]),
-            "default_cast_mode": str(cpol.get("default_cast_mode") or "multi"),
-            "required_slots_by_cast_mode": req_by_cm,
-            "distinct_primary_cast_in_multi": bool(cpol.get("distinct_primary_cast_in_multi", False)),
-            "single_mode_instruction": str(cpol.get("single_mode_instruction") or "").strip(),
-            "supports_dynamic_npc_slots": bool(cpol.get("supports_dynamic_npc_slots", False)),
-        }
-    else:
-        cast_mode_policy = qp.get("cast_mode_policy") or {}
-        req_by_cm = dict(ret.get("required_slots_by_cast_mode") or {})
-        if not cast_mode_policy and req_by_cm:
-            cast_mode_policy = {cm: {"required_slots": list(rslots)} for cm, rslots in req_by_cm.items()}
-        if not req_by_cm and cast_mode_policy:
-            req_by_cm = {cm: list(v.get("required_slots") or []) for cm, v in cast_mode_policy.items() if isinstance(v, dict)}
-        if not req_by_cm:
-            req_by_cm = {"multi": list(ret.get("required_slots") or [])}
-        cast_policy_norm = {
-            "supported_cast_modes": list(req_by_cm.keys()) or ["multi"],
-            "default_cast_mode": "multi" if "multi" in req_by_cm else next(iter(req_by_cm.keys()), "multi"),
-            "required_slots_by_cast_mode": req_by_cm,
-            "distinct_primary_cast_in_multi": False,
-            "single_mode_instruction": "",
-            "supports_dynamic_npc_slots": bool(exec_policies.get("cast_contract")),
-        }
+    required_cast_fields = ("supported_cast_modes", "default_cast_mode", "required_slots_by_cast_mode",
+                            "supports_dynamic_npc_slots")
+    for field in required_cast_fields:
+        if field not in cpol:
+            raise ValueError(f"Blueprint {bid}: missing cast_policy.{field}")
+    req_by_cm = dict(cpol["required_slots_by_cast_mode"])
+    cast_mode_policy = {cm: {"required_slots": list(rslots)} for cm, rslots in req_by_cm.items()}
+    cast_policy_norm = {
+        "supported_cast_modes": list(cpol["supported_cast_modes"]),
+        "default_cast_mode": cpol["default_cast_mode"],
+        "required_slots_by_cast_mode": req_by_cm,
+        "distinct_primary_cast_in_multi": bool(cpol.get("distinct_primary_cast_in_multi", False)),
+        "single_mode_instruction": str(cpol.get("single_mode_instruction") or "").strip(),
+        "supports_dynamic_npc_slots": cpol["supports_dynamic_npc_slots"],
+    }
 
     # 5. Per-shot primitives directly from v3 shots/beats
     shot_primitives: dict[str, dict[str, Any]] = {}
@@ -1037,11 +959,16 @@ def extract_v3_adaptability(
         present = list(s.get("present_slots") or [])
         has_bg_cast = any(composable_layers.get(sl, {}).get("kind") == "background_cast" for sl in present)
         is_cutaway = bool(present) and all(composable_layers.get(sl, {}).get("kind") == "reaction_cutaway" for sl in present)
-        motion = str(s.get("motion_primitive") or s.get("action_and_continuity") or s.get("rewrite_beat_goal") or s.get("title") or "").strip()
-        scene_det = str(s.get("default_scene_detail") or base_style_desc[:40] or "原片环境光影与背景").strip()
-        must_keep = [str(x).strip() for x in (s.get("qc_must_keep") or []) if str(x).strip()] or [
-            f"还原「{s.get('title') or sid}」的核心动作与镜位节奏"
-        ]
+        for field in ("motion_primitive", "default_scene_detail"):
+            if not isinstance(s.get(field), str) or not s[field].strip():
+                raise ValueError(f"Blueprint {bid}/{sid}: missing {field}")
+        if not isinstance(s.get("qc_must_keep"), list) or not s["qc_must_keep"]:
+            raise ValueError(f"Blueprint {bid}/{sid}: missing qc_must_keep")
+        motion = s["motion_primitive"].strip()
+        scene_det = s["default_scene_detail"].strip()
+        must_keep = [str(x).strip() for x in s["qc_must_keep"] if str(x).strip()]
+        if not must_keep:
+            raise ValueError(f"Blueprint {bid}/{sid}: empty qc_must_keep")
         layer_dirs = s.get("layer_directives") if isinstance(s.get("layer_directives"), dict) else {}
         shot_primitives[sid] = {
             "timeline_start_ms": st_ms,
@@ -1056,9 +983,9 @@ def extract_v3_adaptability(
         }
 
     return {
-        "schema_version": "template.blueprint/v3" if is_native_v3 else "template.blueprint/v2-legacy",
+        "schema_version": "template.blueprint/v3",
         "blueprint_id": bid,
-        "is_native_v3": is_native_v3,
+        "is_native_v3": True,
         "supports_world_adapt": bool(wspec.get("supports_world_adapt", True)),
         "default_scene_env": base_style_desc or "原片默认场景光影与环境",
         "scene_leak_guards_when_overridden": guards,
@@ -1122,23 +1049,17 @@ def load_blueprint(blueprint_id_or_dir: str) -> dict[str, Any]:
     if raw.get("schema_version") != "template.blueprint/v3":
         raise ValueError(f"Blueprint material must use template.blueprint/v3: {bid}")
     ov = _load_catalog_overrides().get("blueprints", {}).get(bid, {})
-    is_v1 = raw.get("schema_version") == "template.blueprint/v1"
 
-    # Auto-discover standard blueprint files when manifest['files'] is omitted/partial (e.g. v5 bundles)
-    files_cfg = dict(raw.get("files") or {})
-    for fkey, cands in (
-        ("playbook", ("PLAYBOOK.md", "README.md")),
-        ("shots", ("shots.json",)),
-        ("beats", ("beats.json",)),
-        ("world_assets", ("world_assets.json",)),
-        ("prompts", ("prompts.json",)),
-        ("timeline", ("timeline.json",)),
-    ):
-        if not files_cfg.get(fkey):
-            for cand_name in cands:
-                if (target_dir / cand_name).exists():
-                    files_cfg[fkey] = cand_name
-                    break
+    # V6 packages declare their files; offline conversion handles older exports.
+    files_cfg = raw.get("files")
+    if not isinstance(files_cfg, dict) or not files_cfg:
+        raise ValueError(f"Blueprint {bid}: missing declared files")
+    for name in files_cfg.values():
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"Blueprint {bid}: invalid declared file")
+        path = (target_dir / name).resolve()
+        if not path.is_relative_to(target_dir.resolve()) or not path.is_file():
+            raise ValueError(f"Blueprint {bid}: missing or unsafe declared file {name!r}")
 
     playbook_text = ""
     pb_file = files_cfg.get("playbook")
@@ -1148,158 +1069,8 @@ def load_blueprint(blueprint_id_or_dir: str) -> dict[str, Any]:
     timeline_raw = load_json(target_dir / files_cfg["timeline"]) if files_cfg.get("timeline") else {"variants": {}}
     editing_ov = ov.get("editing", {})
 
-    if is_v1:
-        v2c = ov.get("v2_compat", {})
-        shots_raw = load_json(target_dir / raw["files"]["shots"])
-        shots_norm = []
-        for s in shots_raw["shots"]:
-            clip_local = _resolve_local_file(target_dir, s.get("clip_path"))
-            rec_tags = [V1_VIEW_TAG_MAP.get(t, t) for t in s.get("recommended_char_views", ["three_view", "front"])]
-            shots_norm.append(
-                {
-                    "shot_id": s["shot_id"],
-                    "index": s["index"],
-                    "title": s["title"],
-                    "start_ms": s.get("start_ms", 0),
-                    "end_ms": s.get("end_ms", s["duration_ms"]),
-                    "duration_ms": s["duration_ms"],
-                    "duration_sec": s["duration_sec"],
-                    "generation_mode": "原片视觉换角",
-                    "importance": "核心高光" if s["shot_id"] == "shot_07" else "常规动作",
-                    "present_slots": s.get("present_slots", []),
-                    "zero_cost_reuse_when_unreplaced": True,
-                    "slot_anchors": s.get("slot_anchors", {}),
-                    "recommended_char_views": rec_tags,
-                    "action_and_continuity": f"{s.get('scene_desc', '')}。{s.get('action_preservation', '')}".strip("。"),
-                    "clean_clip_cloud_asset_id": f"local://{clip_local}" if clip_local else "",
-                    "clean_clip_local": clip_local,
-                }
-            )
-        slot_types = v2c.get("slot_types", {})
-        slots_norm = []
-        for sl in raw.get("slots", []):
-            st = slot_types.get(sl["slot_id"], {})
-            slots_norm.append(
-                {
-                    "slot_id": sl["slot_id"],
-                    "slot_type": st.get("slot_type", "主角"),
-                    "role_name": sl["role_name"],
-                    "original_anchor": sl["original_anchor"],
-                    "default_action": st.get("default_action", "保留原片"),
-                }
-            )
 
-        # Normalize v1 audio & timeline into v2 variant structure
-        audio_tracks_norm: dict[str, Any] = {}
-        for tid, tinfo in raw.get("audio_tracks", {}).items():
-            alocal = _resolve_local_file(target_dir, tinfo.get("path"))
-            audio_tracks_norm[tid] = {
-                "asset_type": "完整对齐音轨",
-                "title": tinfo.get("title", tid),
-                "duration_ms": tinfo.get("duration_ms", 0),
-                "cloud_asset_id": f"local://{alocal}" if alocal else "",
-                "local_path": alocal,
-            }
-
-        t_vid_map = {t["shot_id"]: t for t in timeline_raw.get("tracks", {}).get("video", [])}
-        tl_variants: dict[str, Any] = {}
-        variants_norm: dict[str, Any] = {}
-        for vid, vcfg in raw.get("variants", {}).items():
-            seq = []
-            for idx, sid in enumerate(vcfg["shot_ids"]):
-                t_item = t_vid_map.get(sid, {})
-                dur_ms = int(t_item.get("target_duration_ms", 5000))
-                seq.append(
-                    {
-                        "shot_id": sid,
-                        "target_duration_ms": dur_ms,
-                        "transition_in": "淡入淡出" if idx == 0 else "硬切",
-                        "transition_out": "淡入淡出" if idx == len(vcfg["shot_ids"]) - 1 else "硬切",
-                    }
-                )
-            total_ms = sum(x["target_duration_ms"] for x in seq)
-            bgm_key = vcfg.get("bgm_track", "bgm_primary")
-            tl_variants[vid] = {
-                "target_total_duration_ms": total_ms,
-                "video_sequence": seq,
-                "audio_mix": {
-                    "mix_rule": "静音原视频声音",
-                    "tracks": [
-                        {
-                            "track_type": "背景音乐",
-                            "aligned_audio_track_id": bgm_key,
-                            "start_ms": 0,
-                            "volume_db": 0.0,
-                            "fade_in_ms": 200,
-                            "fade_out_ms": 1500,
-                        }
-                    ],
-                },
-            }
-            variants_norm[vid] = {
-                **vcfg,
-                "aligned_audio_track_id": bgm_key,
-                "timeline_variant_key": vid,
-            }
-
-        prompts_norm = {
-            "shot_video": {"template": v2c["shot_video_prompt_template"]},
-            "shot_qc_repair": {"template": v2c["qc_repair_prompt_template"]},
-        }
-        preview_sheet = _resolve_local_file(target_dir, raw.get("files", {}).get("preview_contact_sheet"))
-        timeline_norm = {
-            "schema_version": "template.timeline/v2-compat",
-            "blueprint_id": bid,
-            "duration_align_mode": "微变速卡点对齐",
-            "speed_bounds": timeline_raw.get("timing_policy", {"min_speed_factor": 0.75, "max_speed_factor": 1.35}),
-            "subtitle_style_ref": "sub_minimal_mv",
-            "subtitle_position": "底部常规区",
-            "default_editing_preset": editing_ov.get("default_editing_preset", "edit_mv_beat_sync"),
-            "recommended_editing_presets": editing_ov.get(
-                "recommended_editing_presets", ["edit_mv_beat_sync", "edit_douyin_hook_frame", "edit_clean_draft_fast"]
-            ),
-            "skip_shot_audio_policy": editing_ov.get("skip_shot_audio_policy", "trim_bgm_segment"),
-            "variants": tl_variants,
-        }
-        adapt_v1 = extract_v3_adaptability(raw, slots_norm, shots_norm, {})
-        return {
-            "schema_version": "template.blueprint/v2-compat",
-            "blueprint_id": bid,
-            "dir_name": target_dir.name,
-            "blueprint_dir": str(target_dir.resolve()),
-            "title": raw["title"],
-            "aliases": raw.get("aliases", []),
-            "template_category": v2c.get("template_category", "纯视觉替换"),
-            "source_video_mode": v2c.get("source_video_mode", "带原片切片"),
-            "sound_mode": v2c.get("sound_mode", "纯音乐后期贴回"),
-            "default_cross_style_bridge": v2c.get("default_cross_style_bridge", "保角色比例只融原片光影"),
-            "base_visual_style": v2c.get("base_visual_style", "二维绘本"),
-            "base_visual_style_desc": raw.get("visual_style_anchor", ""),
-            "default_aspect_ratio": v2c.get("default_aspect_ratio", "16:9 横屏"),
-            "referenced_character_ids": [],
-            "safety_risk_tier": v2c.get("safety_risk_tier", "standard"),
-            "slots": slots_norm,
-            "variants": variants_norm,
-            "reference_assets": {
-                "aligned_audio_tracks": audio_tracks_norm,
-                "preview_demo": {
-                    "cover_local": preview_sheet,
-                },
-            },
-            "shots": shots_norm,
-            "beats": [],
-            "world_assets": None,
-            "prompts": prompts_norm,
-            "timeline": timeline_norm,
-            "playbook": playbook_text,
-            "retrieval": ov.get("retrieval", {}),
-            "adaptability": adapt_v1,
-            "execution_policies": {},
-            "has_local_media": any(bool(s.get("clean_clip_local")) for s in shots_norm),
-            "is_index_only": False,
-        }
-
-    # Standard v2 / v5+ blueprint normalization
+    # Read the declared blueprint data.
     prompts_raw = (
         _normalize_prompts_doc(load_json(target_dir / files_cfg["prompts"]))
         if files_cfg.get("prompts") and (target_dir / files_cfg["prompts"]).exists()
@@ -1481,7 +1252,7 @@ def load_blueprint(blueprint_id_or_dir: str) -> dict[str, Any]:
         or any(bool(k.get("local_path")) for k in ref_assets.get("scene_and_prop_kit", []))
     )
     return {
-        "schema_version": raw.get("schema_version", "template.blueprint/v2"),
+        "schema_version": raw["schema_version"],
         "blueprint_id": bid,
         "dir_name": target_dir.name,
         "blueprint_dir": str(target_dir.resolve()),

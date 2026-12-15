@@ -12,7 +12,7 @@ Design principles:
      ``view/detail`` metadata fetch, automatic re-query against ``LocalCatalogProvider``).
      NEVER downloads/parses target videos before explicit user confirmation.
    - Stage 2 (``analyze_confirmed_reference``): hard-gated by ``user_confirmed=True``.
-     Only runs deep multimodal analysis (Bilibili ``videoshot`` sprite + low-res preview stream
+     Only runs deep multimodal analysis (Bilibili preview stream with ``videoshot`` fallback
      or user-uploaded video -> Whisper ASR + VLM shooting decomposition -> validated
      ``draft_shot_specs`` + representative ``scratch_frame``) on the ONE confirmed target.
 3. Safety & compliance boundaries:
@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import concurrent.futures
 from contextlib import contextmanager
+from .search_runtime import SearchPool, check_wave
 import fcntl
 import gzip
 import hashlib
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 import re
@@ -45,8 +47,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 from shared.discovery_diagnostics import observe, record
-from shared.discovery_contract import MAX_IMAGE_BYTES, MAX_CANDIDATES, MAX_RESULTS, validate_image_dimensions
+from shared.discovery_contract import (MAX_IMAGE_BYTES, MAX_CANDIDATES, MAX_RESULTS, validate_image_dimensions,
+                                       IMAGE_INDEX_MAX_BYTES, IMAGE_INDEX_MAX_RECORDS)
 from shared.http_read import decode_body, read_body
+from shared.errors import Failure, OperationError
 
 from .catalog import LocalCatalogProvider, _tokenize
 from .loader import RUNS_ROOT, load_all_characters, load_shared_assets
@@ -61,6 +65,7 @@ from .media_crawler import (
     extract_webpage_media,
     fetch_bilibili_dash_stream,
     is_trusted_media_cdn,
+    is_watermark_or_blocked_image_url,
     normalize_http_url,
     parse_image_dimensions,
     load_search_site_profiles,
@@ -70,7 +75,7 @@ from .media_crawler import (
     search_bilibili_videos,
     search_bing_images,
 )
-from .media_ops import extract_run_style_frame, probe_media
+from .media_ops import extract_run_style_frame
 from .shot_compiler import estimate_dialogue_timing
 from .uploads import AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, get_upload, register_upload_file
 from .video_read import (
@@ -79,8 +84,8 @@ from .video_read import (
     _call_doubao_video_understand,
     _call_keyframe_grid_vlm,
     _inline_video_url,
+    _parse_fps,
     _parse_json_lenient,
-    run_tech_audit,
     transcribe_audio_local,
 )
 
@@ -139,7 +144,8 @@ def _emit_progress(stage: str, message: str, **extra: Any) -> None:
     try:
         sys.stderr.write("[PROGRESS] " + json.dumps(payload, ensure_ascii=False) + "\n")
         sys.stderr.flush()
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'reference_source', error)
         pass
 
 
@@ -174,7 +180,8 @@ def normalize_bilibili_url(url_or_bvid: str) -> str | None:
 def _hostname_of(url: str) -> str:
     try:
         return (urllib.parse.urlparse(url).hostname or "").lower()
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'reference_source', error)
         return ""
 
 
@@ -201,7 +208,8 @@ def _strip_url_query_for_note(url: str) -> str:
     try:
         p = urllib.parse.urlparse(str(url or "").strip())
         return f"{p.scheme}://{p.netloc}{p.path}"[:90]
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'reference_source', error)
         return ""
 
 
@@ -370,8 +378,8 @@ def _default_http_fetch(
 
 def _default_responses_call(body: dict[str, Any], timeout: int = 45) -> dict[str, Any]:
     from shared.vision import responses
-    from shared.discovery_models import invoke
-    return invoke('responses', body, lambda request_key: responses(body, timeout=timeout, request_id=request_key))
+    from shared.discovery_models import invoke, remaining_timeout
+    return invoke('responses', body, lambda request_key: responses(body, timeout=remaining_timeout(timeout), request_id=request_key))
 
 
 def normalize_search_query(query: str) -> str:
@@ -446,7 +454,8 @@ def _extract_bilibili_page_num(url: str) -> int:
         raw_p = (qs.get("p") or ["1"])[0]
         p = int(str(raw_p).strip())
         return p if p >= 1 else 1
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'reference_source', error)
         return 1
 
 
@@ -455,6 +464,7 @@ def _fetch_bilibili_view_detail(
     http_fetcher: HttpFetcher | None = None,
     page_num: int = 1,
     aid: str = "",
+    timeout: int = 10,
 ) -> dict[str, Any]:
     fetcher = http_fetcher or _default_http_fetch
     if bvid:
@@ -466,7 +476,7 @@ def _fetch_bilibili_view_detail(
     status, _hdrs, raw, _final = fetcher(
         api_url,
         {"Referer": "https://www.bilibili.com/"},
-        10,
+        max(2, int(timeout or 10)),
         2 * 1024 * 1024,
     )
     if status != 200:
@@ -523,7 +533,7 @@ def _fetch_bilibili_view_detail(
 
 
 def _relink_local_catalog(search_terms: list[str]) -> dict[str, Any] | None:
-    """Re-query LocalCatalogProvider using resolved canonical names to route back ONLY to ready, genuinely matching blueprints."""
+    """Match canonical names to ready blueprints or usable rewrites without source clips."""
     cleaned = [t.strip() for t in search_terms if t and t.strip()]
     if not cleaned:
         return None
@@ -542,7 +552,8 @@ def _relink_local_catalog(search_terms: list[str]) -> dict[str, Any] | None:
         tried.add(t_norm)
         try:
             res = cat.search(query=t_norm, entity_types=["blueprint"], top_k=3)
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            record('discovery_source_unavailable', 'reference_source', error)
             continue
         results = res.get("results") or []
         if results:
@@ -555,9 +566,16 @@ def _relink_local_catalog(search_terms: list[str]) -> dict[str, Any] | None:
                 al in t_low or (len(re.sub(r"[\s_\-]+", "", al)) >= 5 and re.sub(r"[\s_\-]+", "", al) in t_compact)
                 for al in matched_als
             )
+            scenarios = [s for s in top.get("trigger_scenarios") or [] if s and str(s).strip()]
+            usable_placeholder = (
+                top.get("asset_readiness") == "placeholder"
+                and (top.get("template_category") == "借壳改写" or top.get("has_local_media") is True)
+                and (scenarios or str(top.get("gameplay") or "").strip())
+            )
             if (
                 top.get("entity_type") == "blueprint"
-                and top.get("asset_readiness") == "ready"
+                and not top.get("is_index_only")
+                and (top.get("asset_readiness") == "ready" or usable_placeholder)
                 and forward_alias
                 and float(top.get("score") or 0.0) >= 4.2
                 and float(top.get("score") or 0.0) > best_score
@@ -568,6 +586,8 @@ def _relink_local_catalog(search_terms: list[str]) -> dict[str, Any] | None:
                     "title": top["title"],
                     "template_category": top.get("template_category"),
                     "asset_readiness": top.get("asset_readiness"),
+                    "trigger_scenarios": scenarios[:2],
+                    "negative_boundaries": top.get("negative_boundaries") or [],
                     "score": top["score"],
                     "matched_via": t_norm,
                 }
@@ -625,7 +645,8 @@ def _parse_responses_output(raw_resp: dict[str, Any]) -> dict[str, Any]:
             obj = _parse_json_lenient(answer_text)
             if isinstance(obj, dict):
                 parsed_json = obj
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            record('discovery_source_unavailable', 'reference_source', error)
             parsed_json = {}
 
     return {
@@ -646,26 +667,26 @@ def _build_stage1_search_payload(
 
     if scope == "bilibili":
         site_rule = (
-            "1. 你只能检索 B 站站内信息，所有搜索词必须带 site:bilibili.com，最多执行 2~3 次精准搜索，不要反复发散扩写。\n"
+            "1. 你只能检索 B 站站内信息，所有搜索词必须带 site:bilibili.com，最多执行 1 次精准搜索，找到可靠出处后立即停止检索并输出精简 JSON，不要反复扩写或打开多个慢速网页。\n"
             "2. 重点找出该热梗/作品在 B 站的标准名称、常见原曲/BGM 名、核心画面一句话概括、是否存在同名多版本，以及最相关的 1~3 个 BV 视频链接。"
         )
         user_input = f"site:bilibili.com {clean_query}"
     elif scope == "moegirl":
         site_rule = (
-            "1. 你只能检索萌娘百科，所有搜索词必须带 site:zh.moegirl.org.cn，最多执行 2~3 次精准搜索。\n"
+            "1. 你只能检索萌娘百科，所有搜索词必须带 site:zh.moegirl.org.cn，最多执行 1 次精准搜索，确认词条后立即停止检索并输出精简 JSON，不要打开多个慢速网页。\n"
             "2. 重点提取该角色/作品的标准中文名、外貌与服饰核心视觉锚点（发色/发型/瞳色/标志服装/配饰）、性格与关键搭档关系、作品出处。"
         )
         user_input = f"site:zh.moegirl.org.cn {clean_query}"
     elif scope == "character":
         site_rule = (
-            "1. 重点检索该角色的真实外貌设定与社区主流形象参考（最优先 site:zh.moegirl.org.cn，其次 site:wiki.biligame.com），最多执行 2~3 次精准搜索，严禁采信垃圾营销页。\n"
+            "1. 重点检索该角色的真实外貌设定与社区主流形象参考（最优先 site:zh.moegirl.org.cn，其次 site:wiki.biligame.com），最多执行 1 次精准搜索，拿到可靠摘要即停止并直接输出 JSON，严禁连续翻页打开多个慢速网页或采信垃圾营销页。\n"
             "2. 务必如实区分：该角色是「有官方统一立绘」还是「社区多版本拟人/二创形象」（如无官方唯一形象，必须明确说明并列出 2~3 种最常见的社区外观方向到 disambiguation_options）。\n"
             "3. 在 appearance_anchors 中列出 3~6 条客观视觉锚点（发色发型、瞳色、代表色/品牌标志、服装配饰、气质/画风），同时尽量附上 1~3 个 B 站相关角色展示/手书视频 BV 号（bvid_hints）以便提取参考封面图供用户确认。"
         )
         user_input = f"{clean_query} 形象 外貌 设定 立绘 B站"
     else:
         site_rule = (
-            "1. 最多执行 2~3 次精准搜索；优先采信权威百科、B 站与主流中文来源，严禁采信海外 AI 换脸站或垃圾营销页。\n"
+            "1. 最多执行 1 次精准搜索，确认可靠出处后立即停止检索并输出 JSON，不要反复扩写或打开多个慢速网页；优先采信权威百科、B 站与主流中文来源，严禁采信海外 AI 换脸站或垃圾营销页。\n"
             "2. 重点提取标准名称、核心出处、关键视觉或剧情事实、是否存在多版本歧义。"
         )
         user_input = clean_query
@@ -844,7 +865,8 @@ def _discover_url_reference(
                     safe_url,
                     http_fetcher=None if http_fetcher is _default_http_fetch else http_fetcher,
                 )
-            except Exception:
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
                 final_url = safe_url
             bvid = extract_bvid(final_url)
             aid = extract_aid(final_url) if not bvid else None
@@ -950,7 +972,7 @@ def _discover_url_reference(
                 "requires_user_confirmation": False,
                 "next_action_rule": "请友好提醒用户核对链接是否有效（若是老 av 号可换 BV 链接），或直接上传本地参考视频片段。",
             }
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             return {
                 "stage": "discover",
                 "mode": "url",
@@ -1030,7 +1052,7 @@ def _discover_url_reference(
         _emit_progress("reference_download", "正在安全拉取并校验直链参考素材…")
         try:
             status, hdrs, raw, final_url = http_fetcher(safe_url, {}, 25, MAX_DIRECT_MEDIA_BYTES)
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             return {
                 "stage": "discover",
                 "mode": "url",
@@ -1406,7 +1428,8 @@ def _discover_url_reference(
                         + "，可直接结合用户意图自然语言讨论或用于创作设定。"
                     ),
                 }
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        record('discovery_source_unavailable', 'reference_source', error)
         extracted_text = ""
 
     # Fallback: isolated deepseek_web_search single-page read
@@ -1452,6 +1475,26 @@ def _collapse_acronym_punct(text: str) -> str:
     s = re.sub(r"(?<=[a-z0-9])[./](?=[a-z0-9])", "", s)
     s = re.sub(r"(?<=[a-z0-9])\.(?=\s|$|[^\w])", "", s)
     return s
+
+
+def _is_relevant_followup(title: str, clean_query: str, canonical_title: str) -> bool:
+    """Require a subject match, not just overlapping bigrams from a shared noun suffix."""
+    candidate = _collapse_acronym_punct(title)
+    words = set(re.findall(r"[a-z0-9]+", candidate))
+    for source in (clean_query, canonical_title):
+        for term in re.findall(r"[\u4e00-\u9fff]{2,}|[a-z0-9]{2,}", _collapse_acronym_punct(source)):
+            if term in _RELEVANCE_STOP_TOKENS or term in {"ai", "mv", "pv", "dj", "up", "bv"}:
+                continue
+            if term.isascii():
+                if term in words and not term.isdigit():
+                    return True
+            elif term in candidate:
+                return True
+            elif len(term) >= 4:
+                # Preserve the leading modifier or a longer embedded title in a natural-language query.
+                if term[:2] in candidate or any(term[i:i + 4] in candidate for i in range(len(term) - 3)):
+                    return True
+    return False
 
 
 def _candidate_relevance_score(
@@ -1584,6 +1627,8 @@ def _run_stage1_search_once(
     task_type: str = "",
     preferred_sites: list[str] | None = None,
     page: int = 1,
+    precomputed_native_bili: list[dict[str, Any]] | None = None,
+    precomputed_raw_resp: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = _build_stage1_search_payload(clean_query, raw_query, eff_scope, context_hint, task_type, preferred_sites, page)
 
@@ -1595,9 +1640,20 @@ def _run_stage1_search_once(
     initial_bili_kw = _extract_visual_search_keyword(clean_query)
     should_native_bili = eff_scope in ("bilibili", "web", "character") and bool(initial_bili_kw)
 
-    native_bili_hits: list[dict[str, Any]] = []
-    if should_native_bili:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    native_bili_hits: list[dict[str, Any]] = list(precomputed_native_bili) if precomputed_native_bili is not None else []
+    if precomputed_raw_resp is not None:
+        raw_resp = precomputed_raw_resp
+        if should_native_bili and precomputed_native_bili is None:
+            check_wave()
+            try:
+                native_bili_hits = search_bilibili_videos(
+                    initial_bili_kw, limit=max_cand + 3, page=page, http_fetcher=native_bili_fetcher,
+                ) or []
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
+                native_bili_hits = []
+    elif should_native_bili and precomputed_native_bili is None:
+        with SearchPool(max_workers=2) as pool:
             fut_resp = pool.submit(resp_fn, payload)
             fut_bili = pool.submit(
                 search_bilibili_videos,
@@ -1609,7 +1665,8 @@ def _run_stage1_search_once(
             raw_resp = fut_resp.result()
             try:
                 native_bili_hits = fut_bili.result() or []
-            except Exception:
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
                 native_bili_hits = []
     else:
         raw_resp = resp_fn(payload)
@@ -1639,12 +1696,13 @@ def _run_stage1_search_once(
     if (should_native_bili and eff_scope != "character" and not explicit_query_bvs
             and len(canonical_key) >= 3 and canonical_key != title_key(initial_bili_kw)
             and not any(title_key(hit.get("title")) == canonical_key for hit in native_bili_hits)):
+        check_wave()
         try:
             resolved_hits = search_bilibili_videos(
                 canonical_title, limit=max_cand + 3, page=page, http_fetcher=native_bili_fetcher,
             )
             native_bili_hits = (resolved_hits or []) + native_bili_hits
-        except Exception as error:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             record('discovery_source_unavailable', 'resolved_title_search', error)
 
     # Collect unique BV IDs: explicit query BVs -> native Bilibili WBI search top hits -> model hints -> verified sources -> answer text
@@ -1688,34 +1746,49 @@ def _run_stage1_search_once(
             seen_bv.add(bv)
             bvid_order.append(bv)
 
-    # Enrich & relevance-filter Bilibili candidates
+    # Enrich & relevance-filter Bilibili candidates (reuse complete native WBI metadata without redundant HTTP!)
     bili_details: list[dict[str, Any]] = []
     if bvid_order:
         cap = max_cand + 6
-        _emit_progress("reference_enrich", f"正在核对 {min(len(bvid_order), cap)} 个 B 站候选视频元信息…")
         target_bvs = bvid_order[:cap]
+
+        def _has_complete_native_meta(bv_id: str) -> bool:
+            nd = native_by_bv.get(bv_id)
+            return bool(
+                nd
+                and nd.get("title")
+                and nd.get("pic")
+                and int(nd.get("duration_sec") or 0) > 0
+                and bv_id not in explicit_query_bvs
+            )
+
+        need_detail_bvs = [bv for bv in target_bvs if not _has_complete_native_meta(bv)]
+        if need_detail_bvs:
+            _emit_progress("reference_enrich", f"正在核对 {len(need_detail_bvs)} 个 B 站候选视频元信息…")
 
         def _safe_bili(bv_id: str) -> dict[str, Any] | None:
             try:
-                return _fetch_bilibili_view_detail(bv_id, fetch_fn)
-            except Exception:
+                return _fetch_bilibili_view_detail(bv_id, fetch_fn, timeout=5)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
                 # Fall back to native WBI search metadata if view/detail throttled
                 return dict(native_by_bv[bv_id]) if bv_id in native_by_bv else None
 
         enriched_bvs: set[str] = set()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(target_bvs))) as ex:
-            for det in ex.map(_safe_bili, target_bvs):
-                if not det or not det.get("title"):
-                    continue
-                enriched_bvs.add(str(det.get("bvid") or ""))
-                rel = _candidate_relevance_score(clean_query, canonical_title, aliases, det, hinted_bvs)
-                if str(det.get("bvid") or "") in explicit_query_bvs:
-                    rel = round(rel + 6.0, 3)
-                det["_relevance_score"] = rel
-                # Drop clearly unrelated sidebar/noise videos (e.g. wrong artist or random drama)
-                if rel >= 1.5:
-                    bili_details.append(det)
-        # Also score any remaining native Bilibili WBI hits directly without extra HTTP calls
+        if need_detail_bvs:
+            with SearchPool(max_workers=min(6, len(need_detail_bvs))) as ex:
+                for det in ex.map(_safe_bili, need_detail_bvs):
+                    if not det or not det.get("title"):
+                        continue
+                    enriched_bvs.add(str(det.get("bvid") or ""))
+                    rel = _candidate_relevance_score(clean_query, canonical_title, aliases, det, hinted_bvs)
+                    if str(det.get("bvid") or "") in explicit_query_bvs:
+                        rel = round(rel + 6.0, 3)
+                    det["_relevance_score"] = rel
+                    # Drop clearly unrelated sidebar/noise videos (e.g. wrong artist or random drama)
+                    if rel >= 1.5:
+                        bili_details.append(det)
+        # Score native Bilibili WBI hits directly without extra view/detail HTTP calls (Stage 2 refreshes cid on demand).
         for bv_id, ndet in native_by_bv.items():
             if bv_id in enriched_bvs or not ndet.get("title"):
                 continue
@@ -1763,10 +1836,6 @@ def _run_stage1_search_once(
         "disambig": disambig,
         "bili_details": bili_details,
     }
-
-
-IMAGE_INDEX_MAX_BYTES = 4 * 1024 * 1024
-IMAGE_INDEX_MAX_RECORDS = 2048
 
 
 def _load_research_images_index() -> dict[str, dict[str, Any]]:
@@ -1875,6 +1944,10 @@ def download_public_reference_image(
     referer: str = "",
     fallback_url: str = "",
     enforce_min_dim: bool = False,
+    timeout: int = 6,
+    visual_domain: str = "",
+    style_hint: str = "",
+    task_type: str = "",
 ) -> dict[str, Any]:
     """Safely validate & download a public HTTP(S) reference image into RESEARCH_CACHE_DIR as ``research_img:<id>``."""
     _ensure_research_dirs()
@@ -1885,6 +1958,56 @@ def download_public_reference_image(
         if fb_norm and fb_norm not in urls_to_try:
             urls_to_try.append(fb_norm)
 
+    vdom_clean = str(visual_domain or "").strip()
+    sh_clean = str(style_hint or "").strip()
+    tt_clean = str(task_type or "").strip()
+
+    # Fast local disk-cache hit on live downloads (skip when a mock http_fetcher is injected).
+    if http_fetcher is None or http_fetcher is _default_http_fetch:
+        idx_cache = _load_research_images_index()
+        for candidate_url in urls_to_try:
+            if not candidate_url or not candidate_url.startswith(("http://", "https://")):
+                continue
+            cand_id = hashlib.sha1(candidate_url.encode("utf-8")).hexdigest()[:12]
+            cached = idx_cache.get(cand_id)
+            if not isinstance(cached, dict):
+                continue
+            lp = Path(str(cached.get("local_path") or ""))
+            try:
+                if (not lp.is_file() or lp.is_symlink() or not lp.resolve().is_relative_to(RESEARCH_CACHE_DIR.resolve())
+                        or not min_bytes <= lp.stat().st_size <= MAX_IMAGE_BYTES):
+                    continue
+            except OSError:
+                continue
+            cw, ch = int(cached.get("width") or 0), int(cached.get("height") or 0)
+            validate_image_dimensions(cw, ch)
+            if enforce_min_dim and cw > 0 and ch > 0:
+                if min(cw, ch) < 160 or max(cw / ch, ch / cw) > 2.6:
+                    continue
+            hit = dict(cached)
+            meta_updated = False
+            if title and title != "外部参考图":
+                hit["title"] = str(title)[:80]
+            if str(character_name or "").strip():
+                hit["character_name"] = str(character_name).strip()[:40]
+            if source_url:
+                hit["source_url"] = source_url
+            if source_kind and not hit.get("source_kind"):
+                hit["source_kind"] = source_kind
+            if vdom_clean and not hit.get("visual_domain"):
+                hit["visual_domain"] = vdom_clean
+                meta_updated = True
+            if sh_clean and not hit.get("style_hint"):
+                hit["style_hint"] = sh_clean
+                meta_updated = True
+            if tt_clean and not hit.get("task_type"):
+                hit["task_type"] = tt_clean
+                meta_updated = True
+            if meta_updated:
+                _register_research_image(cand_id, {k: v for k, v in hit.items() if not k.startswith("_")})
+            return hit
+
+    eff_timeout = max(2, int(timeout or 6))
     last_err: Exception | None = None
     for candidate_url in urls_to_try:
         if not candidate_url or not candidate_url.startswith(("http://", "https://")):
@@ -1893,11 +2016,11 @@ def download_public_reference_image(
             hdrs = _default_image_referer(candidate_url, referer)
             if _is_trusted_bilibili_cdn(candidate_url) or is_trusted_media_cdn(candidate_url):
                 st, _hdrs, raw, final_u = _fetch_trusted_bilibili_media(
-                    candidate_url, hdrs, 10, 8 * 1024 * 1024, fetch_fn
+                    candidate_url, hdrs, eff_timeout, 8 * 1024 * 1024, fetch_fn
                 )
             else:
                 safe_u = validate_public_http_url(candidate_url)
-                st, _hdrs, raw, final_u = fetch_fn(safe_u, hdrs, 10, 8 * 1024 * 1024)
+                st, _hdrs, raw, final_u = fetch_fn(safe_u, hdrs, eff_timeout, 8 * 1024 * 1024)
             if st != 200 or not raw or len(raw) < min_bytes:
                 raise ValueError(
                     f"外部参考图下载失败或内容无效 (status={st}, bytes={len(raw) if raw else 0}): {candidate_url}"
@@ -1925,6 +2048,9 @@ def download_public_reference_image(
                 "source_kind": source_kind,
                 "title": str(title or character_name or "外部参考图")[:80],
                 **({"character_name": str(character_name).strip()[:40]} if str(character_name or "").strip() else {}),
+                **({"visual_domain": vdom_clean} if vdom_clean else {}),
+                **({"style_hint": sh_clean} if sh_clean else {}),
+                **({"task_type": tt_clean} if tt_clean else {}),
                 "width": int(w),
                 "height": int(h),
                 "image_url": _strip_url_query_for_note(final_u),
@@ -1948,24 +2074,30 @@ def _download_image_candidates(
     max_images: int = 3,
     referer: str = "",
     enforce_min_dim: bool = False,
+    timeout: int = 3,
 ) -> list[dict[str, Any]]:
-    """Download up to ``max_images`` valid, content-deduplicated reference images.
+    """Download up to ``max_images`` valid, content-deduplicated reference images concurrently.
 
     Each tuple in ``candidates`` is ``(img_url, title, page_url, source_kind, fallback_url)``.
     """
     if len(candidates) > MAX_CANDIDATES or not 1 <= max_images <= MAX_RESULTS:
         raise ValueError("参考图片下载候选超过数量上限")
     _ensure_research_dirs()
-    out: list[dict[str, Any]] = []
+    deduped: list[tuple[str, str, str, str, str]] = []
     seen_urls: set[str] = set()
-    seen_hashes: set[str] = set()
     for img_url, title, page_url, src_kind, fb_url in candidates:
-        if len(out) >= max_images:
-            break
         norm = normalize_http_url(img_url)
         if not norm.startswith(("http://", "https://")) or norm in seen_urls:
             continue
         seen_urls.add(norm)
+        deduped.append((norm, title, page_url, src_kind, fb_url))
+        if len(deduped) >= max(max_images * 2, 6):
+            break
+    if not deduped:
+        return []
+
+    def _fetch_one(item: tuple[str, str, str, str, str]) -> tuple[dict[str, Any], str] | None:
+        norm, title, page_url, src_kind, fb_url = item
         try:
             rec = download_public_reference_image(
                 norm,
@@ -1977,16 +2109,28 @@ def _download_image_candidates(
                 referer=referer,
                 fallback_url=fb_url,
                 enforce_min_dim=enforce_min_dim,
+                timeout=timeout,
             )
             lp = Path(rec["local_path"])
             h = hashlib.sha1(lp.read_bytes()).hexdigest()[:16] if lp.exists() else rec["image_id"]
+            return rec, h
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            record('discovery_source_unavailable', 'reference_source', error)
+            return None
+
+    out: list[dict[str, Any]] = []
+    seen_hashes: set[str] = set()
+    with SearchPool(max_workers=min(6, len(deduped))) as pool:
+        for res in pool.map(_fetch_one, deduped):
+            if not res:
+                continue
+            rec, h = res
             if h in seen_hashes:
                 continue
             seen_hashes.add(h)
             out.append(rec)
-        except (OSError, ValueError, EOFError) as error:
-            record('discovery_image_unavailable', 'reference_download', error)
-            continue
+            if len(out) >= max_images:
+                break
     return out
 
 
@@ -2030,6 +2174,9 @@ def _collect_character_visual_references(
     max_images: int = 4,
     preferred_sites: list[str] | None = None,
     page: int = 1,
+    prefetched_candidates: list[dict[str, Any]] | None = None,
+    prefetched_wiki: Any = None,
+    prefetched_query: str = "",
 ) -> list[dict[str, Any]]:
     from .image_search import search_images
 
@@ -2041,6 +2188,8 @@ def _collect_character_visual_references(
         http_fetcher=None if fetch_fn is _default_http_fetch else fetch_fn,
         enforce_min_dim=(fetch_fn is _default_http_fetch),
         enable_site_guided=False, build_preview=False,
+        prefetched_candidates=prefetched_candidates, prefetched_wiki=prefetched_wiki,
+        prefetched_query=prefetched_query,
     )["images"]
 
 
@@ -2141,7 +2290,10 @@ def _build_labeled_preview_sheet(
 
 
 def _finalize_preview_sheet(result: dict[str, Any]) -> dict[str, Any]:
-    """Attach explicit 1-based ``index`` on every preview image and generate ``preview_sheet_path``."""
+    """Expose video and image references separately, even without a preview sheet."""
+    for candidate in result.get("video_candidates") or []:
+        if candidate.get("ref_id"):
+            candidate["ref_token"] = "research_ref:" + candidate["ref_id"]
     previews = result.get("preview_images")
     if not isinstance(previews, list) or not previews:
         return result
@@ -2220,46 +2372,81 @@ def discover_reference(
         scope=eff_scope,
     )
 
-    run_res = _run_stage1_search_once(
-        clean_query, raw_query, eff_scope, context_hint, max_cand, resp_fn, fetch_fn,
-        task_type=task_type, preferred_sites=preferred_sites, page=page,
-    )
+    initial_visual_kw = _extract_visual_search_keyword(clean_query)
+    should_prefetch_images = bool((is_char_query or visual_task) and initial_visual_kw)
+    prefetch_task_type = "character_art" if is_char_query else (task_type if visual_task else "style_ref")
+    prefetched_candidates: list[dict[str, Any]] | None = None
+    prefetched_wiki: Any = None
+    native_bili_prefetched: list[dict[str, Any]] | None = None
+    fb_scope_spec = "character" if is_char_query else "web"
 
-    # Automatic local-catalog re-link check (skip blueprint re-link on pure character reference lookups!)
-    matched_local = (
-        None
-        if is_char_query or (visual_task and eff_scope == "web")
-        else _relink_local_catalog(
-            [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
-        )
-    )
+    stage_pool = SearchPool(max_workers=4)
+    try:
+        fut_prefetch: concurrent.futures.Future[tuple[list[dict[str, Any]], Any]] | None = None
+        if should_prefetch_images:
+            from .image_search import prefetch_direct_candidates
 
-    # If a site-scoped bilibili/moegirl search missed (e.g. overseas meme or community character persona),
-    # fall back ONCE to broad character/web search so we don't miss valid cross-platform memes or community designs.
-    scoped_missed = (
-        eff_scope in ("bilibili", "moegirl")
-        and not matched_local
-        and (
-            (not run_res["bili_details"] and eff_scope == "bilibili")
-            or (eff_scope == "moegirl" and not run_res.get("appearance_anchors") and not run_res["bili_details"])
-            or not run_res["summary"]
-            or any(cue in run_res["summary"] for cue in _MISS_SUMMARY_CUES)
-        )
-    )
-    if scoped_missed:
-        fb_scope = "character" if is_char_query else "web"
-        _emit_progress("reference_fallback", "站内未找到高匹配参考，正在全网补充检索…", scope=fb_scope)
-        web_res = _run_stage1_search_once(
-            clean_query, raw_query, fb_scope, context_hint, max_cand, resp_fn, fetch_fn,
+            fut_prefetch = stage_pool.submit(
+                prefetch_direct_candidates,
+                initial_visual_kw,
+                prefetch_task_type,
+                preferred_sites=preferred_sites,
+                page=page,
+                limit=4,
+                http_fetcher=http_fetcher,
+            )
+
+        run_res = stage_pool.submit(_run_stage1_search_once,
+            clean_query, raw_query, eff_scope, context_hint, max_cand, resp_fn, fetch_fn,
             task_type=task_type, preferred_sites=preferred_sites, page=page,
+        ).result()
+
+        # Automatic local-catalog re-link check (skip blueprint re-link on pure character reference lookups!)
+        matched_local = (
+            None
+            if is_char_query or (visual_task and eff_scope == "web")
+            else _relink_local_catalog(
+                [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
+            )
         )
-        if web_res["summary"] and not any(cue in web_res["summary"] for cue in _MISS_SUMMARY_CUES):
-            run_res = web_res
-            eff_scope = fb_scope
-            if not is_char_query and not visual_task:
-                matched_local = _relink_local_catalog(
-                    [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
-                )
+
+        # If a site-scoped bilibili/moegirl search missed (e.g. overseas meme or community character persona),
+        # fall back ONCE to broad character/web search.
+        scoped_missed = (
+            eff_scope in ("bilibili", "moegirl")
+            and not matched_local
+            and (
+                (not run_res["bili_details"] and eff_scope == "bilibili")
+                or (eff_scope == "moegirl" and not run_res.get("appearance_anchors") and not run_res["bili_details"])
+                or not run_res["summary"]
+                or any(cue in run_res["summary"] for cue in _MISS_SUMMARY_CUES)
+            )
+        )
+        if scoped_missed:
+            check_wave()
+            _emit_progress("reference_fallback", "站内未找到高匹配参考，正在全网补充检索…", scope=fb_scope_spec)
+            web_res = stage_pool.submit(_run_stage1_search_once,
+                clean_query, raw_query, fb_scope_spec, context_hint, max_cand, resp_fn, fetch_fn,
+                task_type=task_type, preferred_sites=preferred_sites, page=page,
+                precomputed_native_bili=native_bili_prefetched,
+            ).result()
+            if web_res["summary"] and not any(cue in web_res["summary"] for cue in _MISS_SUMMARY_CUES):
+                run_res = web_res
+                eff_scope = fb_scope_spec
+                if not is_char_query and not visual_task:
+                    matched_local = _relink_local_catalog(
+                        [run_res["canonical_title"], run_res["original_audio"], *run_res["aliases"]]
+                    )
+
+        if fut_prefetch is not None:
+            try:
+                prefetched_candidates, prefetched_wiki = fut_prefetch.result()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
+                prefetched_candidates, prefetched_wiki = None, None
+    finally:
+        # Drain original siblings before their staging directory and diagnostics close.
+        stage_pool.shutdown(wait=True, cancel_futures=True)
 
     parsed = run_res["parsed"]
     pj = run_res["pj"]
@@ -2272,8 +2459,73 @@ def discover_reference(
     has_official_design = run_res.get("has_official_design")
     image_url_hints = run_res.get("image_url_hints") or []
     disambig = run_res["disambig"]
-    bili_details = run_res["bili_details"]
+    bili_details = list(run_res["bili_details"] or [])
     is_ambiguous = bool(pj.get("is_ambiguous")) or len(disambig) >= 2
+
+    # Look up relevant viral titles that the initial Bilibili search missed.
+    if not matched_local and not is_char_query and not visual_task and disambig:
+        existing_bvids = {str(d.get("bvid") or "").strip() for d in bili_details if d.get("bvid")}
+        existing_titles_low = " ".join(str(d.get("title") or "").lower() for d in bili_details)
+        followup_titles: list[str] = []
+        for opt in disambig:
+            t_raw = str(opt.get("title") or "").strip() if isinstance(opt, dict) else str(opt or "").strip()
+            t_clean = re.sub(r"[《》「」『』【】()（）]", " ", t_raw).strip()
+            if not (4 <= len(t_clean) <= 40):
+                continue
+            # Skip generic category descriptions like "AI娘霍格沃茨题材二创"
+            if any(g in t_clean for g in ("题材二创", "系列二创", "同人二创", "自由创作", "其他版本")):
+                continue
+            if not _is_relevant_followup(t_clean, clean_query, canonical_title):
+                continue
+            key_tokens = [tok for tok in re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z0-9]{3,}", t_clean) if len(tok) >= 2]
+            if key_tokens and all(tok.lower() in existing_titles_low for tok in key_tokens[:2]):
+                continue
+            if t_clean not in followup_titles:
+                followup_titles.append(t_clean)
+            if len(followup_titles) >= 2:
+                break
+        if followup_titles:
+            native_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
+
+            def _search_followup(ft: str) -> list[str]:
+                try:
+                    hits = search_bilibili_videos(ft, limit=2, page=1, http_fetcher=native_fetcher) or []
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    record('discovery_source_unavailable', 'reference_source', error)
+                    return []
+                return [str(h.get("bvid") or "").strip() for h in hits]
+
+            def _followup_detail(bvid: str) -> dict[str, Any] | None:
+                try:
+                    return _fetch_bilibili_view_detail(bvid, fetch_fn)
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    record('discovery_source_unavailable', 'reference_source', error)
+                    return None
+
+            # Start details as each search finishes, sharing requests for duplicate BVs.
+            injected_details: list[dict[str, Any]] = []
+            with SearchPool(max_workers=len(followup_titles)) as pool:
+                searches = dict(zip(pool.submit_many((_search_followup,(ft,),{}) for ft in followup_titles),followup_titles))
+                hit_lists = {}
+                pending = {}
+                for future in concurrent.futures.as_completed(searches):
+                    hits = future.result()
+                    hit_lists[searches[future]] = hits
+                    first = next((bv for bv in hits if bv and bv not in existing_bvids), None)
+                    if first and first not in pending:
+                        pending[first] = pool.submit(_followup_detail, first)
+                # Resolve in title order, using the next hit if an earlier title took this BV.
+                for ft in followup_titles:
+                    for bv in hit_lists[ft]:
+                        if not bv or bv in existing_bvids:
+                            continue
+                        detail = pending[bv].result() if bv in pending else pool.submit(_followup_detail,bv).result()
+                        if detail and detail.get("bvid"):
+                            existing_bvids.add(bv)
+                            injected_details.append(detail)
+                            break
+            if injected_details:
+                bili_details = [*injected_details, *bili_details][: max(max_cand, len(injected_details) + 2)]
 
     preview_images: list[dict[str, Any]] = []
     cover_by_bvid: dict[str, dict[str, Any]] = {}
@@ -2291,11 +2543,14 @@ def discover_reference(
             max_images=4,
             preferred_sites=preferred_sites,
             page=page,
+            prefetched_candidates=prefetched_candidates,
+            prefetched_wiki=prefetched_wiki,
+            prefetched_query=initial_visual_kw,
         )
     elif not matched_local and eff_scope == "web" and (visual_task or not bili_details):
         from .image_search import search_images
 
-        # Stage 1 already did the site-guided search. Reuse its hints and pages.
+        # Stage 1 already did the site-guided search. Reuse its hints, pages, and any prefetched direct hits.
         result = search_images(
             visual_kw or clean_query, task_type=task_type if visual_task else "style_ref",
             preferred_sites=preferred_sites, page=page, limit=4 if visual_task else 2,
@@ -2303,33 +2558,119 @@ def discover_reference(
             image_url_hints=image_url_hints, http_fetcher=http_fetcher,
             enforce_min_dim=(fetch_fn is _default_http_fetch),
             enable_site_guided=False, build_preview=False,
+            prefetched_candidates=prefetched_candidates if visual_task else None,
+            prefetched_wiki=prefetched_wiki if visual_task else None,
+            prefetched_query=initial_visual_kw if visual_task else "",
         )
         preview_images = result["images"]
         if visual_task and preview_images:
             bili_details = []
     if not matched_local and not is_char_query and not preview_images:
-        # Always download covers for discovered video candidates so both director & user can visually inspect them!
+        # Supplement sparse video results with web images. Two candidates already provide covers.
+        need_web_previews = eff_scope == "web" and not visual_task and len(bili_details) < 2
+        non_bili_sources = (
+            [
+                s for s in image_sources
+                if isinstance(s, dict)
+                and s.get("url")
+                and not extract_bvid(str(s.get("url") or ""))
+                and not s.get("low_quality")
+                and not _is_low_quality_domain(str(s.get("url") or ""))
+            ][:3]
+            if need_web_previews
+            else []
+        )
+        web_hints = list(image_url_hints[:4]) if need_web_previews else []
+
+        def _extract_web_source_previews() -> list[dict[str, Any]]:
+            if not non_bili_sources and not web_hints:
+                return []
+            from .image_search import _source_images
+
+            raw_cands = _source_images(
+                visual_kw or clean_query, non_bili_sources, web_hints, None, 4, http_fetcher, task_type="character_art",
+            )
+            dl_items: list[tuple[str, str, str, str, str]] = []
+            for c in raw_cands[:6]:
+                u = normalize_http_url(str(c.get("image_url") or ""))
+                if not u.startswith(("http://", "https://")) or is_watermark_or_blocked_image_url(u):
+                    continue
+                dl_items.append((
+                    u,
+                    str(c.get("title") or canonical_title or clean_query),
+                    str(c.get("source_url") or u),
+                    str(c.get("source_kind") or "web_image"),
+                    "",
+                ))
+            if not dl_items:
+                return []
+            return _download_image_candidates(
+                dl_items, fetch_fn=fetch_fn, max_images=2, enforce_min_dim=(fetch_fn is _default_http_fetch),
+                timeout=3,
+            )
+
+        def _fetch_cover(det: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+            pic = normalize_http_url(str(det.get("pic") or ""))
+            bv = str(det.get("bvid") or "")
+            if not pic.startswith(("http://", "https://")) or not bv:
+                return None
+            try:
+                rec = download_public_reference_image(
+                    pic,
+                    http_fetcher=None if fetch_fn is _default_http_fetch else fetch_fn,
+                    title=str(det.get("title") or "B站参考封面"),
+                    source_url=str(det.get("url") or pic),
+                    source_kind="bilibili_cover",
+                    min_bytes=512,
+                    referer="https://www.bilibili.com/",
+                    timeout=4,
+                )
+                return bv, rec
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
+                return None
+
+        web_previews: list[dict[str, Any]] = []
+        cover_previews: list[dict[str, Any]] = []
         if bili_details:
             _emit_progress("reference_covers", f"正在抓取 {len(bili_details)} 个候选视频的封面图…")
-            for det in bili_details:
-                pic = normalize_http_url(str(det.get("pic") or ""))
-                bv = str(det.get("bvid") or "")
-                if not pic.startswith(("http://", "https://")) or not bv:
-                    continue
-                try:
-                    rec = download_public_reference_image(
-                        pic,
-                        http_fetcher=fetch_fn,
-                        title=str(det.get("title") or "B站参考封面"),
-                        source_url=str(det.get("url") or pic),
-                        source_kind="bilibili_cover",
-                        min_bytes=512,
-                        referer="https://www.bilibili.com/",
-                    )
-                    cover_by_bvid[bv] = rec
-                    preview_images.append(rec)
-                except Exception:
-                    continue
+            cov_pool = SearchPool(max_workers=min(5, len(bili_details) + 1))
+            try:
+                fut_web = cov_pool.submit(_extract_web_source_previews) if (non_bili_sources or web_hints) else None
+                fut_covers = cov_pool.submit_many((_fetch_cover,(det,),{}) for det in bili_details)
+                for fc in fut_covers:
+                    try:
+                        pair = fc.result()
+                    except (OSError, ValueError, KeyError, TypeError) as error:
+                        record('discovery_source_unavailable', 'reference_source', error)
+                        pair = None
+                    if pair:
+                        bv, rec = pair
+                        cover_by_bvid[bv] = rec
+                        cover_previews.append(rec)
+                if fut_web is not None:
+                    try:
+                        web_previews = fut_web.result() or []
+                    except (OSError, ValueError, KeyError, TypeError) as error:
+                        record('discovery_source_unavailable', 'reference_source', error)
+                        web_previews = []
+            finally:
+                cov_pool.shutdown(wait=True, cancel_futures=True)
+        elif non_bili_sources or web_hints:
+            try:
+                web_previews = _extract_web_source_previews()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
+                web_previews = []
+
+        seen_preview_tokens: set[str] = set()
+        for rec in [*web_previews, *cover_previews]:
+            tok = str(rec.get("ref_token") or "")
+            if tok and tok in seen_preview_tokens:
+                continue
+            if tok:
+                seen_preview_tokens.add(tok)
+            preview_images.append(rec)
     character_reference_brief: dict[str, Any] | None = None
     if is_char_query:
         character_reference_brief = {
@@ -2452,6 +2793,10 @@ def _fetch_bilibili_videoshot(
     cache_dir: Path,
     http_fetcher: HttpFetcher,
 ) -> dict[str, Any] | None:
+    cid_tag = f"_c{int(cid)}" if cid else ""
+    cached_sprite = cache_dir / f"{bvid}{cid_tag}_videoshot.jpg"
+    if http_fetcher is _default_http_fetch and cached_sprite.exists() and cached_sprite.stat().st_size > 1024:
+        return {"sprite_path": str(cached_sprite.resolve()), "cached": True}
     api_url = f"https://api.bilibili.com/x/player/videoshot?bvid={urllib.parse.quote(bvid)}&cid={int(cid)}&index=1"
     st, _hdrs, raw, _final = http_fetcher(api_url, {"Referer": "https://www.bilibili.com/"}, 12, 2 * 1024 * 1024)
     if st != 200:
@@ -2503,18 +2848,20 @@ def _fetch_bilibili_preview_stream(
     cache_dir.mkdir(parents=True, exist_ok=True)
     cid_tag = f"_p{int(page_num)}_c{int(cid)}" if cid else f"_p{int(page_num)}"
     win_tag = ""
-    if start_sec is not None or end_sec is not None:
+    windowed = start_sec is not None or end_sec is not None
+    if windowed:
         s_i = int(round(max(0.0, float(start_sec or 0.0))))
         e_i = int(round(float(end_sec))) if end_sec is not None else 0
         win_tag = f"_s{s_i}_e{e_i}"
-    elif duration_sec > MAX_PREVIEW_DURATION_SEC:
-        win_tag = f"_s0_e{int(MAX_CLIP_CAPTURE_SEC)}"
+    elif duration_sec > MAX_CLIP_CAPTURE_SEC:
+        # Older DASH previews may contain only the first 90 seconds.
+        win_tag = "_full"
     dst = cache_dir / f"{bvid}{cid_tag}{win_tag}_preview.mp4"
     if dst.exists() and dst.stat().st_size > 1024:
         return dst
 
     # 1. Fast progressive MP4 (fnval=1&qn=16) for short/medium full videos
-    if duration_sec <= MAX_PREVIEW_DURATION_SEC and start_sec is None and end_sec is None:
+    if duration_sec <= MAX_PREVIEW_DURATION_SEC and not windowed:
         try:
             api_url = (
                 f"https://api.bilibili.com/x/player/playurl?bvid={urllib.parse.quote(bvid)}"
@@ -2539,10 +2886,11 @@ def _fetch_bilibili_preview_stream(
                             if vst == 200 and vraw and len(vraw) > 1024:
                                 dst.write_bytes(vraw)
                                 return dst
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            record('discovery_source_unavailable', 'reference_source', error)
             pass
 
-    # 2. DASH stream fallback (fnval=4048) + bounded capture for long videos or explicit time windows
+    # 2. DASH fallback must cover the same timeline unless a window was requested.
     dash_fetcher = None if http_fetcher is _default_http_fetch else http_fetcher
     return fetch_bilibili_dash_stream(
         bvid=bvid,
@@ -2553,7 +2901,7 @@ def _fetch_bilibili_preview_stream(
         max_bytes=MAX_PREVIEW_VIDEO_BYTES,
         start_sec=start_sec,
         end_sec=end_sec,
-        max_clip_sec=MAX_CLIP_CAPTURE_SEC,
+        max_clip_sec=MAX_CLIP_CAPTURE_SEC if windowed else max(MAX_CLIP_CAPTURE_SEC, duration_sec),
     )
 
 
@@ -2589,7 +2937,8 @@ def _prepare_gallery_contact_sheet(
             p = cache_dir / f"gallery_{idx:02d}{ext}"
             p.write_bytes(raw)
             downloaded.append(p)
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            record('discovery_source_unavailable', 'reference_source', error)
             continue
     if not downloaded:
         return None, None
@@ -2599,6 +2948,91 @@ def _prepare_gallery_contact_sheet(
 
 _AUDIO_PROFILES = ("music_beat_sync", "dialogue_driven", "mixed", "silent")
 _MOTION_DEPENDENCIES = ("high_exact_choreography", "medium_pose_and_blocking", "low_story_concept")
+SEGMENT_THRESHOLD_SEC = 32.0
+TARGET_SEGMENT_SEC = 25.0
+MAX_VIDEO_SEGMENTS = 4
+SEGMENT_COMPACT_FPS = 2
+SEGMENT_COMPACT_MAX_WIDTH = 480
+
+
+def _plan_video_segments(
+    duration_sec: float,
+    *,
+    threshold_sec: float = SEGMENT_THRESHOLD_SEC,
+    target_seg_sec: float = TARGET_SEGMENT_SEC,
+    max_segments: int = MAX_VIDEO_SEGMENTS,
+) -> list[tuple[float, float]]:
+    """Split long videos (>32s) into balanced ~20-30s segments for parallel thinking-enabled decomposition."""
+    dur = max(0.0, float(duration_sec or 0.0))
+    if dur <= threshold_sec or max_segments <= 1:
+        return [(0.0, round(dur, 2))]
+    n_segs = min(max_segments, max(2, int(math.ceil(dur / max(10.0, target_seg_sec)))))
+    step = dur / n_segs
+    out: list[tuple[float, float]] = []
+    for idx in range(n_segs):
+        s0 = round(idx * step, 2)
+        s1 = round(dur if idx == n_segs - 1 else (idx + 1) * step, 2)
+        if s1 > s0 + 0.5:
+            out.append((s0, s1))
+    return out or [(0.0, round(dur, 2))]
+
+
+def _slice_asr_for_window(
+    asr_segments: list[dict[str, Any]] | None,
+    full_text: str,
+    seg_start: float,
+    seg_end: float,
+    total_dur: float,
+) -> str:
+    """Extract only the ASR transcript belonging to [seg_start, seg_end]."""
+    segs = [s for s in (asr_segments or []) if isinstance(s, dict) and str(s.get("text") or "").strip()]
+    if segs:
+        picked = [
+            str(s["text"]).strip()
+            for s in segs
+            if float(s.get("end", s.get("start", 0.0)) or 0.0) >= seg_start - 0.5
+            and float(s.get("start", 0.0) or 0.0) <= seg_end + 0.5
+        ]
+        return " ".join(picked).strip()
+    text = str(full_text or "").strip()
+    if not text or total_dur <= 0:
+        return text
+    r0 = max(0.0, min(1.0, seg_start / total_dur))
+    r1 = max(r0, min(1.0, seg_end / total_dur))
+    n = len(text)
+    i0 = max(0, int(n * r0) - 12)
+    i1 = min(n, int(n * r1) + 12)
+    return text[i0:i1].strip()
+
+
+def _slice_compact_video_segment(
+    video_path: Path,
+    out_mp4: Path,
+    seg_start: float,
+    seg_end: float,
+    *,
+    fps: int = SEGMENT_COMPACT_FPS,
+    max_width: int = SEGMENT_COMPACT_MAX_WIDTH,
+) -> Path:
+    """Slice [seg_start, seg_end] into a low-fps, <=480p compact MP4 for fast multimodal understanding."""
+    seg_dur = max(1.0, float(seg_end) - float(seg_start))
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg", "-v", "error", "-y", "-threads", "2",
+        "-ss", f"{max(0.0, float(seg_start)):.2f}",
+        "-i", str(video_path),
+        "-t", f"{seg_dur:.2f}",
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", f"fps={int(fps)},scale='min({int(max_width)},iw)':-2",
+        "-c:v", "libx264", "-threads", "1", "-filter_threads", "1", "-preset", "veryfast", "-crf", "30", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "32k", "-ac", "1",
+        "-movflags", "+faststart",
+        str(out_mp4),
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+    if r.returncode != 0 or not out_mp4.exists() or out_mp4.stat().st_size <= 512:
+        raise RuntimeError(f"分段转码失败({seg_start:.1f}-{seg_end:.1f}s): {(r.stderr or '')[-200:]}")
+    return out_mp4
 
 
 def _build_decomposition_prompt(
@@ -2611,12 +3045,17 @@ def _build_decomposition_prompt(
     meta_desc: str = "",
     *,
     compact: bool = False,
+    min_shots: int = 2,
+    window_label: str = "",
 ) -> str:
     # Both attempts use one output contract and the same evidence. On timeout
     # shorten the instructions and optional recommendations, not the observation window.
+    lo = max(1, min(int(min_shots or 2), int(max_shots or 4)))
+    hi = max(lo, int(max_shots or 4))
+    span_note = f"（{window_label}，时长 {duration_sec:.1f} 秒）" if window_label else f"（{duration_sec:.1f} 秒）"
     instructions = [
-        f"按时间顺序拆解《{title}》（{duration_sec:.1f} 秒），选取 2~{max_shots} 个代表镜头。",
-        "只记录原片可见的主体与动作。台词须有原声或转写依据，无法确认的内容留空，不加入改编角色或新情节。",
+        f"按时间顺序拆解《{title}》{span_note}，选取 {lo}~{hi} 个代表镜头。",
+        "只记录原片可见的主体与动作。台词须有原声或转写依据，无法确认的内容留空，不加入改编角色或新情节；若原片带双语翻译字幕，dialogue_suggestion 只记录实际说出口的台词，严禁把画面双语字幕拼成“中文 / English”。",
         "audio_profile 可选 " + "、".join(_AUDIO_PROFILES),
         "motion_dependency 可选 " + "、".join(_MOTION_DEPENDENCIES),
     ]
@@ -2626,10 +3065,14 @@ def _build_decomposition_prompt(
         "shot_id": "shot_01", "title": "镜头标题", "start_sec": 0, "end_sec": 4, "duration_sec": 4,
         "camera_movement": "运镜", "motion_primitive": "主体动作与姿态",
         "default_scene_detail": "背景与光影", "dialogue_suggestion": "原声台词或空字符串",
+        "dramatic_function": "建立环境/抛梗/反打铺垫/抓包反打/包袱回收",
+        "spatial_and_gaze": "机位朝向、主体画左/画右站位与视线落点",
     }
     schema = {
         "visual_style_summary": "画风与光影", "aspect_ratio": "原片画幅",
         "audio_profile": "", "motion_dependency": "",
+        "narrative_arc": "1句话总结这段原片的喜剧/戏剧起承转合结构与笑点回收",
+        "staging_layout": "原片核心场景空间方位与主光源方向（如讲台在画右、窗户在画左）",
         "detected_cast_slots": [{"slot_id": "Slot_Lead_A", "role_name": "角色名", "original_anchor": "原片主体外观"}],
         "scene_env": "主场景", "recommended_scene_design_prompt": "共享空镜描述，无人无文字",
         "shots": [shot],
@@ -2654,16 +3097,16 @@ def _build_decomposition_prompt(
     return "\n".join(instructions)
 
 
-def _default_vlm_decompose(
+def _decompose_single_clip(
     video_path: Path | None,
     sprite_path: Path | None,
     prompt: str,
     meta: dict[str, Any],
+    *,
+    max_grid_frames: int = 9,
+    min_shots: int = 2,
+    window_label: str = "",
 ) -> tuple[dict[str, Any], str]:
-    """Fast-first isolated multimodal video decomposition:
-    1. Build crisp 9-frame HD grid from local video (or reuse Bilibili videoshot sprite) -> HY4-flash (~4-8s).
-    2. Fallback to Doubao keyframe grid -> Doubao native inline video if needed.
-    """
     errors: list[str] = []
     grid_to_use: Path | None = None
     tmp_dir_obj: tempfile.TemporaryDirectory[str] | None = None
@@ -2672,30 +3115,27 @@ def _default_vlm_decompose(
         tmp_dir_obj = tempfile.TemporaryDirectory(prefix="ref_grid_")
         grid_jpg = Path(tmp_dir_obj.name) / "grid.jpg"
         try:
-            _build_hd_keyframe_grid(video_path, grid_jpg, max_frames=9)
+            _build_hd_keyframe_grid(video_path, grid_jpg, max_frames=max_grid_frames)
             grid_to_use = grid_jpg
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             errors.append(f"grid_build:{exc}")
     if grid_to_use is None and sprite_path and sprite_path.exists():
         grid_to_use = sprite_path
 
+    active_prompt = prompt
     try:
         if grid_to_use and grid_to_use.exists():
-            grid_prompt = prompt
-            for model_id in (FALLBACK_GRID_VLM, VIDEO_MODEL):
-                try:
-                    parsed = _call_keyframe_grid_vlm(grid_to_use, grid_prompt, [], model=model_id, audit=False)
-                    if not parsed.get("shots"):
-                        raise ValueError("未返回分镜")
-                    return parsed, f"bilibili-gateway/{model_id}:grid"
-                except Exception as exc:
-                    errors.append(f"{model_id}_grid:{exc}")
-                    if model_id != VIDEO_MODEL and (isinstance(exc, TimeoutError) or re.search("timed? ?out", str(exc), re.I)):
-                        _emit_progress("reference_decompose", "关键帧拆解超时，改用精简分镜重试…")
-                        grid_prompt = _build_decomposition_prompt(
-                            meta.get("title", ""), meta.get("duration_sec", 0), meta.get("max_shots", 4),
-                            meta.get("asr_transcript", ""), [], [], compact=True,
-                        )
+            from shared.discovery_models import invoke
+            from shared.runtime_config import value
+            payload = {"model": FALLBACK_GRID_VLM, "prompt": active_prompt,
+                       "image_sha256": hashlib.sha256(grid_to_use.read_bytes()).hexdigest(),
+                       "max_tokens": 4096}
+            parsed = invoke('reference_analysis', payload, lambda request_key:
+                _call_keyframe_grid_vlm(grid_to_use, active_prompt, [], model=FALLBACK_GRID_VLM,
+                                       audit=False, request_id=request_key, max_tokens=4096))
+            if not parsed.get("shots"):
+                raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
+            return parsed, f"bilibili-gateway/{FALLBACK_GRID_VLM}:grid"
     finally:
         if tmp_dir_obj is not None:
             tmp_dir_obj.cleanup()
@@ -2709,15 +3149,195 @@ def _default_vlm_decompose(
                     float(meta.get("duration_sec") or 10.0),
                     int(meta.get("width") or 0),
                     int(meta.get("height") or 0),
+                    fps=float(meta.get("fps") or 0.0),
                 )
-                parsed = _call_doubao_video_understand(v_url, prompt, [])
+                from shared.discovery_models import invoke
+                from shared.runtime_config import value
+                payload = {"model": VIDEO_MODEL, "prompt": active_prompt,
+                           "video_sha256": hashlib.sha256(v_url.encode()).hexdigest(),
+                           "max_tokens": 4096}
+                parsed = invoke('reference_analysis', payload, lambda request_key:
+                    _call_doubao_video_understand(v_url, active_prompt, [], request_id=request_key, max_tokens=4096))
                 if not parsed.get("shots"):
-                    raise ValueError("未返回分镜")
+                    raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
                 return parsed, f"bilibili-gateway/{VIDEO_MODEL}:video"
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             errors.append(f"video:{exc}")
 
     raise RuntimeError("多模态结构化视频解析失败: " + "; ".join(errors or ["无可用视频或关键帧"]))
+
+
+def _merge_segment_decompositions(
+    seg_results: list[tuple[int, float, float, dict[str, Any], str]],
+    *,
+    max_shots: int,
+    total_segments: int,
+) -> tuple[dict[str, Any], str]:
+    """Chronologically merge parallel segment decompositions into one coherent video scaffold."""
+    seg_results.sort(key=lambda item: item[0])
+    per_seg_shots: list[list[dict[str, Any]]] = []
+    merged_cast: list[dict[str, Any]] = []
+    seen_roles: set[str] = set()
+    leak_guards: list[str] = []
+    seen_guards: set[str] = set()
+    summary_fields: dict[str, Any] = {}
+    engines: list[str] = []
+
+    for _idx, seg_start, seg_end, raw, engine in seg_results:
+        engines.append(engine)
+        seg_dur = max(1.0, seg_end - seg_start)
+        for key in (
+            "visual_style_summary", "aspect_ratio", "audio_profile", "motion_dependency",
+            "scene_env", "recommended_scene_design_prompt", "recommended_style_id", "recommended_editing_preset_id",
+        ):
+            val = raw.get(key)
+            if val and not summary_fields.get(key):
+                summary_fields[key] = val
+        for sl in raw.get("detected_cast_slots") or []:
+            if not isinstance(sl, dict):
+                continue
+            rkey = re.sub(r"\s+", "", str(sl.get("role_name") or sl.get("original_anchor") or "")).lower()
+            if rkey and rkey not in seen_roles:
+                seen_roles.add(rkey)
+                merged_cast.append(dict(sl))
+        for g in raw.get("scene_leak_guards") or []:
+            gs = str(g or "").strip()
+            if gs and gs not in seen_guards:
+                seen_guards.add(gs)
+                leak_guards.append(gs)
+
+        raw_shots = [s for s in (raw.get("shots") or []) if isinstance(s, dict)]
+        normed: list[dict[str, Any]] = []
+        for s_i, sh in enumerate(raw_shots):
+            item = dict(sh)
+            st = float(item.get("start_sec") or 0.0)
+            ed = float(item.get("end_sec") or 0.0)
+            dur = float(item.get("duration_sec") or 0.0)
+            if ed <= st:
+                ed = st + (dur if dur > 0 else min(6.0, seg_dur / max(1, len(raw_shots))))
+            # If the segment model reported segment-relative timestamps (0..seg_dur), offset onto the full timeline.
+            if seg_start > 0.5 and ed <= seg_dur + 1.5 and st < seg_start - 0.5:
+                st += seg_start
+                ed += seg_start
+            st = round(max(seg_start, min(seg_end - 0.5, st)), 2)
+            ed = round(max(st + 0.5, min(seg_end, ed)), 2)
+            item["start_sec"] = st
+            item["end_sec"] = ed
+            item["duration_sec"] = round(max(1.0, ed - st), 2)
+            item["_order"] = (seg_start, st, s_i)
+            normed.append(item)
+        if normed:
+            per_seg_shots.append(normed)
+
+    # Round-robin across segments so every covered segment contributes representative beats.
+    picked: list[dict[str, Any]] = []
+    depth = 0
+    while len(picked) < max_shots:
+        added = False
+        for bucket in per_seg_shots:
+            if depth < len(bucket) and len(picked) < max_shots:
+                picked.append(bucket[depth])
+                added = True
+        if not added:
+            break
+        depth += 1
+    picked.sort(key=lambda item: item.pop("_order", (0.0, 0.0, 0)))
+    for idx, sh in enumerate(picked, start=1):
+        sh["shot_id"] = f"shot_{idx:02d}"
+
+    for idx, sl in enumerate(merged_cast[:4], start=1):
+        sl["slot_id"] = f"Slot_Lead_{chr(64 + idx)}"
+
+    primary_engine = engines[0] if engines else f"bilibili-gateway/{FALLBACK_GRID_VLM}:grid"
+    merged = {
+        **summary_fields,
+        "detected_cast_slots": merged_cast[:4],
+        "scene_leak_guards": leak_guards[:5],
+        "shots": picked,
+    }
+    return merged, f"{primary_engine}_segmented({len(seg_results)}/{total_segments})"
+
+
+def _default_vlm_decompose(
+    video_path: Path | None,
+    sprite_path: Path | None,
+    prompt: str,
+    meta: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
+    """Thinking-enabled multimodal video decomposition with parallel segmentation & frame-rate reduction for long videos."""
+    dur = float(meta.get("duration_sec") or 0.0)
+    segments = _plan_video_segments(dur) if (video_path and video_path.exists()) else [(0.0, dur)]
+    if len(segments) <= 1:
+        return _decompose_single_clip(video_path, sprite_path, prompt, meta)
+
+    assert video_path is not None
+    total_segs = len(segments)
+    from shared.runtime_config import value
+    if total_segs > value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT'):
+        raise ValueError('完整视频分析需要的分段数超过本任务模型预算，请缩短已确认片段')
+    max_shots = max(2, min(6, int(meta.get("max_shots") or 4)))
+    per_seg_cap = max(2, min(3, int(math.ceil(max_shots / total_segs)) + 1))
+    asr_segments = meta.get("asr_segments") if isinstance(meta.get("asr_segments"), list) else []
+    full_asr = str(meta.get("asr_transcript") or "")
+    valid_styles = list(meta.get("valid_style_ids") or [])
+    valid_presets = list(meta.get("valid_preset_ids") or [])
+    meta_desc = str(meta.get("meta_desc") or "")
+    title = str(meta.get("title") or "")
+
+    _emit_progress(
+        "reference_decompose",
+        f"视频较长（{dur:.0f}s），正在切分为 {total_segs} 段降帧并行拆解…",
+    )
+
+    def _run_segment(idx: int, seg_start: float, seg_end: float, td: Path) -> tuple[int, float, float, dict[str, Any], str]:
+        seg_dur = max(1.0, seg_end - seg_start)
+        seg_mp4 = _slice_compact_video_segment(video_path, td / f"seg_{idx:02d}.mp4", seg_start, seg_end)
+        seg_asr = _slice_asr_for_window(asr_segments, full_asr, seg_start, seg_end, dur)
+        win_label = f"第 {idx + 1}/{total_segs} 段，时间范围 {seg_start:.0f}~{seg_end:.0f} 秒"
+        seg_prompt = _build_decomposition_prompt(
+            title=title,
+            duration_sec=seg_dur,
+            max_shots=per_seg_cap,
+            asr_transcript=seg_asr,
+            valid_style_ids=valid_styles if idx == 0 else [],
+            valid_preset_ids=valid_presets if idx == 0 else [],
+            meta_desc=meta_desc if idx == 0 else "",
+            min_shots=1,
+            window_label=win_label,
+        )
+        seg_meta = {
+            "duration_sec": seg_dur,
+            "width": min(SEGMENT_COMPACT_MAX_WIDTH, int(meta.get("width") or SEGMENT_COMPACT_MAX_WIDTH)),
+            "height": int(meta.get("height") or 0),
+            "fps": float(SEGMENT_COMPACT_FPS),
+            "title": title,
+            "asr_transcript": seg_asr,
+            "max_shots": per_seg_cap,
+        }
+        parsed, engine = _decompose_single_clip(
+            seg_mp4, None, seg_prompt, seg_meta,
+            max_grid_frames=6, min_shots=1, window_label=win_label,
+        )
+        return idx, seg_start, seg_end, parsed, engine
+
+    seg_results: list[tuple[int, float, float, dict[str, Any], str]] = []
+    seg_errors: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="ref_seg_") as td:
+        td_path = Path(td)
+        with SearchPool(max_workers=min(MAX_VIDEO_SEGMENTS, total_segs)) as pool:
+            futs = list(enumerate(pool.submit_many(
+                (_run_segment,(idx,s0,s1,td_path),{}) for idx,(s0,s1) in enumerate(segments))))
+            for idx, fut in futs:
+                try:
+                    seg_results.append(fut.result())
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+                    seg_errors.append(f"seg{idx + 1}:{exc}")
+
+    if seg_errors:
+        raise ValueError("分段视频分析未完整完成；保留已完成原请求，不自动重发")
+    if not seg_results:
+        raise ValueError("所有分段拆解失败")
+    return _merge_segment_decompositions(seg_results, max_shots=max_shots, total_segments=total_segs)
 
 
 def _normalize_analysis_output(
@@ -2777,6 +3397,8 @@ def _normalize_analysis_output(
         cast_slots = [{"slot_id": "Slot_Lead_A", "role_name": "核心主角", "original_anchor": "画面核心人物"}]
 
     scene_env = _sanitize_text(str(raw_vlm.get("scene_env") or "参考视频主体场景"), 90)
+    narrative_arc = _sanitize_text(str(raw_vlm.get("narrative_arc") or ""), 140)
+    staging_layout = _sanitize_text(str(raw_vlm.get("staging_layout") or ""), 140)
     leak_guards = [
         _sanitize_text(str(g), 36)
         for g in (raw_vlm.get("scene_leak_guards") or [])
@@ -2795,7 +3417,8 @@ def _normalize_analysis_output(
         if dur <= 0:
             try:
                 dur = float(rs.get("end_sec") or 0.0) - float(rs.get("start_sec") or 0.0)
-            except Exception:
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
                 dur = 5.0
         dur = round(max(3.0, min(10.0, dur if dur > 0 else 5.0)), 1)
         cam = _sanitize_text(str(rs.get("camera_movement") or "固定中景"), 36)
@@ -2819,6 +3442,8 @@ def _normalize_analysis_output(
         ][:3]
         if not qc_keep:
             qc_keep = ["角色外观与比例锁定", "核心动作连贯无变形"]
+        dramatic_fn = _sanitize_text(str(rs.get("dramatic_function") or ""), 40)
+        spatial_gaze = _sanitize_text(str(rs.get("spatial_and_gaze") or ""), 90)
         norm_shots.append(
             {
                 "shot_id": f"shot_{idx:02d}",
@@ -2831,6 +3456,8 @@ def _normalize_analysis_output(
                 "motion_primitive": motion,
                 "default_scene_detail": sdetail,
                 "dialogue_suggestion": dlg,
+                "dramatic_function": dramatic_fn,
+                "spatial_and_gaze": spatial_gaze,
                 "qc_must_keep": qc_keep,
                 "scene_leak_guards": leak_guards,
             }
@@ -2853,10 +3480,66 @@ def _normalize_analysis_output(
                     "motion_primitive": f"平稳中景跟拍，主角完成「{title[:24]}」第 {i} 段核心互动动作",
                     "default_scene_detail": scene_env,
                     "dialogue_suggestion": "",
+                    "dramatic_function": "开场建立" if i == 1 else ("包袱收尾" if i == n_def else "推进互动"),
+                    "spatial_and_gaze": "",
                     "qc_must_keep": ["角色特征锁定", "动作流畅自然"],
                     "scene_leak_guards": leak_guards,
                 }
             )
+
+    # Suggest HappyWan-friendly "1 smoke anchor + 1~2 continuous timecoded segments (<=35s)" layout
+    recommended_merged_segments: list[dict[str, Any]] = []
+    if norm_shots:
+        anchor = norm_shots[0]
+        recommended_merged_segments.append(
+            {
+                "segment_shot_id": "shot_01",
+                "role": "smoke_anchor",
+                "source_shot_ids": [anchor["shot_id"]],
+                "duration_sec": round(float(anchor["duration_sec"]), 1),
+                "continue_from_shot": None,
+                "title": anchor["title"],
+            }
+        )
+        rest = norm_shots[1:]
+        if rest:
+            seg_idx = 2
+            cur_group: list[dict[str, Any]] = []
+            cur_dur = 0.0
+            prev_seg_id = "shot_01"
+            for rsh in rest:
+                d_r = float(rsh["duration_sec"])
+                if cur_group and (cur_dur + d_r) > 35.0:
+                    seg_id = f"shot_{seg_idx:02d}"
+                    recommended_merged_segments.append(
+                        {
+                            "segment_shot_id": seg_id,
+                            "role": "continuous_multi_beat",
+                            "source_shot_ids": [x["shot_id"] for x in cur_group],
+                            "duration_sec": round(cur_dur, 1),
+                            "continue_from_shot": prev_seg_id,
+                            "title": " → ".join(x["title"] for x in cur_group)[:48],
+                        }
+                    )
+                    prev_seg_id = seg_id
+                    seg_idx += 1
+                    cur_group = [rsh]
+                    cur_dur = d_r
+                else:
+                    cur_group.append(rsh)
+                    cur_dur += d_r
+            if cur_group:
+                seg_id = f"shot_{seg_idx:02d}"
+                recommended_merged_segments.append(
+                    {
+                        "segment_shot_id": seg_id,
+                        "role": "continuous_multi_beat",
+                        "source_shot_ids": [x["shot_id"] for x in cur_group],
+                        "duration_sec": round(cur_dur, 1),
+                        "continue_from_shot": prev_seg_id,
+                        "title": " → ".join(x["title"] for x in cur_group)[:48],
+                    }
+                )
 
     missing_hard_assets: list[str] = []
     full_dur = max(float(original_duration_sec or 0.0), float(duration_sec or 0.0))
@@ -2898,9 +3581,12 @@ def _normalize_analysis_output(
         "motion_dependency": motion_dep,
         "asr_transcript": _sanitize_text(asr_transcript, 220),
         "detected_cast_slots": cast_slots,
+        "narrative_arc": narrative_arc,
+        "staging_layout": staging_layout,
         "scene_env": scene_env,
         "scene_leak_guards": leak_guards,
         "recommended_scene_design_prompt": scene_design_prompt,
+        "recommended_merged_segments": recommended_merged_segments,
         "style_frame": style_frame,
         "preview_image_path": preview_image_path,
         "dialogue_timing_warnings": dialogue_warnings,
@@ -2926,9 +3612,12 @@ def _compact_analysis_brief(analysis: dict[str, Any]) -> dict[str, Any]:
         "audio_profile": analysis["audio_profile"],
         "motion_dependency": analysis["motion_dependency"],
         "detected_cast_slots": analysis["detected_cast_slots"],
+        "narrative_arc": analysis.get("narrative_arc") or "",
+        "staging_layout": analysis.get("staging_layout") or "",
         "scene_env": analysis["scene_env"],
         "scene_leak_guards": analysis["scene_leak_guards"],
         "recommended_scene_design_prompt": analysis["recommended_scene_design_prompt"],
+        "recommended_merged_segments": analysis.get("recommended_merged_segments") or [],
         "style_frame_ref": (analysis.get("style_frame") or {}).get("ref_token"),
         "preview_image_path": analysis.get("preview_image_path"),
         "missing_hard_assets": analysis["missing_hard_assets"],
@@ -2939,6 +3628,8 @@ def _compact_analysis_brief(analysis: dict[str, Any]) -> dict[str, Any]:
                 "duration_sec": s["duration_sec"],
                 "motion_primitive": s["motion_primitive"],
                 "dialogue_suggestion": s["dialogue_suggestion"],
+                **({"dramatic_function": s["dramatic_function"]} if s.get("dramatic_function") else {}),
+                **({"spatial_and_gaze": s["spatial_and_gaze"]} if s.get("spatial_and_gaze") else {}),
             }
             for s in analysis["shots"]
         ],
@@ -2955,6 +3646,30 @@ def _compact_analysis_brief(analysis: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _probe_reference_video(video_path: Path) -> dict[str, Any]:
+    """Read stream metadata without decoding frames for a technical audit."""
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_entries",
+            "format=duration:stream=codec_type,width,height,avg_frame_rate,r_frame_rate",
+            "-of", "json", str(video_path),
+        ],
+        capture_output=True, text=True, check=True, timeout=20,
+    )
+    data = json.loads(result.stdout)
+    streams = data.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    duration = (data.get("format") or {}).get("duration")
+    return {
+        "duration_sec": round(float(duration), 3) if duration and duration != "N/A" else 0.0,
+        "width": int(video.get("width") or 0),
+        "height": int(video.get("height") or 0),
+        "fps": _parse_fps(video.get("avg_frame_rate")) or _parse_fps(video.get("r_frame_rate")),
+        "has_audio": any(s.get("codec_type") == "audio" for s in streams),
+    }
+
+
+@observe
 def analyze_confirmed_reference(
     ref_id: str,
     user_confirmed: bool = False,
@@ -3049,12 +3764,6 @@ def analyze_confirmed_reference(
             cache_dir = RESEARCH_CACHE_DIR / bvid
             _emit_progress("reference_media", f"正在获取已确认视频《{title[:24]}》的关键帧与预览流（仅只读理解）…")
             try:
-                shot_info = _fetch_bilibili_videoshot(bvid, cid, cache_dir, fetch_fn)
-                if shot_info and shot_info.get("sprite_path"):
-                    sprite_path = Path(shot_info["sprite_path"])
-            except Exception:
-                sprite_path = None
-            try:
                 video_path = _fetch_bilibili_preview_stream(
                     bvid,
                     cid,
@@ -3065,23 +3774,19 @@ def analyze_confirmed_reference(
                     start_sec=start_sec,
                     end_sec=end_sec,
                 )
-            except Exception:
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
                 video_path = None
 
-            if video_path and video_path.exists():
+            if video_path is None or not video_path.exists():
+                video_path = None
                 try:
-                    pm = probe_media(video_path)
-                    clip_dur = float(pm.get("duration_sec") or 0.0)
-                    if clip_dur > 0:
-                        duration_sec = clip_dur
-                    width = int(pm.get("width") or 0)
-                    height = int(pm.get("height") or 0)
-                except Exception:
-                    pass
-                if start_sec is not None or end_sec is not None or (original_duration_sec > MAX_PREVIEW_DURATION_SEC and duration_sec < original_duration_sec - 3.0):
-                    w_start = max(0.0, float(start_sec or 0.0))
-                    w_end = float(end_sec) if (end_sec is not None and float(end_sec) > w_start) else (w_start + duration_sec)
-                    analyzed_window = [round(w_start, 2), round(w_end, 2)]
+                    shot_info = _fetch_bilibili_videoshot(bvid, cid, cache_dir, fetch_fn)
+                    if shot_info and shot_info.get("sprite_path"):
+                        sprite_path = Path(shot_info["sprite_path"])
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    record('discovery_source_unavailable', 'reference_source', error)
+                    sprite_path = None
 
         elif platform == "douyin":
             aweme_id = str(rec.get("aweme_id") or hashlib.sha1(source_url.encode("utf-8")).hexdigest()[:10])
@@ -3142,14 +3847,6 @@ def analyze_confirmed_reference(
                         end_sec=end_sec,
                         max_clip_sec=MAX_CLIP_CAPTURE_SEC,
                     )
-                if video_path and video_path.exists():
-                    try:
-                        pm = probe_media(video_path)
-                        duration_sec = float(pm.get("duration_sec") or duration_sec)
-                        width = int(pm.get("width") or 0)
-                        height = int(pm.get("height") or 0)
-                    except Exception:
-                        pass
             if video_path is None and image_urls:
                 _emit_progress("reference_media", f"正在抓取抖音图文《{title[:24]}》的配图拼图进行分析…")
                 sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
@@ -3215,14 +3912,6 @@ def analyze_confirmed_reference(
                         end_sec=end_sec,
                         max_clip_sec=MAX_CLIP_CAPTURE_SEC,
                     )
-                if video_path and video_path.exists():
-                    try:
-                        pm = probe_media(video_path)
-                        duration_sec = float(pm.get("duration_sec") or duration_sec)
-                        width = int(pm.get("width") or 0)
-                        height = int(pm.get("height") or 0)
-                    except Exception:
-                        pass
             if video_path is None and image_urls:
                 _emit_progress("reference_media", f"正在抓取小红书图文《{title[:24]}》的配图拼图进行分析…")
                 sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
@@ -3253,29 +3942,76 @@ def analyze_confirmed_reference(
     if video_path is None and sprite_path is None:
         raise RuntimeError(f"未能获取到目标视频（{rid}）的预览流或关键帧，请引导用户直接上传本地视频片段。")
 
-    # Local Whisper ASR when audio stream exists
     asr_text = ""
+    asr_error = None
+    asr_segments: list[dict[str, Any]] = []
+    style_frame: dict[str, Any] | None = None
+    preview_image_path = str(sprite_path) if sprite_path and sprite_path.exists() else None
+    fps = 0.0
     if video_path and video_path.exists():
         try:
-            tech = run_tech_audit(video_path)
-            duration_sec = float(tech.get("duration_sec") or duration_sec)
-            width = int(tech.get("width") or width)
-            height = int(tech.get("height") or height)
-            if tech.get("has_audio") and not tech.get("is_silent_audio"):
+            tech = _probe_reference_video(video_path)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+            tech = {}
+        duration_sec = tech.get("duration_sec") or duration_sec
+        width = tech.get("width") or width
+        height = tech.get("height") or height
+        fps = tech.get("fps") or 0.0
+        if platform == "bilibili" and (
+            start_sec is not None or end_sec is not None
+            or (original_duration_sec > MAX_PREVIEW_DURATION_SEC and duration_sec < original_duration_sec - 3.0)
+        ):
+            w_start = max(0.0, float(start_sec or 0.0))
+            w_end = float(end_sec) if end_sec is not None and float(end_sec) > w_start else w_start + duration_sec
+            analyzed_window = [round(w_start, 2), round(w_end, 2)]
+
+        # Both inputs are optional and can fail independently.
+        with SearchPool(max_workers=2) as pool:
+            frame_future = pool.submit(
+                extract_run_style_frame,
+                run_id="",
+                source=str(video_path),
+                ratio=0.35,
+                frame_id=re.sub(r"[^0-9A-Za-z_-]+", "_", f"ref_{analysis_id}")[:36],
+                label=f"参考视频画风帧·{title[:20]}",
+            )
+            if tech.get("has_audio"):
                 _emit_progress("reference_asr", "正在本地语音识别检测原片台词/人声…")
-                asr_res = asr_fn(video_path)
+                try:
+                    asr_res = pool.submit(asr_fn, video_path).result()
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    record('discovery_source_unavailable', 'reference_source', error)
+                    asr_res = {"ok": False, "error": {"code": "asr_failed", "message": "语音识别失败", "phase": "reference_asr", "retryable": False, "side_effect_state": "none"}}
+                if asr_res and not asr_res.get("ok"):
+                    asr_error = asr_res.get("error") or {"code": "asr_failed", "phase": "reference_asr", "retryable": False, "side_effect_state": "none"}
+                    record('discovery_source_unavailable', 'reference_asr', ValueError(str(asr_error.get('code', 'asr_failed'))))
+                    _emit_progress('reference_asr', '语音识别未完成，本次仅分析画面', error=asr_error)
                 if asr_res and asr_res.get("ok") and asr_res.get("text"):
                     asr_text = str(asr_res["text"]).strip()
-        except Exception:
-            asr_text = ""
+                    if isinstance(asr_res.get("segments"), list):
+                        asr_segments = list(asr_res["segments"])
+            try:
+                style_frame = frame_future.result()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record('discovery_source_unavailable', 'reference_source', error)
+                style_frame = None
+        if style_frame and style_frame.get("local_path"):
+            preview_image_path = str(style_frame["local_path"])
+            if platform == "bilibili":
+                # Retain an image fallback for analyzers without downloading a sprite.
+                sprite_path = Path(preview_image_path)
+    elif gallery_first_img and gallery_first_img.exists():
+        preview_image_path = str(gallery_first_img.resolve())
 
+    valid_style_ids = list((shared.get("styles") or {}).keys())
+    valid_preset_ids = list((shared.get("editing_presets") or {}).keys())
     prompt = _build_decomposition_prompt(
         title=title,
         duration_sec=duration_sec,
         max_shots=shots_cap,
         asr_transcript=asr_text,
-        valid_style_ids=list((shared.get("styles") or {}).keys()),
-        valid_preset_ids=list((shared.get("editing_presets") or {}).keys()),
+        valid_style_ids=valid_style_ids,
+        valid_preset_ids=valid_preset_ids,
         meta_desc=meta_desc,
     )
 
@@ -3284,29 +4020,20 @@ def analyze_confirmed_reference(
         video_path,
         sprite_path,
         prompt,
-        {"duration_sec": duration_sec, "width": width, "height": height, "title": title,
-         "asr_transcript": asr_text, "max_shots": shots_cap},
+        {
+            "duration_sec": duration_sec,
+            "width": width,
+            "height": height,
+            "fps": fps,
+            "title": title,
+            "asr_transcript": asr_text,
+            "asr_segments": asr_segments,
+            "max_shots": shots_cap,
+            "valid_style_ids": valid_style_ids,
+            "valid_preset_ids": valid_preset_ids,
+            "meta_desc": meta_desc,
+        },
     )
-
-    # Extract 1 representative reference frame into scratch frames when local video or gallery image is available
-    style_frame: dict[str, Any] | None = None
-    preview_image_path: str | None = str(sprite_path) if (sprite_path and sprite_path.exists()) else None
-    if video_path and video_path.exists():
-        try:
-            sf_id = re.sub(r"[^0-9A-Za-z_-]+", "_", f"ref_{analysis_id}")[:36]
-            style_frame = extract_run_style_frame(
-                run_id="",
-                source=str(video_path),
-                ratio=0.35,
-                frame_id=sf_id,
-                label=f"参考视频画风帧·{title[:20]}",
-            )
-            if style_frame.get("local_path"):
-                preview_image_path = str(style_frame["local_path"])
-        except Exception:
-            style_frame = None
-    elif gallery_first_img and gallery_first_img.exists():
-        preview_image_path = str(gallery_first_img.resolve())
 
     analysis = _normalize_analysis_output(
         raw_vlm,
@@ -3328,5 +4055,10 @@ def analyze_confirmed_reference(
         analyzed_window=analyzed_window,
         has_video_stream=bool(video_path and video_path.exists()),
     )
+    if asr_error:
+        analysis["asr_error"] = asr_error
     _save_research_record(analysis_id, analysis, suffix=".analysis.json")
-    return _compact_analysis_brief(analysis)
+    brief = _compact_analysis_brief(analysis)
+    if asr_error:
+        brief["asr_error"] = asr_error
+    return brief

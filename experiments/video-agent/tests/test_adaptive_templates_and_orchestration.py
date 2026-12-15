@@ -27,6 +27,8 @@ from core.video_read import _build_audit_prompt, score_dialogue_match
 
 class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
     def setUp(self) -> None:
+        from exact_algorithm_fixture import bind_exact_algorithm_fixture
+        bind_exact_algorithm_fixture(self)
         self.enterContext(mock_asset_upload())
         self._runs_to_clean: list[str] = []
 

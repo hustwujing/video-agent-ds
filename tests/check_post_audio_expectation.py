@@ -41,7 +41,7 @@ class PostAudioExpectation(unittest.TestCase):
                     'PYTHONPATH': os.pathsep.join((str(ROOT), str(ROOT / 'experiments/video-agent')))}
         self.execute('''
 from core.orchestrator import SHOOTING_RULESET,save_run_state
-save_run_state({'schema_version':'video_agent.run_state/v2','shooting_ruleset':SHOOTING_RULESET,
+save_run_state({'schema_version':'video_agent.run_state/v6','shooting_ruleset':SHOOTING_RULESET,
  'run_id':args['run'],'plan_version':1,'billing_scope_version':7,'sound_mode':'纯音乐后期贴回',
  'blueprint_title':'雨后城市','video_shots':[],'design_image_stage':[],'post_assembly':{},
  'post_outputs':[{'output_video':args['clip'],'duration_sec':1.5,'audit_refs':[]}]})

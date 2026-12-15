@@ -14,7 +14,8 @@
   },
   "cli_options": {
     "run-view": ["--run-id", "--workspace-index"],
-    "plan-init": ["--blueprint", "--variant", "--slots-json", "--conversation-id", "--research-ref-id", "--script-shots-json", "--hero-smoke-shot"],
+    "plan-init": ["--blueprint", "--variant", "--slots-json", "--conversation-id", "--research-ref-id", "--script-shots-json", "--hero-smoke-shot", "--staging-bible-json"],
+    "storyboard-protocol": ["--action", "--input"],
     "plan-patch": ["--run-id", "--stage", "--payload-json"],
     "run-generation": ["--run-id", "--phase", "--shots", "--confirmed", "--dry-run", "--max-concurrency"],
     "reference-discover": ["--query", "--url", "--scope", "--context-hint", "--max-candidates"],

@@ -179,19 +179,98 @@ def strip_audio_lossless(
     return res
 
 
+def _image_has_alpha(src: Path) -> bool:
+    """Return True when image pixel format carries an alpha channel (e.g. rgba/pal8/ya8)."""
+    try:
+        r = _run_cmd(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=pix_fmt",
+                "-of",
+                "default=nw=1:nk=1",
+                str(src),
+            ],
+            check=False,
+        )
+        pfmt = (r.stdout or "").strip().lower()
+        return any(tok in pfmt for tok in ("rgba", "bgra", "argb", "abgr", "yuva", "ya8", "ya16", "pal8", "gbrap"))
+    except Exception:
+        return False
+
+
 def ensure_min_image_side(src: Path, dst: Path, min_side: int = 320) -> dict[str, Any]:
-    """Ensure image width and height are both >= min_side via centered white padding (never stretches proportions)."""
+    """Ensure image width/height are >= min_side and flatten alpha (RGBA) onto clean white RGB."""
     info = probe_media(src)
     w, h = info["width"], info["height"]
-    if w >= min_side and h >= min_side:
+    has_alpha = _image_has_alpha(src)
+    needs_pad = w < min_side or h < min_side
+    if not needs_pad and not has_alpha:
         return {"src": str(src), "dst": str(src), "width": w, "height": h, "action": "already_ok"}
-    new_w = max(w, min_side)
-    new_h = max(h, min_side)
+    new_w = max(w, min_side) if needs_pad else max(2, w)
+    new_h = max(h, min_side) if needs_pad else max(2, h)
     new_w += new_w % 2
     new_h += new_h % 2
     dst.parent.mkdir(parents=True, exist_ok=True)
-    _run_cmd(["ffmpeg", "-y", "-i", str(src), "-vf", f"pad={new_w}:{new_h}:(ow-iw)/2:(oh-ih)/2:color=white", str(dst)])
-    return {"src": str(src), "dst": str(dst), "orig": [w, h], "new": [new_w, new_h], "action": "padded_min_side"}
+    if has_alpha:
+        # Composite transparent regions cleanly over white and export opaque RGB24
+        pad_part = f"pad={new_w}:{new_h}:(ow-iw)/2:(oh-ih)/2:color=white@0" if needs_pad else f"scale={new_w}:{new_h}"
+        _run_cmd(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(src),
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=white:s={new_w}x{new_h}",
+                "-filter_complex",
+                f"[0:v]{pad_part}[fg];[1:v][fg]overlay=0:0:shortest=1,format=rgb24",
+                "-frames:v",
+                "1",
+                str(dst),
+            ]
+        )
+        action = "flattened_rgba_and_padded" if needs_pad else "flattened_rgba_to_rgb"
+    else:
+        _run_cmd(["ffmpeg", "-y", "-i", str(src), "-vf", f"pad={new_w}:{new_h}:(ow-iw)/2:(oh-ih)/2:color=white,format=rgb24", str(dst)])
+        action = "padded_min_side"
+    return {"src": str(src), "dst": str(dst), "orig": [w, h], "new": [new_w, new_h], "action": action}
+
+
+def extract_tail_frame(src: Path, dst: Path, tail_offset_sec: float = 0.08) -> dict[str, Any]:
+    """Extract the final clean still frame near the end of a generated clip (for sequential shot relay)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    offset = max(0.02, float(tail_offset_sec or 0.08))
+    proc = _run_cmd(
+        [
+            "ffmpeg",
+            "-y",
+            "-sseof",
+            f"-{offset:.3f}",
+            "-i",
+            str(src),
+            "-frames:v",
+            "1",
+            str(dst),
+        ],
+        check=False,
+    )
+    if proc.returncode != 0 or not dst.exists() or dst.stat().st_size == 0:
+        return extract_video_frame(src, dst, ratio=0.95)
+    out_info = probe_media(dst)
+    return {
+        "src": str(src),
+        "dst": str(dst),
+        "tail_offset_sec": round(offset, 3),
+        "width": out_info["width"],
+        "height": out_info["height"],
+    }
 
 
 def extract_video_frame(
@@ -460,9 +539,15 @@ def upload_asset_cached(
     with _upload_cache_lock(cache_path):
         cache: dict[str, Any] = load_json(cache_path) if cache_path.exists() else _seed_existing_upload_cache()
         if digest in cache:
-            if not cache_path.exists():
-                _atomic_write_json(cache_path, cache)
-            return {**cache[digest], "cache_hit": True, "sha256": digest}
+            cached_url = str((cache[digest] or {}).get("url") or "").strip()
+            is_poisoned = (
+                not cached_url.startswith(("http://", "https://"))
+                or (not dry_run and (".invalid" in cached_url or "dry-run.local" in cached_url))
+            )
+            if not is_poisoned:
+                if not cache_path.exists():
+                    _atomic_write_json(cache_path, cache)
+                return {**cache[digest], "cache_hit": True, "sha256": digest}
 
     unique_name = _safe_remote_asset_name(local_path, digest)
     if dry_run:

@@ -16,6 +16,7 @@ import zipfile
 
 from shared import db
 from shared.storage_budget import require_data_path
+from real_edit_acceptance import EditCapture, log_argument, runner_claim, sql_snapshot
 from run_real_user_chaos_matrix import BASE, Client
 
 
@@ -164,6 +165,8 @@ def main():
     parser.add_argument('--expected-template', help='Assert the template frozen into the admitted job')
     parser.add_argument('--require-clean-script', action='store_true',
                         help='Fail even a completed task if any script/model execution issue was retained')
+    parser.add_argument('--process-log', action='append', default=[], type=log_argument,
+                        help='Repeat api|dsh|media|gateway=PATH for every deployed instance; missing evidence cannot pass')
     args = parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_UPLOAD_EDIT') != '1':
         raise RuntimeError('Targeted real upload/sandbox/model acceptance must be authorized')
@@ -175,6 +178,16 @@ def main():
         from real_video_edit import samples as video_samples
         expected = video_samples(); report['case']='real_video_edit_'+args.harness
     else: expected = samples()
+    capture = EditCapture(args.process_log, target.with_suffix('.process'), report['case'])
+    try:
+        capture.preflight()
+    except RuntimeError as error:
+        report.update(process_evidence={'status': 'needs_review', 'reasons': ['service_capture_preflight_failed']},
+                      cleanup='not_started', error=str(error)[:500])
+        target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
+        print(json.dumps(report, ensure_ascii=False), flush=True)
+        raise
+    receipt = {'conversation_id': ''}; receipt_error = None
     def save(): target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
     try:
         client.start('真实视频剪辑验收' if args.scenario=='video' else '直传任意文件与图片编辑验收')
@@ -216,7 +229,7 @@ def main():
                 report.update(verify(client, expected, args.scenario, args.harness, args.expected_template))
                 if args.require_clean_script and (not report['script_issue_counts'] or any(report['script_issue_counts'].values())):
                     raise RuntimeError('Completed acceptance retained execution issues; original work will not be replayed')
-                report['passed'] = True; break
+                report['business_passed'] = True; break
             time.sleep(2)
         else: raise TimeoutError('Real upload/edit acceptance exceeded its deadline; original task retained')
     except Exception as error:
@@ -224,6 +237,11 @@ def main():
     finally:
         try:
             if client.cid:
+                try:
+                    receipt = sql_snapshot(client.cid)
+                except Exception as audit_error:
+                    receipt = {'conversation_id': client.cid}
+                    receipt_error = type(audit_error).__name__
                 turns, jobs, provider = rows(client.cid)
                 if provider or any(row['status'] in {'queued','running'} for row in turns+jobs) or any(row['phase']=='cleanup' for row in jobs):
                     report['cleanup'] = 'deferred_original_work_retained'
@@ -238,11 +256,24 @@ def main():
         except Exception as cleanup_error:
             report['cleanup'] = 'failed_original_work_retained'
             report['cleanup_error'] = type(cleanup_error).__name__
-            if report['passed']:
-                report['passed'] = False
+            if report.get('business_passed'):
+                report['business_passed'] = False
                 raise
         finally:
+            try:
+                review, claim = capture.finish(receipt, report, snapshot_error=receipt_error)
+                report['process_evidence'] = review
+                report['acceptance'] = runner_claim(claim)
+                report['passed'] = bool(report.get('business_passed') and review['status'] == 'passed'
+                                      and report['cleanup'] == 'owned_account_archived_and_conversation_deletion_accepted')
+            except Exception as audit_error:
+                report['passed'] = False
+                report['process_evidence'] = {'status': 'needs_review',
+                                              'reasons': ['process_collection_failed'],
+                                              'error_type': type(audit_error).__name__}
             save(); print(json.dumps(report, ensure_ascii=False), flush=True)
+    if not report['passed']:
+        raise RuntimeError('Real edit process gate did not pass; retain original evidence and do not replay')
 
 
 if __name__ == '__main__': main()

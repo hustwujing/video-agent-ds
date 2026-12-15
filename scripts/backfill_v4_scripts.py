@@ -32,8 +32,10 @@ def prepare_file(store, ref, run_id, destination, manifest):
         return None
     if str(BUSINESS) not in sys.path:
         sys.path.insert(0, str(BUSINESS))
-    from core.orchestrator import SHOOTING_RULESET, build_default_script_doc
-    if state.get('schema_version') != 'video_agent.run_state/v2' or state.get('shooting_ruleset') != SHOOTING_RULESET:
+    from core.orchestrator import build_default_script_doc
+    # Historical V4-only tool: never reinterpret the current V6 runtime marker.
+    historical_ruleset = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
+    if state.get('schema_version') != 'video_agent.run_state/v2' or state.get('shooting_ruleset') != historical_ruleset:
         raise ValueError('Historical plan uses an unsupported shooting protocol; preserve it and stop migration')
     if len(state.get('video_shots', [])) > 100 or len(state.get('bound_characters', [])) > 24:
         raise ValueError('Historical plan exceeds V4 confirmation bounds; preserve it and stop migration')

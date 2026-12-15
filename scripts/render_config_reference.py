@@ -2,6 +2,28 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+ASR_TIMEOUT_SECONDS|离线语音转写单次子进程总墙钟，默认90秒，包含加载模型与识别；运行时不下载模型。超时回收本地进程组，不换模型或自动重试。
+ASR_MAX_DURATION_SECONDS|本地语音转写最大音频时长，默认600秒；超限明确拒绝，不截取前段冒充完整转写。
+ASR_MEMORY_BYTES|每个离线转写子进程地址空间硬上限，默认8GiB；原large-v3-turbo实测4GiB装载失败，8GiB通过。虚拟地址空间不等于RSS，集群上界仍按同时运行分析任务数乘此限制核算。
+ASR_CPU_THREADS|每个离线转写子进程CPU线程数，默认1；模型num_workers固定1，不另建并发任务或绕过媒体准入。
+ASR_OUTPUT_BYTES|转写输出JSON最大字节数，默认1MiB；超界明确失败，不无声截断台词。
+ASR_SEGMENT_LIMIT|每次转写最多返回的时间片数量，默认2000；超界拒绝，防止异常媒体制造无界结果。
+REFERENCE_ANALYSIS_MODEL_CALL_LIMIT|单个参考视频理解任务最多持久模型请求数，默认4；每段一次，原未知请求不得换模型或新身份重发。普通检索原3次预算不变。
+REFERENCE_ANALYSIS_TIMEOUT_SECONDS|参考视频分析从原任务started_at起累计的总时限，默认900秒，包含素材准备、ASR和最多4段模型请求；接管不重新计时。普通素材检索仍沿原120秒期限。
+STORYBOARD_TASK_LIMIT|每个对话的分镜任务总上限，包含已完成任务；由会话锁下的有界索引查询执行，不按实例放大。
+STORYBOARD_REVISION_HISTORY_LIMIT|单方案最多归档完整分镜修订数，默认100；达到上限拒绝新修订，不删除历史Take或原付费身份。
+STORYBOARD_REVISION_STATE_BYTES|每份归档方案状态JSON最大字节，默认8MiB；超过则在修改当前方案前拒绝。
+STORYBOARD_REVISION_HISTORY_BYTES|单方案分镜历史状态累计最大字节，默认128MiB；旧原件保留，满额不自动清理。当前状态仅保留有界定位信息。
+STORYBOARD_REQUEST_LIMIT|每个分镜任务累计模型步骤上限；反问、修改和失败均消耗预留，不自动退款或重发。
+STORYBOARD_CLARIFICATION_LIMIT|子 Agent 最多反问轮数；问题交给主导演，等待用户时不保留模型请求或执行名额。
+STORYBOARD_STEP_SECONDS|一次分镜模型请求的总墙钟上限，包含连接和响应读取；超时保留原请求，禁止自动重发。
+STORYBOARD_STORAGE_SECONDS|分镜上下文和参考图每次对象传输总墙钟上限，默认 30 秒；独立宿主子进程执行，取消、超时和父进程退出时回收，不自动重发模型。
+STORYBOARD_EXECUTION_SECONDS|单个分镜任务累计预留模型秒数上限；每步按 STEP_SECONDS 预留，等待用户不计入。
+STORYBOARD_TOKEN_BUDGET|单个分镜任务累计保守 token 预算；每步按完整请求 UTF-8 字节数加最大输出 token 预留，不作为实际用量或费用展示。
+STORYBOARD_OUTPUT_TOKENS|每次分镜请求的最大输出 token 数；截断响应明确失败，不自动追加模型调用补全。
+STORYBOARD_INPUT_BYTES|完整分镜模型请求的最大 JSON 字节数，包含参考图；超过时在模型准入前拒绝，不静默截断。
+STORYBOARD_RESPONSE_BYTES|一次分镜模型响应的最大字节数；有界读取，超过后记录原请求结果未确认。
+STORYBOARD_SESSION_BYTES|分镜不可变上下文／结果对象的最大字节数；读取及写入均检查，SQL 只存引用。
 ADMISSION_AUDIT_INTERVAL_SECONDS|每个类别完整核查成功后的间隔，默认一天；只报告，不阻断或修复业务。
 ADMISSION_AUDIT_GAP_SECONDS|整个集群两次类别核查之间至少暂停的秒数，默认 5；等待时释放事务和连接。
 ADMISSION_AUDIT_POLL_SECONDS|同配置 Indexer 独立对账线程调度轮询间隔，默认 30 秒；与素材巡检和 Milvus 无关。
@@ -381,7 +403,7 @@ def render():
          '', '同类型服务发布完全相同的配置。计数以集群进程或入口实例为单位；本地份额向下取整，余数不分配。新增参数必须同时补充本表解释，生成器会检查遗漏。',
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
-    titles={'Admission audit':'准入独立对账','Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
+    titles={'Local speech recognition':'离线语音与参考分析','Storyboard director':'分镜子 Agent','Admission audit':'准入独立对账','Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
             'API rates and legacy ingress':'API 速率与旧入口兼容项','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
         out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']

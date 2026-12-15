@@ -111,7 +111,7 @@ class V4Migration(unittest.TestCase):
     def historical_plan(self, title='历史剧本', *, archived=False, run_id='legacy_run'):
         from shared.settings import BUSINESS
         if str(BUSINESS) not in sys.path: sys.path.insert(0, str(BUSINESS))
-        from core.orchestrator import SHOOTING_RULESET
+        SHOOTING_RULESET = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
         parent = ROOT / '.data/v4'; parent.mkdir(parents=True, exist_ok=True)
         folder = tempfile.TemporaryDirectory(prefix='plan-migration-', dir=parent); self.addCleanup(folder.cleanup)
         root = Path(folder.name)
@@ -197,7 +197,10 @@ class V4Migration(unittest.TestCase):
         before = self.fingerprints()
         with maintenance.offline(test_database=True), self.assertRaises(Exception): migrate_v4.apply(store=store)
         self.assertEqual(self.fingerprints(before), before)
-        with self.assertRaisesRegex(RuntimeError, 'migration is incomplete'): v4_schema.require_ready()
+        with maintenance.offline(test_database=True), db.tx() as cur:
+            with self.assertRaisesRegex(RuntimeError, 'migration is incomplete'):
+                v4_schema.verify_offline_v4_stage(cur, v4_schema.trigger_definitions(), completed=True)
+        with self.assertRaisesRegex(RuntimeError, 'migration required'): v4_schema.require_ready()
 
     def test_partial_metadata_conversion_resumes_without_overwriting_existing(self):
         self.legacy()
@@ -255,7 +258,9 @@ class V4Migration(unittest.TestCase):
                 with db.tx() as cur:
                     cur.execute('SELECT id FROM creative_plans WHERE conversation_id=%s LIMIT 1', (cid,))
                     self.assertIsNone(cur.fetchone())
-                v4_schema.require_ready()
+                with maintenance.offline(test_database=True), db.tx() as cur:
+                    v4_schema.verify_offline_v4_stage(cur, v4_schema.trigger_definitions(), completed=True)
+                with self.assertRaisesRegex(RuntimeError, 'migration required'): v4_schema.require_ready()
 
     def fingerprints(self, original=None):
         with maintenance.offline(test_database=True):
@@ -267,6 +272,7 @@ class V4Migration(unittest.TestCase):
         definitions = v4_schema.trigger_definitions()
         with db.connect(autocommit=True) as connection, connection.cursor() as cur:
             cur.execute('DROP TABLE runtime_protocol_state')
+            for table in v4_schema.V6_TABLES:cur.execute('DROP TABLE '+table)
             cur.execute('DROP TABLE discovery_model_attempts')
             cur.execute('DROP TABLE interaction_gates')
             cur.execute('DROP TABLE interaction_receipts')
@@ -314,7 +320,10 @@ class V4Migration(unittest.TestCase):
         with maintenance.offline(test_database=True):
             migrate_v4.install_discovery_structure()
         # Explicit crash boundary: schema installed, old projections retained.
-        with self.assertRaisesRegex(RuntimeError, 'migration is incomplete'):
+        with maintenance.offline(test_database=True):
+            with db.tx() as cur, self.assertRaisesRegex(RuntimeError, 'migration is incomplete'):
+                v4_schema.verify_offline_v4_stage(cur,v4_schema.trigger_definitions(),completed=True)
+        with self.assertRaisesRegex(RuntimeError,'table migration required'):
             v4_schema.require_ready()
         with maintenance.offline(test_database=True):
             migrate_v4.apply()

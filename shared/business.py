@@ -8,7 +8,7 @@ from time import perf_counter
 
 from .settings import BUSINESS, DATA, ROOT
 from . import process, telemetry as obs
-from .runtime_config import value as configured
+from .runtime_config import OPTIONS as CONFIG_OPTIONS, value as configured
 from .errors import Cancelled, Failure, OPERATIONS, OperationError, provider_failure, record, safe_reason
 from .library_paths import pinned,current
 
@@ -81,6 +81,10 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         "XIAOBAI_DATA": str(DATA),
         "VIDEO_AGENT_TEMPLATES_ROOT": str(current()),
     })
+    if arguments[0] == 'storyboard-protocol':
+        # Host and pure protocol child share identical byte/round bounds.
+        env.update({key: raw for key, raw in os.environ.items() if key.startswith('XIAOBAI_STORYBOARD_')
+                    and key.removeprefix('XIAOBAI_') in CONFIG_OPTIONS})
     if job and job["kind"] in REMOTE_MEDIA:
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})

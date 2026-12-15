@@ -30,9 +30,20 @@ def metadata(manifest):
     return {name: ref for name, ref in manifest.items() if portable_json(name)}
 
 
-def generation_inputs(value):
+def generation_inputs(value, *, job_id=None):
     """Archived output versions remain persisted but are not generation inputs."""
-    if isinstance(value,dict):return {k:generation_inputs(v) for k,v in value.items() if k not in {'takes','receipt_replays'}}
+    if isinstance(value,dict):
+        result={k:generation_inputs(v) for k,v in value.items() if k not in {'takes','receipt_replays'}}
+        if 'video_shots' in value:
+            from .video_continuation import graph, selected_take
+            shots,parents=graph(value['video_shots'])
+            selected=[]
+            for source in set(parents.values()):
+                if shots[source].get('status')=='completed':selected.append(selected_take(shots[source]))
+                if job_id:
+                    selected.extend(take for take in shots[source].get('takes', []) if take.get('media_job_id')==job_id)
+            result['continuation_sources']=selected
+        return result
     if isinstance(value,list):return [generation_inputs(v) for v in value]
     return value
 

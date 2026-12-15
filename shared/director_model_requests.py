@@ -78,7 +78,10 @@ def finish(request_id, state, error_code=None):
         if row['state'] in {'completed','rejected','expired_unknown'}:
             return
         cur.execute('UPDATE director_model_requests SET state=%s,error_code=%s WHERE id=%s', (state,error_code,row['id']))
-    obs.event('director.model_result',model_request_id=request_id,turn_id=row['input_id'],status=state,error_code=error_code)
+    obs.event('director.model_result',model_request_id=request_id,turn_id=row['input_id'],status=state,error_code=error_code,
+              error_phase='model_request' if error_code else None,
+              reason='original_model_request_'+state if error_code else None,
+              side_effect_state='none' if state=='rejected' else state, model_completed=state=='completed')
 
 
 def record_identity(request_id, provider_id):

@@ -1,0 +1,2244 @@
+{
+  "scope": "Actual owned isolated MySQL and disposable SQLite; all52 inventory callpoints executed. Plans apply only to listed measured variants.36 explicit offline DDL/metadata/control/VALUES exceptions are not runtime DML plans. Legacy full-index backfills explicitly retained as offline-only.",
+  "summary": {
+    "scope": "isolated MySQL/SQLite and actual owned local subprocess; not production migration or capacity certification",
+    "research_migration": {
+      "cases": 16,
+      "business_passed": true,
+      "process_gate_passed": true,
+      "source_sha256": "167af3cdb9a409985f0c9f97f012121fd1e4540dd8a85979ef26b76e5f3d846f"
+    },
+    "historical_migration": {
+      "cases": 6,
+      "business_passed": true,
+      "process_gate_passed": true,
+      "source_sha256": "5a88917ad222bc00be8687693baf11ae9f1ea56b12ca9c09300b58237f2e5811"
+    },
+    "legacy_regression": {
+      "cases": 25,
+      "business_passed": true,
+      "process_gate": "not claimed",
+      "source_sha256": "55b6ff3037926abc8a25af9cf83c9fcf0b11a9f14a24924f63f99b2b1f4582d3"
+    },
+    "sql_observation": {
+      "cases": 47,
+      "passed": true,
+      "executed_exact_keys": 52,
+      "missing_keys": [],
+      "source_sha256": "de97e18842757ee2d52e5ed54d5ce42bf2ac32c4f0bec95203853d7a824288fa"
+    },
+    "legacy_full_scan_observation": {
+      "cases": 1,
+      "passed": true,
+      "source_sha256": "f67f5d43ec0ca41e9f27e390f96c0d1581c6cb72c144514c1f4fe7308b6b5fee"
+    },
+    "diagnostic_order_regression": {
+      "cases": 2,
+      "passed": true,
+      "scope": "Only safe diagnostic key ordering changed after SQL observer; no SQL/query semantics changed; original identities/counts precede hashes under280char logging bound",
+      "source_sha256": "7200589e78f423455b93d4df731043299957c21ad398202169d36a8f3cda40d4"
+    }
+  },
+  "sources": [
+    {
+      "source_sha256": "de97e18842757ee2d52e5ed54d5ce42bf2ac32c4f0bec95203853d7a824288fa",
+      "scope": "Owned real MySQL historical migration and actual disposable SQLite index; no production writes or external model requests",
+      "records": {
+        "fa5c21d49092384d8785": {
+          "executed": 486,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "CREATE TABLE IF NOT EXISTS director_model_capacity (\n  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  is_deleted TINYINT NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  UNIQUE KEY uk_director_model_capacity(scope_key)\n) ENGINE=InnoDB",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\nINSERT IGNORE INTO director_model_capacity(scope_key) VALUES('global')",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\nCREATE TABLE IF NOT EXISTS director_model_requests (\n  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  request_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  conversation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  input_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  lease_token CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  state VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  provider_request_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  unconfirmed_until DATETIME(6) NOT NULL,\n  review_at DATETIME(6) NULL,\n  error_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  is_deleted TINYINT NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  UNIQUE KEY uk_director_model_request(request_id),\n  KEY ix_director_model_input_state(input_id,state,id),\n  KEY ix_director_model_input(input_id,id),\n  KEY ix_director_model_execution(conversation_id,lease_token,state,id),\n  KEY ix_director_model_hash(input_id,request_hash,id),\n  KEY ix_director_model_pending(state,id),\n  KEY ix_director_model_expiry(state,unconfirmed_until,id),\n  KEY ix_director_model_review(review_at,id),\n  KEY ix_director_model_delete(conversation_id,is_deleted,id)\n) ENGINE=InnoDB",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS accounts (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL COMMENT '账号业务标识', username VARCHAR(64) NOT NULL,\n  password_hash VARCHAR(200) NOT NULL, message_priority TINYINT NOT NULL DEFAULT 0 COMMENT '消息优先等级0普通1高优', priority_version BIGINT NOT NULL DEFAULT 0 COMMENT '优先等级版本', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(pk_id), UNIQUE KEY uk_account_id(id), UNIQUE KEY uk_account_username(username), KEY idx_account_active(is_deleted,id), KEY idx_account_priority_refresh(message_priority,is_deleted,pk_id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS conversations (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,\n  session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,\n  active_run VARCHAR(80), project_id VARCHAR(80), library_revision BIGINT NULL,\n  deletion_state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted',\n  next_seq BIGINT NOT NULL DEFAULT 1, latest_media_seq BIGINT NOT NULL DEFAULT 0,\n  director_turn_id CHAR(32), director_cancel_requested DATETIME(6),\n  lease CHAR(32), lease_until DATETIME(6),\n  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(pk_id), UNIQUE KEY uk_conversation_id(id),\n  KEY ix_owner_created (owner_id,is_deleted,created_at,id), KEY ix_conversation_owner_lease (owner_id,is_deleted,lease_until,id),\n  KEY ix_conversation_lease_owner (lease_until,is_deleted,owner_id,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS turns (\n  id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL,\n  dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,\n  queue_class TINYINT NOT NULL DEFAULT 0 COMMENT '缓存判级0普通1优先', priority_reason VARCHAR(32) NOT NULL DEFAULT 'normal' COMMENT '缓存判级原因',\n  sequence_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键和全局入队顺序',\n  status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),\n  origin_turn_id CHAR(32) DEFAULT NULL COMMENT '直接父轮次', root_turn_id CHAR(32) DEFAULT NULL COMMENT '根用户轮次',\n  root_queued_at BIGINT DEFAULT NULL COMMENT '根用户轮次入队毫秒时间',\n  trace_id CHAR(32), cancel_requested DATETIME(6),\n  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(sequence_id), UNIQUE KEY uk_turn_id(id),\n  UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),\n  KEY ix_turn_queue (status,source,is_deleted,created_at,owner_id,sequence_id),\n  KEY ix_turn_conversation (conversation_id,is_deleted,sequence_id), KEY ix_turn_active (conversation_id,status,is_deleted,sequence_id),\n  KEY ix_turn_inbox (conversation_id,source,status,is_deleted,sequence_id) COMMENT '活跃会话追加用户消息',\n  KEY ix_turn_root_queue(conversation_id,root_turn_id,source,status,is_deleted,sequence_id),\n  KEY ix_turn_priority(conversation_id,is_deleted,queue_class,status,sequence_id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS conversation_events (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, seq BIGINT NOT NULL, turn_id CHAR(32),\n  kind VARCHAR(32) NOT NULL, ref_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT 'job/approval等结构化引用类型',\n  ref_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '结构化业务引用，不再从JSON检索',\n  payload JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  progress_item_hash BINARY(32) GENERATED ALWAYS AS (IF(kind='job.progress',UNHEX(SHA2(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id')),256)),NULL)) STORED COMMENT '进度素材定位摘要，与事件原子生成；原 item_id 仍需复核',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(pk_id), UNIQUE KEY uk_event_sequence(conversation_id,seq), KEY ix_event_live(conversation_id,is_deleted,seq),\n  KEY ix_event_turn_kind(conversation_id,turn_id,is_deleted,kind,seq), KEY ix_event_kind(conversation_id,kind,is_deleted,seq),\n  KEY ix_event_ref(conversation_id,ref_type,ref_id,is_deleted,kind,seq),\n  KEY ix_event_progress_item(conversation_id,ref_type,ref_id,is_deleted,kind,progress_item_hash,seq) COMMENT '按任务素材定位最新进度，避免遍历事件历史'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS approvals (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  phase VARCHAR(20) NOT NULL, consumed_job_id CHAR(32) COMMENT '一次消费绑定的原媒体任务', dedupe_key CHAR(64) NOT NULL COMMENT '同一确认请求的幂等业务键', status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,\n  scope JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_approval_id(id), UNIQUE KEY uk_approval_dedupe(conversation_id,dedupe_key),\n  KEY ix_approval_conv (conversation_id,is_deleted,status,id), KEY ix_approval_status (status,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS generation_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, targets JSON NOT NULL COMMENT '分媒体域的明确对象内容摘要', creative_hash CHAR(64),\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_generation_plan(conversation_id,run_id), KEY idx_generation_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='workspace 同事务维护的生成范围权威'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS creative_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, content_hash CHAR(64) NOT NULL, script_doc JSON NOT NULL,\n  confirmed_hash CHAR(64), confirmation_gate_id CHAR(32), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_creative_plan(conversation_id,run_id), KEY idx_creative_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版本绑定的创作剧本确认，与付费授权分离'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_gates (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', gate_id CHAR(32) NOT NULL,\n  conversation_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL, dedupe_key CHAR(64) NOT NULL,\n  revision INT NOT NULL DEFAULT 1, state VARCHAR(16) NOT NULL DEFAULT 'pending',\n  content JSON NOT NULL, response JSON COMMENT '已受理的用户选择摘要，不含授权或对象引用', workspace_version CHAR(64) NOT NULL,\n  refresh_count INT NOT NULL DEFAULT 0, refresh_turn_id CHAR(32),\n  refresh_job_id CHAR(32) COMMENT '当前刷新移交的唯一媒体任务',\n  refresh_selection JSON COMMENT '原用户指定的替换选项，空列表表示整批', expires_at DATETIME(6) NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_gate(gate_id), UNIQUE KEY uk_interaction_dedupe(conversation_id,dedupe_key),\n  KEY idx_interaction_page(conversation_id,is_deleted,id), KEY idx_interaction_active(conversation_id,state,is_deleted,id),\n  KEY idx_interaction_expiry(state,is_deleted,expires_at,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户选择卡片，不作为付费授权'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_receipts (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL,\n  gate_id CHAR(32) NOT NULL, request_id CHAR(32) NOT NULL, request_hash CHAR(64) NOT NULL, result JSON NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_receipt(conversation_id,request_id), KEY idx_interaction_receipt_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户卡片操作的不可变幂等回执'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "8b908bcc00b259dfa8f4": {
+          "executed": 6,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "UPDATE approvals SET dedupe_key=SHA2(CONCAT('legacy:',id),256),mtime=mtime WHERE dedupe_key IS NULL",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "message": "Impossible WHERE"
+                }
+              }
+            }
+          ]
+        },
+        "c78cca3c438f761ed9e8": {
+          "executed": 6,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "UPDATE sse_connections SET quota_shard=MOD(CRC32(token),%s),mtime=mtime WHERE quota_shard IS NULL",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "message": "Impossible WHERE"
+                }
+              }
+            }
+          ]
+        },
+        "f927a0770951c8fcb6d2": {
+          "executed": 6,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE sse_connections MODIFY COLUMN quota_shard INT NOT NULL COMMENT '固定配额分片，不是实例编号'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "4a6aefce0231876dd0c4": {
+          "executed": 6,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SHOW TRIGGERS",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "6ef85d480ff9902d9537": {
+          "executed": 66,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_media_jobs_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_media_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_media_jobs_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_media_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_media_jobs_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_media_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_turns_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_turns_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_turns_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_turns_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_turns_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_turns_delete`",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "ef8862284d7a27b72d3b": {
+          "executed": 72,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue','',(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT NEW.admission_category category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) delta UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,'',(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_turns_insert AFTER INSERT ON turns FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued'),(NEW.is_deleted=0 AND NEW.status='running'))\nON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_turns_update AFTER UPDATE ON turns FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued')-(OLD.is_deleted=0 AND OLD.status='queued'),(NEW.is_deleted=0 AND NEW.status='running')-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_turns_delete AFTER DELETE ON turns FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)\nVALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_media_insert AFTER INSERT ON media_jobs FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued'),(NEW.is_deleted=0 AND NEW.status='running'))\nON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_media_update AFTER UPDATE ON media_jobs FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued')-(OLD.is_deleted=0 AND OLD.status='queued'),(NEW.is_deleted=0 AND NEW.status='running')-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_media_delete AFTER DELETE ON media_jobs FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)\nVALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "8712725186ecc1ebac78": {
+          "executed": 30,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SET SESSION lock_wait_timeout=5",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "8581c49b7d4a718629b5": {
+          "executed": 29,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS runtime_protocol_state (\n id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',\n protocol VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '部署协议标识',\n state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'migrating/ready',\n is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n PRIMARY KEY(id), UNIQUE KEY uk_runtime_protocol(protocol)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='离线迁移完成屏障，阻止不完整协议启动'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "38b7ea986c5f8731edcd": {
+          "executed": 29,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "INSERT INTO runtime_protocol_state(protocol,state) VALUES('v4','migrating') ON DUPLICATE KEY UPDATE state='migrating',is_deleted=0",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "f89ad17a834e4d56b3a6": {
+          "executed": 145,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS generation_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, targets JSON NOT NULL COMMENT '分媒体域的明确对象内容摘要', creative_hash CHAR(64),\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_generation_plan(conversation_id,run_id), KEY idx_generation_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='workspace 同事务维护的生成范围权威'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS creative_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, content_hash CHAR(64) NOT NULL, script_doc JSON NOT NULL,\n  confirmed_hash CHAR(64), confirmation_gate_id CHAR(32), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_creative_plan(conversation_id,run_id), KEY idx_creative_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版本绑定的创作剧本确认，与付费授权分离'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_gates (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', gate_id CHAR(32) NOT NULL,\n  conversation_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL, dedupe_key CHAR(64) NOT NULL,\n  revision INT NOT NULL DEFAULT 1, state VARCHAR(16) NOT NULL DEFAULT 'pending',\n  content JSON NOT NULL, response JSON COMMENT '已受理的用户选择摘要，不含授权或对象引用', workspace_version CHAR(64) NOT NULL,\n  refresh_count INT NOT NULL DEFAULT 0, refresh_turn_id CHAR(32),\n  refresh_job_id CHAR(32) COMMENT '当前刷新移交的唯一媒体任务',\n  refresh_selection JSON COMMENT '原用户指定的替换选项，空列表表示整批', expires_at DATETIME(6) NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_gate(gate_id), UNIQUE KEY uk_interaction_dedupe(conversation_id,dedupe_key),\n  KEY idx_interaction_page(conversation_id,is_deleted,id), KEY idx_interaction_active(conversation_id,state,is_deleted,id),\n  KEY idx_interaction_expiry(state,is_deleted,expires_at,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户选择卡片，不作为付费授权'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_receipts (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL,\n  gate_id CHAR(32) NOT NULL, request_id CHAR(32) NOT NULL, request_hash CHAR(64) NOT NULL, result JSON NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_receipt(conversation_id,request_id), KEY idx_interaction_receipt_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户卡片操作的不可变幂等回执'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS discovery_model_attempts (\n id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',\n conversation_id CHAR(32) NOT NULL COMMENT '原请求会话，用于删除与未决对账',\n job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现或参考分析任务',\n call_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '操作与规范化输入摘要',\n request_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '不可变外部请求编号',\n kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis',\n state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'started/completed/failed/unknown',\n output_budget INT NOT NULL COMMENT '单次模型输出token上限，不是实际账单',\n response JSON DEFAULT NULL COMMENT '有界完整回执供原任务恢复',\n error JSON DEFAULT NULL COMMENT '结构化错误与副作用状态',\n unconfirmed_until DATETIME(6) DEFAULT NULL COMMENT '原请求未获确认时的本地占位强制释放期限',\n is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n PRIMARY KEY(id), UNIQUE KEY uk_discovery_call(job_id,call_key),\n UNIQUE KEY uk_discovery_request(job_id,request_key),\n KEY idx_discovery_job(job_id,id), KEY idx_discovery_pending(state,id), KEY idx_discovery_rate(ctime,id),\n KEY idx_discovery_conversation(conversation_id,state,id), KEY idx_discovery_delete(conversation_id,is_deleted,id)\n ,KEY idx_discovery_expiry(state,unconfirmed_until,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材发现模型请求账本，未决请求禁止重放'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "5828fcb5e43953a2e685": {
+          "executed": 29,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='queue_admission_usage' AND INDEX_NAME='idx_queue_admission_nonzero' LIMIT 1",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "bd7445932cb25de14e10": {
+          "executed": 174,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_turns_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_turns_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_turns_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_media_jobs_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_media_jobs_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_media_jobs_delete`",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "17e839ecbfbcb3f77a18": {
+          "executed": 174,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue','',(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT NEW.admission_category category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) delta UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,'',(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "7085bdd44d5f3672a493": {
+          "executed": 29,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "INSERT INTO media_queue_usage(category,running_count,is_deleted) VALUES('discovery',0,0) ON DUPLICATE KEY UPDATE is_deleted=0",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "591223c8a0bd3dedbdef": {
+          "executed": 68,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT category FROM media_queue_usage WHERE category IN ('image_generation','generation','editing','discovery') AND is_deleted=0 ORDER BY category LIMIT 5",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "2.81"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_queue_usage",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_media_queue_usage"
+                      ],
+                      "key": "uk_media_queue_usage",
+                      "used_key_parts": [
+                        "category"
+                      ],
+                      "key_length": "66",
+                      "rows_examined_per_scan": 4,
+                      "rows_produced_per_join": 1,
+                      "filtered": "25.00",
+                      "index_condition": "(`xiaobai_claim_check_final_4a0f1be8f2`.`media_queue_usage`.`category` in ('image_generation','generation','editing','discovery'))",
+                      "cost_info": {
+                        "read_cost": "2.71",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "2.81",
+                        "data_read_per_join": "104"
+                      },
+                      "used_columns": [
+                        "id",
+                        "category",
+                        "is_deleted"
+                      ],
+                      "attached_condition": "(`xiaobai_claim_check_final_4a0f1be8f2`.`media_queue_usage`.`is_deleted` = 0)"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "486bf7c12a8c8d1223c6": {
+          "executed": 952,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 64",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "9b4ac400647fd58d5429": {
+          "executed": 946,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT INDEX_NAME,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY INDEX_NAME,SEQ_IN_INDEX LIMIT 64",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "9347571ca6372c6beb61": {
+          "executed": 23,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "UPDATE runtime_protocol_state SET state='ready' WHERE protocol='v4' AND state='migrating' AND is_deleted=0",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "table": {
+                    "update": true,
+                    "table_name": "runtime_protocol_state",
+                    "access_type": "range",
+                    "possible_keys": [
+                      "uk_runtime_protocol"
+                    ],
+                    "key": "uk_runtime_protocol",
+                    "used_key_parts": [
+                      "protocol"
+                    ],
+                    "key_length": "34",
+                    "ref": [
+                      "const"
+                    ],
+                    "rows_examined_per_scan": 1,
+                    "filtered": "100.00",
+                    "attached_condition": "((`xiaobai_claim_check_final_4a0f1be8f2`.`runtime_protocol_state`.`is_deleted` = 0) and (`xiaobai_claim_check_final_4a0f1be8f2`.`runtime_protocol_state`.`state` = 'migrating') and (`xiaobai_claim_check_final_4a0f1be8f2`.`runtime_protocol_state`.`protocol` = 'v4'))"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "9cde6e5bda5c8a048071": {
+          "executed": 29,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "1.00"
+                  },
+                  "table": {
+                    "table_name": "runtime_protocol_state",
+                    "access_type": "const",
+                    "possible_keys": [
+                      "uk_runtime_protocol"
+                    ],
+                    "key": "uk_runtime_protocol",
+                    "used_key_parts": [
+                      "protocol"
+                    ],
+                    "key_length": "34",
+                    "ref": [
+                      "const"
+                    ],
+                    "rows_examined_per_scan": 1,
+                    "rows_produced_per_join": 1,
+                    "filtered": "100.00",
+                    "cost_info": {
+                      "read_cost": "0.00",
+                      "eval_cost": "0.10",
+                      "prefix_cost": "0.00",
+                      "data_read_per_join": "80"
+                    },
+                    "used_columns": [
+                      "protocol",
+                      "state",
+                      "is_deleted"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "d8b1c4ed13f494231d43": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA page_size=4096",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "46d34607696f8a2c4820": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA cache_size=-4096",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "194ea2f296cd3e3058ac": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA journal_mode=OFF",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "a1412b0482b22952a23c": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA synchronous=OFF",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "7185b3352607c278ed05": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA temp_store=MEMORY",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "67803eefd19349d25718": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA max_page_count=65536",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "sqlite",
+              "sql": "PRAGMA max_page_count=1",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "274bac7db7a63d008c12": {
+          "executed": 21,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT NOW(6) AS observed_at",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "6f8d9fdfd95d4dee8ec1": {
+          "executed": 20,
+          "failed": 1,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "CREATE TABLE proofs(table_name TEXT NOT NULL,row_id INTEGER NOT NULL,full_hash TEXT NOT NULL,stable_hash TEXT NOT NULL,mode TEXT NOT NULL,expected INTEGER,PRIMARY KEY(table_name,row_id)) WITHOUT ROWID",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "a3ea849bc8352aa1d71a": {
+          "executed": 20,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "CREATE TABLE targets(gate_id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL) WITHOUT ROWID",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "76cf9cb0f680aed1378c": {
+          "executed": 20,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "CREATE TABLE deltas(item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(item_id,item_version)) WITHOUT ROWID",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "e71e90f6783ef58261b9": {
+          "executed": 72,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT id,OCTET_LENGTH(content)+COALESCE(OCTET_LENGTH(response),0)+COALESCE(OCTET_LENGTH(refresh_selection),0)+2048 AS row_bytes FROM interaction_gates WHERE id>%s ORDER BY id LIMIT %s",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.91"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "interaction_gates",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "PRIMARY"
+                      ],
+                      "key": "PRIMARY",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "8",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.71",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "0.91",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "content",
+                        "response",
+                        "refresh_selection"
+                      ],
+                      "attached_condition": "(`xiaobai_claim_check_final_4a0f1be8f2`.`interaction_gates`.`id` > 0)"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "7eabc8cb75242abc4d1d": {
+          "executed": 141,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT * FROM interaction_gates WHERE id>%s ORDER BY id LIMIT %s",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.91"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "interaction_gates",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "PRIMARY"
+                      ],
+                      "key": "PRIMARY",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "8",
+                      "rows_examined_per_scan": 2,
+                      "rows_produced_per_join": 2,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.71",
+                        "eval_cost": "0.20",
+                        "prefix_cost": "0.91",
+                        "data_read_per_join": "2K"
+                      },
+                      "used_columns": [
+                        "id",
+                        "gate_id",
+                        "conversation_id",
+                        "turn_id",
+                        "dedupe_key",
+                        "revision",
+                        "state",
+                        "content",
+                        "response",
+                        "workspace_version",
+                        "refresh_count",
+                        "refresh_turn_id",
+                        "refresh_job_id",
+                        "refresh_selection",
+                        "expires_at",
+                        "is_deleted",
+                        "ctime",
+                        "mtime"
+                      ],
+                      "attached_condition": "(`xiaobai_claim_check_final_4a0f1be8f2`.`interaction_gates`.`id` > 0)"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "engine": "mysql",
+              "sql": "SELECT * FROM material_task_refs WHERE id>%s ORDER BY id LIMIT %s",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.46"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_task_refs",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "PRIMARY"
+                      ],
+                      "key": "PRIMARY",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "8",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.36",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.46",
+                        "data_read_per_join": "376"
+                      },
+                      "used_columns": [
+                        "id",
+                        "ref_type",
+                        "task_id",
+                        "conversation_id",
+                        "item_id",
+                        "item_version",
+                        "active",
+                        "released_at",
+                        "is_deleted",
+                        "ctime",
+                        "mtime"
+                      ],
+                      "attached_condition": "(`xiaobai_claim_check_final_4a0f1be8f2`.`material_task_refs`.`id` > 0)"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "engine": "mysql",
+              "sql": "SELECT * FROM material_version_usage WHERE id>%s ORDER BY id LIMIT %s",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.46"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_version_usage",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "PRIMARY"
+                      ],
+                      "key": "PRIMARY",
+                      "used_key_parts": [
+                        "id"
+                      ],
+                      "key_length": "8",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "cost_info": {
+                        "read_cost": "0.36",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.46",
+                        "data_read_per_join": "56"
+                      },
+                      "used_columns": [
+                        "id",
+                        "item_id",
+                        "item_version",
+                        "active_count",
+                        "retained_count",
+                        "is_deleted",
+                        "ctime",
+                        "mtime"
+                      ],
+                      "attached_condition": "(`xiaobai_claim_check_final_4a0f1be8f2`.`material_version_usage`.`id` > 0)"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "566a1153a9ef7f8e65a5": {
+          "executed": 12,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "INSERT INTO targets(gate_id,conversation_id) VALUES(?,?)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "fd7f7c8806934a135efc": {
+          "executed": 26,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "INSERT INTO proofs(table_name,row_id,full_hash,stable_hash,mode,expected) VALUES(?,?,?,?,?,?)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "75571088d5fa683ffa5c": {
+          "executed": 18,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT item_id,item_version,n FROM deltas WHERE n>0 LIMIT 1",
+              "outcome": "executed",
+              "plan": [
+                [
+                  3,
+                  0,
+                  0,
+                  "SCAN deltas"
+                ]
+              ]
+            }
+          ]
+        },
+        "669b14c8034b0bcf3a90": {
+          "executed": 18,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "UPDATE deltas SET n=-n",
+              "outcome": "executed",
+              "plan": [
+                [
+                  4,
+                  0,
+                  0,
+                  "SCAN deltas"
+                ]
+              ]
+            }
+          ]
+        },
+        "adf3f099f9cfd048973b": {
+          "executed": 18,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT COALESCE(SUM(n),0) FROM deltas",
+              "outcome": "executed",
+              "plan": [
+                [
+                  3,
+                  0,
+                  0,
+                  "SCAN deltas"
+                ]
+              ]
+            }
+          ]
+        },
+        "899c110c41ab2d036930": {
+          "executed": 18,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT NOW(6) AS observed_at",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "9b69091adb035d532fce": {
+          "executed": 41,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT row_id FROM proofs WHERE table_name=? ORDER BY row_id",
+              "outcome": "executed",
+              "plan": [
+                [
+                  3,
+                  0,
+                  0,
+                  "SEARCH proofs USING PRIMARY KEY (table_name=?)"
+                ]
+              ]
+            }
+          ]
+        },
+        "b3e300555e3fe7c71e31": {
+          "executed": 249,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT full_hash,stable_hash,mode,expected FROM proofs WHERE table_name=? AND row_id=?",
+              "outcome": "executed",
+              "plan": [
+                [
+                  2,
+                  0,
+                  0,
+                  "SEARCH proofs USING PRIMARY KEY (table_name=? AND row_id=?)"
+                ]
+              ]
+            }
+          ]
+        },
+        "41ea10c0ea2a6c290d76": {
+          "executed": 32,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT COUNT(*) FROM proofs WHERE table_name=?",
+              "outcome": "executed",
+              "plan": [
+                [
+                  3,
+                  0,
+                  0,
+                  "SEARCH proofs USING PRIMARY KEY (table_name=?)"
+                ]
+              ]
+            }
+          ]
+        },
+        "3897226f27522ea98c16": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "INSERT INTO proofs(table_name,row_id,full_hash,stable_hash,mode,expected) VALUES(?,?,?,?,?,?)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "ab9eaef19d4a991f39ca": {
+          "executed": 8,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT conversation_id FROM targets WHERE gate_id=?",
+              "outcome": "executed",
+              "plan": [
+                [
+                  2,
+                  0,
+                  0,
+                  "SEARCH targets USING PRIMARY KEY (gate_id=?)"
+                ]
+              ]
+            }
+          ]
+        },
+        "2553ee8223c1b83c6109": {
+          "executed": 4,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "INSERT INTO deltas(item_id,item_version,n) VALUES(?,?,1) ON CONFLICT(item_id,item_version) DO UPDATE SET n=n+1",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "9837b02eebb7d3d32dd7": {
+          "executed": 8,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "SELECT n FROM deltas WHERE item_id=? AND item_version=?",
+              "outcome": "executed",
+              "plan": [
+                [
+                  2,
+                  0,
+                  0,
+                  "SEARCH deltas USING PRIMARY KEY (item_id=? AND item_version=?)"
+                ]
+              ]
+            }
+          ]
+        },
+        "1c1fcca08f2383de16ac": {
+          "executed": 4,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "sqlite",
+              "sql": "UPDATE deltas SET n=-n WHERE item_id=? AND item_version=?",
+              "outcome": "executed",
+              "plan": [
+                [
+                  4,
+                  0,
+                  0,
+                  "SEARCH deltas USING PRIMARY KEY (item_id=? AND item_version=?)"
+                ]
+              ]
+            }
+          ]
+        },
+        "96fee5f1657fe4f0dea0": {
+          "executed": 10,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE media_jobs MODIFY COLUMN admission_category VARCHAR(16) GENERATED ALWAYS AS (CASE WHEN kind='run_generation' AND generation_domain='image' THEN 'image_generation' WHEN kind='run_generation' THEN 'generation' WHEN kind IN ('image_search','reference_discover') THEN 'discovery' ELSE 'editing' END) STORED",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "62b19ae24a16654383cd": {
+          "executed": 9,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE queue_admission_usage ADD INDEX idx_queue_admission_nonzero(active_count,category,owner_id)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "ddad44eeb6dfdee7db5c": {
+          "executed": 11,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversations` ADD COLUMN deletion_state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted' AFTER library_revision",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD COLUMN origin_turn_id CHAR(32) DEFAULT NULL AFTER native_message_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD COLUMN root_turn_id CHAR(32) DEFAULT NULL AFTER origin_turn_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD COLUMN root_queued_at BIGINT DEFAULT NULL AFTER root_turn_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` ADD COLUMN ref_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL AFTER kind",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` ADD COLUMN ref_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL AFTER ref_type",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `approvals` ADD COLUMN dedupe_key CHAR(64) DEFAULT NULL AFTER phase",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `media_jobs` ADD COLUMN queue_deadline DATETIME(6) DEFAULT NULL AFTER next_at",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sandbox_agent_jobs` ADD COLUMN last_issue JSON DEFAULT NULL COMMENT '最近一次沙箱命令失败的有界内部诊断，不向用户接口返回' AFTER event_cursor",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sse_connections` ADD COLUMN quota_shard INT DEFAULT NULL AFTER conversation_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `material_search_index_state` ADD COLUMN usage_reconcile_cursor BIGINT NOT NULL DEFAULT 0 COMMENT '引用计数有界核对游标' AFTER last_usage_reconcile_at",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "be0f92cb435b443686e5": {
+          "executed": 5,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` DROP INDEX `ix_turn_root_queue`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` DROP INDEX `ix_event_ref`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `approvals` DROP INDEX `uk_approval_dedupe`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `media_jobs` DROP INDEX `ix_media_queue_deadline`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sse_connections` DROP INDEX `ix_sse_scope`",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "33f07e00979b22429f0a": {
+          "executed": 5,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD KEY `ix_turn_root_queue` (conversation_id,root_turn_id,source,status,is_deleted,sequence_id)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` ADD KEY `ix_event_ref` (conversation_id,ref_type,ref_id,is_deleted,kind,seq)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `approvals` ADD UNIQUE KEY `uk_approval_dedupe` (conversation_id,dedupe_key)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `media_jobs` ADD KEY `ix_media_queue_deadline` (status,is_deleted,admission_category,queue_deadline,id)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sse_connections` ADD KEY `ix_sse_scope` (namespace,quota_shard,expires_at)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "1a2ba2bc4eeb1527ad24": {
+          "executed": 1,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE approvals MODIFY COLUMN dedupe_key CHAR(64) NOT NULL",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "source_sha256": "f67f5d43ec0ca41e9f27e390f96c0d1581c6cb72c144514c1f4fe7308b6b5fee",
+      "scope": "Owned real MySQL historical migration and actual disposable SQLite index; no production writes or external model requests",
+      "records": {
+        "ddad44eeb6dfdee7db5c": {
+          "executed": 11,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversations` ADD COLUMN deletion_state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted' AFTER library_revision",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD COLUMN origin_turn_id CHAR(32) DEFAULT NULL AFTER native_message_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD COLUMN root_turn_id CHAR(32) DEFAULT NULL AFTER origin_turn_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD COLUMN root_queued_at BIGINT DEFAULT NULL AFTER root_turn_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` ADD COLUMN ref_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL AFTER kind",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` ADD COLUMN ref_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL AFTER ref_type",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `approvals` ADD COLUMN dedupe_key CHAR(64) DEFAULT NULL AFTER phase",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `media_jobs` ADD COLUMN queue_deadline DATETIME(6) DEFAULT NULL AFTER next_at",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sandbox_agent_jobs` ADD COLUMN last_issue JSON DEFAULT NULL COMMENT '最近一次沙箱命令失败的有界内部诊断，不向用户接口返回' AFTER event_cursor",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sse_connections` ADD COLUMN quota_shard INT DEFAULT NULL AFTER conversation_id",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `material_search_index_state` ADD COLUMN usage_reconcile_cursor BIGINT NOT NULL DEFAULT 0 COMMENT '引用计数有界核对游标' AFTER last_usage_reconcile_at",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "fa5c21d49092384d8785": {
+          "executed": 162,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "CREATE TABLE IF NOT EXISTS director_model_capacity (\n  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  is_deleted TINYINT NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  UNIQUE KEY uk_director_model_capacity(scope_key)\n) ENGINE=InnoDB",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\nINSERT IGNORE INTO director_model_capacity(scope_key) VALUES('global')",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\nCREATE TABLE IF NOT EXISTS director_model_requests (\n  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  request_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  conversation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  input_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  lease_token CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  state VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  provider_request_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  unconfirmed_until DATETIME(6) NOT NULL,\n  review_at DATETIME(6) NULL,\n  error_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  is_deleted TINYINT NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  UNIQUE KEY uk_director_model_request(request_id),\n  KEY ix_director_model_input_state(input_id,state,id),\n  KEY ix_director_model_input(input_id,id),\n  KEY ix_director_model_execution(conversation_id,lease_token,state,id),\n  KEY ix_director_model_hash(input_id,request_hash,id),\n  KEY ix_director_model_pending(state,id),\n  KEY ix_director_model_expiry(state,unconfirmed_until,id),\n  KEY ix_director_model_review(review_at,id),\n  KEY ix_director_model_delete(conversation_id,is_deleted,id)\n) ENGINE=InnoDB",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS accounts (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL COMMENT '账号业务标识', username VARCHAR(64) NOT NULL,\n  password_hash VARCHAR(200) NOT NULL, message_priority TINYINT NOT NULL DEFAULT 0 COMMENT '消息优先等级0普通1高优', priority_version BIGINT NOT NULL DEFAULT 0 COMMENT '优先等级版本', is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(pk_id), UNIQUE KEY uk_account_id(id), UNIQUE KEY uk_account_username(username), KEY idx_account_active(is_deleted,id), KEY idx_account_priority_refresh(message_priority,is_deleted,pk_id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS conversations (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,\n  session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,\n  active_run VARCHAR(80), project_id VARCHAR(80), library_revision BIGINT NULL,\n  deletion_state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted',\n  next_seq BIGINT NOT NULL DEFAULT 1, latest_media_seq BIGINT NOT NULL DEFAULT 0,\n  director_turn_id CHAR(32), director_cancel_requested DATETIME(6),\n  lease CHAR(32), lease_until DATETIME(6),\n  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(pk_id), UNIQUE KEY uk_conversation_id(id),\n  KEY ix_owner_created (owner_id,is_deleted,created_at,id), KEY ix_conversation_owner_lease (owner_id,is_deleted,lease_until,id),\n  KEY ix_conversation_lease_owner (lease_until,is_deleted,owner_id,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS turns (\n  id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL,\n  dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,\n  queue_class TINYINT NOT NULL DEFAULT 0 COMMENT '缓存判级0普通1优先', priority_reason VARCHAR(32) NOT NULL DEFAULT 'normal' COMMENT '缓存判级原因',\n  sequence_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键和全局入队顺序',\n  status VARCHAR(20) NOT NULL DEFAULT 'queued', native_message_id VARCHAR(80),\n  origin_turn_id CHAR(32) DEFAULT NULL COMMENT '直接父轮次', root_turn_id CHAR(32) DEFAULT NULL COMMENT '根用户轮次',\n  root_queued_at BIGINT DEFAULT NULL COMMENT '根用户轮次入队毫秒时间',\n  trace_id CHAR(32), cancel_requested DATETIME(6),\n  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(sequence_id), UNIQUE KEY uk_turn_id(id),\n  UNIQUE KEY uk_turn_dedupe (conversation_id, dedupe_key),\n  KEY ix_turn_queue (status,source,is_deleted,created_at,owner_id,sequence_id),\n  KEY ix_turn_conversation (conversation_id,is_deleted,sequence_id), KEY ix_turn_active (conversation_id,status,is_deleted,sequence_id),\n  KEY ix_turn_inbox (conversation_id,source,status,is_deleted,sequence_id) COMMENT '活跃会话追加用户消息',\n  KEY ix_turn_root_queue(conversation_id,root_turn_id,source,status,is_deleted,sequence_id),\n  KEY ix_turn_priority(conversation_id,is_deleted,queue_class,status,sequence_id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS conversation_events (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, seq BIGINT NOT NULL, turn_id CHAR(32),\n  kind VARCHAR(32) NOT NULL, ref_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT 'job/approval等结构化引用类型',\n  ref_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '结构化业务引用，不再从JSON检索',\n  payload JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  progress_item_hash BINARY(32) GENERATED ALWAYS AS (IF(kind='job.progress',UNHEX(SHA2(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id')),256)),NULL)) STORED COMMENT '进度素材定位摘要，与事件原子生成；原 item_id 仍需复核',\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(pk_id), UNIQUE KEY uk_event_sequence(conversation_id,seq), KEY ix_event_live(conversation_id,is_deleted,seq),\n  KEY ix_event_turn_kind(conversation_id,turn_id,is_deleted,kind,seq), KEY ix_event_kind(conversation_id,kind,is_deleted,seq),\n  KEY ix_event_ref(conversation_id,ref_type,ref_id,is_deleted,kind,seq),\n  KEY ix_event_progress_item(conversation_id,ref_type,ref_id,is_deleted,kind,progress_item_hash,seq) COMMENT '按任务素材定位最新进度，避免遍历事件历史'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS approvals (\n  pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  phase VARCHAR(20) NOT NULL, consumed_job_id CHAR(32) COMMENT '一次消费绑定的原媒体任务', dedupe_key CHAR(64) NOT NULL COMMENT '同一确认请求的幂等业务键', status VARCHAR(16) NOT NULL DEFAULT 'pending', summary VARCHAR(500) NOT NULL,\n  scope JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_approval_id(id), UNIQUE KEY uk_approval_dedupe(conversation_id,dedupe_key),\n  KEY ix_approval_conv (conversation_id,is_deleted,status,id), KEY ix_approval_status (status,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS generation_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, targets JSON NOT NULL COMMENT '分媒体域的明确对象内容摘要', creative_hash CHAR(64),\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_generation_plan(conversation_id,run_id), KEY idx_generation_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='workspace 同事务维护的生成范围权威'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS creative_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, content_hash CHAR(64) NOT NULL, script_doc JSON NOT NULL,\n  confirmed_hash CHAR(64), confirmation_gate_id CHAR(32), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_creative_plan(conversation_id,run_id), KEY idx_creative_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版本绑定的创作剧本确认，与付费授权分离'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_gates (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', gate_id CHAR(32) NOT NULL,\n  conversation_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL, dedupe_key CHAR(64) NOT NULL,\n  revision INT NOT NULL DEFAULT 1, state VARCHAR(16) NOT NULL DEFAULT 'pending',\n  content JSON NOT NULL, response JSON COMMENT '已受理的用户选择摘要，不含授权或对象引用', workspace_version CHAR(64) NOT NULL,\n  refresh_count INT NOT NULL DEFAULT 0, refresh_turn_id CHAR(32),\n  refresh_job_id CHAR(32) COMMENT '当前刷新移交的唯一媒体任务',\n  refresh_selection JSON COMMENT '原用户指定的替换选项，空列表表示整批', expires_at DATETIME(6) NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_gate(gate_id), UNIQUE KEY uk_interaction_dedupe(conversation_id,dedupe_key),\n  KEY idx_interaction_page(conversation_id,is_deleted,id), KEY idx_interaction_active(conversation_id,state,is_deleted,id),\n  KEY idx_interaction_expiry(state,is_deleted,expires_at,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户选择卡片，不作为付费授权'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_receipts (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL,\n  gate_id CHAR(32) NOT NULL, request_id CHAR(32) NOT NULL, request_hash CHAR(64) NOT NULL, result JSON NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_receipt(conversation_id,request_id), KEY idx_interaction_receipt_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户卡片操作的不可变幂等回执'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "be0f92cb435b443686e5": {
+          "executed": 5,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` DROP INDEX `ix_turn_root_queue`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` DROP INDEX `ix_event_ref`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `approvals` DROP INDEX `uk_approval_dedupe`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `media_jobs` DROP INDEX `ix_media_queue_deadline`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sse_connections` DROP INDEX `ix_sse_scope`",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "33f07e00979b22429f0a": {
+          "executed": 5,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `turns` ADD KEY `ix_turn_root_queue` (conversation_id,root_turn_id,source,status,is_deleted,sequence_id)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `conversation_events` ADD KEY `ix_event_ref` (conversation_id,ref_type,ref_id,is_deleted,kind,seq)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `approvals` ADD UNIQUE KEY `uk_approval_dedupe` (conversation_id,dedupe_key)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `media_jobs` ADD KEY `ix_media_queue_deadline` (status,is_deleted,admission_category,queue_deadline,id)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE `sse_connections` ADD KEY `ix_sse_scope` (namespace,quota_shard,expires_at)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "8b908bcc00b259dfa8f4": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "UPDATE approvals SET dedupe_key=SHA2(CONCAT('legacy:',id),256),mtime=mtime WHERE dedupe_key IS NULL",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "table": {
+                    "update": true,
+                    "table_name": "approvals",
+                    "access_type": "index",
+                    "key": "PRIMARY",
+                    "used_key_parts": [
+                      "pk_id"
+                    ],
+                    "key_length": "8",
+                    "rows_examined_per_scan": 1,
+                    "filtered": "100.00",
+                    "attached_condition": "(`xiaobai_claim_check_final_33361d5775`.`approvals`.`dedupe_key` is null)"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "1a2ba2bc4eeb1527ad24": {
+          "executed": 1,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE approvals MODIFY COLUMN dedupe_key CHAR(64) NOT NULL",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "c78cca3c438f761ed9e8": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "UPDATE sse_connections SET quota_shard=MOD(CRC32(token),%s),mtime=mtime WHERE quota_shard IS NULL",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "table": {
+                    "update": true,
+                    "table_name": "sse_connections",
+                    "access_type": "index",
+                    "key": "PRIMARY",
+                    "used_key_parts": [
+                      "pk_id"
+                    ],
+                    "key_length": "8",
+                    "rows_examined_per_scan": 1,
+                    "filtered": "100.00",
+                    "attached_condition": "(`xiaobai_claim_check_final_33361d5775`.`sse_connections`.`quota_shard` is null)"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "f927a0770951c8fcb6d2": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "ALTER TABLE sse_connections MODIFY COLUMN quota_shard INT NOT NULL COMMENT '固定配额分片，不是实例编号'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "4a6aefce0231876dd0c4": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SHOW TRIGGERS",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "6ef85d480ff9902d9537": {
+          "executed": 18,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_media_jobs_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_media_jobs_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_media_jobs_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_turns_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_turns_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `queue_usage_turns_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_media_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_media_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_media_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_turns_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_turns_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER `conversation_activity_turns_delete`",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "ef8862284d7a27b72d3b": {
+          "executed": 24,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue','',(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT NEW.admission_category category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) delta UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,'',(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_turns_insert AFTER INSERT ON turns FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued'),(NEW.is_deleted=0 AND NEW.status='running'))\nON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_turns_update AFTER UPDATE ON turns FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued')-(OLD.is_deleted=0 AND OLD.status='queued'),(NEW.is_deleted=0 AND NEW.status='running')-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_turns_delete AFTER DELETE ON turns FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns)\nVALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_turns=queued_turns+VALUES(queued_turns),running_turns=running_turns+VALUES(running_turns)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_media_insert AFTER INSERT ON media_jobs FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued'),(NEW.is_deleted=0 AND NEW.status='running'))\nON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_media_update AFTER UPDATE ON media_jobs FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)\nVALUES(NEW.conversation_id,(NEW.is_deleted=0 AND NEW.status='queued')-(OLD.is_deleted=0 AND OLD.status='queued'),(NEW.is_deleted=0 AND NEW.status='running')-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TRIGGER IF NOT EXISTS conversation_activity_media_delete AFTER DELETE ON media_jobs FOR EACH ROW\nINSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)\nVALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))\nON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "8712725186ecc1ebac78": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SET SESSION lock_wait_timeout=5",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "8581c49b7d4a718629b5": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS runtime_protocol_state (\n id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',\n protocol VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '部署协议标识',\n state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'migrating/ready',\n is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n PRIMARY KEY(id), UNIQUE KEY uk_runtime_protocol(protocol)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='离线迁移完成屏障，阻止不完整协议启动'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "38b7ea986c5f8731edcd": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "INSERT INTO runtime_protocol_state(protocol,state) VALUES('v4','migrating') ON DUPLICATE KEY UPDATE state='migrating',is_deleted=0",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "f89ad17a834e4d56b3a6": {
+          "executed": 10,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS generation_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, targets JSON NOT NULL COMMENT '分媒体域的明确对象内容摘要', creative_hash CHAR(64),\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_generation_plan(conversation_id,run_id), KEY idx_generation_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='workspace 同事务维护的生成范围权威'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS creative_plans (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL, run_id VARCHAR(80) NOT NULL,\n  plan_version BIGINT NOT NULL, content_hash CHAR(64) NOT NULL, script_doc JSON NOT NULL,\n  confirmed_hash CHAR(64), confirmation_gate_id CHAR(32), is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_creative_plan(conversation_id,run_id), KEY idx_creative_plan_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='版本绑定的创作剧本确认，与付费授权分离'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_gates (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', gate_id CHAR(32) NOT NULL,\n  conversation_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL, dedupe_key CHAR(64) NOT NULL,\n  revision INT NOT NULL DEFAULT 1, state VARCHAR(16) NOT NULL DEFAULT 'pending',\n  content JSON NOT NULL, response JSON COMMENT '已受理的用户选择摘要，不含授权或对象引用', workspace_version CHAR(64) NOT NULL,\n  refresh_count INT NOT NULL DEFAULT 0, refresh_turn_id CHAR(32),\n  refresh_job_id CHAR(32) COMMENT '当前刷新移交的唯一媒体任务',\n  refresh_selection JSON COMMENT '原用户指定的替换选项，空列表表示整批', expires_at DATETIME(6) NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_gate(gate_id), UNIQUE KEY uk_interaction_dedupe(conversation_id,dedupe_key),\n  KEY idx_interaction_page(conversation_id,is_deleted,id), KEY idx_interaction_active(conversation_id,state,is_deleted,id),\n  KEY idx_interaction_expiry(state,is_deleted,expires_at,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户选择卡片，不作为付费授权'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS interaction_receipts (\n  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', conversation_id CHAR(32) NOT NULL,\n  gate_id CHAR(32) NOT NULL, request_id CHAR(32) NOT NULL, request_hash CHAR(64) NOT NULL, result JSON NOT NULL,\n  is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n  PRIMARY KEY(id), UNIQUE KEY uk_interaction_receipt(conversation_id,request_id), KEY idx_interaction_receipt_page(conversation_id,is_deleted,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户卡片操作的不可变幂等回执'",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "\n\nCREATE TABLE IF NOT EXISTS discovery_model_attempts (\n id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',\n conversation_id CHAR(32) NOT NULL COMMENT '原请求会话，用于删除与未决对账',\n job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现或参考分析任务',\n call_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '操作与规范化输入摘要',\n request_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '不可变外部请求编号',\n kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis',\n state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'started/completed/failed/unknown',\n output_budget INT NOT NULL COMMENT '单次模型输出token上限，不是实际账单',\n response JSON DEFAULT NULL COMMENT '有界完整回执供原任务恢复',\n error JSON DEFAULT NULL COMMENT '结构化错误与副作用状态',\n unconfirmed_until DATETIME(6) DEFAULT NULL COMMENT '原请求未获确认时的本地占位强制释放期限',\n is_deleted TINYINT(1) NOT NULL DEFAULT 0,\n ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),\n PRIMARY KEY(id), UNIQUE KEY uk_discovery_call(job_id,call_key),\n UNIQUE KEY uk_discovery_request(job_id,request_key),\n KEY idx_discovery_job(job_id,id), KEY idx_discovery_pending(state,id), KEY idx_discovery_rate(ctime,id),\n KEY idx_discovery_conversation(conversation_id,state,id), KEY idx_discovery_delete(conversation_id,is_deleted,id)\n ,KEY idx_discovery_expiry(state,unconfirmed_until,id)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材发现模型请求账本，未决请求禁止重放'",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "5828fcb5e43953a2e685": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='queue_admission_usage' AND INDEX_NAME='idx_queue_admission_nonzero' LIMIT 1",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "bd7445932cb25de14e10": {
+          "executed": 12,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_turns_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_turns_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_turns_delete`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_media_jobs_insert`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_media_jobs_update`",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "DROP TRIGGER IF EXISTS `queue_usage_media_jobs_delete`",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "17e839ecbfbcb3f77a18": {
+          "executed": 12,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue','',(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT NEW.admission_category category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) delta UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,'',(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            },
+            {
+              "engine": "mysql",
+              "sql": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FOR EACH ROW\nINSERT INTO queue_admission_usage(category,owner_id,active_count)\nSELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id\nON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count)",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "7085bdd44d5f3672a493": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "INSERT INTO media_queue_usage(category,running_count,is_deleted) VALUES('discovery',0,0) ON DUPLICATE KEY UPDATE is_deleted=0",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "591223c8a0bd3dedbdef": {
+          "executed": 4,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT category FROM media_queue_usage WHERE category IN ('image_generation','generation','editing','discovery') AND is_deleted=0 ORDER BY category LIMIT 5",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "2.81"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "media_queue_usage",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "uk_media_queue_usage"
+                      ],
+                      "key": "uk_media_queue_usage",
+                      "used_key_parts": [
+                        "category"
+                      ],
+                      "key_length": "66",
+                      "rows_examined_per_scan": 4,
+                      "rows_produced_per_join": 1,
+                      "filtered": "25.00",
+                      "index_condition": "(`xiaobai_claim_check_final_33361d5775`.`media_queue_usage`.`category` in ('image_generation','generation','editing','discovery'))",
+                      "cost_info": {
+                        "read_cost": "2.71",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "2.81",
+                        "data_read_per_join": "104"
+                      },
+                      "used_columns": [
+                        "id",
+                        "category",
+                        "is_deleted"
+                      ],
+                      "attached_condition": "(`xiaobai_claim_check_final_33361d5775`.`media_queue_usage`.`is_deleted` = 0)"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "486bf7c12a8c8d1223c6": {
+          "executed": 60,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 64",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "9b4ac400647fd58d5429": {
+          "executed": 60,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT INDEX_NAME,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY INDEX_NAME,SEQ_IN_INDEX LIMIT 64",
+              "outcome": "executed",
+              "plan": null
+            }
+          ]
+        },
+        "9347571ca6372c6beb61": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "UPDATE runtime_protocol_state SET state='ready' WHERE protocol='v4' AND state='migrating' AND is_deleted=0",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "table": {
+                    "update": true,
+                    "table_name": "runtime_protocol_state",
+                    "access_type": "range",
+                    "possible_keys": [
+                      "uk_runtime_protocol"
+                    ],
+                    "key": "uk_runtime_protocol",
+                    "used_key_parts": [
+                      "protocol"
+                    ],
+                    "key_length": "34",
+                    "ref": [
+                      "const"
+                    ],
+                    "rows_examined_per_scan": 1,
+                    "filtered": "100.00",
+                    "attached_condition": "((`xiaobai_claim_check_final_33361d5775`.`runtime_protocol_state`.`is_deleted` = 0) and (`xiaobai_claim_check_final_33361d5775`.`runtime_protocol_state`.`state` = 'migrating') and (`xiaobai_claim_check_final_33361d5775`.`runtime_protocol_state`.`protocol` = 'v4'))"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "9cde6e5bda5c8a048071": {
+          "executed": 2,
+          "failed": 0,
+          "variants": [
+            {
+              "engine": "mysql",
+              "sql": "SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1",
+              "outcome": "executed",
+              "plan": {
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "1.00"
+                  },
+                  "table": {
+                    "table_name": "runtime_protocol_state",
+                    "access_type": "const",
+                    "possible_keys": [
+                      "uk_runtime_protocol"
+                    ],
+                    "key": "uk_runtime_protocol",
+                    "used_key_parts": [
+                      "protocol"
+                    ],
+                    "key_length": "34",
+                    "ref": [
+                      "const"
+                    ],
+                    "rows_examined_per_scan": 1,
+                    "rows_produced_per_join": 1,
+                    "filtered": "100.00",
+                    "cost_info": {
+                      "read_cost": "0.00",
+                      "eval_cost": "0.10",
+                      "prefix_cost": "0.00",
+                      "data_read_per_join": "80"
+                    },
+                    "used_columns": [
+                      "protocol",
+                      "state",
+                      "is_deleted"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -121,7 +121,11 @@ class TaskActivity(unittest.TestCase):
             records=[json.loads(line) for line in path.read_text().splitlines()]
             self.assertEqual([r['status'] for r in records],['started','finished'])
             self.assertEqual(records[0]['id'],records[1]['id'])
-            self.assertTrue(all(set(r)=={'id','kind','status','observed_ms'} for r in records))
+            self.assertEqual(set(records[0]),{'id','kind','status','observed_ms','operation','native_call_id','outcome'})
+            self.assertEqual(set(records[1]),{'id','kind','status','observed_ms','operation','outcome','exit_code'})
+            self.assertEqual(records[0]['operation'],'execute_python')
+            self.assertEqual(records[1]['outcome'],'completed')
+            self.assertEqual(records[1]['exit_code'],0)
 
     def test_failed_script_and_broken_observation_still_end_operation(self):
         with tempfile.TemporaryDirectory() as folder:

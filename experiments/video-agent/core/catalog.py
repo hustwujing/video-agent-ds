@@ -578,6 +578,18 @@ class LocalCatalogProvider(CatalogProvider):
                 "is_index_only": doc.get("is_index_only", False),
                 **res,
             }
+            # Give ask_user the exact token, including the different character prefix.
+            prefix = {"character": "char", "blueprint": "blueprint", "style": "style"}.get(doc["entity_type"])
+            if prefix and not doc.get("is_index_only"):
+                entry["ref_token"] = f"{prefix}:{doc['id']}"
+            # The studio pairs actors with a template's required cast. Required
+            # slots can also be props, environments or foreground overlays.
+            if not q_stripped and doc["entity_type"] == "blueprint" and not doc.get("is_index_only"):
+                entry["slots"] = [
+                    {key: slot.get(key) for key in ("slot_id", "layer_kind", "role_name")}
+                    for slot in ((doc.get("full_metadata") or {}).get("slots", [])
+                                 if self._documents is not None else self._blueprints[doc["id"]]["slots"])
+                ]
             if in_allowed:
                 scored.append(entry)
             if q_stripped:

@@ -22,7 +22,9 @@ def is_heif(header):
     )
 
 
-def parse(source, kind, *, page=None, check=None):
+def parse(source, kind, *, page=None, check=None, image_side=1536, image_quality=4):
+    if not 128 <= image_side <= 1536 or not 2 <= image_quality <= 20:
+        raise ValueError('Invalid bounded image preview settings')
     work = source.parent
     inside = "/work/" + source.name
     output = work / ("source.txt" if kind in DOCUMENT_TYPES else "preview.jpg")
@@ -73,8 +75,8 @@ def parse(source, kind, *, page=None, check=None):
     else:
         command = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
                    "-max_alloc", "268435456", "-protocol_whitelist", "file,pipe", "-i", inside,
-                   "-frames:v", "1", "-vf", "scale='min(1536,iw)':'min(1536,ih)':force_original_aspect_ratio=decrease",
-                   "-threads", "1", "-q:v", "4", "/work/preview.jpg"]
+                   "-frames:v", "1", "-vf", f"scale='min({image_side},iw)':'min({image_side},ih)':force_original_aspect_ratio=decrease",
+                   "-threads", "1", "-q:v", str(image_quality), "/work/preview.jpg"]
     if not os.path.isfile(argv[0]) or (kind != ".doc" and not shutil.which(command[0], path=env["PATH"])):
         raise OperationError(Failure("parser_unavailable", "当前服务缺少文件解析组件", "document_read"))
     try:

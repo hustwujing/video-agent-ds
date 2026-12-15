@@ -3,10 +3,27 @@
 import argparse
 import ast
 import json
+import runpy
 from pathlib import Path
 
 
 ROOT=Path(__file__).resolve().parents[1]
+V6_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_acceptance_policies.py'))['EXPECTED_ERRORS']
+V6_GUARD_ERRORS=runpy.run_path(str(ROOT/'tests/v6_final_guard_policies.py'))['EXPECTED_ERRORS']
+if V6_EXPECTED_ERRORS.keys() & V6_GUARD_ERRORS.keys():
+    raise ValueError('Duplicate V6 fault declarations')
+V6_EXPECTED_ERRORS.update(V6_GUARD_ERRORS)
+CAPACITY_POLICY=runpy.run_path(str(ROOT/'tests/capacity_acceptance_policy.py'))['CAPACITY_POLICY']
+
+def literal_policy(path, name):
+    """Read the declared policy without importing runtime database dependencies."""
+    for node in ast.parse((ROOT/path).read_text()).body:
+        if isinstance(node,ast.Assign) and any(isinstance(target,ast.Name) and target.id==name for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise ValueError('Missing declared acceptance policy: '+path+':'+name)
+
+
+REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
 
 
 def methods(path,class_name=None):
@@ -23,7 +40,16 @@ def title(name):return name.removeprefix('test_').replace('_',' ')
 def preserve_case_ids(cases):
     """A new alphabetically sorted test must never renumber historical evidence."""
     previous=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
-    def identity(case):return (case['suite_command'],case['selector'],tuple(case.get('suite_args') or []))
+    def identity(case):
+        args=tuple(case.get('suite_args') or [])
+        # This V6 socket case always meant the real socket class. Its initial
+        # catalog accidentally ran the six mocked transport tests as well.
+        # Narrow execution without changing its business identity or old reports.
+        if (case['suite_command']=='tests/test_v6_storyboard_transport.py'
+                and case['selector']=='test_cancel_interrupts_real_blocked_response_headers_without_another_post'
+                and not args):
+            args=('StoryboardSocketCancellation',)
+        return (case['suite_command'],case['selector'],args)
     old={identity(case):case for case in previous}
     current={identity(case):case for case in cases}
     if len(old)!=len(previous) or len(current)!=len(cases):raise RuntimeError('Duplicate case execution identity')
@@ -714,6 +740,61 @@ def build():
     for case in cases[-len(names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
             evidence_scope='owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim')
+    for prefix,file,klass,scope in (
+        ('STORYBOARD-LIFECYCLE','tests/check_v6_storyboard_lifecycle.py','StoryboardLifecycle','isolated SQL concurrency, leases, cancellation and explicit recovery'),
+        ('STORYBOARD-TOOLS','tests/check_v6_storyboard_tools.py','StoryboardTools','real SQL, owner-isolated compiler and object files; injected model'),
+        ('STORYBOARD-MIGRATION','tests/check_v6_storyboard_migration.py','StoryboardMigration','isolated MySQL maintenance, schema drift and empty-database restore'),
+        ('CONTINUATION','tests/check_v6_continuation_execution.py','ContinuationExecution','real SQL, FFmpeg and dependency waves; injected paid provider'),
+        ('GENERATION-CANCELLATION','tests/check_generation_cancellation.py','GenerationCancellation','real SQL, indexed bounded cancellation snapshots, lease takeover and FFmpeg; injected paid provider'),
+        ('L0','tests/check_v6_l0.py','AutomaticL0','real FFmpeg technical checks and injected inspection failures'),
+        ('STORYBOARD-STORAGE','tests/test_v6_storyboard_storage.py','StorageBoundary','real storage subprocesses and bounded local HTTP; injected slow response'),
+        ('STORYBOARD-SOCKET','tests/test_v6_storyboard_transport.py','StoryboardSocketCancellation','real local HTTP server and socket interruption; injected model ledger'),
+        ('REFERENCE-TOKEN','tests/check_v6_reference_tokens.py','ReferenceTokens','real SQL reference-token click and exact task admission; owned local records'),
+        ('STORYBOARD-EXISTING','tests/check_v6_storyboard_existing.py','ExistingStoryboard','real SQL and restricted CLI existing-shot revisions; exact owned source clips and retained Takes'),
+        ('ASR-CHINESE','tests/test_v6_local_asr.py','ChineseLocalAsr','fixed offline Whisper model and actual Chinese audio through public entry; content quality reviewed separately'),
+        ('RESEARCH-SELECTION','tests/check_v6_research_selection.py','ResearchSelection','owned SQL and Redis exact reference selection, cancellation, rollback and indexed history'),
+        ('RESEARCH-PLAN','tests/check_v6_research_plan_tools.py','ResearchPlanTools','owned SQL and restricted CLI plan confirmation fences; injected concurrent discovery'),
+        ('RESEARCH-MIGRATION','tests/check_v6_research_migration.py','ResearchMigration','owned offline MySQL projection, original consent preservation and empty-database restore'),
+        ('HISTORICAL-MIGRATION','tests/check_v6_historical_migration.py','HistoricalMigration','owned offline historical stage verification, exact original-column preservation and strict final V6 readiness'),
+        ('RESEARCH-SQL-BOUNDS','tests/test_v6_research_sql_bounds.py','ResearchSQLBounds','owned MySQL exact original reference settlement, 10000-row history, bounded token lookup and deletion pages'),
+        ('RESEARCH-DESIGN-GUARD','tests/check_v6_research_design_guard.py','ResearchDesignGuard','owned SQL and actual CLI research identity guards before and after compilation, including concurrent selection'),
+        ('SEARCH-CANCEL','tests/check_v6_search_cancel.py','SearchWaveCancellation','owned SQL and real HTTP search-wave cancellation, sibling drain and bounded query counts'),
+        ('SANDBOX-TOOL-SQL','tests/check_v6_sandbox_tool_events.py','SandboxToolSQL','owned SQL lease/cursor and post-commit tool telemetry; injected sandbox events, no cloud Agent'),
+        ('EDIT-PROCESS-SQL','tests/test_real_edit_acceptance.py','EditProcessSQL','actual local MCP and Journal through owned SQL and process collectors; controlled service lifecycle, no cloud Agent'),
+    ):
+        names=methods(file,klass)
+        add(cases,'RM-V6-'+prefix,names,file,scope,
+            ['v6','storyboard','continuation','observability','tool_routing','distributed_contract'],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',evidence_scope=scope+'; no cloud availability claim')
+            if prefix=='STORYBOARD-SOCKET':
+                case['suite_args']=['StoryboardSocketCancellation']
+            elif prefix in {'REFERENCE-TOKEN','STORYBOARD-EXISTING','ASR-CHINESE',
+                            'RESEARCH-SELECTION','RESEARCH-PLAN','RESEARCH-MIGRATION','RESEARCH-SQL-BOUNDS','HISTORICAL-MIGRATION',
+                            'RESEARCH-DESIGN-GUARD','SEARCH-CANCEL',
+                            'SANDBOX-TOOL-SQL','EDIT-PROCESS-SQL'}:
+                case['suite_args']=[klass]
+                if prefix=='EDIT-PROCESS-SQL':
+                    case['selector']=klass+'.'+case['selector']
+                if prefix=='ASR-CHINESE':
+                    case['title']='中文 ASR 机器边界与过程：'+case['title']
+                    case['requires_env']=['ASR_CHINESE_REAL_TEST']
+                    case['requires_env_values']={'ASR_CHINESE_REAL_TEST':'1'}
+    # Apply the same acceptance contract to every historical and new identity.
+    # No fault-injection label grants a blanket exemption for errors.
+    for case in cases:
+        case['acceptance_policy']={'schema_version':1,
+            'log_phases':['submission','execution','delivery','cleanup'] if case['fidelity']=='end_to_end_no_mock' else ['execution'],
+            'expected_errors':V6_EXPECTED_ERRORS.get(case['selector'], [])
+                if case['id'].startswith('RM-V6-') else [], 'agent_required':False,
+            'required_reviews':['process_logs','tool_routing'], 'missing_evidence':'needs_review'}
+        case['asserts']=list(dict.fromkeys([*case['asserts'],'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']))
+        if case['selector']=='ultimate_100k_arrival_turnover':
+            case['acceptance_policy'].update(CAPACITY_POLICY)
+        if case['suite_command']=='tests/run_real_upload_edit.py':
+            case['acceptance_policy'].update(REAL_EDIT_POLICY)
+            if 'video' in case.get('suite_args',[]):
+                case['impacts']=list(dict.fromkeys([*case['impacts'],'v6','tool_routing','observability']))
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

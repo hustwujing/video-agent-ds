@@ -43,6 +43,9 @@ def _character(key: str) -> dict[str, Any]:
         "label": pack["canonical_name"], "canonical_name": pack["canonical_name"],
         "image": view.get("local_path"), "image_url": view.get("preview_url"),
         "badge": "有干声" if has_voice else "",
+        "audio": next((path for a in pack.get("preloaded_audio", [])
+                       if (path := _file(a.get("local_path"), {".wav", ".mp3", ".m4a", ".ogg", ".flac"}))
+                       and pack.get("pack_dir") and Path(path).is_relative_to(Path(pack["pack_dir"]).resolve())), None),
     }
 
 
@@ -102,8 +105,6 @@ def _resolve_asset(
     token: str, state: dict[str, Any], conversation_id: str | None, catalog: LocalCatalogProvider | None
 ) -> dict[str, Any]:
     kind, _, key = token.partition(":")
-    if token.startswith(("ref_bv_", "ref_dy_", "ref_xhs_")):
-        kind, key = "research_ref", token
     # load_blueprint also supports local directories for import. Gates accept IDs only.
     if not re.fullmatch(r"[\w.-]+(?:#[\w.-]+)?", key) or ".." in key or key == ".":
         raise ValueError(f"非法 ref_token {token}，请使用目录或检索结果中的 ID")

@@ -1,0 +1,337 @@
+{
+  "baseline": "bd695421b99bf0a7a7a867eb21701185976fca56",
+  "scope": "Only exact SQL keys with byte-identical enclosing function. This is an explicit source/caller/dependency review preserving actual earlier plans, not a claim all statements were reexecuted. Changed functions and new SQL remain separately reviewed.",
+  "statements": 958,
+  "unchanged_whole_modules": 722,
+  "module_contexts": {
+    "dsh-worker/tools.py": {
+      "review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL.",
+      "keys": [
+        "6e33a7c4a233358c3b32",
+        "2f2929dde1c8f7bea368",
+        "f40d1dada17311f06717",
+        "c6d8301a385a64ae4615",
+        "d22812d090b6e86c3432",
+        "bd31f0c233cc42e89d56",
+        "392899864e7ac1a477e4"
+      ]
+    },
+    "edit-worker/main.py": {
+      "review": "Existing workspace query remains one exact conversation. New generation startup deadline is outside SQL and does not create additional fetch loops.",
+      "keys": [
+        "0ee481ebbeccfa0adb92"
+      ]
+    },
+    "scripts/backfill_v4_scripts.py": {
+      "review": "Historical V4 protocol marker is pinned to its old value; no current V6 marker is accepted as historical evidence. Existing SQL remains offline, cursor bounded and original-column fingerprints preserved.",
+      "keys": [
+        "1a9e32ecf7486be33957",
+        "7bdb74cc60879eeffba4",
+        "23083c72b2d5385a6a19",
+        "b670118cb2064a17a859",
+        "234222595e950c10c94f",
+        "a77d556e808977fd1bc7"
+      ]
+    },
+    "scripts/migrate_final_protocol.py": {
+      "review": "Historical stage boundaries change only in separately reviewed installation function. Existing backup/authority hashing remains offline, streaming original columns with no new exclusions; no runtime compatibility allowance.",
+      "keys": [
+        "c435dde83313e75f60b0",
+        "9551a89922a87069a207",
+        "884b9f9ccc284a5ee350",
+        "5de45c9aecafe27bb8ee",
+        "eaff79685db9c2f404c2",
+        "aeb874c950939f8e7e24",
+        "fb27440f00fad65c1b2a",
+        "2698c04a47fde34eaaf6",
+        "3dc6f48b000aae36f512",
+        "49c6ab9cb8d5bb4271ec",
+        "3ae7bd2f8e498d066fa6",
+        "9fbe58162b62c9c0b153",
+        "c963c07c9033b7814a74",
+        "a732d9ab898f292ffa73",
+        "9d471ff8af5b5446c8bc",
+        "832fce1edf0c5bc74733",
+        "d1190b32501d285330b9",
+        "0608983a8f0d710b17a3",
+        "02f16eff6f205ed53b9f",
+        "a7b368d8208676ba7665",
+        "22ea02032638d33f7c66",
+        "5dbaf16b46684ea44c87",
+        "2be4613feec1ba2fc18a",
+        "34053cab24bbc8d1a888",
+        "f25d71389f90f5b53c19",
+        "874d0d38a3cc283e3954",
+        "a16fe919031e2f28c834",
+        "6bc1b2ea7ab56e0803ea",
+        "0121849c52e07eb47f3d",
+        "ce1562c7ab518f9d0ffa",
+        "b4226958bc6d7deb2520",
+        "6a8c52c397467026e989",
+        "594fcb0357b70de65714",
+        "b0df70efe4b39f6a0a69",
+        "1152231a4a8b06e07ea4"
+      ]
+    },
+    "scripts/migrate_v4.py": {
+      "review": "Existing offline helper statements unchanged; new historical validation is isolated from full runtime readiness. Explicit historical function reviews cover changed calls; original fingerprint envelope retained.",
+      "keys": [
+        "9991b8798bc046c13929",
+        "8540b72953aa00a541ad",
+        "6dc0237cb2a5b7d5e3ef",
+        "5db2ce82f26afd147797"
+      ]
+    },
+    "scripts/storage_inventory.py": {
+      "review": "Two allowlisted storyboard reference tables added. Fixed PK upper endpoint and keyset pages default64/max128 with pause>=50ms retained; archive references included. Actual10k-per-table endpoint1/page128 plans supplement previous report. SQLite membership is disk-backed report-only, never delete authority.",
+      "keys": [
+        "759a07a5f2b509725df0",
+        "701815631979ab041080",
+        "5b44184b64956c45d773",
+        "04740bebe454a26c50b7",
+        "5a698e0ccf692ae14406",
+        "66f10488d6ea0f633de1",
+        "17899f22034b8a016ee1",
+        "6adf5ea9dc892aafc70a",
+        "0afaa5107abbdfa7e68e",
+        "1af24334d96e2224ceb6",
+        "1e7f1bd1483275d5eb1d",
+        "b7cfff43b776a94c6c13",
+        "d2dbe0b920d2b66a5979",
+        "835ce7d373b5b45d7f8c",
+        "d0036146b47824b2fdf1",
+        "e3657a56ef238a21c87a",
+        "df5281e37d4b681d5bb2",
+        "4cfe48a06241dbb707e2"
+      ]
+    },
+    "shared/conversation_deletion.py": {
+      "review": "Four V6 tables append to fixed cleanup allowlist. Existing parent deletion/unknown-provider deferral/material release lock order unchanged. Changed process_one paging has independent exact plans for research tables; retained helpers do not acquire new parent locks.",
+      "keys": [
+        "6bb756a4713059c6637e",
+        "ae1edc594ff463e23ad8",
+        "6d7d8e43c1fc19d5d224",
+        "86bbb246e7520472b9dc",
+        "25bd2a2e94e5732d3cf7"
+      ]
+    },
+    "shared/db.py": {
+      "review": "New bounded approval invalidation helper independently reviewed. Existing transaction/event/queue helpers unchanged: notification occurs after commit, parent lock and original lease authority retained; no new per-card db.event loop.",
+      "keys": [
+        "3ff9ac750ed56dfe69db",
+        "21fbff1d50cd043e256b",
+        "f02fc04977c393456ab7",
+        "ec18058d0b4cdc1ab18e",
+        "1e12741d6b6087662b1b",
+        "daca7e6086002ba4f1f1",
+        "5141965c1e8199fb8439",
+        "be04461d482ebaae0d30",
+        "dbe17966430c2e479f36",
+        "6f1874bbd4a6fc6a3175",
+        "94ed72d2020284fea3d0"
+      ]
+    },
+    "shared/director_model_requests.py": {
+      "review": "Existing request reserve/identity/external occupancy unchanged. Finish only adds structured postcommit observation; new storyboard calls share the original request budget and unknown handling.",
+      "keys": [
+        "4ad9fc21552d9642f6a2",
+        "0705e6476b8ae0b40824",
+        "c953a90202068550fcb7",
+        "7ac26106173b22982ddd",
+        "6f3cd50e215163be2752",
+        "dd381f4758de42e3a6c2",
+        "77339c42458551b5931f",
+        "c9a5149778248ebbe37e",
+        "c4aedff6433f089ee4f8",
+        "3fa5ef0ce8adbdc81b33",
+        "0339a1d7f1023213d36a",
+        "b28068ab98e1545501f9",
+        "363ac8e383845d7fa6fa"
+      ]
+    },
+    "shared/discovery_models.py": {
+      "review": "Reference analysis shares original durable ledger; new caller budget4 versus discovery3, with original wall-clock deadline and shared global admission. Changed reserve/invoke functions separately reviewed; original terminal settlement/retained unknown scope unchanged.",
+      "keys": [
+        "fc5a947cd05c8b0b9049",
+        "fcaca0bdc7c0a093d0da",
+        "02ac362dde34fda90448"
+      ]
+    },
+    "shared/generation_scope.py": {
+      "review": "Existing current-plan lookup remains unique cid/run and version comparison. New dependency projection, approval freeze and original request snapshot reviewed separately; consumed consent never rewritten or treated as new authorization.",
+      "keys": [
+        "9085b8b4281346fabd38"
+      ]
+    },
+    "shared/interaction_media.py": {
+      "review": "Only original preview authorization SQL remains unchanged, single exact parent/card identity; audio freezes at most12 options with64MiB bound. Upload uses bounded external child outside SQL, no additional media-item queries.",
+      "keys": [
+        "9d2108e63ed1c74d7b5f"
+      ]
+    },
+    "shared/interactions.py": {
+      "review": "Existing card ownership/revision/idempotent receipt functions unchanged. New research facts participate in original create/respond transaction; active-card and event bounds retained. Changed create/respond are separately reviewed.",
+      "keys": [
+        "7bf99bfb7dba85c918d8",
+        "76e3e6b16e99fba44a34",
+        "c234329734c81787a307",
+        "a2ef7b6da20ab1582186",
+        "c89a38483c0692186639",
+        "90e22800b66be8b38560",
+        "aef54209948b296a1ff6",
+        "f63dbfcaddd857367209",
+        "c1181f8bcfb8330a5b8b",
+        "a82d13cb37724e578838",
+        "ce667c58bcd408aec2a9"
+      ]
+    },
+    "shared/media.py": {
+      "review": "Existing owner/lease/queue/recovery/cleanup helpers retain authority and budgets. New research completion and precise ref settlement handled in separately reviewed submit/finish/cancel functions; no independent queue or expanded global slots.",
+      "keys": [
+        "8bca23a39f203d249175",
+        "2889109034663c060dfe",
+        "f63bab9c57ca247c17fd",
+        "e5bde8800e8e5b90421e",
+        "cd8c76724ca46be65cff",
+        "d167910d714cdaf80220",
+        "67ea97f01f846db83847",
+        "a06abcf78d648c1a7a94",
+        "d877fced0e0e03a66877",
+        "1e836f3632deb620a4f2",
+        "9b6493781b6849750417",
+        "ed36e8da0ab134602f2a",
+        "82fbec979f7837ca1941",
+        "7c34ac0a8d5d2a2d8788",
+        "87f7f2999b3229ef7c23",
+        "9dda30ddae0b7e9f44f7",
+        "bd0fd8773d7168156d60",
+        "898975ea6765816deb84",
+        "a5ddab69c79fa90e77b6",
+        "22ac13fd87c647b23eab",
+        "fcd43eedf149647dc328",
+        "aa3cffef3e8f57b8b178",
+        "ed64bab2d3af4aaf509d",
+        "7ae2b5c497d8346df5a2",
+        "bef3daf4edb30cea5939"
+      ]
+    },
+    "shared/provider.py": {
+      "review": "Existing paid request identity/capacity and receipts unchanged. New continuation metadata goes in original receipt; recovery-only forbids missing identity from submitting. submit_and_wait explicitly reviewed; original unknown occupancy and admission remain unchanged.",
+      "keys": [
+        "a7598bd127ca8ec14cdf",
+        "6637f82288fb2689bf3b",
+        "48627c9453297518bf8f",
+        "4c6c318c10f32bb4931e",
+        "1e4346096237741ef38b",
+        "ae1c66777a1a2997c035",
+        "052f5bfc0087c00ba234",
+        "e9b7bd68a2f00a2e089f",
+        "88e0633afe8bdd7e7fe8",
+        "f32b7fdc1d95d715af31",
+        "ae9f13977d08fdb6bd59",
+        "5a36d1bb93c02ae4aee1",
+        "14449ec029b01cfeeb5d",
+        "ac2144b140b457366027",
+        "a6b23da1b79a1924623b"
+      ]
+    },
+    "shared/sandbox_agents.py": {
+      "review": "Original job/revision/lease and cursor authority retained. Native tool normalization adds bounded event facts; changed commit_events query count remains4 for1/32pairs and logging follows SQL commit. Original helpers do not change event authority.",
+      "keys": [
+        "07b94294add0d523669d",
+        "32f21688b5685cc85f24",
+        "7730f3b748e75dfc45bc",
+        "5b8dde367d3fb5d841f8",
+        "0e6281dac191a6416d2a",
+        "20b975f3b302f3702175",
+        "1ced6cd5be78f5570cd6",
+        "7e3a11e0d55e0380b12c"
+      ]
+    },
+    "shared/schema.sql": {
+      "review": "Original statements matched by exact SQL key; all original table types/indexes/triggers unchanged by parsed structural comparison. New tables, readiness seed and changed comments have separate reviews, not inferred from schema-file identity.",
+      "keys": [
+        "4771a095fb12694ff45e",
+        "ecb1b8f5cb20b7c205fb",
+        "ffbeca65dd42d8d8cca8",
+        "afce970db103a55a5e27",
+        "bcfd729b90ed8d921eba",
+        "0eeac8dcc91f6547b09d",
+        "339e78825b402cfd1fbf",
+        "9a6dce47fa3cddac7497",
+        "da0b2547549b1e5a39ce",
+        "d3a1765effd1489d7555",
+        "00991784551d4ac2987e",
+        "dc5bcf075250565caab6",
+        "093743484b78a80808f5",
+        "859d848372bba88fe89e",
+        "61972c1c9802ec7d7b67",
+        "c5b1022056b61c1b3bf4",
+        "686d50df215d627dfaa7",
+        "6dfcfe30b67c85f8c9ea",
+        "1ddb590e819ce66c2ad8",
+        "10df2ccded7fbc426a4d",
+        "e3a2889c8a0f5fdcb926",
+        "5bcfa1c35fbe3932788a",
+        "2d2fe692cb2e9a9a5a9e",
+        "17177d6645af0c95b256",
+        "244230b3df1723aaef11",
+        "c33c3458c54881dfe1b8",
+        "e65205e33e1aec83b830",
+        "c63df838ee3b4c0bf2d1",
+        "d3110233ea2a11b312a1",
+        "85075d533a4d3acd86ca",
+        "d5a08d489a3077349399",
+        "3d74dcadb70095672d1a",
+        "a732987e6ce487b1a0c8",
+        "66a9972fbd22d6738af4",
+        "1e6f1521a49ef2b71193",
+        "12a22e08be6c08f4a865",
+        "447dc8595adcd892c223",
+        "702019a639965749176b",
+        "61fc6835b9bb28e85fb9",
+        "636d2a75f6f17f2cb4be",
+        "80fb476d59ea04ce313c",
+        "1a629b7847f684c5697a",
+        "14a165464cc0f05128ac",
+        "926ccdbd37426fbecd5f",
+        "3122b68bbf640005c502",
+        "7c9ad1719d5c33c5bb57",
+        "e166344dcd7858f3e6c9",
+        "1fcb41512d3102b62431",
+        "354b2512565f3e27ada9",
+        "ee62a5aadb847aedc3b2",
+        "4ef7424b30c4a8f565eb",
+        "ec75152c26869a8e230b",
+        "5006b525cf451f8e0a05",
+        "475b348f1267ad413281",
+        "ad7d20a4ba332901c5aa",
+        "968df78671dcd14193bb",
+        "3ec5e72447f90a961fc2",
+        "fa36527a98dfcf1c870e",
+        "daff4693d9b8d6c2c275",
+        "383792e6826ca05462da",
+        "23aeb1b4dac78515ce1b",
+        "263f85e67895dc37ddec",
+        "6291416b3fdd52724a3a",
+        "60c559c0baf921c7127a",
+        "5ac3e61e6c512dc96c9c",
+        "00cd611967774251adba"
+      ]
+    },
+    "shared/v4_schema.py": {
+      "review": "Existing shape/index/trigger helpers unchanged; their finite allowlist includes independently verified V6 table shapes. Historical stage validation is separate and full runtime gate remains strict; new/changed entry functions reviewed independently.",
+      "keys": [
+        "a6e58072fa0f05c33fe0",
+        "4285bee3e9278a285811",
+        "faaee66e320654fc0c13",
+        "54d24169567a4fb7d71c",
+        "3a26125e85d3841cc8b7",
+        "70b5e875c3e6c6000e00"
+      ]
+    }
+  },
+  "source_dependency_evidence": "deploy/db-audit/V6_SQL_DEPENDENCY_REVIEW.json",
+  "limits": "Prior evidence retains its original fixture, concurrency and offline exceptions; no fresh production scan or cloud-capacity assertion. Final gate verifies current source and evidence hashes.",
+  "final_context_note": "Root rechecked final sibling-function differences: exact PK deletion bounds, token/source authorization and historical stage verifier. Only identical enclosing SQL functions retained here; changed functions have separate current-source reviews."
+}

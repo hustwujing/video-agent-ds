@@ -15,6 +15,12 @@ TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'upda
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
 TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
+    'research_selection_groups': {'id','group_id','conversation_id','discovery_job_id','discovery_turn_id','modality','purpose','state','confirmation_gate_id','confirmation_revision','replaced_by','is_deleted','ctime','mtime'},
+    'research_selection_candidates': {'id','conversation_id','group_id','ref_token','selected','usable','is_deleted','ctime','mtime'},
+    'storyboard_tasks': {'id','task_id','conversation_id','status','revision','artifact_version','session_ref',
+                         'request_count','reserved_tokens','reserved_seconds','is_deleted','ctime','mtime'},
+    'storyboard_operations': {'id','task_id','revision','conversation_id','input_id','lease_token','call_key','action',
+                              'state','side_effect_state','model_request_id','input_ref','response_ref','result_ref','error_code','failure','is_deleted','ctime','mtime'},
     'director_model_capacity': {'id','scope_key','is_deleted','ctime','mtime'},
     'director_model_requests': {'id','request_id','conversation_id','input_id','lease_token','request_hash','state',
                                 'provider_request_id','unconfirmed_until','review_at','error_code','is_deleted','ctime','mtime'},
@@ -40,6 +46,18 @@ TABLE_COLUMNS = {
                                'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime','unconfirmed_until'},
 }
 TABLE_INDEXES = {
+    'research_selection_groups': {'uk_research_group':('group_id',),'uk_research_job_modality':('discovery_job_id','modality'),
+        'idx_research_group_page':('conversation_id','is_deleted','id'),'idx_research_group_pending':('conversation_id','state','is_deleted','id'),
+        'idx_research_group_purpose':('conversation_id','purpose','state','is_deleted','id')},
+    'research_selection_candidates': {'uk_research_candidate':('group_id','ref_token'),
+        'idx_research_candidate_token':('conversation_id','ref_token','usable','is_deleted','id'),
+        'idx_research_candidate_group':('conversation_id','group_id','is_deleted','id'),
+        'idx_research_candidate_page':('conversation_id','is_deleted','id')},
+    'storyboard_tasks': {'uk_storyboard_task': ('task_id',),
+                         'idx_storyboard_conversation': ('conversation_id','is_deleted','id')},
+    'storyboard_operations': {'uk_storyboard_operation': ('input_id','call_key'),
+                              'uk_storyboard_revision': ('task_id','revision'),
+                              'idx_storyboard_operation_conversation': ('conversation_id','is_deleted','id')},
     'director_model_capacity': {'uk_director_model_capacity': ('scope_key',)},
     'director_model_requests': {
         'uk_director_model_request': ('request_id',), 'ix_director_model_input_state': ('input_id','state','id'),
@@ -86,6 +104,16 @@ TABLE_INDEXES = {
         'idx_discovery_delete': ('conversation_id', 'is_deleted', 'id'),
     },
 }
+
+
+# Frozen scope of the historical V4/V5 migration, not a runtime compatibility mode.
+HISTORICAL_TABLES = (
+    'director_model_capacity','director_model_requests','model_gateway_capacity','model_gateway_requests',
+    'sandbox_allocation_attempts','approvals','generation_plans','media_jobs','provider_attempts',
+    'queue_admission_usage','creative_plans','interaction_gates','interaction_receipts',
+    'runtime_protocol_state','discovery_model_attempts',
+)
+V6_TABLES = ('storyboard_tasks','storyboard_operations','research_selection_groups','research_selection_candidates')
 
 
 def normalized_expression(expression: str) -> str:
@@ -162,7 +190,7 @@ def trigger_matches(row: dict | None, name: str, definition: str) -> bool:
                 and normalize(row['ACTION_STATEMENT']) == normalize(expected))
 
 
-def verify(cur, definitions: dict[str, str]) -> None:
+def _verify_structure(cur, definitions, tables):
     if normalized_expression(category_expression(cur)) != normalized_expression(CATEGORY_EXPRESSION):
         raise RuntimeError('V4 media category migration required')
     rows = read_media_triggers(cur)
@@ -173,7 +201,8 @@ def verify(cur, definitions: dict[str, str]) -> None:
                 "AND is_deleted=0 ORDER BY category LIMIT 5")
     if {row['category'] for row in cur.fetchall()} != {'image_generation', 'generation', 'editing', 'discovery'}:
         raise RuntimeError('V4 media usage categories are incomplete')
-    for table, columns in TABLE_COLUMNS.items():
+    for table in tables:
+        columns = TABLE_COLUMNS[table]
         cur.execute('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() '
                     'AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 64', (table,))
         if not columns <= {row['COLUMN_NAME'] for row in cur.fetchall()}:
@@ -188,6 +217,27 @@ def verify(cur, definitions: dict[str, str]) -> None:
                 raise RuntimeError('V4 index migration required: ' + table + '.' + name)
 
 
+def verify(cur, definitions: dict[str, str]) -> None:
+    """Current runtime structure: every current table is mandatory."""
+    _verify_structure(cur, definitions, TABLE_COLUMNS)
+
+
+def verify_offline_v4_stage(cur, definitions, *, completed=False):
+    """Verify only the historical migration; never authorizes current startup."""
+    from .maintenance import require_offline
+    require_offline()
+    _verify_structure(cur, definitions, HISTORICAL_TABLES)
+    if completed:
+        from .sql_bounds_schema import verify as verify_sql_bounds
+        from .admission_audit_schema import verify as verify_admission_audit
+        verify_admission_audit(cur)
+        verify_sql_bounds(cur)
+        cur.execute("SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1")
+        row = cur.fetchone()
+        if not row or row['state'] != 'ready':
+            raise RuntimeError('Historical V4 migration is incomplete; keep services stopped')
+
+
 def require_ready() -> None:
     from .sql_bounds_schema import verify as verify_sql_bounds
     from .admission_audit_schema import verify as verify_admission_audit
@@ -196,7 +246,7 @@ def require_ready() -> None:
         verify_admission_audit(cur)
         verify_sql_bounds(cur)
         verify(cur, definitions)
-        cur.execute("SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1")
-        row = cur.fetchone()
-        if not row or row['state'] != 'ready':
-            raise RuntimeError('V4 offline migration is incomplete; keep services stopped')
+        cur.execute("SELECT protocol,state FROM runtime_protocol_state WHERE protocol IN ('v4','research_selection_v1') AND is_deleted=0 LIMIT 2")
+        states={row['protocol']:row['state'] for row in cur.fetchall()}
+        if any(states.get(protocol)!='ready' for protocol in ('v4','research_selection_v1')):
+            raise RuntimeError('V4/research selection offline migration is incomplete; keep services stopped')

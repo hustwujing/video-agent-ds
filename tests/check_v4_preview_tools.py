@@ -33,7 +33,12 @@ class PreviewTools(lab.RealMySQL):
         (bp / 'manifest.json').write_text(json.dumps({
             'schema_version':'template.blueprint/v3','blueprint_id':'bp_test','title':'测试模板',
             'template_category':'剧情','source_video_mode':'无原片','sound_mode':'纯音乐',
-            'base_visual_style':'写实','default_aspect_ratio':'16:9','slots':[],'variants':{},'files':{},
+            'base_visual_style':'写实','default_aspect_ratio':'16:9',
+            'world_spec':{'default_scene_env':'测试舞台','scene_leak_guards':[]},
+            'cast_policy':{'supported_cast_modes':['multi'],'default_cast_mode':'multi',
+                           'required_slots_by_cast_mode':{'multi':[]},'supports_dynamic_npc_slots':False},
+            'slots':[{'slot_id':'scene','layer_kind':'environment','supported_modes':['keep_original'],
+                      'default_mode':'keep_original'}],'variants':{},'files':{'cover':'cover.png','preview':'demo.mp4'},
             'reference_assets': {'preview_demo': {'demo_video_path':'demo.mp4', 'cover_path':'cover.png',
                                                  'duration_sec':1.5}}}))
         self.style_art = self.templates / 'shared_assets/style.png'; self.style_art.write_bytes(png(42))
@@ -42,6 +47,11 @@ class PreviewTools(lab.RealMySQL):
             {'style_id':'style_no_preview','name':'文字画风','prompt_desc':'没有预览'}]}))
 
     def card(self, token, modality='image', **extra):
+        if token.startswith('research_img:'):
+            from shared.research_selection import record_completion
+            with db.tx() as cur:
+                record_completion(cur,{'id':db.ident(),'conversation_id':self.cid,'turn_id':self.tid,
+                    'kind':'image_search','payload':{'task_type':'character_art'}},{'images':[{'ref_token':token}]})
         with library_paths.bound(self.templates):
             return self.tool(db.ident()).ask_user({'gate_type':'reference_select', 'title':'选择参考',
                 'media_modality':modality, 'options':[{'id':'a','label':'参考一','ref_token':token}], **extra})
@@ -134,17 +144,71 @@ class PreviewTools(lab.RealMySQL):
         self.verify_bytes(card, self.art.read_bytes())
 
     def test_inventory_keeps_frozen_previews_after_card_archival(self):
+        import hashlib
+        import wave
+        from scripts.real_machine_hooks import DirectToolEvidence
         from scripts.storage_inventory import referenced
         from shared.objects import ObjectStore
-        card = self.card('char:char_test')
-        with db.tx() as cur:
-            cur.execute('SELECT content FROM interaction_gates WHERE gate_id=%s', (card['id'],))
-            ref = db.decode(cur.fetchone()['content'])['options'][0]['media'][0]['object_ref']
-        identity = ('default', ObjectStore.key(ref))
-        self.assertIn(identity, referenced())
-        with db.tx() as cur:
-            cur.execute('UPDATE interaction_gates SET is_deleted=1 WHERE gate_id=%s', (card['id'],))
-        self.assertIn(identity, referenced())
+        # Extend the existing image-retention case with a real owned WAV for V6.
+        voice = self.art.parent / 'retained-voice.wav'
+        with wave.open(str(voice), 'wb') as audio:
+            audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(8000)
+            audio.writeframes(b'\x01\x00' * 8000)
+        manifest = self.art.parent / 'manifest.json'
+        content = json.loads(manifest.read_text())
+        content['preloaded_audio'] = [{'audio_id':'retained-voice', 'path':voice.name}]
+        manifest.write_text(json.dumps(content))
+        with DirectToolEvidence(self._testMethodName, {'conversation_id':self.cid, 'turn_id':self.tid}) as evidence:
+            def summary(card):
+                self.assertEqual(card['status'], 'pending')
+                self.assertEqual([item['kind'] for item in card['options'][0]['media']], ['image','audio'])
+                return {'result_category':'interaction_card', 'result_count':len(card['options']),
+                        'result_revision':card['revision']}
+            card = evidence.call('ask_user', lambda: self.card('char:char_test'), summary)
+            with db.tx() as cur:
+                cur.execute('SELECT content,conversation_id,turn_id,gate_id,revision FROM interaction_gates WHERE gate_id=%s', (card['id'],))
+                row = cur.fetchone()
+                refs = [item['object_ref'] for item in db.decode(row['content'])['options'][0]['media']]
+                ref = refs[0]
+            identity = ('default', ObjectStore.key(ref))
+            retained = referenced()
+            self.assertIn(identity, retained)
+            self.assertIn(('default',ObjectStore.key(refs[1])), retained)
+            with db.tx() as cur:
+                cur.execute('UPDATE interaction_gates SET is_deleted=1 WHERE gate_id=%s', (card['id'],))
+            retained = referenced()
+            self.assertIn(identity, retained)
+            self.assertIn(('default',ObjectStore.key(refs[1])), retained)
+
+            def dedicated_tool():
+                self.assertEqual([call['name'] for call in evidence.calls], ['ask_user'])
+                self.assertEqual(len(card['options']), 1)
+                return {'result_count':len(card['options']), 'resource_count':len(evidence.calls)}
+            evidence.assertion('dedicated_tools_first', dedicated_tool)
+
+            def no_duplicate():
+                with db.tx() as cur:
+                    # Include the archived row: active-only counts would hide duplicates.
+                    cur.execute('SELECT gate_id FROM interaction_gates WHERE conversation_id=%s LIMIT 2', (self.cid,))
+                    gates = cur.fetchall()
+                    cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1', (self.cid,))
+                    providers = cur.fetchall()
+                self.assertEqual([gate['gate_id'] for gate in gates], [card['id']])
+                self.assertEqual(len(providers), 0)
+                return {'resource_count':len(gates), 'submit_count':len(providers)}
+            evidence.assertion('no_duplicate_side_effects', no_duplicate)
+
+            def original_identity():
+                self.assertEqual((row['conversation_id'],row['turn_id'],row['gate_id'],row['revision']),
+                                 (self.cid,self.tid,card['id'],card['revision']))
+                original = self.art.read_bytes()
+                self.assertEqual(ref['sha256'], hashlib.sha256(original).hexdigest())
+                self.assertEqual((self.store.local / ObjectStore.key(ref)).read_bytes(), original)
+                dry_voice = voice.read_bytes()
+                self.assertEqual(refs[1]['sha256'], hashlib.sha256(dry_voice).hexdigest())
+                self.assertEqual((self.store.local / ObjectStore.key(refs[1])).read_bytes(), dry_voice)
+                return {'matched_count':len(refs), 'result_revision':row['revision'], 'actual_bytes':len(original)+len(dry_voice)}
+            evidence.assertion('original_identity_preserved', original_identity)
 
     def test_blueprint_demo_and_cover_have_real_http_bytes(self):
         card = self.card('blueprint:bp_test', 'video')

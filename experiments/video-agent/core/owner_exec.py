@@ -95,6 +95,11 @@ def restrict(workspace: Path) -> None:
         root = EXPERIMENT.parents[1]
         shared_paths.extend((root / ".venv", root / "shared", root / "edit-worker",
                              Path(os.environ["XIAOBAI_DATA"]) / "bin"))
+        # Only this immutable model package is readable, never its model siblings.
+        asr_model = Path(os.environ["XIAOBAI_DATA"]) / "models/asr-whisper-large-v3-turbo"
+        if asr_model.is_symlink():
+            raise PermissionError("ASR model root must not be a symlink")
+        shared_paths.append(asr_model)
         allow(root, READ_DIR)
         # Python resolves the core package by listing its parent import directory.
         allow(EXPERIMENT, READ_DIR)

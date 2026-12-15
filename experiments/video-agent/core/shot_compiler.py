@@ -285,7 +285,7 @@ def estimate_dialogue_timing(
     spoken = _strip_multiline_speaker_prefixes(raw)
     cjk_chars = len(re.findall(r"[\u4e00-\u9fff]", spoken))
     en_words = len(re.findall(r"[A-Za-z0-9']+", spoken))
-    pauses = len(re.findall(r"[，,。！？!?；;…—]", spoken)) * 0.18
+    pauses = len(re.findall(r"[，,。！？!?；;…—]", spoken)) * 0.18 + len(re.findall(r"[/｜|]", spoken)) * 0.45
     est = round((cjk_chars / max(1.0, cjk_cps)) + (en_words / max(1.0, en_wps)) + pauses + buffer_sec, 2)
 
     cur = float(current_duration_sec or min_dur)
@@ -737,6 +737,21 @@ def _filter_active_scene_leak_guards(
     return out
 
 
+_POST_EDIT_RULE = re.compile(r"鬼畜卡点|硬切卡点|花字|字幕条|闪白转场|后期特效")
+
+
+def _raw_video_rule(rule: str) -> str:
+    """Keep independently judgeable shot requirements in mixed editing notes."""
+    if not _POST_EDIT_RULE.search(rule):
+        return rule
+    kept = []
+    for clause in re.split(r"[，,。；;、/]+", rule):
+        clause = re.sub(r"(?<=机位)(?:鬼畜|硬切)卡点$", "", clause.strip())
+        if clause and not _POST_EDIT_RULE.search(clause):
+            kept.append(clause)
+    return "，".join(kept)
+
+
 def build_qc_rubric(
     shot: dict[str, Any],
     spec: dict[str, Any],
@@ -764,7 +779,7 @@ def build_qc_rubric(
     }
     base_mk: list[str] = []
     for raw_mk in (spec.get("base_must_keep") or spec.get("qc_must_keep") or []):
-        mk_str = str(raw_mk or "").strip()
+        mk_str = _raw_video_rule(str(raw_mk or "").strip())
         if not mk_str:
             continue
         # Drop rubric items whose sole subject is an unbound optional supporting cast slot
@@ -788,8 +803,9 @@ def build_qc_rubric(
                 resolved_mk = f"已绑定角色（{'、'.join(bound_names)}）身份与外观各自清晰对应"
         if resolved_mk not in base_mk:
             base_mk.append(resolved_mk)
-    if spec.get("visual_action_override"):
-        must_keep: list[str] = [f"准确演绎本镜动作：{_short_desc(spec['visual_action_override'], 72)}"]
+    visual_action = _raw_video_rule(str(spec.get("visual_action_override") or ""))
+    if visual_action:
+        must_keep: list[str] = [f"准确演绎本镜动作：{_short_desc(visual_action, 72)}"]
         for bm in base_mk:
             if bm not in must_keep:
                 must_keep.append(bm)
@@ -893,7 +909,7 @@ def build_qc_rubric(
         forbid_leaks.append("有声对白镜头静音或漏说核心台词")
 
     rubric: dict[str, Any] = {
-        "must_keep": must_keep,
+        "must_keep": [clean for item in must_keep if (clean := _raw_video_rule(item))],
         "must_replace": must_replace,
         "forbid_leaks": forbid_leaks,
         "expected_audio": audio_enabled,
@@ -903,6 +919,93 @@ def build_qc_rubric(
     if isinstance(explicit_cnt, int) and explicit_cnt > 0:
         rubric["expected_character_count"] = explicit_cnt
     return rubric
+
+
+def _format_staging_bible(staging_bible: Any, present_slots: list[str] | None = None) -> str:
+    """Format run-wide spatial layout, lighting key, and axis lock into a compact prompt section."""
+    if not staging_bible:
+        return ""
+    if isinstance(staging_bible, str):
+        return staging_bible.strip()
+    if not isinstance(staging_bible, dict):
+        return ""
+    allowed_slots = {str(s).strip() for s in present_slots if str(s).strip()} if present_slots is not None else None
+    parts: list[str] = []
+    field_labels = (
+        ("setting", "主场景"),
+        ("layout_axes", "空间左右方位"),
+        ("lighting_key", "主光源方向"),
+        ("camera_line", "轴线与机位规则"),
+        ("cast_anchors", "固定站位/造型锚点"),
+    )
+    for key, label in field_labels:
+        val = staging_bible.get(key)
+        if isinstance(val, list):
+            val_s = "；".join(str(x).strip() for x in val if str(x).strip())
+        elif isinstance(val, dict):
+            items = val.items()
+            if key == "cast_anchors" and allowed_slots is not None:
+                items = [(k, v) for k, v in items if str(k).strip() in allowed_slots]
+            val_s = "；".join(f"{k}：{v}" for k, v in items if str(v).strip())
+        else:
+            val_s = str(val or "").strip()
+        if val_s:
+            parts.append(f"- {label}：{val_s}")
+    if not parts:
+        # Preserve any arbitrary non-empty keys gracefully
+        for k, v in staging_bible.items():
+            vs = str(v or "").strip()
+            if vs:
+                parts.append(f"- {k}：{vs}")
+    return "\n".join(parts)
+
+
+def _format_shot_blocking(blocking: Any) -> str:
+    """Format explicit per-shot foreground/background, screen-left/right, and gaze vectors."""
+    if not blocking:
+        return ""
+    if isinstance(blocking, str):
+        return blocking.strip()
+    if isinstance(blocking, list):
+        return "；".join(str(x).strip() for x in blocking if str(x).strip())
+    if not isinstance(blocking, dict):
+        return ""
+    parts: list[str] = []
+    for k, v in blocking.items():
+        if isinstance(v, list):
+            vs = "、".join(str(x).strip() for x in v if str(x).strip())
+        else:
+            vs = str(v or "").strip()
+        if vs:
+            parts.append(f"{k}：{vs}")
+    return "；".join(parts)
+
+
+def _format_shot_beats(beats: Any) -> str:
+    """Format timecoded beat progression [{t, shot_size, camera, action, gaze, dialogue}] for multi-beat/long shots."""
+    if not isinstance(beats, list) or not beats:
+        return ""
+    lines: list[str] = []
+    for idx, b in enumerate(beats, start=1):
+        if isinstance(b, str):
+            bs = b.strip()
+            if bs:
+                lines.append(f"- {bs}")
+            continue
+        if not isinstance(b, dict):
+            continue
+        t_lbl = str(b.get("t") or b.get("time") or b.get("time_range") or f"第{idx}拍").strip()
+        shot_sz = str(b.get("shot_size") or b.get("framing") or "").strip()
+        cam = str(b.get("camera") or b.get("camera_movement") or "").strip()
+        act = str(b.get("action") or b.get("visual") or "").strip()
+        gaze = str(b.get("gaze") or b.get("eyeline") or "").strip()
+        dlg = str(b.get("dialogue") or "").strip()
+        meta_bits = [x for x in (shot_sz, cam) if x]
+        prefix = f"[{t_lbl}]" + (f"（{' · '.join(meta_bits)}）" if meta_bits else "")
+        body_bits = [x for x in (act, f"视线：{gaze}" if gaze else "", f"台词：{dlg}" if dlg else "") if x]
+        if body_bits:
+            lines.append(f"- {prefix} " + "；".join(body_bits))
+    return "\n".join(lines)
 
 
 def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1162,14 +1265,30 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
     if subj_lines:
         sections.append("【主体与场景绑定】\n" + "\n".join(subj_lines))
 
-    # Action & Camera block (preserve full multi-beat timecodes up to 1200 chars AND active layer_directives!)
+    # Run-wide spatial & lighting anchor (staging_bible) so windows, podium, and 180-deg axis stay locked across cuts
+    shot_present_slots = spec.get("present_slots") if isinstance(spec.get("present_slots"), list) else None
+    staging_txt = _format_staging_bible(
+        spec.get("staging_bible") or (state or {}).get("staging_bible"),
+        present_slots=shot_present_slots,
+    )
+    if staging_txt:
+        sections.append("【空间锚点】\n" + staging_txt)
+
+    # Explicit per-shot blocking & gaze directions (critical for multi-character spatial clarity)
+    blocking_txt = _format_shot_blocking(shot.get("blocking") or spec.get("blocking"))
+    if blocking_txt:
+        sections.append("【站位与视线】\n" + blocking_txt)
+
+    # Action & Camera block (prefer structured timecoded beats when provided, else preserve visual_action/motion)
+    beats_txt = _format_shot_beats(shot.get("beats") or spec.get("beats"))
     action_parts: list[str] = []
-    if spec.get("visual_action_override"):
-        action_parts.append(_short_desc(spec["visual_action_override"], 1200))
-    else:
-        base_motion = _resolve_slot_placeholders(spec.get("motion_and_camera") or "", spec, ref_index_by_slot, state)
-        if base_motion:
-            action_parts.append(base_motion)
+    if not beats_txt:
+        if spec.get("visual_action_override"):
+            action_parts.append(_short_desc(spec["visual_action_override"], 1200))
+        else:
+            base_motion = _resolve_slot_placeholders(spec.get("motion_and_camera") or "", spec, ref_index_by_slot, state)
+            if base_motion:
+                action_parts.append(base_motion)
 
     layer_directives = spec.get("layer_directives") or {}
     layer_kinds = spec.get("layer_kinds") or {}
@@ -1200,7 +1319,10 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
             if resolved_d not in " ".join(action_parts):
                 action_parts.append(resolved_d)
 
-    if action_parts:
+    if beats_txt:
+        extra_layer = ("；".join(p.strip("。；; ") for p in action_parts if p.strip()) + "。") if action_parts else ""
+        sections.append("【时间码节拍与运镜】\n" + beats_txt + (f"\n- 层级约束：{extra_layer}" if extra_layer else ""))
+    elif action_parts:
         sections.append("【动作与运镜】\n" + "；".join(p.strip("。；; ") for p in action_parts if p.strip()) + "。")
 
     # Dialogue & Audio block (ONLY when audio_enabled — prefers LLM-authored voice_direction verbatim when provided!)
@@ -1285,6 +1407,16 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
         dialogue = "" if _no_dialogue(shot) else missing_dialogue("\n".join(sections), str(shot.get("dialogue_text") or "").strip(), voice_dir)
         if dialogue:
             dlg_parts.append(f"台词：{dialogue}")
+        elif (
+            not str(shot.get("dialogue_text") or "").strip()
+            and not (shot.get("speakers") or [])
+            and not auds
+            and not spec.get("dialogue_goal")
+            and shot.get("native_bgm") is not True
+        ):
+            no_speech_guard = "本镜无对白，画面中人物全程保持闭嘴不开口发声，严禁生成人声或含糊喃喃，仅保留极轻自然环境音"
+            if not any(kw in voice_dir for kw in ("闭嘴", "不开口", "无对白", "严禁人声")):
+                dlg_parts.append(no_speech_guard)
         if dlg_parts:
             sections.append("【台词与声音】\n" + "；".join(dlg_parts))
 

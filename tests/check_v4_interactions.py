@@ -247,6 +247,10 @@ class Interactions(unittest.TestCase):
     def test_reference_card_authorizes_only_selected_video_with_receipt(self):
         actor = self.actor()
         with db.tx() as cur:
+            from shared.research_selection import record_completion
+            cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1',(actor[0],))
+            record_completion(cur,{**cur.fetchone(),'kind':'reference_discover'},
+                {'mode':'search','requires_user_confirmation':True,'video_candidates':[{'ref_id':'ref_a'},{'ref_id':'ref_b'}]})
             card = interactions.create(cur, actor[0], actor[2], actor[3], {
                 'gate_type': 'reference_select', 'title': '选择要分析的参考', 'media_modality': 'video',
                 'options': [{'id': 'a', 'label': '视频甲', 'ref_token': 'research_ref:ref_a'},
@@ -302,6 +306,9 @@ class Interactions(unittest.TestCase):
     def test_public_card_never_exposes_frozen_object_reference(self):
         actor = self.actor()
         with db.tx() as cur:
+            from shared.research_selection import record_completion
+            cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1',(actor[0],))
+            record_completion(cur,cur.fetchone(),{'images':[{'ref_token':'research_img:123456789abc'}]})
             card = interactions.create(cur, actor[0], actor[2], actor[3], {
                 'gate_type': 'reference_select', 'title': '图片', 'media_modality': 'image',
                 'options': [{'id': 'a', 'label': '图一', 'ref_token': 'research_img:123456789abc'}]},

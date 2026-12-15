@@ -9,7 +9,7 @@ from pathlib import Path
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
-from shared.errors import Failure, OperationError, from_exception
+from shared.errors import Failure, OperationError, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
 from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
 from shared.script_contract import SUMMARY_SCHEMA
@@ -44,7 +44,7 @@ TOOL_STAGES = {
 }
 RUN = {"run_id": STRING}
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
-                   ".srt", ".vtt", ".ass", ".log", ".xml"}
+                   ".srt", ".vtt", ".ass", ".log", ".xml", ".snapshot"}
 READ_BYTES = 16 * 1024
 TURN_BLOCKING_ERRORS = {"material_view_access_denied","material_reference_unbound","material_path_conflict",
                         "material_runtime_dependencies_unavailable","sandbox_retry_requires_user"}
@@ -62,7 +62,8 @@ SHOT_INPUT = {"type": "object", "properties": {
 PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
-        "script_shots": {"type":"array", "maxItems":100, "items":SHOT_INPUT}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING}
+        "script_shots": {"type":"array", "maxItems":100, "items":SHOT_INPUT}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING,
+        "staging_bible": OBJECT, "storyboard_task_id": STRING, "storyboard_revision": INTEGER}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}
@@ -89,7 +90,8 @@ SCHEMAS = [
             'allow_custom': BOOLEAN,
             'allow_upload': {'type':'boolean','description':'启用上传必须同时设置 allow_custom=true；附件可为任意类型。'},
             'allow_refresh': BOOLEAN,
-            'run_id': STRING, 'refresh_of': STRING, 'expected_revision': INTEGER}, ['gate_type','title']),
+            'run_id': STRING, 'refresh_of': STRING, 'expected_revision': INTEGER,
+            'research_group_id': {'type':'string','description':'搜索结果research_groups中的准确group_id；不同搜索组分别展示。'}}, ['gate_type','title']),
     schema("report_progress", "主动告诉用户你当前正在做什么。长任务开始和阶段切换时调用。",
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
     schema("catalog_search", "检索视频模板、角色、小队和剪辑预设，返回系统 ID。",
@@ -108,10 +110,16 @@ SCHEMAS = [
             "direct_analyze":BOOLEAN,"task_type":STRING,"preferred_sites":IDS,"page":INTEGER}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
-    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。每镜可指定 present_slots、native_bgm、native_subtitles、requires_source_video（后三者只能为布尔值或 null）。",
+    schema("director_storyboard_a2a", "分镜子导演，复杂多人／长段／自由创作使用；简单方案可直接编排。每次只执行一个有界步骤。子导演只向你反问，你先用上下文作答，确有关键未知再 ask_user。完成后用任务编号与 revision 直接注入计划，无需重抄。未知结果不得重建或重发。",
+           {"action": {"enum": ["create", "reply", "revise", "get"]}, "task_id": STRING,
+            "expected_revision": INTEGER, "brief": STRING, "message": STRING, "answers": OBJECT,
+            "feedback": STRING, "context": OBJECT,
+            "reference_images": {"type": "array", "maxItems": 4, "items": OBJECT}}, ["action"]),
+    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。分镜子导演已完成时传 storyboard_task_id 与 storyboard_revision，服务端注入方案。每镜可指定 present_slots、native_bgm、native_subtitles、requires_source_video（后三者只能为布尔值或 null）。",
            PLAN),
     schema("plan_patch", "给当前计划添加创作内容。stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
-           {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING}, ["run_id", "stage", "payload"]),
+           {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
+            "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
     schema("asset_list", "分页列出本对话素材及下载地址，将返回的 next_cursor 填入 after 继续读取。", {"after": STRING,"limit": INTEGER}),
@@ -238,8 +246,8 @@ class Tools:
             raise ValueError('当前消息不属于此会话的有效投递')
         return context
 
-    def cli(self, command, root):
-        return run_cli(command, root, check=self.check)
+    def cli(self, command, root, *, check=None):
+        return run_cli(command, root, check=check or self.check)
 
     def restore_metadata(self, workspace):
         manifest = db.decode(workspace) or {}
@@ -261,7 +269,11 @@ class Tools:
         self.suppress_assistant=False
         blocked = self.unsafe_tools.get(name) or self.blocked_tools.get(name)
         if blocked:
-            obs.event("tool.retry.blocked", operation=name, error_code=blocked.code)
+            obs.event("tool.retry.blocked", operation=name, error_code=blocked.code,
+                      error_phase=blocked.phase, side_effect_state=blocked.side_effect_state,
+                      reason=safe_reason(blocked.message), retry_limit=0,
+                      **({'model_completed': blocked.side_effect_state == 'completed'}
+                         if name == 'director_storyboard_a2a' else {}))
             raise OperationError(Failure(
                 blocked.code, blocked.message, blocked.phase,
                 "本轮已确认该工具不可用，请勿重复调用；向用户说明并保留排查编号",
@@ -281,7 +293,11 @@ class Tools:
             if failure.side_effect_state!='none':
                 self.unsafe_tools[name]=failure
                 self.blocked_tools[name]=failure
-                obs.event('tool.retry.blocked',operation=name,error_code=failure.code,reason='side_effect_'+failure.side_effect_state)
+                obs.event('tool.retry.blocked',operation=name,error_code=failure.code,
+                          error_phase=failure.phase, side_effect_state=failure.side_effect_state,
+                          reason=safe_reason(failure.message), retry_limit=0,
+                          **({'model_completed': failure.side_effect_state == 'completed'}
+                             if name == 'director_storyboard_a2a' else {}))
             elif failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=failure
             elif (failure.code in CORRECTABLE_TOOL_ERRORS and failure.phase=='input_validation'
                   and failure.side_effect_state=='none'):
@@ -309,6 +325,9 @@ class Tools:
         validate(name, args)
         if name == "ask_user":
             return self.ask_user(args)
+        if name == 'director_storyboard_a2a':
+            from storyboard import Runtime
+            return Runtime(self).call(args)
         if name == "run_sandbox_task":
             name = "agent_edit"
         if (name == "agent_edit" and self.request.get("kind") in {"agent_edit", "edit_script"}
@@ -690,7 +709,9 @@ class Tools:
 
     def plan(self, name, selected, args, *, studio=False, user_script_edit=False):
         from shared.media import active_media
-
+        storyboard_task = None
+        if bool(args.get('storyboard_task_id')) != ('storyboard_revision' in args):
+            raise ValueError('分镜任务编号与修订版本必须同时提供')
         with db.tx() as cur:
             current = db.fence(cur, self.cid, self.lease)
             if active_media(cur, self.cid):
@@ -700,10 +721,30 @@ class Tools:
             receipt = cur.fetchone()
             if receipt:
                 return db.decode(receipt["result"])
+            from shared.research_selection import require_plan
+            selected_character = require_plan(cur,self.cid,name,args)
             if args.get('script_version') is not None:
                 from shared.script_confirmation import read
                 if read(cur, self.cid, selected)['plan_version'] != args['script_version']:
                     raise ValueError('剧本已更新，已保留你的修改；请基于最新版本重新提交')
+            if args.get('storyboard_task_id'):
+                from shared import storyboards
+                storyboard_task = storyboards.read(cur, self.cid, checked_id(args['storyboard_task_id']))
+                if storyboard_task['revision'] != args['storyboard_revision']:
+                    raise ValueError(f"分镜修订已变化：当前 {storyboard_task['revision']}，提交 {args['storyboard_revision']}")
+        if storyboard_task:
+            from storyboard import Runtime
+            artifact = Runtime(self).artifact(storyboard_task)
+            args = {key: val for key, val in args.items() if key not in {'storyboard_task_id', 'storyboard_revision'}}
+            if name == 'plan_init':
+                if any(key in args for key in ('script_shots', 'script_doc', 'staging_bible')):
+                    raise ValueError('注入分镜任务时不要同时手写分镜、创作概要或场景布局')
+                args = {**args, **artifact}
+            else:
+                if args['stage'] != 'script' or args['payload']:
+                    raise ValueError('注入分镜任务仅支持 stage=script、payload={}；其他修改单独提交')
+                args = {**args, 'payload': {'items': artifact['script_shots'],
+                                           'staging_bible': artifact['staging_bible'], 'script_doc': artifact['script_doc']}}
         self.restore_metadata(current["workspace"])
         validate_plan_data(args)
         self.hydrate_research_assets(args)
@@ -711,19 +752,23 @@ class Tools:
             for field in ("blueprint", "variant", "style_id", "editing_preset"):
                 if args.get(field):
                     checked_id(args[field])
-            if args.get("max_shots", 0) not in range(31):
-                raise ValueError("镜头数超出范围")
+            shot_limit = configured('GENERATION_SCOPE_TARGET_LIMIT')
+            maximum = args.get('max_shots', 0)
+            if type(maximum) is not int or not 0 <= maximum <= shot_limit:
+                raise ValueError(f"镜头数须为 0–{shot_limit}；0 表示保留方案完整镜头")
+            if len(args.get('script_shots') or []) > shot_limit:
+                raise ValueError(f"分镜数量超过本次方案上限 {shot_limit}")
             plan_args={key:value for key,value in args.items() if key!='asset_ids'}
             imported=self.import_plan_assets(args.get('asset_ids',[])) if args.get('asset_ids') else {}
             if 'slots' in plan_args:plan_args['slots']=self.bind_slot_assets(plan_args['slots'],imported)
             command = ["plan-init", "--conversation-id", self.cid] + options(
                 plan_args,
                 {key: "--" + key.replace("_", "-") for key in PLAN} |
-                {"slots": "--slots-json", "segments": "--segments-json", "script_shots":"--script-shots-json", "script_doc": "--script-doc-json"})
+                {"slots": "--slots-json", "segments": "--segments-json", "script_shots":"--script-shots-json", "script_doc": "--script-doc-json", "staging_bible": "--staging-bible-json"})
             if imported:
                 command += ["--custom-refs-json", db.encode(list(imported.values()))]
         else:
-            stages = {"script", "script_doc", "shot_states", "shot_refs", "add_ref_image", "update_ref_image",
+            stages = {"script", "script_doc", "shot_states", "shot_refs", "add_ref_image", "add_design_image", "update_ref_image",
                                      "remove_ref_image", "add_shots", "remove_shots", "reorder_shots",
                                      "editing_preset", "post_audio", "subtitles", "qc_repair", "character_view", "select_take",
                                      "bind_uploads", "world_adapt", "style_transfer", "replace_slot", "batch"}
@@ -733,8 +778,10 @@ class Tools:
                 raise ValueError("计划阶段无效")
             payload = args["payload"]
             state = read_state(self.root, run_id(selected))
+            from shared.research_selection import require_design
+            require_design(args,state,selected_character=selected_character)
             script_items = self.script_patch_items(args['stage'], payload)
-            if script_items and not user_script_edit:
+            if script_items and not user_script_edit and not storyboard_task:
                 self.require_script_batch(state, {'items':script_items}, self.script_patch_calls,
                                           configured('DSH_SCRIPT_PATCH_BATCH_SIZE'))
             if args["stage"] == "bind_uploads":
@@ -753,7 +800,14 @@ class Tools:
             ))
             command = ["plan-patch", "--run-id", run_id(selected), "--stage", args["stage"],
                        "--payload-json", db.encode(payload)]
+            if storyboard_task:
+                command = ['plan-storyboard-replace', '--run-id', run_id(selected), '--payload-json', db.encode({
+                    'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision'],
+                    'expected_plan_version': state['plan_version'], 'expected_state_hash': db.fingerprint(state),
+                    'artifact': artifact})]
         result = public(self.cli(command, self.root), self.root)
+        if storyboard_task:
+            result['storyboard'] = {'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision']}
         manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
         if name == "plan_init":
             selected = result.get("run_id") or result.get("view", {}).get("run_id")
@@ -761,6 +815,10 @@ class Tools:
                 raise RuntimeError("Missing compiled run")
         from shared import script_confirmation, generation_scope
         compiled_state = read_state(self.root, selected)
+        if name != 'plan_init':
+            require_design(args,state,selected_character=selected_character,compiled=compiled_state)
+        if storyboard_task and name == 'plan_patch':
+            result['storyboard']['scope'] = compiled_state['storyboard_revision_scope']
         creative = script_confirmation.prepare(compiled_state)
         generation = generation_scope.prepare(compiled_state, manifest, self.root)
         with db.tx() as cur:
@@ -768,13 +826,23 @@ class Tools:
             current = db.fence(cur, self.cid, self.lease)
             if (db.decode(current["workspace"]) or {}) != self.manifest or active_media(cur, self.cid):
                 raise ValueError("工作区已更新，请重新读取计划后再修改")
+            from shared.research_selection import require_plan
+            selected_character = require_plan(cur,self.cid,name,args)
+            if name != 'plan_init':
+                require_design(args,state,selected_character=selected_character,compiled=compiled_state)
+            if storyboard_task:
+                from shared import storyboards
+                latest = storyboards.read(cur, self.cid, storyboard_task['task_id'])
+                if latest['revision'] != storyboard_task['revision'] or latest['status'] != 'completed':
+                    raise ValueError('分镜方案在编译期间已更新，尚未发布，请读取最新修订')
             from shared.library_paths import revision
             cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0",
                         (db.encode(manifest), selected, revision(),self.cid))
             from shared.workspace_projection import replace as replace_workspace_projection
             replace_workspace_projection(cur,self.cid,manifest)
             script_confirmation.sync(cur,self.cid,creative)
-            generation_scope.sync(cur,self.cid,generation)
+            generation_scope.sync(cur,self.cid,generation,
+                                  invalidate_all=bool(storyboard_task and name == 'plan_patch'))
             from shared import interactions
             interactions.invalidate(cur,self.cid)
             cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
@@ -784,14 +852,9 @@ class Tools:
         return result
 
     def hydrate_research_assets(self,args):
-        tokens=[]
-        def walk(value):
-            if isinstance(value,dict):
-                for child in value.values():walk(child)
-            elif isinstance(value,list):
-                for child in value:walk(child)
-            elif isinstance(value,str) and value.startswith('research_img:'):tokens.append(value.removeprefix('research_img:'))
-        walk(args)
+        from shared.research_selection import plan_tokens,require_input_sources
+        from shared.discovery_contract import IMAGE_INDEX_MAX_BYTES
+        tokens=[token.removeprefix('research_img:') for token in plan_tokens(args) if token.startswith('research_img:')]
         documents=[]
         ref_id=args.get('research_ref_id') if isinstance(args,dict) else None
         if ref_id:
@@ -799,8 +862,13 @@ class Tools:
             if not path.is_file():raise ValueError('当前对话没有已确认的参考分析结果')
             documents.append(json.loads(path.read_text()))
         index=self.root/'runs/_research/cache/images_index.json'
-        if tokens and index.is_file():
-            values=json.loads(index.read_text())
+        values={}
+        if index.is_file():
+            with index.open('rb') as stream:raw=stream.read(IMAGE_INDEX_MAX_BYTES+1)
+            if len(raw)>IMAGE_INDEX_MAX_BYTES:raise ValueError('研究图片索引超过字节上限')
+            values=json.loads(raw)
+        require_input_sources(args,values,self.root)
+        if tokens:
             documents.extend(values[token] for token in tokens if token in values)
         names=set(references(documents,self.root,self.manifest or {}))
         if names:hydrate_named(self.store,self.manifest,self.root,names)
@@ -1030,6 +1098,14 @@ class Tools:
 
     def ask_user(self, args):
         from shared import interactions, interaction_media, script_confirmation
+        media_deadline = monotonic() + configured('DSH_TOOL_TIMEOUT_SECONDS') - 15
+        def media_check():
+            if self.check:
+                self.check()
+            if monotonic() >= media_deadline:
+                from shared.errors import Failure, OperationError
+                raise OperationError(Failure('interaction_media_timeout', '选项预览准备已达到本次时限',
+                    'interaction_preview', '保留当前选择，核查原预览准备结果', False, 'none'))
         spec = dict(args)
         modality = spec.setdefault('media_modality', 'script' if spec['gate_type'] == 'script_confirm' else 'text')
         # Bound and whitelist all fields before any filesystem or remote work.
@@ -1063,8 +1139,10 @@ class Tools:
             remaining = [item for item in spec['options'] if item['id'] not in resolved]
             if remaining:
                 lookup = {**spec, 'options': remaining}
-                raw = public(self.cli(['gate-resolve', '--spec-json', db.encode(lookup), '--conversation-id', self.cid], self.root), self.root)
-                resolved.update(interaction_media.freeze(raw, lookup, workspace, self.store))
+                raw = public(self.cli(['gate-resolve', '--spec-json', db.encode(lookup), '--conversation-id', self.cid], self.root,
+                                      check=media_check), self.root)
+                resolved.update(interaction_media.freeze(raw, lookup, workspace, self.store,
+                                                        check=media_check, deadline=media_deadline))
             for media in resolved.values():
                 if not any(item['kind'] == modality or modality == 'video' and item['kind'] == 'source' for item in media['media']):
                     raise ValueError('选项媒体类型与卡片不匹配')

@@ -89,5 +89,35 @@ class SourcePlanTools(lab.RealMySQL):
             self.assertIn('native_bgm', str(caught.exception))
             self.assertEqual(before, self.workspace())
 
+    def test_45_second_quote_and_exact_authorization_follow_compiled_duration(self):
+        with library_paths.bound(self.folder / 'templates'):
+            rid=self.init(duration_sec=45,dialogue='',dialogue_mode='none',enable_audio=False)
+            view=self.tool('long-view').call('run_get',{'run_id':rid})
+            shot=view['video_shots'][0]
+            self.assertEqual(shot['duration_sec'],45)
+            self.assertEqual(shot['adapter_routes']['primary']['params']['duration'],45)
+            with db.tx() as cur:
+                cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
+                            (self.cid,rid))
+            card=self.tool('long-approval').call('request_approval',{'run_id':rid,'phase':'smoke',
+                'shot_ids':['shot_01'],'summary':'确认45秒连续镜头'})
+            item=card['quote']['items'][0]
+            self.assertEqual(item['seconds'],45)
+            self.assertEqual(item['credits'],round(45*view['budget']['rate_per_video_sec']))
+            before=self.workspace()
+            with self.assertRaises(OperationError):
+                self.tool('too-long').call('plan_patch',{'run_id':rid,'stage':'shot_refs',
+                    'payload':{'shot_id':'shot_01','duration_sec':46}})
+            self.assertEqual(self.workspace(),before)
+            self.tool('long-edit').call('plan_patch',{'run_id':rid,'stage':'shot_refs',
+                'payload':{'shot_id':'shot_01','duration_sec':44}})
+            with db.tx() as cur:
+                cur.execute('SELECT status,scope FROM approvals WHERE id=%s',(card['approval_id'],))
+                approval=cur.fetchone()
+                self.assertEqual(approval['status'],'invalidated')
+                self.assertFalse(generation_scope.matches(generation_scope.read(cur,self.cid,rid),db.decode(approval['scope'])))
+                cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1',(self.cid,))
+                self.assertIsNone(cur.fetchone())
+
 
 if __name__ == '__main__':unittest.main(verbosity=2)

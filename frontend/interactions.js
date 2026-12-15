@@ -99,6 +99,8 @@ function renderInteractionCard(tab, card, readOnly = false) {
   const statuses = {pending: '等你选择', refreshing: '正在寻找新候选', answered: '已收到你的选择', declined: '已跳过',
     superseded: '已有新的选择卡片', invalidated: '方案已更新，请查看新的卡片', expired: '这张卡片已过期',
     refresh_failed: '这次换选未完成，请在对话中说明如何继续', cancelled: '已停止换选'};
+  const avatar = card.media_modality === 'image' && (card.options.some(option => /^(char|character):/.test(option.ref_token || '')) || /角色|人物/.test(card.title));
+  const layout = card.media_modality === 'video' ? 'reference-list' : avatar ? 'avatar-grid' : card.media_modality === 'text' ? 'text-list' : 'image-grid';
   const options = card.options.map((option, index) => {
     const media = (option.media || []).map((item, mediaIndex) => {
       const src = interactionMediaUrl(item.url);
@@ -109,6 +111,8 @@ function renderInteractionCard(tab, card, readOnly = false) {
       const retry = draft.mediaRetries?.[key];
       const url = new URL(src); if (retry && url.origin === location.origin) url.searchParams.set('preview_retry', retry);
       const data = `data-interaction-media="${esc(key)}" data-media-source="${esc(src)}"`;
+      if (item.kind === 'audio') return `<label class="interaction-audition">试听${esc(option.label)}干声
+        <audio controls preload="none" aria-label="试听${esc(option.label)}干声" src="${esc(url.href)}" ${data}></audio></label>`;
       return item.kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(url.href)}" ${data}></video>` :
         `<img loading="lazy" src="${esc(url.href)}" alt="${esc(option.label)}" referrerpolicy="no-referrer" ${data}>`;
     }).join('');
@@ -120,17 +124,18 @@ function renderInteractionCard(tab, card, readOnly = false) {
       ${pending && card.allow_refresh ? B('interactionRefreshOne', '换一个', 'chip', card.id + '|' + index, '', disabled ? 'disabled' : '') : ''}</section>`;
   }).join('');
   const custom = pending && card.allow_custom ? `<div class="interaction-custom" data-render-key="custom">
-    <label for="interaction-text-${esc(card.id)}">也可以说说你的想法</label>
+    <label for="interaction-text-${esc(card.id)}">修改要求 / 其他想法</label>
     <textarea id="interaction-text-${esc(card.id)}" data-interaction-text="${esc(card.id)}" maxlength="4000" ${disabled ? 'disabled' : ''}>${esc(draft.text)}</textarea>
     <div class="line">${draft.assets.map((asset, index) => B('interactionRemoveAsset', esc(asset.filename) + ' ×', 'chip', card.id + '|' + index, '', disabled ? 'disabled' : '')).join('')}
     ${card.allow_upload ? `<label class="chip">添加文件<input type="file" class="sr" multiple data-interaction-upload="${esc(card.id)}" ${disabled ? 'disabled' : ''}></label>` : ''}</div>
-    ${B('interactionCustom', draft.uploading ? '正在上传…' : '提交我的想法', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : '';
+    ${B('interactionCustom', draft.uploading ? '正在上传…' : '提交修改要求', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : '';
   return `<article class="gate-card interaction-card" data-interaction-id="${esc(card.id)}"><div class="card-head"><span class="eyebrow">${esc(statuses[card.status] || '选择记录')}</span><h2>${esc(card.title)}</h2></div>
     ${card.description ? '<p>' + esc(card.description) + '</p>' : ''}${renderInteractionScript(card.script_doc)}
     ${pending && card.script_doc ? draft.editingScript ? renderInteractionScriptEditor(card, draft, disabled) :
       B('interactionEditScript', '修改剧本', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}
     ${card.response?.action === 'edit' ? '<p role="status">剧本修改已提交，请查看后续的新版剧本；本次修改没有确认生成费用。</p>' : ''}
-    <div class="interaction-options">${options}</div>${custom}
+    <div class="interaction-options ${layout}">${options}</div>
+    ${pending && card.allow_custom ? B('interactionEditRequirements', '修改要求', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${custom}
     ${card.status === 'answered' && card.response?.action === 'custom' ? `<div class="interaction-response"><p>${esc(card.response.text || '')}</p>${(card.response.attachments || []).map(item=>'<p>'+esc(item.name)+'</p>').join('')}</div>` : ''}
     ${pending ? `<div class="interaction-actions">${B('interactionConfirm', card.selection_mode === 'confirm' ? '确认这版内容' : '就选这些', 'btn-primary', card.id, '', disabled || draft.editingScript ? 'disabled' : '')}
       ${card.allow_refresh ? B('interactionRefresh', '换一批', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${B('interactionDecline', '先跳过', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : ''}
@@ -191,6 +196,10 @@ async function interactionAction(action, value, tab) {
   }
   else {
     if (card.status !== 'pending' || draft.pending || draft.sending || draft.uploading) return;
+    if (action === 'interactionEditRequirements') {
+      document.getElementById('interaction-text-' + card.id)?.focus();
+      return;
+    }
     if (action === 'interactionPick') {
       const option = card.options[index]; if (!option) return;
       draft.selected = card.selection_mode === 'multi' ? draft.selected.includes(option.id) ?
@@ -267,3 +276,21 @@ document.addEventListener('error', event => {
   (draft.failedMedia ||= {})[key] = event.target.dataset.mediaSource;
   renderStudioEvents(tab);
 }, true);
+
+// Only an explicit user play starts audition. Stable card refresh keeps playback;
+// a replaced revision, switched conversation or hidden page stops the old voice.
+let interactionPlayingAudio = null;
+function stopInteractionAudio() {
+  if (interactionPlayingAudio) interactionPlayingAudio.pause();
+  interactionPlayingAudio = null;
+}
+document.addEventListener('play', event => {
+  if (!event.target.matches?.('audio[data-interaction-media]')) return;
+  if (interactionPlayingAudio && interactionPlayingAudio !== event.target) interactionPlayingAudio.pause();
+  interactionPlayingAudio = event.target;
+}, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopInteractionAudio(); });
+window.addEventListener('pagehide', stopInteractionAudio);
+new MutationObserver(() => {
+  if (interactionPlayingAudio && !interactionPlayingAudio.isConnected) stopInteractionAudio();
+}).observe(document.body, {childList:true, subtree:true});

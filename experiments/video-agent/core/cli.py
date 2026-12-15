@@ -104,6 +104,10 @@ def main() -> None:
     parser = JSONArgumentParser(description="UpDream Video Agent deterministic core CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    p_storyboard = sub.add_parser("storyboard-protocol")
+    p_storyboard.add_argument("--action", choices=["prepare", "apply", "view"], required=True)
+    p_storyboard.add_argument("--input", required=True)
+
     p_search = sub.add_parser("catalog-search")
     p_search.add_argument("--query", default="")
     p_search.add_argument("--types", default="blueprint,character")
@@ -220,6 +224,7 @@ def main() -> None:
     p_init.add_argument("--research-ref-id", default="")
     p_init.add_argument("--script-shots-json", default="")
     p_init.add_argument("--script-doc-json", default="")
+    p_init.add_argument("--staging-bible-json", default="")
     p_init.add_argument("--hero-smoke-shot", default="")
 
     p_sf = sub.add_parser("extract-style-frame")
@@ -249,6 +254,10 @@ def main() -> None:
     p_patch.add_argument("--run-id", required=True)
     p_patch.add_argument("--stage", required=True)
     p_patch.add_argument("--payload-json", required=True)
+
+    p_storyboard_replace = sub.add_parser("plan-storyboard-replace")
+    p_storyboard_replace.add_argument("--run-id", required=True)
+    p_storyboard_replace.add_argument("--payload-json", required=True)
 
     p_prep = sub.add_parser("media-preprocess")
     p_prep.add_argument("--run-id", required=True)
@@ -408,6 +417,9 @@ def main() -> None:
         elif args.cmd == "plan-authorize":
             sids = [s.strip() for s in args.shots.split(",") if s.strip()] or None
             _emit(authorize_run_generation(args.run_id, scope=args.scope, shot_ids=sids, plan_version=args.plan_version))
+        elif args.cmd == "storyboard-protocol":
+            from core.storyboard_director import protocol_file
+            _emit(protocol_file(args.action, Path(args.input)))
         elif args.cmd == "plan-init":
             en_aud = True if args.enable_audio == "true" else (False if args.enable_audio == "false" else None)
             segs = json.loads(args.segments_json) if args.segments_json else None
@@ -437,6 +449,7 @@ def main() -> None:
                     research_ref_id=args.research_ref_id,
                     script_shots=sc_shots,
                     script_doc=json.loads(args.script_doc_json) if args.script_doc_json else None,
+                    staging_bible=json.loads(args.staging_bible_json) if args.staging_bible_json else None,
                     hero_smoke_shot=args.hero_smoke_shot,
                 )
             )
@@ -473,6 +486,9 @@ def main() -> None:
             )
         elif args.cmd == "plan-patch":
             _emit_plan(patch_run_stage(args.run_id, args.stage, _load_json_arg(args.payload_json)))
+        elif args.cmd == "plan-storyboard-replace":
+            from core.orchestrator import replace_storyboard_revision
+            _emit_plan(replace_storyboard_revision(args.run_id, _load_json_arg(args.payload_json)))
         elif args.cmd == "media-preprocess":
             shots = [s.strip() for s in args.shots.split(",") if s.strip()] or None
             _emit(

@@ -37,7 +37,7 @@ class ImageDependencies(unittest.TestCase):
             items[0].update(status='completed', result_url='https://example.invalid/old.png',
                             takes=[{'task_id':'old-parent','version':1,'result_url':'https://example.invalid/old.png'}])
             items[1]['ref_images'][0]['uploaded_url']='https://example.invalid/old.png'
-        state = {'schema_version': 'video_agent.run_state/v2', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
+        state = {'schema_version': 'video_agent.run_state/v6', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
                  'run_id': 'dependency-run', 'plan_version': 1, 'phase': 'PLAN', 'resolution': '720p',
                  'aspect_ratio': '16:9', 'credits_spent': 0, 'updream_project_id': 'owned',
                  'design_image_stage': items, 'video_shots': [], 'summary': {}, 'budget': {}}

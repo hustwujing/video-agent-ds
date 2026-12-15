@@ -79,6 +79,15 @@ class Handler(socketserver.StreamRequestHandler):
 
 
 def call_tool(tools, params):
+    # Reuse a trusted dispatcher/evidence context; model parameters cannot set it.
+    call_id = obs.context.get().get('call_id')
+    if not isinstance(call_id, str) or not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,160}', call_id):
+        call_id = db.ident()
+    with obs.bind(call_id=call_id):
+        return _call_tool(tools, params)
+
+
+def _call_tool(tools, params):
     from tools import TOOL_STAGES
 
     name = params["name"]
@@ -86,7 +95,7 @@ def call_tool(tools, params):
     arguments=params.get('arguments') or {}
     if not isinstance(arguments,dict):arguments={}
     selectors={f'target_{key}':value for key,value in arguments.items() if key in {'job_id','run_id','approval_id','asset_id'} and isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}',value)}
-    obs.event("mcp.start",operation=name,**selectors)
+    obs.event("mcp.start",operation=name,outcome='started',**selectors)
     obs.capture("mcp", "input", params, fields={"operation": name})
     try:
         value = tools.call(name, params.get("arguments", {}))
@@ -101,6 +110,8 @@ def call_tool(tools, params):
                              '不要重复提交；保留排查编号查询原操作结果',False,'unknown'))
         obs.capture("mcp", "output", {"detail": str(error), "error": failure.public()})
         obs.event("mcp.end",operation=name,error_code=failure.code,error_phase=failure.phase,**selectors,
+                  outcome='unknown' if failure.side_effect_state == 'unknown' else 'failed',
+                  side_effect_state=failure.side_effect_state,
                   reason=safe_reason(failure.message),
                   error_type=type(error).__name__, error_site=exception_site(error),
                   duration_ms=round((perf_counter() - clock) * 1000))
@@ -114,13 +125,17 @@ def call_tool(tools, params):
                     turns.assert_running(cur, tools.cid, tools.turn, tools.lease)
                     db.event(cur, tools.cid, "turn.progress", {"status": "working", "stage": "working"}, tools.turn)
             except Exception as error:
-                obs.event("mcp.progress_failed", error_type=type(error).__name__)
+                failure = from_exception(error)
+                obs.event("mcp.progress_failed", operation=name, error_type=type(error).__name__,
+                          error_code=failure.code, error_phase='progress',
+                          reason=safe_reason(failure.message), result_count=0)
     if name == "read_file":
         obs.capture("mcp", "output", {"size_bytes": value["size_bytes"], "next_offset": value["next_offset"]},
                     fields={"operation": name})
     else:
         obs.capture("mcp", "output", value, fields={"operation": name})
-    obs.event("mcp.end",operation=name,duration_ms=round((perf_counter()-clock)*1000),**selectors)
+    obs.event("mcp.end",operation=name,outcome='completed',
+              duration_ms=round((perf_counter()-clock)*1000),**selectors)
     return value
 
 

@@ -165,10 +165,10 @@ CREATE TABLE IF NOT EXISTS media_jobs (
 CREATE TABLE IF NOT EXISTS discovery_model_attempts (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
  conversation_id CHAR(32) NOT NULL COMMENT '原请求会话，用于删除与未决对账',
- job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现任务',
+ job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原素材发现或参考分析任务',
  call_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '操作与规范化输入摘要',
  request_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '不可变外部请求编号',
- kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter',
+ kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'responses/image_filter/reference_analysis',
  state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'started/completed/failed/unknown',
  output_budget INT NOT NULL COMMENT '单次模型输出token上限，不是实际账单',
  response JSON DEFAULT NULL COMMENT '有界完整回执供原任务恢复',
@@ -568,3 +568,90 @@ CREATE TRIGGER IF NOT EXISTS conversation_activity_media_delete AFTER DELETE ON 
 INSERT INTO conversation_activity_state(conversation_id,queued_media,running_media)
 VALUES(OLD.conversation_id,-(OLD.is_deleted=0 AND OLD.status='queued'),-(OLD.is_deleted=0 AND OLD.status='running'))
 ON DUPLICATE KEY UPDATE queued_media=queued_media+VALUES(queued_media),running_media=running_media+VALUES(running_media);
+
+CREATE TABLE IF NOT EXISTS storyboard_tasks (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '分镜任务聚簇主键',
+  task_id CHAR(32) NOT NULL COMMENT '不可变任务业务标识',
+  conversation_id CHAR(32) NOT NULL COMMENT '所属对话；权限由原会话围栏验证',
+  status VARCHAR(24) NOT NULL COMMENT 'working/input-required/completed/failed/unknown',
+  revision INT NOT NULL DEFAULT 0 COMMENT '每个已受理操作递增，回复和修订须比较',
+  artifact_version INT NOT NULL DEFAULT 0 COMMENT '已完成方案版本',
+  session_ref JSON NULL COMMENT '最后成功步骤的不可变上下文对象引用',
+  request_count INT NOT NULL DEFAULT 0 COMMENT '累计预留步骤数，不因失败退款',
+  reserved_tokens BIGINT NOT NULL DEFAULT 0 COMMENT '累计输入字节加输出token保守预留',
+  reserved_seconds INT NOT NULL DEFAULT 0 COMMENT '累计步骤总墙钟预留，等待用户不计入',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '业务归档标记，不删除历史方案',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '任务创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_storyboard_task(task_id) COMMENT '准确任务定位',
+  KEY idx_storyboard_conversation(conversation_id,is_deleted,id) COMMENT '有界会话任务列表及清理'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='DSH分镜任务权威；不独立调度';
+
+CREATE TABLE IF NOT EXISTS storyboard_operations (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '操作聚簇主键',
+  task_id CHAR(32) NOT NULL COMMENT '所属任务不可变身份',
+  revision INT NOT NULL COMMENT '本次操作占用的任务修订',
+  conversation_id CHAR(32) NOT NULL COMMENT '所属对话，用于有界归档',
+  input_id CHAR(32) NOT NULL COMMENT '实际消费的导演输入身份',
+  lease_token CHAR(32) NOT NULL COMMENT '原导演执行围栏',
+  call_key CHAR(64) NOT NULL COMMENT '本输入操作参数幂等摘要',
+  action VARCHAR(12) NOT NULL COMMENT 'create/reply/revise',
+  state VARCHAR(24) NOT NULL COMMENT 'reserved/started/completed/failed/unknown',
+  side_effect_state VARCHAR(16) NOT NULL DEFAULT 'none' COMMENT '模型结果事实none/unknown/completed，与业务处理状态分离',
+  model_request_id CHAR(32) NULL COMMENT '共享导演模型账本原身份',
+  input_ref JSON NOT NULL COMMENT '有界不可变模型输入引用',
+  response_ref JSON NULL COMMENT '原模型可见响应检查点引用，解析恢复禁止重发模型',
+  result_ref JSON NULL COMMENT '有界不可变会话结果引用，迟到结果只记原操作',
+  error_code VARCHAR(80) NULL COMMENT '有界机器错误码，无用户正文',
+  failure JSON NULL COMMENT '有界脱敏错误结构与阶段，重复读取不得丢失原因及副作用事实',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '业务归档标记，原请求保留',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '受理时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后回执时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_storyboard_operation(input_id,call_key) COMMENT '重复工具调用仅受理一次',
+  UNIQUE KEY uk_storyboard_revision(task_id,revision) COMMENT '准确版本读取及CAS定位',
+  KEY idx_storyboard_operation_conversation(conversation_id,is_deleted,id) COMMENT '有界会话归档'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='分镜操作原身份与结果，禁止未知自动重放';
+
+CREATE TABLE IF NOT EXISTS research_selection_groups (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  group_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原搜索任务与媒体类型确定的组身份',
+  conversation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '所属对话权限边界',
+  discovery_job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '产生候选的原媒体任务',
+  discovery_turn_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原任务输入轮次',
+  modality VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'image或video独立选择组',
+  purpose VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT '原请求明确图片用途，不从名称推测',
+  state VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'pending' COMMENT 'pending/selected/skipped/replaced',
+  confirmation_gate_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '实际确认或跳过的卡片',
+  confirmation_revision INT NULL COMMENT '实际点击卡片版本',
+  replaced_by CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '原卡片授权刷新后的新组',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '对话归档软删除',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '首次发现时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '选择状态更新时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_research_group(group_id) COMMENT '不可变原搜索组身份',
+  UNIQUE KEY uk_research_job_modality(discovery_job_id,modality) COMMENT '原任务每媒体类型最多一组',
+  KEY idx_research_group_page(conversation_id,is_deleted,id) COMMENT '有界累积组预算及软删除',
+  KEY idx_research_group_pending(conversation_id,state,is_deleted,id) COMMENT '创建方案待确认探测',
+  KEY idx_research_group_purpose(conversation_id,purpose,state,is_deleted,id) COMMENT '准确用途已确认角色探测'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='准确搜索组与实际用户决定，不授权付费生成';
+
+CREATE TABLE IF NOT EXISTS research_selection_candidates (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  conversation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '所属对话权限边界',
+  group_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '准确原搜索组',
+  ref_token VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '真实research_img或research_ref引用',
+  selected TINYINT(1) NOT NULL DEFAULT 0 COMMENT '该组实际点击选中，不等同生成审批',
+  usable TINYINT(1) NOT NULL DEFAULT 1 COMMENT '当前待选或准确已选引用，历史不参与在线匹配',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '对话归档软删除',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '候选首次归组时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '选择更新时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_research_candidate(group_id,ref_token) COMMENT '组内真实候选不可重复',
+  KEY idx_research_candidate_token(conversation_id,ref_token,usable,is_deleted,id) COMMENT '批量准确引用授权',
+  KEY idx_research_candidate_group(conversation_id,group_id,is_deleted,id) COMMENT '有界组内选择更新',
+  KEY idx_research_candidate_page(conversation_id,is_deleted,id) COMMENT '对话分批软删除'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='有界搜索候选明细及准确选择事实';
+
+INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('research_selection_v1','ready');

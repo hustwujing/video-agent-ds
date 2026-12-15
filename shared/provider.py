@@ -243,7 +243,7 @@ def pending_attempts(job):
         return {row["state"]: row["n"] for row in cur.fetchall()}
 
 
-def submit_and_wait(cmd, item_id, tier, runner):
+def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_only=False):
     job = {"id": os.environ["XIAOBAI_MEDIA_JOB_ID"], "lease": os.environ["XIAOBAI_MEDIA_JOB_LEASE"]}
     kind = cmd[cmd.index("generate") + 1]
     project = cmd[cmd.index("--project") + 1] if "--project" in cmd else None
@@ -258,6 +258,13 @@ def submit_and_wait(cmd, item_id, tier, runner):
                         (job["id"], key))
             recorded = cur.fetchone()
             if recorded is None:
+                if existing_only:
+                    obs.event('provider.original_missing', level=40, media_kind=kind, item_id=item_id,
+                              error_code='provider_submission_unknown', error_phase='reconciliation',
+                              side_effect_state='unknown',
+                              reason='Original request ledger is missing; recovery cannot create a new request',
+                              expected_rows=1, actual_rows=0)
+                    return response('SUBMISSION_UNKNOWN')
                 if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
                     return response("GENERATION_NOT_SUBMITTED")
                 from .generation_scope import require_provider_target
@@ -269,6 +276,9 @@ def submit_and_wait(cmd, item_id, tier, runner):
                 if not capacity_reason:
                     from .external_reconciliation import lookup_identity,release_seconds
                     identity=lookup_identity(kind,key,cmd)
+                    if continuation is not None:
+                        from .video_continuation import receipt_binding
+                        identity['continuation']=receipt_binding(continuation, job['id'])
                     cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id,"
                                 "receipt,reconcile_at,unconfirmed_until) VALUES (%s,%s,%s,%s,%s,%s,%s,"
                                 "NOW(6)+INTERVAL 30 SECOND,NOW(6)+INTERVAL %s SECOND)",

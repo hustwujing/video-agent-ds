@@ -9,6 +9,8 @@ TABLES=(
  ('interaction_gates','id'),('interaction_receipts','id'),('creative_plans','id'),('generation_plans','id'),
  ('conversation_workspace_files','id'),('conversation_events','pk_id'),('approvals','pk_id'),
  ('media_jobs','pk_id'),('asset_uploads','pk_id'),('assets','pk_id'),('turns','sequence_id'),('conversation_activity_state','id'),
+ ('storyboard_tasks','id'),('storyboard_operations','id'),
+ ('research_selection_groups','id'),('research_selection_candidates','id'),
 )
 
 
@@ -19,21 +21,28 @@ def enqueue(cur,conversation_id):
 
 def _release_material_batch(cur,table,ids):
     from .materials import _increment_usage
+    if table not in {'material_task_refs','conversation_material_refs'}:
+        raise ValueError('Unknown material reference table')
+    if not ids:return
     marks=','.join(['%s']*len(ids))
+    parameters=(min(ids),max(ids),*ids)
     fields='item_id,item_version,active' if table=='material_task_refs' else 'item_id,item_version'
     # Normal pin/release locks the reference row before its usage counter.
     # Deletion must use the same order; otherwise a drifted active reference
     # can deadlock with a late terminal callback (usage -> ref vs ref -> usage).
-    cur.execute(f'SELECT {fields} FROM {table} WHERE id IN ({marks}) AND is_deleted=0 ORDER BY id FOR UPDATE',ids)
+    cur.execute(f'SELECT {fields} FROM {table} FORCE INDEX(PRIMARY) '
+                f'WHERE id>=%s AND id<=%s AND id IN ({marks}) AND is_deleted=0 ORDER BY id FOR UPDATE',parameters)
     rows=cur.fetchall()
     if table=='material_task_refs':
         active=[(row['item_id'],row['item_version']) for row in rows if row['active']]
         if active:_increment_usage(cur,active,active=-1)
-        cur.execute(f'UPDATE {table} SET active=0,released_at=COALESCE(released_at,NOW(6)),is_deleted=1,mtime=NOW(6) WHERE id IN ({marks}) AND is_deleted=0',ids)
+        cur.execute(f'UPDATE {table} FORCE INDEX(PRIMARY) SET active=0,released_at=COALESCE(released_at,NOW(6)),is_deleted=1,mtime=NOW(6) '
+                    f'WHERE id>=%s AND id<=%s AND id IN ({marks}) AND is_deleted=0',parameters)
     else:
         retained=[(row['item_id'],row['item_version']) for row in rows]
         if retained:_increment_usage(cur,retained,retained=-1)
-        cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE id IN ({marks}) AND is_deleted=0',ids)
+        cur.execute(f'UPDATE {table} FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) '
+                    f'WHERE id>=%s AND id<=%s AND id IN ({marks}) AND is_deleted=0',parameters)
 
 
 def _finalize_one():
@@ -82,14 +91,22 @@ def process_one():
         index=next((i for i,(name,_) in enumerate(TABLES) if name==table_name),None)
         if index is None:raise RuntimeError('Unknown conversation deletion table')
         table,key=TABLES[index]
-        cur.execute(f'SELECT {key} AS pk FROM {table} WHERE conversation_id=%s AND is_deleted=0 AND {key}>%s ORDER BY {key} LIMIT %s',
+        page_index={'research_selection_groups':'idx_research_group_page',
+                    'research_selection_candidates':'idx_research_candidate_page'}.get(table)
+        hint=f' FORCE INDEX({page_index})' if page_index else ''
+        cur.execute(f'SELECT {key} AS pk FROM {table}{hint} WHERE conversation_id=%s AND is_deleted=0 AND {key}>%s ORDER BY {key} LIMIT %s',
                     (job['conversation_id'],job['last_pk'],batch));rows=cur.fetchall();ids=[row['pk'] for row in rows]
         if ids:
             if table in {'material_task_refs','conversation_material_refs'}:_release_material_batch(cur,table,ids)
             else:
-                marks=','.join(['%s']*len(ids));cur.execute(f'UPDATE {table} SET is_deleted=1,mtime=NOW(6) WHERE {key} IN ({marks}) AND is_deleted=0',ids)
+                marks=','.join(['%s']*len(ids))
+                # Keep the exact page membership while preventing a dense IN
+                # batch from choosing a scan over all preserved table history.
+                cur.execute(f'UPDATE {table} FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) '
+                            f'WHERE {key}>=%s AND {key}<=%s AND {key} IN ({marks}) AND is_deleted=0',
+                            (min(ids),max(ids),*ids))
             cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=%s,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",
-                        (table,ids[-1],job['id']))
+                        (table,max(ids),job['id']))
             return True
         if index+1<len(TABLES):
             cur.execute("UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=0,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",

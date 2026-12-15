@@ -75,6 +75,8 @@ def _make_sample_mp4(path: Path, color: str = "green") -> Path:
 
 class AudioRedrawAndVoicelessFixesTest(unittest.TestCase):
     def setUp(self) -> None:
+        from exact_algorithm_fixture import bind_exact_algorithm_fixture
+        bind_exact_algorithm_fixture(self)
         self._created_runs: list[str] = []
         self._created_upload_ids: list[str] = []
         self._tmpdir = tempfile.TemporaryDirectory(prefix="va_aud_redraw_")

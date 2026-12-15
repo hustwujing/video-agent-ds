@@ -5,12 +5,23 @@ from .runtime_config import value
 from .objects import WORKSPACE, public
 
 
+RUN_STATE_SCHEMA = 'video_agent.run_state/v6'
+SHOOTING_RULESET = 'source@80c7105c79b6a9b68cd95278413183d276d0e36d'
+SCOPE_VERSION = 6
+
+
+def require_run_protocol(state):
+    if state.get('schema_version') != RUN_STATE_SCHEMA or state.get('shooting_ruleset') != SHOOTING_RULESET:
+        raise ValueError('Run requires explicit offline conversion to the final V6 protocol')
+
+
 # Execution observations do not grant consent or change the authored inputs.
 OBSERVATIONS = frozenset({'status','takes','receipt_replays','active_task_id','active_task_route',
     'active_task_started_at','result_url','local_path','selected_take','selected_take_version',
     'duration_actual_sec','credits_spent','error','attempts','completed_at','started_at',
     'version','needs_regen','stale_reason','node_id','task_id','model_used','route_used',
-    'active_task_model','active_take_index','generated_local_path','preprocessed_clip_local','uploaded_clip_url'})
+    'active_task_model','active_take_index','generated_local_path','preprocessed_clip_local','uploaded_clip_url',
+    'l0_tech_audit','tech_ok','tech_blockers','tech_warnings','continuation_binding'})
 
 
 def dependencies(item):
@@ -103,19 +114,39 @@ def prepare(state, manifest, root=None):
                   for identifier,item in images.items()}
     image_refs={identifier:{key:[image_hash(key),image_output(key)] for key in dependencies(item)}
                 for identifier,item in images.items()}
-    video_hashes={}
+    from .video_continuation import graph, selected_take
+    _, parents = graph(raw_videos)
+    video_inputs={}
+    video_outputs={}
     settings={key:state.get(key) for key in ('aspect_ratio','resolution','sound_mode','enable_audio')}
     for identifier,item in videos.items():
         if item.get('shot_state')!='generate':continue
         refs={key:(image_hash(key),image_output(key)) for key in dependencies(item)}
-        video_hashes[identifier]=db.fingerprint([settings,authored(item),refs])
+        video_inputs[identifier]=db.fingerprint([settings,authored(item),refs])
+    for identifier in set(parents.values()):
+        try:
+            video_outputs[identifier]=db.fingerprint(canonical(selected_take(videos[identifier])))
+        except ValueError:
+            # A planned source in the same approved batch need not have a Take
+            # yet. freeze rejects a missing external source before any consent.
+            video_outputs[identifier]=None
+    video_hashes={}
+    def video_hash(identifier):
+        if identifier not in video_hashes:
+            parent=parents.get(identifier)
+            source=([video_hash(parent),video_outputs[parent]] if parent in video_inputs
+                    else [db.fingerprint(authored(videos[parent])),video_outputs[parent]] if parent else None)
+            video_hashes[identifier]=db.fingerprint([video_inputs[identifier],source])
+        return video_hashes[identifier]
+    for identifier in video_inputs:video_hash(identifier)
     from .script_confirmation import prepare as prepare_script
     creative=prepare_script(state)['content_hash'] if state.get('script_doc') else None
     post=db.fingerprint([settings,canonical(state.get('post_assembly') or {}),
                          canonical([{k:v for k,v in item.items() if k not in {'attempts','receipt_replays'}}
                                     for item in raw_videos])])
-    targets={'image':image_hashes,'video':video_hashes,'post':{'post':post},
-             'image_inputs':image_inputs,'image_refs':image_refs}
+    targets={'scope_protocol':SCOPE_VERSION,'image':image_hashes,'video':video_hashes,'post':{'post':post},
+             'image_inputs':image_inputs,'image_refs':image_refs,
+             'video_inputs':video_inputs,'video_parents':parents,'video_outputs':video_outputs}
     result={'run_id':run_id,'plan_version':version,'targets':targets,'creative_hash':creative}
     if len(db.encode(result).encode())>value('GENERATION_SCOPE_MAX_BYTES'):
         raise ValueError('生成范围摘要超过存储上限')
@@ -123,6 +154,8 @@ def prepare(state, manifest, root=None):
 
 
 def freeze(prepared, domain, phase, targets):
+    if prepared.get('targets',{}).get('scope_protocol') != SCOPE_VERSION:
+        raise ValueError('Generation projection requires offline V6 rebuild')
     allowed={'image':{'design','repair'},'video':{'smoke','batch','repair'},'post':{'post'}}
     if domain not in allowed or phase not in allowed[domain]:raise ValueError('生成域与阶段不匹配')
     if not isinstance(targets,list) or not targets or len(targets)>value('GENERATION_SCOPE_TARGET_LIMIT'):
@@ -133,7 +166,7 @@ def freeze(prepared, domain, phase, targets):
     if phase=='smoke' and len(names)!=1:raise ValueError('试拍只能确认一个视频镜头')
     if domain=='post' and names!=['post']:raise ValueError('合片确认必须覆盖当前整片')
     target_hashes={name:known[name] for name in names}
-    if domain=='image' and 'image_inputs' in prepared['targets']:
+    if domain=='image':
         # A dependent image may use a new output from another exact target in
         # this same paid batch. Bind both authored inputs, not that target's
         # changing progress/output. External dependency outputs stay frozen.
@@ -145,14 +178,29 @@ def freeze(prepared, domain, phase, targets):
                 memo[name]=db.fingerprint([prepared['targets']['image_inputs'][name],refs])
             return memo[name]
         target_hashes={name:selected_hash(name) for name in names}
-    frozen={'version':1,'run_id':prepared['run_id'],'domain':domain,'phase':phase,
+    if domain=='video':
+        projection=prepared['targets'];memo={}
+        def selected_video_hash(name):
+            if name not in memo:
+                parent=projection['video_parents'].get(name)
+                source=None
+                if parent in names:
+                    source={'selected_input':selected_video_hash(parent)}
+                elif parent:
+                    output=projection['video_outputs'][parent]
+                    if not output:raise ValueError(f'镜头 {name} 的外部接续来源 {parent} 缺少已完成的准确 Take')
+                    source={'external_output':output,'input':known.get(parent)}
+                memo[name]=db.fingerprint([projection['video_inputs'][name],source])
+            return memo[name]
+        target_hashes={name:selected_video_hash(name) for name in names}
+    frozen={'version':SCOPE_VERSION,'run_id':prepared['run_id'],'domain':domain,'phase':phase,
             'shot_ids':names,'target_hashes':target_hashes}
     if domain!='image':frozen['creative_hash']=prepared['creative_hash']
     return frozen
 
 
 def matches(prepared, frozen):
-    if not isinstance(frozen,dict) or frozen.get('version')!=1:return False
+    if not isinstance(frozen,dict) or frozen.get('version')!=SCOPE_VERSION:return False
     try:return frozen==freeze(prepared,frozen['domain'],frozen['phase'],frozen['shot_ids'])
     except (ValueError,KeyError,TypeError):return False
 
@@ -172,7 +220,7 @@ def require_current(cur,cid,run_id,frozen):
     return True
 
 
-def sync(cur,cid,prepared):
+def sync(cur,cid,prepared,*,invalidate_all=False):
     """Caller holds the conversation lock and publishes its workspace atomically."""
     cur.execute('INSERT INTO generation_plans(conversation_id,run_id,plan_version,targets,creative_hash) '
                 'VALUES(%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE plan_version=VALUES(plan_version),'
@@ -184,14 +232,13 @@ def sync(cur,cid,prepared):
                 (cid,prepared['run_id'],limit+1))
     approvals=cur.fetchall()
     if len(approvals)>limit:raise RuntimeError('Active approval bound exceeded')
-    invalid=[row['id'] for row in approvals if not matches(prepared,db.decode(row['scope']))]
+    invalid=[row['id'] for row in approvals if invalidate_all or not matches(prepared,db.decode(row['scope']))]
     if invalid:
         from .materials import release_approvals
         marks=','.join(['%s']*len(invalid))
         cur.execute("UPDATE approvals SET status='invalidated' WHERE conversation_id=%s AND id IN ("+marks+") AND is_deleted=0",(cid,*invalid))
         release_approvals(cur,cid,invalid)
-        for identifier in invalid:
-            db.event(cur,cid,'approval.invalidated',{'id':identifier,'status':'invalidated'})
+        db.approval_invalidated_events(cur,cid,invalid)
 
 
 def job_scope(cur, job):
@@ -204,6 +251,8 @@ def job_scope(cur, job):
     if not row or row['status']!='consumed' or row['consumed_job_id']!=job['id']:
         raise ValueError('付费授权未绑定本次原任务，禁止新提交')
     frozen=db.decode(row['scope'])
+    if frozen.get('version') != SCOPE_VERSION:
+        raise ValueError('历史已消费授权仅作审计保留，不能恢复为 V6 执行授权')
     if frozen.get('domain')!=job['generation_domain'] or frozen.get('phase')!=args.get('phase'):
         raise ValueError('付费授权与媒体任务的域或阶段不一致')
     return frozen
@@ -221,7 +270,9 @@ def stage_execution(job,workspace,manifest):
     from . import media
     from .workspace import read_state
     state=read_state(workspace,job['run_id'])
+    require_run_protocol(state)
     prepared=prepare(state,manifest,workspace)
+    original_attempts=[]
     with db.tx() as cur:
         current=media.owned(cur,job)
         frozen=job_scope(cur,current)
@@ -234,6 +285,13 @@ def stage_execution(job,workspace,manifest):
                 if not cur.fetchone():
                     raise ValueError('执行工作区或当前方案与已确认生成内容不一致')
                 job['recovery_only']=True
+        if prepared['targets']['video_parents']:
+            maximum=3*value('GENERATION_SCOPE_TARGET_LIMIT')
+            cur.execute('SELECT request_key,item_id,task_id,state,receipt FROM provider_attempts '
+                        'WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s', (job['id'],maximum+1))
+            original_attempts=cur.fetchall()
+            if len(original_attempts)>maximum:raise ValueError('原生成任务的供应商请求超过接续恢复边界')
+            for attempt in original_attempts:attempt['receipt']=db.decode(attempt['receipt']) or {}
     domain=frozen['domain']
     entry={'scope':'design' if domain=='image' else frozen['phase'],
            'approved_design_ids' if domain=='image' else 'approved_shot_ids':frozen['shot_ids'],
@@ -242,6 +300,7 @@ def stage_execution(job,workspace,manifest):
            'approved_domain_scope_version':int(state.get(domain+'_scope_version') or state.get('billing_scope_version') or 1),
            'stale':False,'stale_reason':None}
     state['generation_auth']={**entry,'approved_run_id':job['run_id'],'scopes':{domain:entry}}
+    state['generation_execution']={'job_id':job['id'],'original_attempts':original_attempts}
     import json
     target=workspace/'runs'/job['run_id']/'run_state.json'
     target.write_text(json.dumps(state,ensure_ascii=False),encoding='utf-8')
@@ -252,6 +311,7 @@ def clear_execution(workspace,run_id):
     import json
     from .workspace import read_state
     state=read_state(workspace,run_id)
-    if 'generation_auth' not in state:return
-    state.pop('generation_auth')
+    if not any(key in state for key in ('generation_auth','generation_execution')):return
+    state.pop('generation_auth',None)
+    state.pop('generation_execution',None)
     (workspace/'runs'/run_id/'run_state.json').write_text(json.dumps(state,ensure_ascii=False),encoding='utf-8')

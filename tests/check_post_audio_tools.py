@@ -40,8 +40,8 @@ class PostAudioTools(lab.RealMySQL):
 
     def tool(self, name, after_cli=None):
         class PublicationHook(Tools):
-            def cli(self, command, root):
-                result = super().cli(command, root)
+            def cli(self, command, root, *, check=None):
+                result = super().cli(command, root, check=check)
                 if after_cli: after_cli()
                 return result
         root = self.folder / name / self.cid; root.mkdir(parents=True)

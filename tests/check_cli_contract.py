@@ -6,8 +6,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from shared import business
 from shared.errors import OperationError
@@ -45,7 +46,7 @@ main()
                     patch('shared.generation_scope.stage_execution'), \
                     patch.object(worker, 'run_cli', side_effect=self.parse):
                 return worker.process({'id':'owned-job', 'kind':kind, 'conversation_id':'owned-conversation',
-                    'payload':payload, 'run_id':run_id}, Path(directory), object(), {})
+                    'payload':payload, 'run_id':run_id, 'processing_started_at':time.time()*1000}, Path(directory), object(), {})
 
     def test_reference_commands_ignore_incidental_plan_identity(self):
         discover = self.dispatch('reference_discover', {'query':'owned query', 'scope':'character', 'max_candidates':6})
@@ -62,6 +63,33 @@ main()
         for kind, payload in cases.items():
             with self.subTest(kind=kind):
                 self.assertEqual(self.dispatch(kind, payload)['run_id'], 'owned-plan')
+
+    def test_reference_analysis_uses_original_deadline_including_preparation(self):
+        job={'id':'owned-job','kind':'reference_analyze','conversation_id':'owned-conversation',
+             'payload':{'ref_id':'owned-reference','user_confirmed':True},'run_id':None,
+             'processing_started_at':1_000_000}
+        with patch.object(worker.media,'inputs',return_value=[]), patch.object(worker.media,'progress'), \
+                patch.object(worker.media,'phase'), patch.object(worker,'stage_workspace'), \
+                patch.object(worker,'run_cli',return_value={'ok':True}) as cli, \
+                patch.dict(os.environ,{'XIAOBAI_REFERENCE_ANALYSIS_TIMEOUT_SECONDS':'900'}), \
+                patch.object(worker,'time',Mock(time=Mock(side_effect=[1180,1200]))):
+            self.assertEqual(worker.process(job,Path('/owned'),object(),{}),{'ok':True})
+            self.assertEqual(cli.call_args.kwargs['timeout'],700)
+
+    def test_expired_or_unidentified_analysis_never_stages_or_launches_cli(self):
+        for started,code in ((None,'reference_analysis_start_missing'),(1_000_000,'reference_analysis_timeout')):
+            with self.subTest(started=started), patch.object(worker,'stage_workspace') as stage, \
+                    patch.object(worker,'run_cli') as cli, patch.object(worker.time,'time',return_value=1901), \
+                    patch.dict(os.environ,{'XIAOBAI_REFERENCE_ANALYSIS_TIMEOUT_SECONDS':'900'}):
+                with self.assertRaises(OperationError) as caught:
+                    worker.process({'id':'owned-job','kind':'reference_analyze','conversation_id':'owned-conversation',
+                        'payload':{},'run_id':None,'processing_started_at':started},Path('/owned'),object(),{})
+                self.assertEqual(caught.exception.failure.code,code)
+                self.assertEqual(caught.exception.failure.side_effect_state,'unknown')
+                stage.assert_not_called();cli.assert_not_called()
+                if started is not None:
+                    self.assertIn('901.0',caught.exception.failure.message)
+                    self.assertIn('900',caught.exception.failure.message)
 
     def test_real_owner_cli_preserves_argument_diagnostic(self):
         with tempfile.TemporaryDirectory(dir=DATA/'tmp', prefix='cli-error-') as directory:

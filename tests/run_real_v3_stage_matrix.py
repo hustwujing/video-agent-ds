@@ -73,7 +73,7 @@ def main():
             plan=run_cli(['plan-init','--blueprint','bp_gesture_control_dance','--variant','gesture_7s',
                 '--slots-json','{"Slot_Dancer":"char_genshin_hutao"}','--aspect-ratio','9:16','--enable-audio','false',
                 '--conversation-id',case['cid'],'--hook-title','V3 全阶段真机'],workspace)
-            assert plan['schema_version']=='video_agent.run_state/v2' and not plan['missing_gaps'];run_id=plan['run_id']
+            assert plan['schema_version']=='video_agent.run_state/v6' and not plan['missing_gaps'];run_id=plan['run_id']
             plan=run_cli(['plan-patch','--run-id',run_id,'--stage','shot_states','--payload-json','{"shot_states":{"shot_02":"skip"}}'],workspace)
             assert next(shot for shot in plan['video_shots'] if shot['shot_id']=='shot_02')['shot_state']=='skip'
             results.append(emit('adapter_plan_real',run_id=run_id,shots=len(plan['video_shots'])))

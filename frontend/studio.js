@@ -146,6 +146,8 @@ const TOOL_LABELS = {
   extract_qc: "生成视觉对比图",
   plan_init: "整理创作方案",
   plan_patch: "更新方案与分镜",
+  director_storyboard_a2a: "分镜师 · 设计分镜",
+  run_sandbox_task: "剪辑师 · 处理素材",
   request_approval: "等待方案确认",
   run_generation: "生成视频画面",
   post_assemble: "后期合片",
@@ -818,6 +820,7 @@ function renderTopTabs() {
   top.innerHTML =
     B("openProjects", I("menu"), "icon", "", "对话与历史方案") +
     `<nav class="chat-tabs" role="tablist" aria-label="导演对话">${tabsHtml}</nav>` +
+    (cur?.view ? B("toggleArchive", folderIcon(0), "icon", "", "资产目录", `aria-controls="archive" aria-expanded="${!!cur.archiveExpanded}"`) : "") +
     B("newChat", I("plus"), "icon", "", "新建对话");
 
   S.planArrivedFlag = false;
@@ -906,7 +909,7 @@ function renderPlanNotebook() {
           <div class="sb-visual">${esc(sh.visual)}</div>
           ${sh.dialogue ? `<div class="sb-dialogue">「${esc(sh.dialogue)}」</div>` : ""}
           <div class="sb-foot">
-            <span>${esc(sh.status_label || sh.mode_label || "")}${qc ? ` · ${VERDICT_LABEL[qc.verdict] || qc.verdict}` : ""}</span>
+            <span>${esc(sh.status_label || sh.mode_label || "")}${sh.l0_tech_audit ? ` · ${esc(l0Status(sh.l0_tech_audit))}` : qc ? ` · 审片记录：${esc(VERDICT_LABEL[qc.verdict] || qc.verdict)}` : ""}</span>
             <span class="sb-mini-actions">
               ${hasVid ? B("previewShot", "预览", "mini-pill-btn solid", sh.shot_id) : ""}
               ${B("retakeShot", "改这镜", "mini-pill-btn", `${sh.shot_id}|第 ${String(sh.index).padStart(2, "0")} 镜「${sh.title}」`)}
@@ -952,9 +955,18 @@ function renderPlanNotebook() {
 }
 
 /* ─── Render: Top Archive Strip (#archive) ───────────────────────────────── */
+let archiveIntroTimer;
+function stopArchiveIntro() {
+  clearTimeout(archiveIntroTimer);
+  archiveIntroTimer = null;
+  const tab = activeTab();
+  if (tab) tab.archiveIntroPending = false;
+}
 function renderArchiveStrip() {
   const host = $("#archive");
   const tab = activeTab();
+  clearTimeout(archiveIntroTimer);
+  archiveIntroTimer = null;
   if (!host) return;
   if (!tab || !tab.view) {
     host.hidden = true;
@@ -962,7 +974,34 @@ function renderArchiveStrip() {
     return;
   }
 
-  host.hidden = false;
+  clearTimeout(archiveIntroTimer);
+  archiveIntroTimer = null;
+  const hasAssets = (tab.view.artifacts || []).length > 0;
+  if (!tab.archiveIntroSeen && hasAssets && !document.hidden && !S.modal) {
+    let seen = [];
+    try { const raw = sessionStorage.getItem('xiaobai:archive-intros') || '[]'; if (raw.length <= 16384) seen = JSON.parse(raw); } catch { /* In-memory fallback. */ }
+    if (!Array.isArray(seen)) seen = [];
+    tab.archiveIntroSeen = true;
+    if (!seen.includes(tab.id)) {
+      tab.archiveExpanded = true;
+      tab.archiveIntroPending = true;
+      try { sessionStorage.setItem('xiaobai:archive-intros', JSON.stringify([...seen.slice(-99), tab.id])); } catch { /* Optional hint. */ }
+    }
+  }
+  host.hidden = !tab.archiveExpanded;
+  host.onpointerdown = host.onwheel = host.onfocusin = stopArchiveIntro;
+  if (tab.archiveIntroPending && !document.hidden && !S.modal) {
+    tab.archiveIntroDeadline ||= Date.now() + 3000;
+    archiveIntroTimer = setTimeout(() => {
+      if (activeTab() !== tab || document.hidden || S.modal) { tab.archiveIntroDeadline = null; return; }
+      tab.archiveExpanded = false;
+      tab.archiveIntroPending = false;
+      renderArchiveStrip();
+      renderTopTabs();
+    }, Math.max(0, tab.archiveIntroDeadline - Date.now()));
+  } else if (tab.archiveIntroPending) tab.archiveIntroDeadline = null;
+  const folder = document.querySelector('[data-a="toggleArchive"]');
+  folder?.setAttribute('aria-expanded', String(!!tab.archiveExpanded));
   const prevScroll = $(".tokens", host)?.scrollLeft || 0;
   const view = tab.view;
   const ov = view.overview || {};
@@ -1012,18 +1051,18 @@ function renderArchiveStrip() {
     : "";
 
   const isRunningJob = S.activeJobs.some((j) => j.status === "running");
-  const phasePct = { PLAN: 25, SMOKE: 50, BATCH: 75, POST: 100 }[tab.phase || "PLAN"] || 25;
 
   patchMarkup(host, `<div class="bar has-format ${prints.length ? "has-prints" : ""}" aria-label="拍片档案条">
     <div class="tokens">${formatBtn}${printsHtml}${finalChip}</div>
     ${B(
       "openCloud",
       (isRunningJob ? '<i class="spin"></i>' : folderIcon(0)) +
-        `<span class="file-progress" style="--completion:${phasePct}%" aria-hidden="true"></span>拍片档案${I("down")}`,
+        `查看全部${I("right")}`,
       "bar-toggle",
       "",
       `拍片档案（${artifacts.length} 项）`,
     )}
+    ${B("toggleArchive", I("down"), "icon", "", "收起资产预览")}
   </div>`);
 
   const tokensEl = $(".tokens", host);
@@ -1253,7 +1292,7 @@ function renderEmptyWelcome(tab) {
   return `<div class="template-welcome">
     <span class="eyebrow">${I("film")}UpDream 视频创作工作室</span>
     <h1>说说你想拍什么</h1>
-    <p>输入创意或上传参考图/参考片；方案对齐后在确认门调整画幅、清晰度与分镜，首镜试拍由 VideoRead 看片验收。</p>
+    <p>输入创意或上传参考图/参考片；方案对齐后在确认门调整画幅、清晰度与分镜，生成后自动做基础技术检查；有具体反馈时再定向审片。</p>
     ${
       S.mode === "offline"
         ? `<div class="preview-banner" style="margin-top:12px"><span><b>视觉预览模式</b> · 点下方卡片体验方案 A 确认门全流程</span>${B("runDemoScript", "体验首镜流程", "mini-pill-btn solid")}</div>`
@@ -1354,22 +1393,35 @@ function renderMediaCardHtml(it) {
   </article>`;
 }
 
+function l0Status(audit) {
+  return !audit ? '' : audit.tech_ok === true ? '基础技术检查通过' : audit.tech_ok === false ? '基础技术检查发现问题' : '基础技术检查未完成';
+}
+function renderL0Audit(audit) {
+  if (!audit) return '';
+  const notes = [...(audit.tech_blockers || []), ...(audit.tech_warnings || [])].slice(0, 12);
+  return `<details data-render-key="l0-audit"><summary>${esc(l0Status(audit))}</summary>
+    <p>仅检查文件技术指标，未验证内容、台词或口型。</p>
+    ${notes.length ? '<ul>' + notes.map(note => '<li>' + esc(String(note).slice(0, 500)) + '</li>').join('') + '</ul>' : ''}</details>`;
+}
+
 function renderQcCardHtml(it) {
   const rep = it.report || it;
   if (!rep || !rep.verdict) return "";
   const aud = rep.audio_and_lipsync || {};
   const tech = rep.tech_checks || {};
   const issues = Array.isArray(rep.issues) ? rep.issues : [];
+  const technicalOnly = rep.engine === 'L0' || rep.audit_scope?.semantic_review === false;
+  const audioVerified = rep.audit_scope?.audio_evidence === 'asr';
 
   return `<article class="gate-card">
     <div class="line">
-      <span class="eyebrow">${I("film")}VideoRead 音视频验收</span>
+      <span class="eyebrow">${I("film")}${technicalOnly ? "基础技术检查" : "定向审片记录"}</span>
       <span class="qc-verdict-pill ${rep.verdict === "pass" ? "pass" : ""}">${esc(VERDICT_LABEL[rep.verdict] || rep.verdict)}</span>
     </div>
-    <p class="lead">${esc(rep.summary || "已完成音视频核验")}</p>
+    <p class="lead">${esc(rep.summary || "检查记录")}</p>
     <div class="qc-kv-row">
       <div class="qc-kv-box"><small>客观体检</small>${tech.duration_sec != null ? `${tech.duration_sec}s` : "-"} · ${tech.width || "-"}×${tech.height || "-"} · ${tech.has_audio ? (tech.is_silent_audio ? "静音" : "有声") : "无音轨"}</div>
-      <div class="qc-kv-box"><small>听到的台词 / 声音</small>${esc(aud.heard_transcript || aud.lipsync_quality || (aud.has_speech ? "含人声" : "纯视觉/配乐"))}</div>
+      <div class="qc-kv-box"><small>听到的台词 / 声音</small>${esc(audioVerified ? aud.heard_transcript || "转写核对记录" : "未听验台词或独立验证口型；音轨存在不代表内容正确")}</div>
     </div>
     ${
       issues.length
@@ -1448,19 +1500,19 @@ function renderGenerationSubmission(submission) {
 
 function followupWaitText(item, running = false) {
   if (item.source === "media") {
-    if (item.status !== "completed") return running ? "导演已接手，正在查看任务结果" : "任务已结束，等待导演说明结果";
-    if (item.kind === "run_generation") return running ? "导演已接手，正在验收生成结果" : "画面已生成，等待导演验收";
-    if (item.kind === "video_read") return running ? "导演已接手，正在整理验收结论" : "画面检查已完成，等待导演整理结果";
-    return running ? "导演已接手，正在整理任务结果" : "任务已完成，等待导演整理结果";
+    if (item.status !== "completed") return running ? "主导演已接手，正在查看任务结果" : "任务已结束，等待主导演说明结果";
+    if (item.kind === "run_generation") return running ? "主导演已接手，正在验收生成结果" : "画面已生成，等待主导演验收";
+    if (item.kind === "video_read") return running ? "主导演已接手，正在整理验收结论" : "画面检查已完成，等待主导演整理结果";
+    return running ? "主导演已接手，正在整理任务结果" : "任务已完成，等待主导演整理结果";
   }
   if (item.source === "studio") {
-    if (item.action === "video_read") return running ? "导演已接手，正在检查画面与声音" : "验收请求已提交，等待导演接手";
-    if (item.action === "post_assemble") return running ? "导演已接手，正在安排成片交付" : "成片请求已提交，等待导演接手";
-    return running ? "导演已接手，正在处理你的修改" : "修改已提交，等待导演处理";
+    if (item.action === "video_read") return running ? "主导演已接手，正在检查画面与声音" : "验收请求已提交，等待主导演接手";
+    if (item.action === "post_assemble") return running ? "主导演已接手，正在安排成片交付" : "成片请求已提交，等待主导演接手";
+    return running ? "主导演已接手，正在处理你的修改" : "修改已提交，等待主导演处理";
   }
-  if (item.source === "copy") return running ? "导演已接手，正在恢复复制的方案" : "复制方案已就绪，等待导演接手";
-  if (item.source === "approval") return running ? "导演已接手，正在继续处理你的选择" : "已收到你的选择，等待导演继续处理";
-  return running ? "导演已接手，正在继续处理" : "任务已进入系统队列，等待导演接手";
+  if (item.source === "copy") return running ? "主导演已接手，正在恢复复制的方案" : "复制方案已就绪，等待主导演接手";
+  if (item.source === "approval") return running ? "主导演已接手，正在继续处理你的选择" : "已收到你的选择，等待主导演继续处理";
+  return running ? "主导演已接手，正在继续处理" : "任务已进入系统队列，等待主导演接手";
 }
 
 function renderFollowupWait(item, runningTurn = null) {
@@ -1501,7 +1553,7 @@ function recordJobProgress(job, phase, message, at) {
 }
 
 function activityLabel(kind) {
-  return {model:'执行助手正在响应',execute:'正在执行操作',read:'正在读取内容',write:'正在整理内容'}[kind] || '正在执行任务';
+  return {model:'剪辑师正在响应',execute:'正在执行操作',read:'正在读取内容',write:'正在整理内容'}[kind] || '正在执行任务';
 }
 
 function progressAge(at) {
@@ -1515,12 +1567,12 @@ function renderTaskActivity(job, logs='') {
   const update=updated ? `<span data-progress-updated="${esc(updated)}">${progressAge(updated)}</span>` : '';
   if (!activity) return job.kind==='agent_edit' && job.status==='running' && !['agent_checking','publishing','archive_retry','sandbox_collecting','recovering'].includes(job.stage)
     ? `<p class="micro task-activity-fallback">${update}</p>` : '';
-  const names={model:'助手响应',execute:'执行操作',read:'读取内容',write:'整理内容'};
+  const names={model:'剪辑师响应',execute:'执行操作',read:'读取内容',write:'整理内容'};
   const recent=(activity.recent || []).slice(-3).filter(item=>names[item.kind]);
   const reports=activity.reports || [], latest=reports.at(-1);
   const operations=Math.max(0,Math.min(10000,Number(activity.operations)||0));
   return `<div class="task-activity" aria-label="实时执行活动">
-    ${latest ? `<div class="task-report" data-render-key="agent-report"><div class="task-report-meta"><span>执行助手</span><small data-progress-updated="${esc(latest.at)}">${progressAge(latest.at)}</small></div><p>${esc(latest.text)}</p></div>` : ''}
+    ${latest ? `<div class="task-report" data-render-key="agent-report"><div class="task-report-meta"><span>剪辑师</span><small data-progress-updated="${esc(latest.at)}">${progressAge(latest.at)}</small></div><p>${esc(latest.text)}</p></div>` : ''}
     <details class="task-activity-details" data-render-key="activity-details"><summary>执行详情${latest ? '' : ` <small>${update}</small>`}</summary>
       ${reports.length>1 ? `<ol class="task-report-history">${reports.slice(0,-1).map(report=>`<li>${esc(report.text)}</li>`).join('')}</ol>` : ''}
       <p class="micro">已执行 ${operations} 次操作</p>
@@ -1541,7 +1593,7 @@ function renderMessageStatus(item, progressUnavailable = false, runningTurn = nu
     sending: "正在发送…",
     waiting: "等待空位中，内容已保存在此浏览器",
     queued: waitingOnTurn ? "已收到，等待本对话当前处理完成" : item.queueClass===1 ? "已收到，优先排队" : "已收到，正在排队",
-    running: item.stage || "导演已接手",
+    running: item.stage || "主导演已接手",
     finished: "处理完成",
     failed: item.sendError || "发送失败",
   }[delivery];
@@ -1635,7 +1687,7 @@ function renderChatStream(preserveScroll = false) {
         ? `<details class="thinking-box"><summary>${tab.busy && idx === visibleHistory.length - 1 && !it.text ? "思考中…" : "思考过程（展开）"}</summary><div class="thinking-body">${esc(it.thinking)}</div></details>`
         : "";
       parts.push(
-        `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
+        `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>主导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
       );
     } else if (it.kind === "system") {
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}"><div class="system-pill">${esc(it.text)}</div></div>`);
@@ -1925,7 +1977,9 @@ function renderLayer() {
       ["characters", "01_角色设定（单图锁定）", 2],
       ["refs", "02_参考图与原片抽帧", 3],
       ["shots", "03_分镜视频", 4],
-      ["qc", "04_验收记录", 1],
+      ["scripts", "剧本", 1],
+      ["audio", "音频", 2],
+      ["qc", "04_检查记录", 1],
       ["outputs", "05_成片交付", 5],
       ["archive", "历史旧版（可恢复）", 6],
     ];
@@ -2006,15 +2060,16 @@ function renderLayer() {
         <div class="cast" style="margin-top:8px">
           ${B("citeCurrentPreview", I("link") + "引用到对话", "chip")}
           ${(isShot || isDesign) && a.target_id ? B("retakeCurrentPreview", I("redo") + (isShot ? "重拍这镜" : "重画此图"), "chip") : ""}
-          ${isShot && a.target_id && src ? B("runVideoReadPreview", I("film") + "VideoRead 验收", "chip") : ""}
+          ${isShot && a.target_id && src ? B("runVideoReadPreview", I("film") + "定向审片", "chip") : ""}
           ${isArchived && a.target_id != null && a.take_index != null ? B("restoreArchivedPreview", "恢复此旧版", "chip") : ""}
           ${downloadLink(src, a.label)}
         </div>
         ${
           qc
-            ? `<details open><summary>VideoRead 验收 · ${esc(VERDICT_LABEL[qc.verdict] || qc.verdict)}</summary><p>${esc(qc.summary || "")}</p></details>`
+            ? `<details open><summary>审片记录 · ${esc(VERDICT_LABEL[qc.verdict] || qc.verdict)}</summary><p>${esc(qc.summary || "")}</p></details>`
             : ""
         }
+        ${shownIdx === activeIdx ? renderL0Audit(a.l0_tech_audit) : ""}
         ${a.visual || a.dialogue || a.prompt ? `<details><summary>画面与设定说明</summary><p>${esc([a.visual, a.dialogue ? `台词：「${a.dialogue}」` : "", a.prompt].filter(Boolean).join("\n\n"))}</p></details>` : ""}
       </div>
     </div>`);
@@ -3014,7 +3069,7 @@ function generationOutputAssets(row, assets) {
 }
 
 function mediaLabel(kind) {
-  return {agent_edit: "执行任务", run_generation: "生成镜头", video_read: "检查画面与声音", extract_qc: "画面对比检查",
+  return {agent_edit: "剪辑师 · 处理素材", run_generation: "生成镜头", video_read: "检查画面与声音", extract_qc: "画面对比检查",
           edit_script: "执行处理脚本", post_assemble: "成片交付", media_preprocess: "准备素材",
           reference_discover:"查找创作参考",reference_analyze:"拆解参考拍法",extract_style_frame:"提取画风参考"}[kind] || "处理任务";
 }
@@ -3152,7 +3207,7 @@ function runOfflineDirectorFlow(tab, userText, opts = {}) {
         id: `gate-smoke-${uid()}`,
         method: "confirm",
         title: "确认开拍规格并首镜试拍",
-        message: "首镜试拍完成后将由 VideoRead 自动看片听音验收，确认满意后再续拍余下镜头。",
+        message: "首镜试拍完成后自动做基础技术检查；内容、台词和口型请先预览，有问题再定向审片。",
         gateMeta: {
           target_phase: "SMOKE",
           title: "确认开拍规格并首镜试拍",
@@ -3244,9 +3299,9 @@ function advanceOfflineAfterGate(tab, req, draft, metrics) {
           passed: true,
           shot_id: "shot_01",
           title: sh1.title,
-          engine: "VideoRead",
-          summary: "角色面部与港风冷暖光影高度一致，口型与镜头运动自然稳定，未见畸变或闪烁。",
-          audio_and_lipsync: { has_speech: draft.enable_audio, heard_transcript: draft.enable_audio ? "这一次，线不再替我做决定。" : "纯氛围配乐" },
+          engine: "L0",
+          audit_scope: { audio_evidence: "technical_only", semantic_review: false },
+          summary: "演示技术检查：文件可读取、时长与尺寸符合示例；未检查内容、台词或口型。",
           tech_checks: { duration_sec: 5, width: draft.aspect_ratio === "9:16" ? 480 : 854, height: draft.aspect_ratio === "9:16" ? 854 : 480, has_audio: draft.enable_audio, is_silent_audio: false },
           issues: [],
         };
@@ -3284,7 +3339,7 @@ function advanceOfflineAfterGate(tab, req, draft, metrics) {
             id: `gate-batch-${uid()}`,
             method: "confirm",
             title: `照这样拍完剩余 ${remain.length} 镜`,
-            message: "首镜试拍与 VideoRead 验收均已通过，确认后将并发续拍余下镜头并自动进入后期合片。",
+            message: "首镜试拍基础技术检查已通过（演示），未验证内容、台词或口型；确认后续拍余下镜头。",
             gateMeta: {
               target_phase: "BATCH",
               title: `确认续拍剩余 ${remain.length} 镜`,
@@ -3313,7 +3368,6 @@ function advanceOfflineAfterGate(tab, req, draft, metrics) {
               target_id: sh.shot_id,
               local_path: sh.generated_local_path,
               status: "completed",
-              qc_verdict: "pass",
               visual: sh.visual,
             });
           }
@@ -3622,8 +3676,16 @@ async function performAction(a, v = "") {
     case "closeLayer":
       S.modal = null;
       renderLayer();
+      renderArchiveStrip();
       return;
 
+    case "toggleArchive":
+      if (!tab) return;
+      stopArchiveIntro();
+      tab.archiveExpanded = !tab.archiveExpanded;
+      renderArchiveStrip();
+      renderTopTabs();
+      return;
     case "openCloud":
       S.modal = { type: "cloud" };
       renderLayer();
@@ -4126,11 +4188,11 @@ case "newChat": {
       const a = S.modal?.artifact;
       if (!a?.target_id || !tab?.runId) return;
       if (S.mode === "offline") {
-        showToast("离线预览：VideoRead 验收通过");
+        showToast("离线演示未执行审片，不能提供验收结论");
         return;
       }
       try {
-        showToast("VideoRead 验收中…");
+        showToast("正在提交定向审片…");
         await BackendAdapter.videoRead(tab.runId, a.target_id);
         await loadRunView(tab.runId, tab);
         const updated = tab.view?.artifacts?.find((x) => x.id === a.id);
@@ -4672,3 +4734,9 @@ async function init() {
 }
 
 const studioReady = init();
+
+// Intro time is visible time; backgrounding never consumes the three-second hint.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && activeTab()?.archiveIntroPending) activeTab().archiveIntroDeadline = null;
+  renderArchiveStrip();
+});

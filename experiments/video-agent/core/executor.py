@@ -37,8 +37,9 @@ from .loader import load_adapter_policy
 from shared.generation_receipts import committed_result,reuse_completion,reconcile_receipts
 from shared.errors import Failure,OperationError
 from shared.generation_scope import dependencies
+from shared.generation_control import WaveControl
 from shared.runtime_config import value as configured
-from .media_ops import preprocess_run_media, probe_media
+from .media_ops import preprocess_run_media, probe_media, extract_tail_frame, ensure_min_image_side, upload_asset_cached, sha256_file
 from .orchestrator import (
     _BINDING_HEADER,
     _IMAGE_TAG,
@@ -115,11 +116,11 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         return {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": raw[:500]}}
 
 
-def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner) -> dict[str, Any]:
+def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None) -> dict[str, Any]:
     """Route paid submissions through Xiaobai's durable provider ledger in workers."""
     if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and runner is default_updream_runner:
         from shared.provider import submit_and_wait
-        return submit_and_wait(cmd, item_id, tier, runner)
+        return submit_and_wait(cmd, item_id, tier, runner, continuation=continuation)
     return runner(cmd)
 
 
@@ -140,7 +141,6 @@ def _reconcile_committed_provider_attempts(item_id: str, media_kind: str, runner
 _TASK_ID_PATTERNS = (
     re.compile(r"等待任务\s+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"),
     re.compile(r"task[_\s-]*id[=:\s]+([0-9a-fA-F-]{8,64})", re.IGNORECASE),
-    re.compile(r"\b([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\b"),
 )
 
 
@@ -248,8 +248,11 @@ def _download_url(url: str, dst: Path, timeout_sec: int = 60, max_retries: int =
     raise RuntimeError(f"Failed to download {url} -> {dst}: {last_err}")
 
 
-def _next_take_version(existing_takes: list[dict[str, Any]] | None, fallback_path: Path | None = None) -> int:
-    mx = 0
+def _next_take_version(existing_takes: list[dict[str, Any]] | None, fallback_path: Path | None = None,
+                       *, floor: int = 0) -> int:
+    if type(floor) is not int or not 0 <= floor < 2**31:
+        raise ValueError('历史 Take 版本下界无效，拒绝覆盖已有产物')
+    mx = floor
     for tk in existing_takes or []:
         try:
             mx = max(mx, int(tk.get("version") or 0))
@@ -374,7 +377,8 @@ def _try_recover_inflight_task(
         _persist_active_task_locked(run_id, media_kind, item_id, None)
         return None
 
-    ver = _next_take_version(item.get("takes"), run_dir / "generated" / f"{item_id}.{'png' if media_kind == 'design' else 'mp4'}")
+    ver = _next_take_version(item.get("takes"), run_dir / "generated" / f"{item_id}.{'png' if media_kind == 'design' else 'mp4'}",
+                             floor=item.get('take_version_floor', 0))
     ext = "png" if media_kind == "design" else "mp4"
     local_out = run_dir / "generated" / f"{item_id}_v{ver}.{ext}"
     downloaded_path: Path | None = None
@@ -647,7 +651,7 @@ def rename_updream_project(
 
 def _resolve_op_constraints(policy: dict[str, Any], model: str, gen_type: str) -> dict[str, Any]:
     all_live = policy.get("live_operation_constraints", {})
-    live_ops = all_live.get(model) or (all_live.get("wan-3.0") if model == "wan-3.0-enhanced" else {}) or {}
+    live_ops = all_live.get(model) or {}
     op_cfg = dict(live_ops.get(gen_type) or {})
     if "aspect_ratios" in live_ops:
         op_cfg["aspect_ratios"] = live_ops["aspect_ratios"]
@@ -770,6 +774,7 @@ def _execute_single_design_image(
     dry_run: bool,
     runner: CommandRunner,
     is_repair: bool = False,
+    original_attempts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     did = design["design_id"]
     if not dry_run:
@@ -777,8 +782,11 @@ def _execute_single_design_image(
         if committed:
             _reconcile_committed_provider_attempts(did,'image',runner)
             return committed
+        if original_attempts and runner is default_updream_runner:
+            return _recover_original_generation(run_dir, design, 'image', original_attempts, runner)
     img_aliases = policy.get("image_model_frontend_aliases", {})
-    ver = _next_take_version(design.get("takes"), run_dir / "generated" / f"{did}.png")
+    ver = _next_take_version(design.get("takes"), run_dir / "generated" / f"{did}.png",
+                             floor=design.get('take_version_floor', 0))
     if dry_run:
         m_raw = design["adapter_routes"]["primary"]["model"]
         return {
@@ -989,7 +997,9 @@ def _execute_single_design_image(
             )
             break
 
-    return {"design_id": did, "status": "failed", "attempts": attempts}
+    final_error = next((attempt['error'] for attempt in reversed(attempts) if attempt.get('error')),
+                       {'code': 'DESIGN_FAILED', 'message': '参考图未完成，未取得可用生成结果'})
+    return {"design_id": did, "status": "failed", "attempts": attempts, "error": final_error}
 
 
 _SEEDANCE_MODELS = {"sed2-5", "sed2-5-flash", "sed2", "sed2-fast", "sed2-mini", "seedance2.0", "seedance-2.0", "seedance2.5", "seedance-2.5"}
@@ -1200,6 +1210,131 @@ def _submission_prompt(
     return apply_submission_defaults(shot, wire["prompt"], images, bool(audio_enabled), state)
 
 
+def _execute_checked_video_shot(*args, **kwargs):
+    result = _execute_single_video_shot(*args, **kwargs)
+    shot, dry_run = args[2], args[5]
+    if not dry_run and result.get('status') == 'completed':
+        from .video_read import generation_tech_fields
+        generation_tech_fields(result, shot)
+    return result
+
+
+def _continuation_inputs(run_id, run_dir, shot, state, project_id, dry_run):
+    """Build wire-only references from the exact approved source Take."""
+    from shared.video_continuation import selected_take
+    from shared import db
+    source_id = shot.get('continue_from_shot')
+    if not source_id:
+        return shot
+    source = next((item for item in state['video_shots'] if item['shot_id'] == source_id), None)
+    if source is None:
+        raise ValueError(f"镜头 {shot['shot_id']} 缺少接续来源 {source_id}")
+    job_id = os.getenv('XIAOBAI_MEDIA_JOB_ID')
+    approved = get_domain_generation_auth(state, 'video') or {}
+    if job_id and source_id in approved.get('approved_shot_ids', []):
+        indexes = [index for index, take in enumerate(source.get('takes', [])) if take.get('media_job_id') == job_id]
+        if len(indexes) != 1:
+            raise ValueError(f"镜头 {shot['shot_id']} 的来源 {source_id} 在本次原任务 {job_id} 中有 {len(indexes)} 个 Take，须唯一")
+        source = {**source, 'active_take_index': indexes[0]}
+    take = selected_take(source)
+    path = Path(take['local_path']).resolve()
+    if not path.is_relative_to(run_dir.resolve()) or not path.is_file():
+        raise ValueError(f"镜头 {shot['shot_id']} 的来源 {source_id} Take {take['take_id']} 原文件未就绪")
+    identity = {**take, 'local_path': path.relative_to(run_dir).as_posix()}
+    binding = shot.get('continuation_binding') or {}
+    if binding and binding.get('media_job_id') == job_id:
+        if binding['source_take'] != identity or binding['source_sha256'] != sha256_file(path):
+            raise ValueError(f"镜头 {shot['shot_id']} 原接续 Take {binding['source_take']['take_id']} 已变化，禁止换源")
+        tail = run_dir / binding['tail_path']
+        if not tail.resolve().is_relative_to(run_dir.resolve()) or not tail.is_file() or sha256_file(tail) != binding['tail_sha256']:
+            raise ValueError(f"镜头 {shot['shot_id']} 原接续尾帧缺失或校验失败，须恢复原文件")
+    else:
+        source_sha = sha256_file(path)
+        token = db.fingerprint([source_id, identity, source_sha])
+        folder = run_dir / 'preprocessed' / 'tail_frames'
+        raw = folder / (token + '-raw.png')
+        tail = folder / (token + '.png')
+        extract_tail_frame(path, raw, tail_offset_sec=.08)
+        ensure_min_image_side(raw, tail, min_side=320)
+        binding = {'version': 1, 'media_job_id': job_id, 'source_shot_id': source_id,
+                   'source_take': identity, 'source_sha256': source_sha, 'tail_sha256': sha256_file(tail),
+                   'tail_path': tail.relative_to(run_dir).as_posix(), 'tail_offset_sec': .08}
+        binding['tail_local_path'] = str(tail)
+        if not dry_run:
+            with _run_state_lock(run_id):
+                live = load_run_state(run_id)
+                child = next(item for item in live['video_shots'] if item['shot_id'] == shot['shot_id'])
+                child['continuation_binding'] = binding
+                save_run_state(live)
+    uploaded = upload_asset_cached(tail, run_dir.parent / 'upload_cache.json', project_id=project_id, dry_run=dry_run)
+    refs = [*shot.get('ref_images', []), {'kind': 'tail_frame', 'continuation_from_shot': source_id,
+        'role_tag': '前段尾帧接续', 'local_path': str(tail), 'uploaded_url': uploaded['url'],
+        'owner_name': f'前段 {source_id} 尾帧', 'source_take_id': take['take_id']}]
+    number = sum(_is_concrete_ref(ref) for ref in refs)
+    prompt = str(shot.get('prompt') or '') + (f'\n【前段尾帧接续】以[参考图{number}]作为前段 {source_id} '
+             '实际结尾的接续参考，保持人物站位、朝向、服装、光影与空间轴线。')
+    return {**shot, 'prompt': prompt, 'ref_images': refs, 'continuation_binding': binding,
+            'generation_mode': '定妆图生视频' if shot.get('generation_mode') in {None, '文生视频'} else shot.get('generation_mode')}
+
+
+def _recover_continuation(run_dir, shot, state, runner):
+    """A prior SQL request is collected without opening its source or tail again."""
+    execution = state.get('generation_execution') or {}
+    job_id = os.getenv('XIAOBAI_MEDIA_JOB_ID')
+    if execution.get('job_id') != job_id or not job_id:
+        return None
+    originals = [row for row in execution['original_attempts'] if row['item_id'] == shot['shot_id']]
+    if not originals:
+        return None
+    return _recover_original_generation(run_dir, shot, 'video', originals, runner)
+
+
+def _recover_original_generation(run_dir, item, kind, originals, runner):
+    """Recover a frozen original identity before validating inputs for new work."""
+    from shared.provider import request_key, submit_and_wait
+    from shared.errors import safe_reason
+    job_id = os.environ['XIAOBAI_MEDIA_JOB_ID']
+    id_key = 'design_id' if kind == 'image' else 'shot_id'
+    identifier = item[id_key]
+    # Prefer a completed/accepted original over a preceding rejected fallback.
+    original = min(originals, key=lambda row: {'completed': 0, 'accepted': 1, 'unknown': 2,
+                   'submitting': 2}.get(row['state'], 3))
+    tier = next(tier for tier in ('primary', 'fallback_1', 'fallback_2')
+                if request_key(job_id, kind, identifier, tier) == original['request_key'])
+    reply = submit_and_wait(['updream', 'generate', kind, '--wait'], identifier, tier, runner, existing_only=True)
+    evidence = original['receipt'].get('continuation')
+    model = item.get('adapter_routes', {}).get(tier, {}).get('model')
+    result = {id_key: identifier, 'route_used': tier, 'model': model,
+              'task_id': original['task_id'], 'attempts': []}
+    if evidence:
+        result['continuation_binding'] = evidence
+    if not reply.get('ok'):
+        error = reply.get('error') or {'code': 'COLLECTION_FAILED', 'message': '原生成任务回执尚未确认'}
+        return {**result, 'status': 'halted', 'error': error}
+    url, task_id, node = _resolve_task_result_url(reply.get('data') or {}, kind, None, runner)
+    if not url:
+        return {**result, 'status': 'halted', 'error': {'code': 'COLLECTION_FAILED',
+                'message': '原生成任务已完成但结果地址缺失', 'data': {'task_id': original['task_id']}}}
+    extension = '.png' if kind == 'image' else '.mp4'
+    version = _next_take_version(item.get('takes'), run_dir / 'generated' / (identifier + extension),
+                                 floor=item.get('take_version_floor', 0))
+    target = run_dir / 'generated' / f'{identifier}_v{version}{extension}'
+    try:
+        path = _download_url(url, target)
+    except Exception as error:
+        from shared import telemetry
+        telemetry.event('generation.original_download_failed', level=40, media_kind=kind, item_id=identifier,
+                        task_id=original['task_id'], reason=safe_reason(error), expected_files=1, actual_files=0)
+        return {**result, 'status': 'download_failed', 'error': {'code': 'DOWNLOAD_FAILED',
+                'message': '原生成任务产物下载失败，已保留原请求供回收', 'phase': 'collection',
+                'retryable': True, 'side_effect_state': 'completed', 'data': {'task_id': original['task_id']}}}
+    result.update(status='completed', task_id=task_id, node_id=node, result_url=url,
+                  local_path=str(path), version=version)
+    if kind == 'video':
+        result['duration_actual_sec'] = probe_media(path)['duration_sec']
+    return result
+
+
 def _execute_single_video_shot(
     run_id: str,
     run_dir: Path,
@@ -1211,6 +1346,7 @@ def _execute_single_video_shot(
     is_repair: bool = False,
     state_snapshot: dict[str, Any] | None = None,
     cancel_event: threading.Event | None = None,
+    original_attempts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     sid = shot["shot_id"]
     if not dry_run:
@@ -1218,6 +1354,12 @@ def _execute_single_video_shot(
         if committed:
             _reconcile_committed_provider_attempts(sid,'video',runner)
             return committed
+        if original_attempts and runner is default_updream_runner:
+            return _recover_original_generation(run_dir, shot, 'video', original_attempts, runner)
+        if shot.get('continue_from_shot') and runner is default_updream_runner:
+            recovered = _recover_continuation(run_dir, shot, state_snapshot or {}, runner)
+            if recovered is not None:
+                return recovered
     routes = shot.get("adapter_routes", {})
     tier_order = ["primary", "fallback_1", "fallback_2"]
     if shot.get("prefer_route") in routes:
@@ -1241,7 +1383,8 @@ def _execute_single_video_shot(
         if bad_tiers:
             tier_order = [t for t in tier_order if t not in bad_tiers] + [t for t in tier_order if t in bad_tiers]
 
-    ver = _next_take_version(shot.get("takes"), run_dir / "generated" / f"{sid}.mp4")
+    ver = _next_take_version(shot.get("takes"), run_dir / "generated" / f"{sid}.mp4",
+                             floor=shot.get('take_version_floor', 0))
 
     if not dry_run and not is_repair and shot.get("active_task_id"):
         recovered = _try_recover_inflight_task(run_id, run_dir, "video", shot, project_id, runner)
@@ -1249,6 +1392,8 @@ def _execute_single_video_shot(
             return recovered
 
     field_map = policy.get("updream_field_map", {}).get("video", {})
+    if shot.get('continue_from_shot'):
+        shot = _continuation_inputs(run_id, run_dir, shot, state_snapshot, project_id, dry_run)
     # Deduplicate superseded refs BEFORE freezing params['ref_images'] so wire indices stay strictly 1:1
     prep_shot = {**shot, "ref_images": list(shot.get("ref_images", []))}
     if state_snapshot is not None:
@@ -1285,8 +1430,7 @@ def _execute_single_video_shot(
             fixed_bounds = _duration_bounds(fixed.get("fallback_duration_mode", ""))
             if model in fixed.get("applies_to_models", []) and fixed_bounds and fixed_bounds[0] <= target_duration <= fixed_bounds[1]:
                 wire_duration = params["duration"] = target_duration
-        # Older plans may already carry a clamped fallback. Preserve the planned runtime
-        # when retrying them, while keeping automatic source-clip timing available.
+        # A route must preserve the authorized runtime; never silently shorten it.
         shorter_fallback = tier != "primary" and wire_duration is not None and 0 < wire_duration < target_duration
         if (explicit and wire_duration != target_duration) or shorter_fallback:
             attempts.append({
@@ -1301,6 +1445,9 @@ def _execute_single_video_shot(
                 "version": ver, "attempts": [*attempts, {"route": tier, "model": model, "status": "dry_run_ok"}],
             }
         gen_type = str(params.get("generate_type") or "ref2v")
+        if shot.get('continue_from_shot') and gen_type == 't2v':
+            gen_type = 'ref2v'
+            params['generate_type'] = gen_type
         eff_videos = [clip_url] if clip_url else []
 
         # Live Wan / HappyWan / Seedance modality guard:
@@ -1399,7 +1546,7 @@ def _execute_single_video_shot(
                 "--wait-timeout",
                 wait_timeout_str,
             ]
-            resp = _submit_media(cmd, sid, tier, runner)
+            resp = _submit_media(cmd, sid, tier, runner, continuation=shot.get('continuation_binding'))
             if resp.get("ok"):
                 data = resp.get("data", {})
                 res_url, task_id, node_id = _resolve_task_result_url(data, "video", project_id, runner)
@@ -1466,6 +1613,7 @@ def _execute_single_video_shot(
                     "shot_id": sid,
                     "status": "completed",
                     "ref_images": wire_images,
+                    "continuation_binding": shot.get('continuation_binding'),
                     "prompt": canonical_prompt,
                     "route_used": tier,
                     "model": model,
@@ -1570,6 +1718,7 @@ def _execute_single_video_shot(
                         "shot_id": sid,
                         "status": "completed",
                         "ref_images": wire_images,
+                        "continuation_binding": shot.get('continuation_binding'),
                         "prompt": canonical_prompt,
                         "route_used": tier,
                         "model": model,
@@ -1629,7 +1778,9 @@ def _execute_single_video_shot(
             )
             break
 
-    return {"shot_id": sid, "status": "failed", "attempts": attempts}
+    final_error = next((attempt['error'] for attempt in reversed(attempts) if attempt.get('error')),
+                       {'code': 'VIDEO_FAILED', 'message': '视频未完成，未取得可用生成结果'})
+    return {"shot_id": sid, "status": "failed", "attempts": attempts, "error": final_error}
 
 
 def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> dict[str, Any]:
@@ -1885,9 +2036,21 @@ def _run_generation_locked(
     runner: CommandRunner,
     auto_create_project: bool | None,
 ) -> dict[str, Any]:
+    wave_control = WaveControl(dry_run=dry_run)
+    wave_control.observe()
+
     def checked_targets(snapshot: dict[str, Any]):
         designs, shots, deps = _resolve_generation_targets(snapshot, phase, shot_ids)
         _validate_generation_auth_and_isolation(run_id, snapshot, phase, designs, shots, deps, dry_run)
+        if shots and wave_control.original is None:
+            from shared.video_continuation import graph, selected_take
+            indexed, parents = graph(snapshot['video_shots'])
+            selected = {shot['shot_id'] for shot in shots}
+            original = {row['item_id'] for row in snapshot.get('generation_execution', {}).get('original_attempts', [])}
+            for shot in shots:
+                parent = parents.get(shot['shot_id'])
+                if parent and parent not in selected and shot['shot_id'] not in original:
+                    selected_take(indexed[parent])
         return designs, shots
 
     # Read after acquiring the generation lock and reject unauthorized work before any cloud calls.
@@ -1898,6 +2061,7 @@ def _run_generation_locked(
             "ok": True, "halted": False, "dry_run": dry_run, "phase": phase, "run_phase_now": state["phase"],
             "updream_project_id": state.get("updream_project_id"), "updream_project_url": state.get("updream_project_url"),
             "preprocess": {}, "design_results": [], "video_results": [], "budget": state["budget"],
+            "execution_mode": "single",
         }
     policy = load_adapter_policy()
     if not dry_run:
@@ -1921,7 +2085,7 @@ def _run_generation_locked(
         auto_create_project is True
         or (auto_create_project is None and runner is default_updream_runner)
     )
-    if not dry_run and not effective_project_id and should_auto_create and not os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY'):
+    if not dry_run and not effective_project_id and should_auto_create and wave_control.original is None:
         base_title=state.get("blueprint_title") or state.get("topic") or 'VideoAgent'
         proj_title=f'{base_title}-{run_id[-8:]}'
         _emit_progress("project_init", f"正在为本次对话初始化独立 UpDream 项目（{proj_title}）…", phase=phase)
@@ -1959,7 +2123,7 @@ def _run_generation_locked(
         phase=phase,
         shots=[s["shot_id"] for s in target_shots],
     )
-    prep_report = {} if os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY') else preprocess_run_media(
+    prep_report = {} if wave_control.original is not None else preprocess_run_media(
         run_id,
         shot_ids=[s["shot_id"] for s in target_shots] if target_shots else None,
         upload=not dry_run,
@@ -1977,8 +2141,14 @@ def _run_generation_locked(
     target_designs, target_shots = checked_targets(state)
 
     # Guard against placeholder-only原片视觉换角 runs missing required source video before hitting paid API.
+    target_shot_set = {s['shot_id'] for s in target_shots}
+    if any(s.get('continue_from_shot') in target_shot_set for s in target_shots):
+        execution_mode = 'serial_chained'
+    elif len(target_shots or target_designs) > 1 and min(max_concurrency, configured('GENERATION_CONCURRENCY')) > 1:
+        execution_mode = 'parallel'
+    else:
+        execution_mode = 'single'
     if not dry_run and prep_report.get("missing_local_assets"):
-        target_shot_set = {s["shot_id"] for s in target_shots}
         blocking_missing = [
             m for m in prep_report["missing_local_assets"]
             if m.get("shot_id") in target_shot_set
@@ -1996,6 +2166,7 @@ def _run_generation_locked(
                 "ok": False,
                 "blocked": True,
                 "reason": "MISSING_LOCAL_ASSETS",
+                "execution_mode": execution_mode,
                 "message": f"镜头 {unready_shots} 需要原片参考视频，但当前缺少本地源视频。请上传参考视频，或用 shot_refs 切换为 ref2v 生成。",
                 "unready_shots": unready_shots,
                 "missing_local_assets": blocking_missing,
@@ -2015,12 +2186,17 @@ def _run_generation_locked(
                 raise PermissionError('PLAN_VERSION_STALE: 待生成的参考图已移除。')
             completed = {key for key, d in designs.items() if d.get('status') == 'completed'} | completed_this_round
             # A target scheduled for repair must finish its new take before dependents run.
-            completed -= remaining
-            ready = [d for key, d in designs.items() if key in remaining and set(dependencies(d)) <= completed][:workers]
+            ready, stopped = wave_control.ready(designs, remaining, completed, dependencies, workers, 'design_id', 'image')
+            if stopped:
+                design_results.extend(stopped)
+                remaining.difference_update(row['design_id'] for row in stopped)
+                if not ready:
+                    continue
             if not ready:
                 if any(r.get('status') != 'completed' for r in design_results):
                     break
                 return {'ok': False, 'blocked': True, 'stage': 'design', 'design_results': design_results,
+                        'execution_mode': execution_mode,
                         'video_results': [], 'results': design_results,
                         'error': {'code': 'DESIGN_DEPENDENCY_NOT_READY',
                                   'message': '参考图依赖尚未完成或存在循环，请检查依赖关系。'}}
@@ -2029,7 +2205,8 @@ def _run_generation_locked(
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = {pool.submit(copy_context().run, _execute_single_design_image, run_id, rdir, d, state['aspect_ratio'],
                                        policy, effective_project_id, dry_run, runner,
-                                       phase == 'repair' or d.get('status') == 'pending_repair'): d['design_id']
+                                       phase == 'repair' or d.get('status') == 'pending_repair',
+                                       original_attempts=wave_control.attempts('image', d['design_id'])): d['design_id']
                            for d in ready}
                 for future in as_completed(futures):
                     did = futures[future]
@@ -2042,7 +2219,7 @@ def _run_generation_locked(
                                    Failure('WORKER_EXCEPTION', '图片执行中断，需要核对原请求', 'image_execution',
                                            '保留排查编号，查询原任务后再决定下一步', False, 'unknown'))
                         error = failure.public(reference=uuid.uuid4().hex)
-                        telemetry.event('generation.image_worker_failed', design_id=did,
+                        telemetry.event('generation.image_worker_failed', level=40, design_id=did,
                                         error=error, exceptions=exception_chain(exc))
                         dres = {'design_id': did, 'status': 'failed', 'attempts': [],
                                 'error': error}
@@ -2058,134 +2235,172 @@ def _run_generation_locked(
                     done = sum(r.get('status') == 'completed' for r in design_results)
                     failed = len(design_results) - done - waiting
                     _emit_progress('design_progress', f'参考图：完成 {done}，等待 {waiting}，异常 {failed}',
+                                   execution_mode=execution_mode,
                                    done=done, waiting=waiting, failed=failed, total=len(target_designs))
             if fatal:
-                break
+                wave_control.stop_new()
         unfinished = [r for r in design_results if r.get('status') != 'completed']
         if unfinished:
             result = next((r for r in unfinished if not _durable_pending_task(r.get('error'))), unfinished[0])
             return {'ok': False, 'halted': result.get('status') == 'halted', 'stage': 'design',
+                    'execution_mode': execution_mode,
                     'design_results': design_results, 'video_results': [], 'results': design_results,
                     'error': result.get('error') or {'code': 'DESIGN_FAILED', 'message': '参考图尚未完成，请查看具体错误。'}}
 
-    # 2. Run video shots concurrently and merge each completed shot under exclusive lock
+    # Video uses the same bounded ready-wave rule as image generation.
     video_results: list[dict[str, Any]] = []
     if target_shots:
         total_targets = len(target_shots)
-        workers = 1 if total_targets == 1 else max(1, min(max_concurrency, total_targets))
+        workers = max(1, min(max_concurrency, configured("GENERATION_CONCURRENCY"), total_targets))
         done_so_far = 0
         failed_so_far = 0
         waiting_so_far = 0
 
         cancel_event = threading.Event()
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futs = {
-                pool.submit(_execute_single_video_shot, run_id, rdir, sh, policy, effective_project_id, dry_run, runner, phase == "repair", state, cancel_event): sh["shot_id"]
-                for sh in target_shots
-            }
-            for fut in as_completed(futs):
-                if fut.cancelled():
+        remaining = {shot['shot_id'] for shot in target_shots}
+        completed_this_round = set()
+        while remaining:
+            state = load_run_state(run_id)
+            indexed = {shot['shot_id']: shot for shot in state['video_shots']}
+            if not remaining <= indexed.keys():
+                raise PermissionError('PLAN_VERSION_STALE: 接续目标镜头已移除')
+            completed = {key for key, shot in indexed.items() if shot.get('status') == 'completed'} | completed_this_round
+            original = {row['item_id'] for row in state.get('generation_execution', {}).get('original_attempts', [])}
+            ready, stopped = wave_control.ready(indexed, remaining, completed,
+                lambda shot: [shot['continue_from_shot']] if shot.get('continue_from_shot') and shot['shot_id'] not in original else [],
+                workers, 'shot_id', 'video')
+            if stopped:
+                video_results.extend(stopped)
+                remaining.difference_update(row['shot_id'] for row in stopped)
+                if not ready:
                     continue
-                sid_f = futs[fut]
-                try:
-                    vres = fut.result()
-                except Exception as exc:
-                    vres = {
-                        "shot_id": sid_f,
-                        "status": "failed",
-                        "error": {"code": "WORKER_EXCEPTION", "message": f"{type(exc).__name__}: {exc}"},
-                        "attempts": [{"status": "failed", "error": {"code": "WORKER_EXCEPTION", "message": str(exc)}}],
-                    }
-                video_results.append(vres)
-                # Durable pending/collection receipts yield this worker round;
-                # they must not cancel siblings that still need reconciliation.
-                pending_receipt = bool(_durable_pending_task(vres.get("error")))
-                if vres.get("status") == "halted" and not pending_receipt:
-                    cancel_event.set()
-                    for pending_f in futs:
-                        if pending_f is not fut:
-                            pending_f.cancel()
-                if not dry_run:
-                    with _run_state_lock(run_id):
-                        live = load_run_state(run_id)
-                        sh = next((x for x in live.get("video_shots", []) if x["shot_id"] == vres["shot_id"]), None)
-                        if sh is not None:
-                            if vres['status']=='completed':reuse_completion(sh,vres)
-                            sh.setdefault("attempts", []).extend(vres.get("attempts", []))
-                            sh["status"] = vres["status"]
-                            if vres.get("node_id"):
-                                sh["node_id"] = vres["node_id"]
-                            if vres["status"] == "completed":
-                                done_so_far += 1
-                                sh["model_used"] = vres.get("model")
-                                sh["route_used"] = vres.get("route_used")
-                                sh["task_id"] = vres.get("task_id")
-                                sh["result_url"] = vres.get("result_url")
-                                sh.pop("active_task_id", None)
-                                sh.pop("repair_note", None)
-                                sh.pop("needs_regen", None)
-                                sh.pop("stale_reason", None)
-                                if vres.get("duration_actual_sec") is not None:
-                                    sh["duration_actual_sec"] = vres["duration_actual_sec"]
-                                if vres.get("local_path"):
-                                    sh["generated_local_path"] = vres["local_path"]
-                                if not vres.get('reused'):
-                                    takes = list(sh.get("takes") or [])
-                                    ver_num = int(vres.get("version") or (len(takes) + 1))
-                                    estimated=int(round(float(sh["duration_sec"]) * rate))
-                                    takes.append(
-                                        {
-                                            **{k: vres[k] for k in ("prompt", "ref_images") if k in vres},
-                                            "take_id": f"{vres['shot_id']}_v{ver_num}",
-                                            "version": ver_num,
-                                            "local_path": vres.get("local_path"),
-                                            "result_url": vres.get("result_url"),
-                                            "model": vres.get("model"),
-                                            "route_used": vres.get("route_used"),
-                                            "task_id": vres.get("task_id"),
-                                            "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
-                                            "estimated_credits": estimated,
-                                            "duration_actual_sec": vres.get("duration_actual_sec"),
-                                            "created_at": _now_iso(),
-                                        }
-                                    )
-                                    sh.pop("latest_qc_report", None)
-                                    sh["takes"] = takes
-                                    sh["active_take_index"] = len(takes) - 1
-                                    live["credits_spent"] = int(live.get("credits_spent", 0)) + estimated
-                            elif pending_receipt:
-                                waiting_so_far += 1
-                            else:
-                                failed_so_far += 1
-                        _recompute_summary(live)
-                        save_run_state(live)
-                        state = live
-                else:
-                    if vres["status"] == "completed":
-                        done_so_far += 1
-                    elif pending_receipt:
-                        waiting_so_far += 1
+            if not ready:
+                break  # Original pending/failed predecessor receipts remain authoritative.
+            _validate_generation_auth_and_isolation(run_id, state, phase, [], ready, [], dry_run)
+            fatal = False
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = {
+                    pool.submit(copy_context().run, _execute_checked_video_shot, run_id, rdir, sh, policy, effective_project_id, dry_run, runner, phase == "repair", state, cancel_event,
+                                original_attempts=wave_control.attempts('video', sh['shot_id'])): sh["shot_id"]
+                    for sh in ready
+                }
+                for fut in as_completed(futs):
+                    if fut.cancelled():
+                        continue
+                    sid_f = futs[fut]
+                    try:
+                        vres = fut.result()
+                    except Exception as exc:
+                        from shared import telemetry
+                        from shared.failure_diagnostics import exception_chain
+                        failure = (exc.failure if isinstance(exc, OperationError) else
+                                   Failure('WORKER_EXCEPTION', '视频执行中断，需要核对原请求', 'video_execution',
+                                           '保留排查编号，查询原任务后再决定下一步', False, 'unknown'))
+                        error = failure.public(reference=uuid.uuid4().hex)
+                        telemetry.event('generation.video_worker_failed', level=40, shot_id=sid_f,
+                                        error=error, exceptions=exception_chain(exc))
+                        vres = {'shot_id': sid_f, 'status': 'failed', 'error': error, 'attempts': []}
+                    video_results.append(vres)
+                    remaining.remove(sid_f)
+                    if vres.get('status') == 'completed':
+                        completed_this_round.add(sid_f)
+                    # Durable pending/collection receipts yield this worker round;
+                    # they must not cancel siblings that still need reconciliation.
+                    pending_receipt = bool(_durable_pending_task(vres.get("error")))
+                    fatal |= vres.get('status') != 'completed' and not pending_receipt
+                    if not dry_run:
+                        with _run_state_lock(run_id):
+                            live = load_run_state(run_id)
+                            sh = next((x for x in live.get("video_shots", []) if x["shot_id"] == vres["shot_id"]), None)
+                            if sh is not None:
+                                if vres['status']=='completed':reuse_completion(sh,vres)
+                                sh.setdefault("attempts", []).extend(vres.get("attempts", []))
+                                sh["status"] = vres["status"]
+                                if vres.get("node_id"):
+                                    sh["node_id"] = vres["node_id"]
+                                if vres["status"] == "completed":
+                                    done_so_far += 1
+                                    for field in ('l0_tech_audit', 'tech_ok', 'tech_blockers', 'tech_warnings'):
+                                        if field in vres:
+                                            sh[field] = vres[field]
+                                    if vres.get('reused'):
+                                        for take in sh.get('takes', []):
+                                            if take.get('task_id') == vres.get('task_id'):
+                                                take.update({k: vres[k] for k in ('l0_tech_audit', 'tech_ok', 'tech_blockers', 'tech_warnings') if k in vres})
+                                    sh["model_used"] = vres.get("model")
+                                    sh["route_used"] = vres.get("route_used")
+                                    sh["task_id"] = vres.get("task_id")
+                                    sh["result_url"] = vres.get("result_url")
+                                    sh.pop("active_task_id", None)
+                                    sh.pop("repair_note", None)
+                                    sh.pop("needs_regen", None)
+                                    sh.pop("stale_reason", None)
+                                    if vres.get("duration_actual_sec") is not None:
+                                        sh["duration_actual_sec"] = vres["duration_actual_sec"]
+                                    if vres.get("local_path"):
+                                        sh["generated_local_path"] = vres["local_path"]
+                                    if not vres.get('reused'):
+                                        takes = list(sh.get("takes") or [])
+                                        ver_num = int(vres.get("version") or (len(takes) + 1))
+                                        estimated=int(round(float(sh["duration_sec"]) * rate))
+                                        takes.append(
+                                            {
+                                                **{k: vres[k] for k in ("prompt", "ref_images", "continuation_binding") if k in vres},
+                                                **{k: vres[k] for k in ('l0_tech_audit', 'tech_ok', 'tech_blockers', 'tech_warnings') if k in vres},
+                                                "take_id": f"{vres['shot_id']}_v{ver_num}",
+                                                "version": ver_num,
+                                                "local_path": vres.get("local_path"),
+                                                "result_url": vres.get("result_url"),
+                                                "model": vres.get("model"),
+                                                "route_used": vres.get("route_used"),
+                                                "task_id": vres.get("task_id"),
+                                                "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
+                                                "estimated_credits": estimated,
+                                                "duration_actual_sec": vres.get("duration_actual_sec"),
+                                                "created_at": _now_iso(),
+                                            }
+                                        )
+                                        sh.pop("latest_qc_report", None)
+                                        sh["takes"] = takes
+                                        sh["active_take_index"] = len(takes) - 1
+                                        live["credits_spent"] = int(live.get("credits_spent", 0)) + estimated
+                                elif pending_receipt:
+                                    waiting_so_far += 1
+                                else:
+                                    failed_so_far += 1
+                            _recompute_summary(live)
+                            save_run_state(live)
+                            state = live
                     else:
-                        failed_so_far += 1
+                        if vres["status"] == "completed":
+                            done_so_far += 1
+                        elif pending_receipt:
+                            waiting_so_far += 1
+                        else:
+                            failed_so_far += 1
 
-                _emit_progress(
-                    "batch_progress",
-                    f"已完成 {done_so_far}/{total_targets} 镜"
-                    + (f"（等待生成或回收 {waiting_so_far}）" if waiting_so_far else "")
-                    + (f"（失败/中止 {failed_so_far}）" if failed_so_far else "")
-                    + f" · 最新：{vres['shot_id']} ({'等待生成或回收' if pending_receipt else vres['status']})",
-                    shot_id=vres["shot_id"],
-                    shot_status=vres["status"],
-                    completed=done_so_far,
-                    failed=failed_so_far,
-                    waiting=waiting_so_far,
-                    total=total_targets,
-                    model=vres.get("model"),
-                    route=vres.get("route_used"),
-                    task_id=vres.get("task_id"),
-                )
+                    _emit_progress(
+                        "batch_progress",
+                        f"已完成 {done_so_far}/{total_targets} 镜"
+                        + (f"（等待生成或回收 {waiting_so_far}）" if waiting_so_far else "")
+                        + (f"（失败/中止 {failed_so_far}）" if failed_so_far else "")
+                        + f" · 最新：{vres['shot_id']} ({'等待生成或回收' if pending_receipt else vres['status']})",
+                        shot_id=vres["shot_id"],
+                        shot_status=vres["status"],
+                        completed=done_so_far,
+                        failed=failed_so_far,
+                        waiting=waiting_so_far,
+                        total=total_targets,
+                        execution_mode=execution_mode,
+                        model=vres.get("model"),
+                        route=vres.get("route_used"),
+                        task_id=vres.get("task_id"),
+                    )
 
-    halted = any(r.get("status") == "halted" for r in video_results) or any(r.get("status") == "halted" for r in design_results)
+            if fatal:
+                wave_control.stop_new()
+
+    halted = (bool(remaining) if target_shots else False) or any(r.get("status") == "halted" for r in video_results) or any(r.get("status") == "halted" for r in design_results)
     failed = any(r.get("status") in ("failed", "download_failed") for r in video_results) or any(r.get("status") in ("failed", "download_failed") for r in design_results)
     if not dry_run:
         with _run_state_lock(run_id):
@@ -2210,6 +2425,8 @@ def _run_generation_locked(
         "preprocess": prep_report,
         "design_results": design_results,
         "video_results": video_results,
+        "blocked_shot_ids": sorted(remaining) if target_shots else [],
         "budget": state["budget"],
-        "summary": state["summary"],
+        "execution_mode": execution_mode,
+        "summary": {**state["summary"], "execution_mode": execution_mode},
     }

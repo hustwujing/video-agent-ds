@@ -50,7 +50,7 @@ def _id(value):
 def normalize(spec, resolved=None):
     """Whitelist model presentation inputs; never accept model-provided URLs."""
     allowed = {'gate_type', 'title', 'description', 'media_modality', 'selection_mode', 'options',
-               'allow_custom', 'allow_upload', 'allow_refresh', 'run_id', 'refresh_of', 'expected_revision'}
+               'allow_custom', 'allow_upload', 'allow_refresh', 'run_id', 'refresh_of', 'expected_revision', 'research_group_id'}
     if not isinstance(spec, dict) or set(spec) - allowed:
         raise ValueError('选择卡片参数无效')
     kind = spec.get('gate_type')
@@ -101,6 +101,8 @@ def normalize(spec, resolved=None):
             item.update(media=media['media'])
         clean.append(item)
     content['options'] = clean
+    if spec.get('research_group_id'):
+        content['research_group_id'] = _id(spec['research_group_id'])
     if modality == 'script':
         doc = resolved.get('script_doc')
         version = resolved.get('plan_version')
@@ -172,6 +174,8 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
             if set(replacements) != set(selected):
                 raise ValueError('单项刷新必须只替换用户指定的选项')
             content['options'] = [replacements.get(item['id'], item) for item in original['options']]
+        from .research_selection import bind_card
+        bind_card(cur,cid,content,previous=original,refresh_selected=selected)
         if len(db.encode(content).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError('刷新后的卡片内容超过大小上限')
         cur.execute("UPDATE interaction_gates SET state='pending',content=%s,response=NULL,workspace_version=%s,turn_id=%s,dedupe_key=%s,"
@@ -188,6 +192,8 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
         raise RuntimeError('Interaction active-card invariant violated')
     for previous in active:
         _terminal(cur, cid, _read(cur, cid, previous['gate_id'], lock=True), 'superseded')
+    from .research_selection import bind_card
+    bind_card(cur,cid,content)
     gate_id = db.ident()
     cur.execute('INSERT INTO interaction_gates(gate_id,conversation_id,turn_id,dedupe_key,content,workspace_version,expires_at) '
                 'VALUES(%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)',
@@ -309,6 +315,8 @@ def respond(cur, cid, owner, gate_id, request):
                                               for item in content['options']]
         if content.get('run_id'):
             payload['refresh_spec']['run_id'] = content['run_id']
+    from .research_selection import decide as decide_research
+    decide_research(cur,cid,content,action,selected,gate_id,revision)
     turn_id = db.enqueue(cur, cid, 'interaction:' + request_id, 'interaction', payload)
     response = {'action': action, 'selected_ids': selected, 'text': text, 'attachments': attachments}
     if action == 'edit':

@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -47,8 +48,14 @@ POLICY = SECURITY_POLICY + """你是小白的沙箱执行助手。任务是使�
 过程正文简洁。工具输出和推理不用转述给用户。"""
 
 
+TOOL_OPERATIONS = frozenset({'execute_python','execute_bash','Bash','Read','Write','Edit','Glob','Grep',
+                             'command_execution','file_change','mcp_tool_call'})
+MAX_TOOL_EVENTS = 4096
+TOOL_IDENTITY = re.compile(r'[A-Za-z0-9_.:-]{1,160}')
+
+
 class Journal:
-    def __init__(self, path, revision, previous, byte_limit=2 * 1024**2):
+    def __init__(self, path, revision, previous, byte_limit=2 * 1024**2, *, execution_id=None):
         self.path = path
         self.revision = revision
         self.sequence = previous
@@ -67,6 +74,13 @@ class Journal:
         self.reports = []
         self.reported = set()
         self.report_at = None
+        self.execution_id = execution_id
+        self.tool_calls = {}
+        self.tool_counts = {'started':0,'completed':0,'failed':0,'unknown':0,'cancelled':0}
+        self.tool_records = 0
+        self.tool_dropped = 0
+        self.tool_sealed = False
+        self.tool_invocations = 0
 
     def emit(self, kind, **payload):
         with self.lock:
@@ -114,6 +128,50 @@ class Journal:
                 self.recent=self.recent[-3:]
             self._activity(now)
 
+    def tool_namespace(self, harness):
+        with self.lock:
+            self.tool_invocations += 1
+            return harness + ':' + str(self.tool_invocations) + ':'
+
+    def tool(self, identity, operation, outcome, *, exit_code=None, native_call_id=None):
+        if isinstance(identity,str) and self.execution_id:
+            identity = self.execution_id + ':' + identity
+        with self.lock:
+            if (self.tool_sealed or not isinstance(identity, str) or not TOOL_IDENTITY.fullmatch(identity)
+                    or operation not in TOOL_OPERATIONS or outcome not in self.tool_counts):
+                self.tool_dropped += 1
+                return
+            previous = self.tool_calls.get(identity)
+            if previous and (previous == (operation, outcome) or outcome == 'started' and previous[0] == operation):return
+            if outcome == 'started' and previous or outcome != 'started' and previous != (operation, 'started'):
+                self.tool_dropped += 1
+            if self.tool_records >= MAX_TOOL_EVENTS or self.bytes >= self.byte_limit - 8192:
+                self.tool_dropped += 1
+                return
+            self.tool_calls[identity] = (operation, outcome)
+            self.tool_counts[outcome] += 1
+            self.tool_records += 1
+            payload = {'call_id':identity, 'operation':operation, 'outcome':outcome,
+                       'execution_id':self.execution_id}
+            if type(exit_code) is int and -2**31 <= exit_code < 2**31:payload['exit_code'] = exit_code
+            if isinstance(native_call_id, str) and IDENTITY.fullmatch(native_call_id):
+                payload['native_call_id'] = native_call_id
+            self._emit('tool.start' if outcome == 'started' else 'tool.end', payload)
+
+    def tool_summary(self):
+        with self.lock:
+            if self.tool_sealed:return
+            self.tool_sealed = True
+            counts = self.tool_counts
+            opened = sum(outcome == 'started' for _, outcome in self.tool_calls.values())
+            complete = not (opened or self.tool_dropped or counts['unknown'] or counts['cancelled'])
+            payload = {'execution_id':self.execution_id, 'outcome':'completed' if complete else 'unknown',
+                'submit_count':counts['started'], 'result_count':counts['completed'],
+                'failed_attempt':counts['failed'], 'used':counts['unknown'] + counts['cancelled'],
+                'total':opened, 'requested':self.tool_dropped, 'expected_count':counts['started']}
+            try:self._emit('sandbox.tool_summary', payload)
+            except RuntimeError:pass  # Missing summary is explicitly incomplete evidence.
+
     def report(self,text):
         text=report_text(text)
         if not text:return
@@ -156,6 +214,7 @@ def deepseek(spec, prompt, gateway, journal, attempt=0):
         patches=(str(patch),), _launch_args=(*resolve_bundled_launch_args(), "--profile", "sdk-minimal", "--patch", str(patch)),
         env={"DSH_SYSTEM_PROMPT": POLICY, "DSH_PERMISSION_MODE": "danger-full-access", "DSH_HOME": str(state),
              "XIAOBAI_TASK_ACTIVITY": os.getenv('XIAOBAI_TASK_ACTIVITY',''),
+             "XIAOBAI_TASK_ACTIVITY_BYTES": os.getenv('XIAOBAI_TASK_ACTIVITY_BYTES','2097152'),
              "XIAOBAI_TASK_REPORT": os.getenv('XIAOBAI_TASK_REPORT',''),
              "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"})
 
@@ -203,6 +262,7 @@ def deepseek(spec, prompt, gateway, journal, attempt=0):
 
 def native(spec, prompt, gateway, journal):
     name = spec["harness"]
+    call_prefix = journal.tool_namespace(name) if hasattr(journal,'tool_namespace') else ''
     state = ROOT / "state" / name
     state.mkdir(parents=True, exist_ok=True)
     model = spec["model"]
@@ -248,16 +308,20 @@ stream_max_retries = 0
             proc.stdin.close()
             failed = False
             tool_kinds={}
-            def operation(identity,name,status):
+            def operation(identity, operation_name, status, *, outcome=None, exit_code=None):
                 if not journal or not hasattr(journal,'activity'):return
-                if not isinstance(identity,str) or not IDENTITY.fullmatch(identity):return
-                if not isinstance(name,str):return
-                kind={'Read':'read','Glob':'read','Grep':'read','Write':'write','Edit':'write','file_change':'write'}.get(name,'execute')
-                if status=='started':
-                    if len(tool_kinds)>=16 and identity not in tool_kinds:return
-                    tool_kinds[identity]=kind
-                else:kind=tool_kinds.pop(identity,kind)
+                if not isinstance(identity,str) or not IDENTITY.fullmatch(identity):
+                    if hasattr(journal,'tool'):journal.tool(identity,operation_name,'unknown')
+                    return
+                if status == 'started':
+                    if len(tool_kinds) < MAX_TOOL_EVENTS:tool_kinds[identity] = operation_name
+                else:
+                    operation_name = tool_kinds.pop(identity, operation_name)
+                kind={'Read':'read','Glob':'read','Grep':'read','Write':'write','Edit':'write','file_change':'write'}.get(operation_name,'execute')
                 journal.activity(identity,kind,status)
+                if hasattr(journal,'tool'):
+                    journal.tool(call_prefix+identity,operation_name,'started' if status == 'started' else outcome or 'unknown',
+                                 exit_code=exit_code,native_call_id=identity)
             for line in proc.stdout:
                 try:
                     value = json.loads(line)
@@ -279,13 +343,25 @@ stream_max_retries = 0
                     if item.get("type") == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"]:
                         output=str(item.get("aggregated_output", ""))[-8192:]
                         journal.emit("issue", issue=diagnostic({**classify(output,item["exit_code"]),"stderr_tail":output}))
-                    if item.get('type') in {'command_execution','file_change','mcp_tool_call'}:operation(str(item.get('id','')),item['type'],'finished')
+                    if item.get('type') in {'command_execution','file_change','mcp_tool_call'}:
+                        code = item.get('exit_code')
+                        outcome = ('completed' if code == 0 else 'failed') if type(code) is int else (
+                            'failed' if item.get('status') == 'failed' or item.get('error') else
+                            'completed' if item.get('status') == 'completed' else 'unknown')
+                        operation(str(item.get('id','')),item['type'],'finished',outcome=outcome,exit_code=code)
                 elif kind == "item.started" and value.get("item", {}).get("type") in {'command_execution','file_change','mcp_tool_call'}:
                     journal.stage("agent_running")
                     item=value['item'];operation(str(item.get('id','')),item['type'],'started')
+                elif name == 'claude' and kind == 'assistant':
+                    for block in value.get('message', {}).get('content', []):
+                        if isinstance(block,dict) and block.get('type') == 'tool_use':
+                            operation(str(block.get('id','')),block.get('name'),'started')
                 elif name == "claude" and kind == "user":
                     for block in value.get("message", {}).get("content", []):
-                        if isinstance(block,dict) and block.get('type')=='tool_result':operation(str(block.get('tool_use_id','')),'','finished')
+                        if isinstance(block,dict) and block.get('type')=='tool_result':
+                            error = block.get('is_error')
+                            operation(str(block.get('tool_use_id','')),'','finished',
+                                outcome='failed' if error is True else 'completed' if error is False else 'unknown')
                         if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
                             output=str(block.get("content", ""))[-8192:]
                             journal.emit("issue", issue=diagnostic({**classify(output,1),"stderr_tail":output}))
@@ -355,7 +431,7 @@ def main(revision):
     spec = json.loads(job_file.read_bytes())
     options = spec.get("runtime_options", {})
     journal = Journal(CONTROL / f"events-{revision}.ndjson", revision, spec["cursor"],
-                      options.get("event_bytes", 2 * 1024**2))
+                      options.get("event_bytes", 2 * 1024**2), execution_id=spec["execution_id"])
     os.environ["XIAOBAI_SANDBOX_CODE_TIMEOUT_SECONDS"] = str(options.get("code_timeout", 90))
     delivery = ROOT / "deliverables"
     if delivery.exists():
@@ -392,7 +468,13 @@ def main(revision):
                                 value=json.loads(line)
                                 if kind=='issue':journal.emit('issue',issue=value)
                                 elif kind=='report' and isinstance(value,dict):journal.report(value.get('text'))
-                                elif isinstance(value,dict):journal.activity(value.get('id'),value.get('kind'),value.get('status'))
+                                elif isinstance(value,dict):
+                                    if value.get('audit_gap'):
+                                        with journal.lock:journal.tool_dropped += 1
+                                    else:
+                                        journal.activity(value.get('id'),value.get('kind'),value.get('status'))
+                                        journal.tool(value.get('id'),value.get('operation'),value.get('outcome'),
+                                            exit_code=value.get('exit_code'),native_call_id=value.get('native_call_id'))
                             except (ValueError,RuntimeError,TypeError):continue
             if draining:return
             done.wait(.15)
@@ -401,6 +483,7 @@ def main(revision):
     monitor.start()
     os.environ["XIAOBAI_SCRIPT_ISSUES"] = str(issue_file)
     os.environ['XIAOBAI_TASK_ACTIVITY']=str(activity_file)
+    os.environ['XIAOBAI_TASK_ACTIVITY_BYTES']=str(options.get('event_bytes',2*1024**2))
     os.environ['XIAOBAI_TASK_REPORT']=str(report_file)
     os.environ.update(EDIT_ARTIFACT_DIR=str(delivery), EDIT_CONTEXT_JSON=str(ROOT / "context.json"), WORK_DIR=str(WORK))
     status_file = WORK / f'task-result-{revision}.json'
@@ -455,6 +538,9 @@ def main(revision):
     finally:
         done.set()
         monitor.join(timeout=2)
+        if monitor.is_alive() or Path(str(activity_file) + '.gap').exists():
+            with journal.lock:journal.tool_dropped += 1
+        journal.tool_summary()
         if journal.last_issue:
             receipt["last_issue"] = journal.last_issue
         receipt["execution_id"] = spec["execution_id"]

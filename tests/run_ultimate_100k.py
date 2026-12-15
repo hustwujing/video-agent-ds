@@ -205,6 +205,55 @@ class Telemetry:
 
 
 def execute_canary(conversation,turn,kind,directory):
+    """Record actual domain calls, not an Agent's tool-selection claim."""
+    from scripts.real_machine_hooks import DirectToolEvidence
+    from shared import db
+    from shared.objects import digest
+    selector='ultimate_capacity_'+kind
+    identities={'execution_id':os.environ['ULTIMATE_EXECUTION_ID'],
+                'conversation_id':conversation['id'],'turn_id':turn['id'],'run_id':'ultimate'}
+    with DirectToolEvidence(selector,identities) as evidence:
+        result=_execute_canary(conversation,turn,kind,directory,evidence)
+        with db.tx() as cur:
+            cur.execute('SELECT id,conversation_id,turn_id,status,phase FROM media_jobs WHERE id=%s',
+                        (result['job_id'],))
+            job=cur.fetchone()
+            cur.execute('SELECT job_id,conversation_id,request_key,task_id,state FROM provider_attempts '
+                        'WHERE job_id=%s AND is_deleted=0 LIMIT 3',(result['job_id'],))
+            attempts=cur.fetchall()
+            cur.execute('SELECT conversation_id,name,object_ref FROM assets '
+                        'WHERE conversation_id=%s AND name=%s AND is_deleted=0 LIMIT 2',
+                        (conversation['id'],result['file']))
+            assets=cur.fetchall()
+        def route():
+            names=[call['name'] for call in evidence.calls]
+            expected=(['workspace.publish_fixture'] if kind!='sandbox' else [])+['media.submit','media.claim']
+            expected+=['sandbox.local_process'] if kind=='sandbox' else ['provider.submit_and_wait','media.local_fixture']
+            expected+=['objects.put','media.finish']
+            assert names==expected,(names,expected)
+            return {'matched_count':len(names),'expected_count':len(expected)}
+        evidence.assertion('dedicated_tools_first',route)
+        def unique():
+            count=0 if kind=='sandbox' else 1
+            assert len(attempts)==count and len({row['request_key'] for row in attempts})==count
+            assert all(row['state']=='completed' and row['task_id'] for row in attempts)
+            assert len(assets)==1 and job['status']=='completed' and job['phase']=='done'
+            return {'submit_count':len(attempts),'expected_count':count,'resource_count':len(assets)}
+        evidence.assertion('no_duplicate_side_effects',unique)
+        def original():
+            assert (job['id'],job['conversation_id'],job['turn_id'])==(result['job_id'],conversation['id'],turn['id'])
+            assert all(row['job_id']==job['id'] and row['conversation_id']==conversation['id'] for row in attempts)
+            assert db.decode(assets[0]['object_ref'])==result['ref']
+            actual=digest(directory/result['file'])
+            assert (actual['size'],actual['sha256'])==(result['ref']['size'],result['ref']['sha256'])
+            return {'matched_count':1+len(attempts)+len(assets),'actual_bytes':actual['size']}
+        evidence.assertion('original_identity_preserved',original)
+        result['tool_operations']=[call['name'] for call in evidence.calls]
+        result['evidence_selector']=selector
+    return result
+
+
+def _execute_canary(conversation,turn,kind,directory,evidence):
     """Exercise real domain submission/claims/receipt/asset/cleanup transactions."""
     from shared import db,media,media_queue,provider
     from shared.objects import ObjectStore
@@ -214,41 +263,99 @@ def execute_canary(conversation,turn,kind,directory):
     if kind=='sandbox':
         args={'title':'压力 CSV','instruction':'Compute CSV total','input_mode':'none','result_mode':'files',
               'expected_artifacts':['result.csv'],'harness':'deepseek'}
-        accepted=media.submit(cid,lease,tid,'agent_edit',None,args)
+        accepted=evidence.call('media.submit',lambda:media.submit(cid,lease,tid,'agent_edit',None,args),
+                               lambda result:{'result_category':'accepted','result_count':int(bool(result.get('job_id')))})
     else:
         phase='design' if kind=='image' else 'smoke'
         aid=db.ident()
         shot='shot_01'
-        # An owned test approval fixture, not client-controlled authorization.
-        with db.tx() as cur:
-            db.fence(cur,cid,lease)
-            from shared import script_confirmation, generation_scope
-            prepared = script_confirmation.prepare({'run_id':'ultimate', 'plan_version':1,
-                'script_doc':{'title':'压力测试已确认剧本', 'shots_outline':[{'shot_id':shot,'dialogue':''}]}})
-            script_confirmation.sync(cur, cid, prepared)
-            # Controlled executors start from explicit approved creative/paid fixtures.
-            # Card authorization is exercised separately through real HTTP/browser cases.
-            cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
-                        (cid, 'ultimate'))
-            generation={'run_id':'ultimate','plan_version':1,'creative_hash':prepared['content_hash'],
-                        'targets':{'image':{},'video':{},'post':{'post':'0'*64}}}
-            generation['targets'][kind][shot]=db.fingerprint([kind,shot])
-            generation_scope.sync(cur,cid,generation)
+        # Publish a real current-protocol plan before any browser can discover the run.
+        # This explicit approval is confined to the disposable lab, never a user grant.
+        def publish_fixture():
+            from shared import script_confirmation,generation_scope,workspace_projection,materials
+            from shared.business import run_cli
+            # The browser resolves immutable conversation pins, including the
+            # two real runtime packages, even with the test Indexer disabled.
+            with db.tx() as cur:
+                cur.execute("SELECT id,slug FROM material_items WHERE kind='shared' "
+                            "AND slug IN ('platform','shared_assets') AND is_deleted=0 LIMIT 3")
+                runtime=cur.fetchall()
+            if not runtime:
+                assert urlsplit(os.environ['XIAOBAI_BOS_ENDPOINT']).hostname=='127.0.0.1'
+                assert materials.store().bucket=='ultimate-owned'
+                for slug in ('platform','shared_assets'):
+                    archive=directory/(slug+'.zip')
+                    archive.parent.mkdir(parents=True,exist_ok=True)
+                    descriptor=materials.package_folder(ROOT/'templates'/slug,archive,kind='shared',slug=slug)
+                    descriptor=materials.upload_files(descriptor,archive,ROOT/'templates'/slug)
+                    materials.publish_item(descriptor,None,bootstrap=True)
+                with db.tx() as cur:
+                    cur.execute("SELECT id,slug FROM material_items WHERE kind='shared' "
+                                "AND slug IN ('platform','shared_assets') AND is_deleted=0 LIMIT 3")
+                    runtime=cur.fetchall()
+            assert len(runtime)==2 and {row['slug'] for row in runtime}=={'platform','shared_assets'}
+            workspace=directory/'workspace'/cid
+            run=workspace/'runs'/'ultimate'
+            run.mkdir(parents=True)
+            state={'schema_version':generation_scope.RUN_STATE_SCHEMA,
+                'shooting_ruleset':generation_scope.SHOOTING_RULESET,
+                'run_id':'ultimate','plan_version':1,'mode':'free_create','blueprint_id':'free_create',
+                'blueprint_title':'受控容量验收计划','bound_characters':[],
+                'design_image_stage':[],'video_shots':[],'post_assembly':{},
+                'script_doc':{'title':'压力测试已确认剧本',
+                              'shots_outline':[{'shot_id':shot,'dialogue':'','visual':'蓝色色块'}]}}
+            if kind=='image':
+                state['design_image_stage']=[{'design_id':shot,'prompt':'蓝色色块',
+                    'title':'容量验收图片','status':'pending','takes':[]}]
+            else:
+                state['video_shots']=[{'shot_id':shot,'index':1,'duration_sec':0.4,
+                    'title':'容量验收视频','visual':'蓝色色块','prompt':'蓝色色块',
+                    'status':'pending','shot_state':'generate','takes':[],'input_mode':'prompt_only'}]
+            atomic(run/'run_state.json',state)
+            model=run_cli(['run-view','--run-id','ultimate'],workspace)
+            assert model['run_id']=='ultimate' and model['plan_version']==1
+            manifest=ObjectStore().snapshot(workspace,portable=True)
+            prepared=script_confirmation.prepare(state)
+            generation=generation_scope.prepare(state,manifest,workspace)
             scope=generation_scope.freeze(generation,kind,phase,[shot])
-            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) VALUES(%s,%s,'ultimate',%s,%s,'isolated test authorization',%s,'approved')",(aid,cid,phase,aid,db.encode(scope)))
+            with db.tx() as cur:
+                cur.execute('SELECT DATABASE() AS name')
+                assert cur.fetchone()['name'].startswith('xiaobai_claim_check_ultimate_')
+                db.fence(cur,cid,lease)
+                cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s',
+                            (db.encode(manifest),'ultimate',cid))
+                workspace_projection.replace(cur,cid,manifest)
+                # Fixture pins explicitly use the domain primitive: background
+                # discovery is disabled, while browser exact-version reads remain real.
+                for item in runtime:
+                    cur.execute('SELECT id,current_version FROM material_items WHERE id=%s FOR UPDATE',(item['id'],))
+                    materials._pin_item(cur,cid,None,None,cur.fetchone())
+                script_confirmation.sync(cur,cid,prepared)
+                cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash '
+                            'WHERE conversation_id=%s AND run_id=%s',(cid,'ultimate'))
+                generation_scope.sync(cur,cid,generation)
+                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
+                            "VALUES(%s,%s,'ultimate',%s,%s,'isolated test authorization',%s,'approved')",
+                            (aid,cid,phase,aid,db.encode(scope)))
+            return manifest
+        evidence.call('workspace.publish_fixture',publish_fixture,
+                      lambda result:{'result_category':'published_plan','resource_count':len(result)})
         args={'phase':phase,'approval_id':aid,'shot_ids':[shot]}
-        accepted=media.submit(cid,lease,tid,'run_generation','ultimate',args)
+        accepted=evidence.call('media.submit',lambda:media.submit(cid,lease,tid,'run_generation','ultimate',args),
+                               lambda result:{'result_category':'accepted','result_count':int(bool(result.get('job_id')))})
     role={'sandbox':'editing','image':'image_generation','video':'generation'}[kind]
     # Each controlled executor has only its own eligible job of this role while
     # creation/claim is serialized by the owned lab lock (never an app lock).
-    job=until(lambda:media.claim(role,admission=True),10,'Media job was not claimable')
+    job=evidence.call('media.claim',lambda:until(lambda:media.claim(role,admission=True),10,'Media job was not claimable'),
+                      lambda result:{'result_category':'claimed','result_count':int(bool(result.get('lease')))})
     assert job['id']==accepted['job_id'],'Controlled executor claimed another actor job'
     media.started(job)
     media.progress(job,'agent_running' if kind=='sandbox' else 'provider_waiting')
     directory.mkdir(parents=True,exist_ok=True)
     if kind=='sandbox':
         output=directory/'result.csv'
-        subprocess.run([str(PYTHON),'-c',"import csv,sys;from pathlib import Path;Path(sys.argv[1]).write_text('owner,total\\n'+sys.argv[2]+',6\\n')",str(output),cid],check=True,timeout=10)
+        evidence.call('sandbox.local_process',lambda:subprocess.run([str(PYTHON),'-c',"import csv,sys;from pathlib import Path;Path(sys.argv[1]).write_text('owner,total\\n'+sys.argv[2]+',6\\n')",str(output),cid],check=True,timeout=10),
+                      lambda result:{'result_category':'local_artifact','result_count':int(output.is_file()),'actual_bytes':output.stat().st_size})
         mime='text/csv'
     else:
         os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
@@ -258,20 +365,26 @@ def execute_canary(conversation,turn,kind,directory):
                 return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/submit',body={'key':key}))
             task=command[command.index('--task')+1] if '--task' in command else command[-1]
             return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/task/'+task))
-        result=provider.submit_and_wait(['updream','generate',kind,'--project','ultimate','--wait','--idempotency-key','placeholder'],'shot_01','primary',runner)
+        result=evidence.call('provider.submit_and_wait',lambda:provider.submit_and_wait(
+            ['updream','generate',kind,'--project','ultimate','--wait','--idempotency-key','placeholder'],'shot_01','primary',runner),
+            lambda result:{'result_category':'controlled_provider_receipt','result_count':int(bool(result.get('ok')))})
         assert result.get('ok'),result
         output=directory/('result.png' if kind=='image' else 'result.mp4')
         command=['ffmpeg','-v','error','-threads','1','-f','lavfi','-i','color=c=blue:s=96x64:r=5','-t','0.4']
         command+=['-frames:v','1','-threads','1'] if kind=='image' else ['-c:v','libx264','-threads','1','-pix_fmt','yuv420p']
-        subprocess.run(command+['-y',str(output)],check=True,timeout=15)
+        evidence.call('media.local_fixture',lambda:subprocess.run(command+['-y',str(output)],check=True,timeout=15),
+                      lambda result:{'result_category':'local_artifact','result_count':int(output.is_file()),'actual_bytes':output.stat().st_size})
         mime='image/png' if kind=='image' else 'video/mp4'
-    ref=ObjectStore().put(output)
+    ref=evidence.call('objects.put',lambda:ObjectStore().put(output),
+                      lambda result:{'result_category':'stored_object','actual_bytes':result['size']})
     cleanup=None
     if kind=='sandbox':
         with db.tx() as cur:
             media.owned(cur,job,lock=True)
             cur.execute('UPDATE media_jobs SET allocation_deadline=UNIX_TIMESTAMP()+60 WHERE id=%s AND is_deleted=0',(job['id'],))
-    assert media.finish(job,result={'title':'终极压力测试产物','controlled_executor':True},outputs=[(output.name,mime,ref)])=='completed'
+    terminal=evidence.call('media.finish',lambda:media.finish(job,result={'title':'终极压力测试产物','controlled_executor':True},outputs=[(output.name,mime,ref)]),
+                           lambda result:{'result_category':result,'result_count':int(result=='completed')})
+    assert terminal=='completed'
     if kind=='sandbox':
         with db.tx() as cur:
             cur.execute('SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['id'],))
@@ -384,6 +497,82 @@ def server_process(argv,environment,path):
     return process
 
 
+from capacity_acceptance_policy import CAPACITY_POLICY
+
+def collect_process_evidence(collector,capture,report,work):
+    """Aggregate exact child claims and independently collected distributed sources.
+
+    API processes inherit the real execution identity before serving requests;
+    no captured record is rewritten to invent ownership or suppress an error.
+    """
+    from copy import deepcopy
+    from scripts.real_machine_acceptance import evaluate_collected,REQUIRED_CHECKS
+    capture.finish()
+    collection=collector.report()
+    atomic(work/'process-collection.json',collection)
+    reviews={};claims=[]
+    for kind in ('sandbox','image','video'):
+        selector='ultimate_capacity_'+kind
+        claim=deepcopy(collector.claims.get(selector))
+        source_ids={row['source_id'] for row in collection['observations'] if row.get('case')==selector}
+        subset={**collection,'sources':[row for row in collection['sources'] if row['source_id'] in source_ids],
+                'observations':[row for row in collection['observations'] if row['source_id'] in source_ids]}
+        if claim:
+            for part in ('process_logs','tool_routing'):
+                claim[part]['sources']=[{'source_id':key} for key in sorted(source_ids)]
+            claims.append(claim)
+        case={'selector':selector,'acceptance_policy':{'schema_version':1,'log_phases':['execution'],
+                                                      'expected_errors':[],'agent_required':False}}
+        reviews[kind]=evaluate_collected(case,claim,subset,single_selector=True)
+    errors=[row for row in collection['observations'] if row['signals']]
+    recovery=[row['sha256'] for row in collection['observations']
+              if row['event']=='capacity.recovered' and row.get('outcome')=='passed'
+              and row['data'].get('result_count')==3 and row['data'].get('request_sent')==report['users']
+              and row['data'].get('resource_count',0)>0 and row['data'].get('submit_count')==2
+              and row['data'].get('expected_count')==0]
+    grouped={}
+    for row in errors:
+        error={'code':row.get('error_code'),'phase':row.get('error_phase',row.get('phase')),
+               'reason':row.get('reason'),'data':row['data'],'injection_point':row.get('injection_point')}
+        key=json.dumps(error,sort_keys=True)
+        if key not in grouped:
+            grouped[key]={**error,'count':0,'observation_refs':[],
+                          'recovery_asserted':bool(recovery),'recovery_refs':recovery}
+        grouped[key]['count']+=1
+        grouped[key]['observation_refs'].append(row['sha256'])
+    sources=[{'source_id':row['source_id']} for row in collection['sources']]
+    complete=(len(claims)==3 and bool(recovery) and not collection['missing'] and
+              all(row['status']=='passed' for row in reviews.values()))
+    evidence={'schema_version':1,'collection_scope':'distributed',
+        'identities':{'execution_id':work.name},
+        'process_logs':{'complete':complete,'sources':sources,'phases':['execution'],
+            'phase_refs':{'execution':[ref for claim in claims
+                for ref in claim['process_logs']['phase_refs'].get('execution',[])]},
+            'errors':list(grouped.values())},
+        'tool_routing':{'complete':complete,'sources':sources,'mode':'direct_tools',
+            'calls':[call for claim in claims for call in claim['tool_routing']['calls']],
+            'checks':{name:{'passed':complete,'evidence':'three_executed_child_assertions_and_capacity_recovery',
+                'observation_refs':[ref for claim in claims
+                    for ref in claim['tool_routing']['checks'].get(name,{}).get('observation_refs',[])]}
+                for name in REQUIRED_CHECKS}}}
+    case={'selector':'ultimate_100k_arrival_turnover','acceptance_policy':CAPACITY_POLICY}
+    gate=evaluate_collected(case,evidence,collection)
+    known={rule['code'] for rule in CAPACITY_POLICY['expected_errors']}
+    other=[row for row in errors if row.get('error_code') not in known]
+    result={'scope':'owned_two_api_three_executors_and_capacity_assertions',
+            'collection_file':'process-collection.json','policy':CAPACITY_POLICY,
+            'sources':len(collection['sources']),'captured_bytes':sum(row['bytes'] for row in collection['sources']),
+            'max_total_read_bytes':4*1024*1024,'missing':collection['missing'],
+            'canary_reviews':reviews,'capacity_backpressure_observations':len(errors)-len(other),
+            'other_error_observations':len(other),'unexplained_errors':other,
+            'status':gate['status'],'gate':gate}
+    report['process_evidence']=result
+    report['release_ready']=gate['status']=='passed' and report['status']=='passed'
+    atomic(work/'process-evidence.json',result)
+    atomic(work/'process-claim.json',evidence)
+    print(json.dumps({'case':case['selector'],'passed':report['release_ready'],'acceptance':evidence}),flush=True)
+
+
 def run(preflight=False):
     from shared import db,turns
     from shared.runtime_config import value
@@ -402,6 +591,8 @@ def run(preflight=False):
     admin=None
     created=False
     monitor=None
+    process_collector=None
+    process_capture=None
     name='xiaobai_claim_check_ultimate_'+nonce
     try:
         environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'}
@@ -412,12 +603,15 @@ def run(preflight=False):
             XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
             XIAOBAI_S3_BUCKET='ultimate-owned', XIAOBAI_S3_ENDPOINT=storage_http.url,
             AWS_ACCESS_KEY_ID='owned-test', AWS_SECRET_ACCESS_KEY='owned-test', AWS_DEFAULT_REGION='us-east-1',
+            XIAOBAI_BOS_BUCKET='ultimate-owned',XIAOBAI_BOS_ENDPOINT=storage_http.url,
+            XIAOBAI_BOS_PUBLIC_ENDPOINT=storage_http.url.replace('http://','https://'),
+            XIAOBAI_BOS_ACCESS_KEY_ID='owned-test',XIAOBAI_BOS_SECRET_ACCESS_KEY='owned-test',
             XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',
             XIAOBAI_REDIS_PREFIX='ultimate:'+nonce+':',XIAOBAI_DSH_WORKER_COUNT='3',
             XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='3',XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='3',XIAOBAI_QUEUE_DIALOGUE_LIMIT='3',
             XIAOBAI_SECURE_COOKIE='0',XIAOBAI_COOKIE_PATH='/',XIAOBAI_SERVICE='ultimate-test',
             XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled',XIAOBAI_SANDBOX_HARNESSES='deepseek',
-            ULTIMATE_WORK=str(work))
+            ULTIMATE_WORK=str(work),ULTIMATE_EXECUTION_ID=nonce)
         environment.setdefault('NODE_PATH',str(ROOT/'.data/browser-test/node_modules'))
         environment.setdefault('CHROME_PATH','/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell')
         redis_port=port()
@@ -459,9 +653,15 @@ def run(preflight=False):
         provider_http=ProviderHTTP()
         environment['ULTIMATE_PROVIDER_URL']=provider_http.url
         api_ports=[port(),port()]
+        from scripts.real_machine_acceptance import ProcessCollector,FileLogCapture
+        process_collector=ProcessCollector()
+        log_paths=[work/f'api-{number}.log' for number in api_ports]+[work/f'executor-{index}.log' for index in range(3)]+[work/'capacity-events.log']
+        report['process_log_paths']=[path.name for path in log_paths]
+        for path in log_paths:path.touch(exist_ok=False)
+        process_capture=FileLogCapture(log_paths,process_collector)
         for number in api_ports:
             env={**environment,'XIAOBAI_SERVICE':'api'}
-            processes.append(server_process([str(PYTHON),'-m','uvicorn','api.main:app','--host','127.0.0.1','--port',str(number),'--no-access-log','--limit-concurrency','128','--backlog','8192'],env,work/f'api-{number}.log'))
+            processes.append(server_process([str(PYTHON),str(Path(__file__).resolve()),'--api',str(number)],env,work/f'api-{number}.log'))
         def api_ready(number):
             try:
                 return json.loads(request('http://127.0.0.1:'+str(number),'/healthz'))['status']=='ok'
@@ -650,6 +850,13 @@ def run(preflight=False):
         report['telemetry']=monitor.summary()
         monitor=None
         assert report['telemetry']['samples']>0 and not report['telemetry']['errors'],'Telemetry collection incomplete'
+        # Actual recovery assertion, persisted before independent log capture.
+        assert len(report['completed'])==3 and report['replacement'] and report['provider_requests']==2
+        with (work/'capacity-events.log').open('a') as stream:
+            stream.write(json.dumps({'event':'capacity.recovered','phase':'execution','outcome':'passed',
+                'execution_id':nonce,'case':'ultimate_100k_arrival_turnover','result_count':len(report['completed']),
+                'request_sent':users,'resource_count':len(report['replacement']),
+                'submit_count':report['provider_requests'],'expected_count':0})+'\n')
         report['status']='passed'
         report['elapsed_seconds']=round(time.monotonic()-started,3)
         atomic(work/'report.json',report)
@@ -676,6 +883,15 @@ def run(preflight=False):
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid,signal.SIGKILL)
                     process.wait()
+        if process_capture:
+            try:
+                collect_process_evidence(process_collector,process_capture,report,work)
+            except Exception as error:
+                report['process_evidence']={'status':'needs_review','collection_error':type(error).__name__}
+                report['release_ready']=False
+            atomic(work/'report.json',report)
+            print(json.dumps({'event':'ultimate.process_review','status':report['process_evidence']['status'],
+                              'release_ready':report.get('release_ready',False),'output':str(work)}),flush=True)
         if provider_http:
             provider_http.close()
         if storage_http:
@@ -688,10 +904,19 @@ def run(preflight=False):
             admin.close()
         os.environ.clear()
         os.environ.update(previous)
+    if not report.get('release_ready'):
+        raise AssertionError('Capacity business/process gate did not pass; inspect retained process evidence')
 
 
 if __name__=='__main__':
-    if len(sys.argv)>1 and sys.argv[1]=='--executor':
+    if len(sys.argv)>1 and sys.argv[1]=='--api':
+        import uvicorn
+        from shared import telemetry
+        # A real common test execution identity, inherited by API request contexts.
+        with telemetry.bind(execution_id=os.environ['ULTIMATE_EXECUTION_ID']):
+            uvicorn.run('api.main:app',host='127.0.0.1',port=int(sys.argv[2]),
+                        access_log=False,limit_concurrency=128,backlog=8192)
+    elif len(sys.argv)>1 and sys.argv[1]=='--executor':
         try:
             executor_child(sys.argv[2])
         except Exception as error:

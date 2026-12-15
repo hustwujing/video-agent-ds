@@ -114,7 +114,7 @@ class NonCharacterSlots(unittest.TestCase):
             shot = legacy_shot(); clip = Path(directory) / 'owned.mp4'; clip.write_bytes(b'owned metadata-only fixture')
             shot.update(generated_local_path=str(clip), source_clip_local=str(clip),
                         qc_rubric={'must_replace': ['锁定角色「散热风扇」的五官']})
-            state = {'schema_version': 'video_agent.run_state/v2', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
+            state = {'schema_version': 'video_agent.run_state/v6', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
                      'run_id': 'owned_run', 'video_shots': [shot], 'qc_reports': [{'verdict': 'fail'}]}
             path = orchestrator.save_run_state(state); before = path.read_bytes()
             _, context = video_read._resolve_video_target('owned_run', 'owned_shot', source_kind='generated')
@@ -136,7 +136,7 @@ class NonCharacterSlots(unittest.TestCase):
             shot['duration_sec'] = 5
             shot['shot_spec']['motion_and_camera'] = '{{Object}}放在柜台上'
             layers = shot['shot_spec'].pop('layer_kinds')
-            state = {'schema_version': 'video_agent.run_state/v2', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
+            state = {'schema_version': 'video_agent.run_state/v6', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
                      'run_id': 'owned_run', 'video_shots': [shot], 'plan_version': 1,
                      'blueprint_layers': {key: {'kind': kind} for key, kind in layers.items()},
                      'bound_characters': [{'pack_id': 'actor'}], 'billing_scope_version': 1,

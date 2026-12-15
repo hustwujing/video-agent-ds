@@ -42,7 +42,7 @@ def compile_plan(case,scenario):
                  '--enable-audio','true' if scenario['enable_audio'] else 'false',
                  '--aspect-ratio',scenario['aspect_ratio'],'--hook-title',scenario['topic']]
         plan=run_cli(command,workspace)
-        if plan.get('schema_version')!='video_agent.run_state/v2' or plan.get('missing_gaps'):
+        if plan.get('schema_version')!='video_agent.run_state/v6' or plan.get('missing_gaps'):
             raise RuntimeError('V3 plan did not compile cleanly: '+json.dumps(plan.get('missing_gaps'),ensure_ascii=False))
         shot=next((item for item in plan['video_shots'] if item['shot_id']==scenario['shot_id']),None)
         if not shot:raise RuntimeError('V3 hero shot is unavailable: '+scenario['shot_id'])

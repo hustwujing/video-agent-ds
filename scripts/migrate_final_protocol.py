@@ -4,8 +4,9 @@ import argparse
 import json
 from pathlib import Path
 import zlib
+import re
 
-from shared import db,maintenance,workspace_projection
+from shared import db,maintenance,workspace_projection,v4_schema
 from shared.runtime_config import value
 from shared.settings import DATA,ROOT
 
@@ -92,7 +93,12 @@ def install_structure(cur):
     # New projection tables are created from the committed final schemas.
     for file in ('shared/schema.sql','shared/material_schema.sql'):
         for statement in (ROOT/file).read_text().split(';'):
-            if statement.strip() and not statement.lstrip().upper().startswith('CREATE TRIGGER'):cur.execute(statement)
+            sql=statement.strip()
+            # Fresh-schema ready seeds are not evidence of an upgrade. V6 has
+            # separate migrations with their own exact allowed-change checks.
+            if re.match(r'INSERT(?: IGNORE)? INTO runtime_protocol_state\b',sql,re.IGNORECASE):continue
+            if any(sql.startswith('CREATE TABLE IF NOT EXISTS '+table+' (') for table in v4_schema.V6_TABLES):continue
+            if sql and not sql.upper().startswith('CREATE TRIGGER'):cur.execute(statement)
     for table,definitions in INDEXES.items():
         found=indexes(cur,table)
         for name,definition in definitions.items():
@@ -256,8 +262,8 @@ def main():
         after=authority_fingerprints(columns={t:r['columns'] for t,r in before.items()},order_by={t:r['order'] for t,r in before.items()})
         for table,result in before.items():
             if after.get(table)!=result:raise RuntimeError('Original business data digest changed: '+table)
-        (args.backup_dir/'final-protocol-verified.json').write_text(json.dumps({'row_counts':manifest['counts'],'business_fingerprints_preserved':True,'backup_sha256':manifest['file_sha256']},indent=2))
-        print('Final protocol installed; original columns and rows preserved. Backup:',args.backup_dir)
+        (args.backup_dir/'final-protocol-verified.json').write_text(json.dumps({'migration_scope':'historical_base_v4','current_runtime_ready_verified':False,'row_counts':manifest['counts'],'business_fingerprints_preserved':True,'backup_sha256':manifest['file_sha256']},indent=2))
+        print('Historical base/V4 stage installed; original columns preserved; current runtime readiness not verified. Backup:',args.backup_dir)
 
 
 if __name__=='__main__':main()
