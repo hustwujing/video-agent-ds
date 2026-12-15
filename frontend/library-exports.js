@@ -64,6 +64,7 @@
    await ensureOwner();
    if(pending){openCenter();toast('还有一条待确认的导出请求，请先到任务中心处理');return}
    if(wanted==='selected'&&!selected.size){toast('请先选择素材');return}
+   byId('export-confirm-error').hidden=true;
    scope=wanted;byId('export-confirm-copy').textContent=wanted==='all'?'将导出当前全库的所有素材类型，包括共享资源。当前搜索、分类和状态筛选不会限制导出范围。':`将导出跨页选中的 ${selected.size} 份素材，使用任务提交时的版本。`;
    byId('export-confirm').showModal();
   }catch(error){toast(error.message)}
@@ -96,8 +97,17 @@
   }finally{submitting=false;renderPending()}
  }
  byId('export-confirm-submit').onclick=()=>{
-  if(pending||submitting)return;
-  pending={request_id:crypto.randomUUID(),scope,item_ids:scope==='all'?[]:[...selected].sort()};persist();
+  if(pending||submitting){byId('export-confirm').close();openCenter();return}
+  try{
+   // getRandomValues remains available on ordinary HTTP origins. randomUUID
+   // requires a secure context, including the special localhost exception.
+   const bytes=crypto.getRandomValues(new Uint8Array(16));
+   const requestId=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+   pending={request_id:requestId,scope,item_ids:scope==='all'?[]:[...selected].sort()};
+  }catch{
+   const error=byId('export-confirm-error');error.textContent='暂时无法创建导出请求，请刷新页面后重试。已选素材仍然保留。';error.hidden=false;return;
+  }
+  persist();
   byId('export-confirm').close();openCenter();void sendPending();
  };
  function jobNode(job){

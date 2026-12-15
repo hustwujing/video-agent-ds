@@ -627,7 +627,7 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
                     evidence_scope='real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately')
     add(cases,'RM-EXPORT-BROWSER',['cross_page_selection_idempotent_waiting',
-        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','boss_direct_link_and_expired_signature_refresh'],
+        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','boss_direct_link_and_expired_signature_refresh','ordinary_http_submit_and_visible_local_failure'],
         'tests/check_material_exports_client.cjs','Chromium material export task center with controlled API',
         ['material_exports','browser','materials','user_visible'],'new')
     for case in cases[-4:]:

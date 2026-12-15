@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 586,
-  "total_cases": 647,
+  "new_cases": 587,
+  "total_cases": 648,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -13844,8 +13844,7 @@
         "mysql_authority",
         "projection_or_external_state",
         "diagnostic_trace"
-      ],
-      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+      ]
     },
     {
       "id": "RM-EXPORT-BROWSER-002",
@@ -15544,6 +15543,28 @@
       "origin": "new",
       "source": "Chromium material export task center with controlled API",
       "selector": "boss_direct_link_and_expired_signature_refresh",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/check_material_exports_client.cjs",
+      "impacts": [
+        "material_exports",
+        "browser",
+        "materials",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "actual desktop/mobile Chromium, intercepted API responses; live API verified separately"
+    },
+    {
+      "id": "RM-EXPORT-BROWSER-005",
+      "title": "ordinary http submit and visible local failure",
+      "origin": "new",
+      "source": "Chromium material export task center with controlled API",
+      "selector": "ordinary_http_submit_and_visible_local_failure",
       "fidelity": "browser_contract",
       "suite_command": "tests/check_material_exports_client.cjs",
       "impacts": [
