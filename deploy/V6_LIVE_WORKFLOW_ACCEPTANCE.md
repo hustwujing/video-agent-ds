@@ -1,6 +1,6 @@
 # V6 主导演分镜与视频参考真机入口
 
-两个 Case 已进行两次真实部署验收。分镜两次均完成真实委派与 plan_init；首次非法 resolution 导致过程 failed，枚举修复部署后未再出现该错误，但第二次引用任务时同时传入手写内容被互斥校验拒绝，修正后完成，原过程仍 failed。工具说明确有互斥声明缺口，正在精确补齐；条件 reply 未触发。参考搜索首次详情 HTTP 412 使原任务失败；局部失败修复部署后，新 Case 的唯一发现任务与原模型请求已完成，但记录 6 次详情 HTTP 412，结果为 ambiguous/partial_result、视频候选 0、预览图片 2、警告 9；导演按原规则创建文字澄清卡，没有用图片冒充视频或继续建计划。缺少原视频选择和分析，业务及过程仍 failed。原诊断 unexpected_or_duplicate_reference_jobs 在此表示预期两项、实际一项，缺少分析任务一项，并非观察到重复提交；原 INFO 不足以进一步判定 WBI 无结果、拒绝还是筛选原因。所有原报告保留，下文的本地结果不能替代真实验收。入口为 `tests/run_real_v6_workflows.py`，审计为 `tests/v6_workflow_acceptance.py`；稳定 ID 已登记到 manifest：
+参考 Case 已进行两次、分镜 Case 已进行三次真实部署验收。分镜前两次均完成真实委派与 plan_init；首次非法 resolution 导致过程 failed，枚举修复部署后未再出现该错误，但第二次引用任务时同时传入手写内容被互斥校验拒绝，修正后完成，原过程仍 failed。工具说明的互斥声明缺口已由 `4787921` 修复并随 `b8f9e45` 部署：任务引用必须同时提供 task/revision，且不能附带 script_shots/script_doc/staging_bible（包括 null/空值）。原两次失败保留；2026-12-16 在 `9c6ab58` 部署后执行的第三次分镜专用 Case 已通过业务及内外两层过程验收，6 个分镜，120.925 秒；无媒体生成。条件 reply 在三次均未触发。参考搜索首次详情 HTTP 412 使原任务失败；局部失败修复部署后，新 Case 的唯一发现任务与原模型请求已完成，但记录 6 次详情 HTTP 412，结果为 ambiguous/partial_result、视频候选 0、预览图片 2、警告 9；导演按原规则创建文字澄清卡，没有用图片冒充视频或继续建计划。缺少原视频选择和分析，业务及过程仍 failed。原诊断 unexpected_or_duplicate_reference_jobs 在此表示预期两项、实际一项，缺少分析任务一项，并非观察到重复提交；原 INFO 不足以进一步判定 WBI 无结果、拒绝还是筛选原因。所有原报告保留，下文的本地结果不能替代真实验收。入口为 `tests/run_real_v6_workflows.py`，审计为 `tests/v6_workflow_acceptance.py`；稳定 ID 已登记到 manifest：
 
 | ID / selector | 参数 | 授权与边界 |
 | --- | --- | --- |
@@ -67,3 +67,11 @@ owner_id 仅在本次注册后按账号 username 唯一键读取一次。snapsho
 `tests/test_v6_workflow_acceptance.py` 最终 **15 项通过**：13 项本地文件／契约测试，2 项随机专属 MySQL 库测试；没有外部模型或生产写入。双 collector 独立重读四日志及真实 assertion 原字节，原 task/revision/model/call 绑定、错身份、未知结果、意外工具、无归属错误、缺角色、准确视频选择和错版本、请求中断后身份落盘与零自动重试均覆盖。默认预检指向不可用 loopback API 仍零请求、零输出目录。真实 SQL 共执行并 EXPLAIN 17 条 SELECT（12 个唯一查询文本），均为 const/ref；两条候选／发现查询最终使用准确 page/delete 索引，无额外 filesort。
 
 最终日志 `.data/source-migration/v6-live-workflows-local-tests-final-indexed.log`；专项源文件 SHA、查询计划 SHA、索引／行数边界及未执行范围在 `.data/source-migration/v6-live-workflows-local/review.json`。`py_compile` 和 `git diff --check` 通过。全局 `scripts/inventory_sql.py` 明确排除 tests/，因此没有新增 FINAL_SQL_REVIEW key；本专项独立保存原执行计划，不伪造公共审批。新增验收脚本并未执行线上自主委派、条件 reply 或真实搜索分析，不能用上述本地夹具给两个云端 Case 计 passed。
+
+## 第三次分镜真机结果（2026-12-16）
+
+原 Case `RM-V6-LIVE-STORYBOARD-001` 在部署 `9c6ab58` 后实际完成，外层 1 passed、0 failed、0 needs_review；内层 observed_errors=0，业务及过程 passed，真实主导演委派分镜师并创建 6 镜方案。本轮未出现旧 resolution 或任务引用／手写内容互斥错误；原两次失败不覆盖。reply_coverage=not_observed，不将主流程通过当作反问分支验收。自有账号和会话按入口约定 retained_for_review_no_automatic_replay，未自动删除，也未授权生图生视频。
+
+原证据私有目录 `.data/real-machine-results/v6-storyboard-contract-2b3b4e73c7fe4f4090c82c2766e82bde`，会话 `f7d94ce8224e420eaf4f897c71a55a70`，原 turn `aecdde8722e24d8fa2f12ab8d58e19d2`。`storyboard/report.json` SHA256 `4398794ebdc46b76979f231e21aa42ddc2b2f05e56ad438e23ae54b4c292b519`；独立 `runner.json` SHA256 `0fd7678e92df5b9dcc7be30edac2b2f89e3d3ba34ffd7c734142a88c3ed5e393`。耗时 120.925 秒；采集四角色原服务日志及真实 stdout assertion，旧日志缺字段不追认为通过。
+
+同一新会话的浏览器只读核验也完成：1360×900、390×844、320×568 均显示 6 张真实分镜卡和“待拍摄”，无横向溢出。一次登录 POST，其余 GET/HEAD，共 30 请求，零 HTTP/页面错误、零业务写入。登录时任务已结束，分镜师工作中及工具结束标签均 not_observed，角色选择/参考卡也未出现；不能扩大为这些交互已验。私有报告 `.data/source-migration/v6-storyboard-browser/contract-readonly-20261216T0030/report.json` SHA256 `735a7ce635622f5c04142a04536a2e0555480a26ecda3b79bcf322bda89f08bd`。
