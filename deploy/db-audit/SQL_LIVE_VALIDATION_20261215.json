@@ -1,0 +1,231 @@
+{
+  "runtime_commit": "7c5e918a451dc7a6e9bfdde87c08cf7c76e1450c",
+  "initial_release_commit": "6d922d7ca5cab770378cc82232648b75bb13a412",
+  "migration": {
+    "original_data_preserved": true,
+    "tables": 75,
+    "rows": 104603,
+    "backup_sha256": "289970c8f6e3a945df1612f02957e70dd3cc13a9d4a317cbb1006790b3c32255"
+  },
+  "empty_restore_verified": true,
+  "services": 9,
+  "same_role_config_equal": true,
+  "new_indexes": 8,
+  "configuration": {
+    "api": {
+      "LIBRARY_UPLOAD_SCAN_ROWS": "default:256",
+      "LIBRARY_SNAPSHOT_BATCH_SIZE": "default:64",
+      "LIBRARY_SNAPSHOT_BATCH_PAUSE_MS": "default:100",
+      "LIBRARY_SYNC_ACTIVE_SCAN_LIMIT": "default:1024"
+    },
+    "dsh-worker": {
+      "LIBRARY_UPLOAD_SCAN_ROWS": "default:256",
+      "LIBRARY_SNAPSHOT_BATCH_SIZE": "default:64",
+      "LIBRARY_SNAPSHOT_BATCH_PAUSE_MS": "default:100",
+      "LIBRARY_SYNC_ACTIVE_SCAN_LIMIT": "default:1024"
+    },
+    "media-worker": {
+      "LIBRARY_UPLOAD_SCAN_ROWS": "default:256",
+      "LIBRARY_SNAPSHOT_BATCH_SIZE": "default:64",
+      "LIBRARY_SNAPSHOT_BATCH_PAUSE_MS": "default:100",
+      "LIBRARY_SYNC_ACTIVE_SCAN_LIMIT": "default:1024"
+    },
+    "material-indexer": {
+      "LIBRARY_UPLOAD_SCAN_ROWS": "default:256",
+      "LIBRARY_SNAPSHOT_BATCH_SIZE": "default:64",
+      "LIBRARY_SNAPSHOT_BATCH_PAUSE_MS": "default:100",
+      "LIBRARY_SYNC_ACTIVE_SCAN_LIMIT": "default:1024"
+    },
+    "model-gateway": {
+      "LIBRARY_UPLOAD_SCAN_ROWS": "default:256",
+      "LIBRARY_SNAPSHOT_BATCH_SIZE": "default:64",
+      "LIBRARY_SNAPSHOT_BATCH_PAUSE_MS": "default:100",
+      "LIBRARY_SYNC_ACTIVE_SCAN_LIMIT": "default:1024"
+    }
+  },
+  "exports": {
+    "selected": {
+      "passed": true,
+      "total": 5,
+      "processed": 5,
+      "revision": 1076,
+      "verified_packages": 5,
+      "archive_size": 86543696,
+      "archive_sha256": "318cffeac06de16f19fb5ba9773d8c4c796698a2ead34d82611943b8c1af89a3",
+      "kinds": [
+        "blueprint",
+        "character",
+        "shared",
+        "squad"
+      ],
+      "delivery": {
+        "boss_full_sha256_verified": true,
+        "host_copy_removed": true,
+        "old_link_status": 302,
+        "head_redirect_verified": true,
+        "new_link_direct": true,
+        "bytes": 86543696
+      },
+      "download_scratch_removed": true,
+      "owned_fixture_archived": true,
+      "evidence_sha256": "1c978b11dfac76aaf99f39736053bed7781cf9b400a3271f24e4d7ae34969c85",
+      "mobile_confirmation": {
+        "viewport": 320,
+        "width": 296,
+        "inside": true,
+        "button_visible": true
+      },
+      "poll_seconds": 1,
+      "browser_download_verified": true
+    },
+    "all": {
+      "passed": true,
+      "total": 1160,
+      "processed": 1160,
+      "revision": 1076,
+      "verified_packages": 1160,
+      "archive_size": 6247625183,
+      "archive_sha256": "fe3cdcfe9aadc638fab792e9c8f0581dcad43e263762e0d503149377ab0b07f2",
+      "kinds": [
+        "blueprint",
+        "character",
+        "shared",
+        "squad"
+      ],
+      "delivery": {
+        "boss_full_sha256_verified": true,
+        "host_copy_removed": true,
+        "old_link_status": 302,
+        "head_redirect_verified": true,
+        "new_link_direct": true,
+        "bytes": 6247625183
+      },
+      "download_scratch_removed": true,
+      "owned_fixture_archived": true,
+      "evidence_sha256": "a0adac4319691af457c57e4e9066c97ffa9cfad6318d1b0bf600ad146674e5d7",
+      "original_task_reused": true,
+      "range_read_workers": 16,
+      "initial_test_failure": "API-direct test URL did not match cookie path; original export completed. Remaining validation resumed through actual ingress and original BOSS object without another export."
+    }
+  },
+  "video": {
+    "deepseek": {
+      "passed": true,
+      "template": "cpo1idpi1xg21ji0idaj",
+      "sandbox_retired": true,
+      "provider_submissions": 0,
+      "completed_events": 1,
+      "video_checks": {
+        "duration_seconds": 4.0,
+        "size": [
+          320,
+          180
+        ],
+        "fps": 12,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_rms": 0.087336,
+        "sampled_colors": [
+          [
+            0,
+            0,
+            254
+          ],
+          [
+            0,
+            0,
+            254
+          ],
+          [
+            253,
+            0,
+            0
+          ],
+          [
+            253,
+            0,
+            0
+          ]
+        ],
+        "segment_order": "blue,blue,red,red",
+        "verified_frame_count": 48,
+        "overlay_inside_and_outside_verified": true
+      },
+      "cleanup": "owned_account_archived_and_conversation_deletion_accepted",
+      "recovered_script_issue_count": 2,
+      "evidence_sha256": "f53cfccfcc067bf4d04a6e6d92c8cca0c64701e4ca0eabdcf870a3f6afade2cb",
+      "strict_clean_execution_passed": false
+    },
+    "claude": {
+      "passed": false,
+      "template": "bpxcvazul3owafcawpao",
+      "sandbox_retired": true,
+      "provider_submissions": null,
+      "completed_events": null,
+      "video_checks": null,
+      "cleanup": "deferred_original_work_retained",
+      "recovered_script_issue_count": 0,
+      "evidence_sha256": "e67158f9ffff8371a0f41639ad085b277588a34cc3ccf7276f0af445e6d101ce",
+      "model_completed_requests": 7,
+      "model_unknown_requests": 1,
+      "upstream_timeout_seconds": 120,
+      "error_code": "model_outcome_unknown",
+      "automatic_resubmission": false,
+      "original_identity_retained": true,
+      "strict_clean_execution_passed": false
+    },
+    "codex": {
+      "passed": true,
+      "template": "u8m7pkjki9y1rgwqqv8z",
+      "sandbox_retired": true,
+      "provider_submissions": 0,
+      "completed_events": 1,
+      "video_checks": {
+        "duration_seconds": 4.0,
+        "size": [
+          320,
+          180
+        ],
+        "fps": 12,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_rms": 0.087098,
+        "sampled_colors": [
+          [
+            0,
+            0,
+            254
+          ],
+          [
+            0,
+            0,
+            254
+          ],
+          [
+            253,
+            0,
+            0
+          ],
+          [
+            253,
+            0,
+            0
+          ]
+        ],
+        "segment_order": "blue,blue,red,red",
+        "verified_frame_count": 48,
+        "overlay_inside_and_outside_verified": true
+      },
+      "cleanup": "owned_account_archived_and_conversation_deletion_accepted",
+      "recovered_script_issue_count": 3,
+      "evidence_sha256": "07a13d5d59c864df9f7328dbb883120b8a07df7d2a611943f59c8ef1e3657325",
+      "strict_clean_execution_passed": false
+    }
+  },
+  "final_merged_milvus_regression": {
+    "passed": 18,
+    "failed": 0,
+    "duration_seconds": 4.288,
+    "evidence_sha256": "d4f17ed92eaaa174f633a571bd713e33b192e02a71afb114e5c0fc51734eab76"
+  }
+}
