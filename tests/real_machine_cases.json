@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 470,
-  "total_cases": 531,
+  "new_cases": 472,
+  "total_cases": 533,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12645,6 +12645,48 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real local codec and independent verifier; does not prove cloud model reliability"
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-008",
+      "title": "python exception identifies script line instead of library line",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_python_exception_identifies_script_line_instead_of_library_line",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-DIAGNOSTICS-005",
+      "title": "python exception is visible without raw traceback and survives replay",
+      "origin": "new",
+      "source": "owned MySQL and independent concurrent event replay",
+      "selector": "test_python_exception_is_visible_without_raw_traceback_and_survives_replay",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_sandbox_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "mysql",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     }
   ]
 }

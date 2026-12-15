@@ -301,7 +301,7 @@ def run_harness(spec, prompt, gateway, journal, attempt=0):
 
 
 RETRYABLE_AGENT_ISSUES = {
-    "script_arguments_invalid",
+    "script_arguments_invalid", "script_python_error",
     "script_dependency_missing", "script_input_missing", "script_permission_denied",
     "script_syntax_error", "script_timeout", "script_command_missing", "script_command_failed",
     "model_throttled", "model_request_unavailable",

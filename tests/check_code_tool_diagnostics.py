@@ -118,5 +118,16 @@ class CodeToolDiagnostics(unittest.TestCase):
         self.assertEqual([row['stdout'].strip() for row in values], ['7', 'kept', '9'])
         self.assertEqual(issues, [])
 
+    def test_python_exception_identifies_script_line_instead_of_library_line(self):
+        values, issues = self.exchange([
+            {'code': 'import json\njson.dumps(object())'},
+            {'code': 'items=[1]\nprint(unknown_name)'},
+            {'code': 'items=[1]\nprint(items[2])'},
+        ])
+        self.assertEqual([row['exit_code'] for row in values], [1, 1, 1])
+        self.assertEqual([row['code'] for row in issues], ['script_python_error'] * 3)
+        self.assertEqual([row['exception_type'] for row in issues], ['TypeError', 'NameError', 'IndexError'])
+        self.assertEqual([row['line'] for row in issues], [2, 2, 2])
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)

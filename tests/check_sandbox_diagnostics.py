@@ -91,6 +91,25 @@ class SandboxDiagnostics(RealMySQL):
         self.assertIn('尚未执行', public['message'])
         self.assertNotIn('private-canary', db.encode(public))
 
+    def test_python_exception_is_visible_without_raw_traceback_and_survives_replay(self):
+        job, _ = self.fixture()
+        event = self.issue(1)
+        event['issue'] = {'code': 'script_python_error', 'exception_type': 'TypeError',
+                          'line': 152, 'exit_code': 1, 'stderr_tail': 'password=private-canary'}
+        sandbox_agents.commit_events(job, [event])
+        sandbox_agents.commit_events(job, [event])
+        value = self.state(job)['last_issue']
+        self.assertEqual((value['issue_count'], value['exception_type'], value['line']), (1, 'TypeError', 152))
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.issue' LIMIT 2", (job['conversation_id'],))
+            rows = cur.fetchall()
+        self.assertEqual(len(rows), 1)
+        public = db.decode(rows[0]['payload'])
+        self.assertEqual(public['message'], '脚本参数类型不匹配（第 152 行）')
+        self.assertEqual(public['phase'], 'sandbox_execution')
+        self.assertNotIn('private-canary', db.encode(public))
+        self.assertNotIn('stderr', db.encode(public))
+
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

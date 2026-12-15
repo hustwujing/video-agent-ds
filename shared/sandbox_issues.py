@@ -6,7 +6,52 @@ import re
 DIAGNOSTIC_TEXT_BYTES = 2048
 RECENT_ISSUES = 8
 
+PYTHON_FAILURES = {
+    'TypeError': '脚本参数类型不匹配',
+    'AttributeError': '脚本调用了不存在的接口或属性',
+    'NameError': '脚本引用了未定义的名称',
+    'UnboundLocalError': '脚本使用了尚未赋值的变量',
+    'ValueError': '脚本参数值无效',
+    'KeyError': '脚本缺少所需的数据字段',
+    'IndexError': '脚本读取的数据位置超出范围',
+    'ZeroDivisionError': '脚本计算时发生除零错误',
+    'AssertionError': '脚本的数据检查未通过',
+    'SyntaxError': '脚本语法错误',
+    'IndentationError': '脚本缩进错误',
+    'TabError': '脚本缩进格式不一致',
+    'RuntimeError': '脚本执行时发生运行错误',
+    'CalledProcessError': '脚本调用的命令执行失败',
+}
+
+
+def python_issue(value):
+    text = value.get('stderr_tail')
+    if not isinstance(text, str):
+        return {}
+    lines = text[-65536:].splitlines()
+    found = None
+    for line in reversed(lines):
+        match = re.match(r'^([A-Za-z][A-Za-z0-9_]{0,64}(?:Error|Exception)):', line)
+        if match:
+            found = match[1] if match[1] in PYTHON_FAILURES else None
+            break
+    if not found:
+        return {}
+    result = {'exception_type': found}
+    # Prefer an actual sandbox script frame over json/numpy library internals.
+    script_line = None
+    for line in reversed(lines):
+        match = re.match(r'^\s*File "[^"\n]{1,4096}", line ([0-9]{1,6})(?:, in [^\n]*)?$', line)
+        if match and 1 <= int(match[1]) <= 100000:
+            result.setdefault('line', int(match[1]))
+            if script_line is None and re.match(r'^\s*File "(?:<stdin>|<string>|/workspace/edit/[^"\n]+)"', line):
+                script_line = int(match[1])
+    if script_line is not None: result['line'] = script_line
+    return result
+
+
 MESSAGES = {
+    "script_python_error": "Python 脚本执行失败",
     "script_arguments_invalid": "脚本工具参数不完整或格式有误，脚本尚未执行",
     "script_dependency_missing": "脚本缺少 Python 依赖",
     "script_input_missing": "脚本找不到所需输入文件",
@@ -37,6 +82,9 @@ def classify(output, exit_code):
         return {"code": "script_command_missing"}
     if re.search(r"FileNotFoundError|No such file or directory", output, re.I):
         return {"code": "script_input_missing"}
+    python = python_issue({'stderr_tail': output})
+    if python:
+        return {'code': 'script_python_error', 'exit_code': exit_code, **python}
     return {"code": "script_command_failed", "exit_code": exit_code}
 
 
@@ -49,6 +97,8 @@ def diagnostic(value):
         text = value.get(key)
         if isinstance(text, str) and re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9.]{0,79}', text):
             result[key] = text
+    if isinstance(value.get('exception_type'), str) and value['exception_type'] in PYTHON_FAILURES:
+        result['exception_type'] = value['exception_type']
     for key, lower, upper in (('exit_code', -255, 255), ('line', 1, 100000)):
         number = value.get(key)
         if type(number) is int and lower <= number <= upper:
@@ -77,11 +127,13 @@ def public(value):
     if not isinstance(code, str) or code not in MESSAGES:
         return None
     message = MESSAGES[code]
+    if code == 'script_python_error' and isinstance(value.get('exception_type'), str):
+        message = PYTHON_FAILURES.get(value.get('exception_type'), message)
     module = value.get("module")
     if code == "script_dependency_missing" and isinstance(module, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9.]{0,63}", module):
         message += f"（{module}）"
     line = value.get("line")
-    if code == "script_syntax_error" and type(line) is int and 1 <= line <= 100_000:
+    if code in {"script_syntax_error", "script_python_error"} and type(line) is int and 1 <= line <= 100_000:
         message += f"（第 {line} 行）"
     exit_code = value.get("exit_code")
     if code == "script_command_failed" and type(exit_code) is int and -127 <= exit_code <= 255:
