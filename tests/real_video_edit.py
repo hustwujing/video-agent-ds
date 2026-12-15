@@ -44,12 +44,17 @@ def verify(raw):
     numerator, denominator = map(int, video['avg_frame_rate'].split('/'))
     if abs(numerator / denominator - 12) > .01 or not 3.85 <= duration <= 4.2 or audio['codec_name'] != 'aac':
         raise AssertionError('Unexpected duration, frame rate or audio encoding')
+    # Decode once, with a hard frame bound; sparse samples miss bad boundary frames.
+    decoded = command(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-map', '0:v:0',
+                       '-frames:v', '49', '-vsync', '0', '-threads', '1', '-pix_fmt', 'rgb24',
+                       '-f', 'rawvideo', 'pipe:1'], raw)
+    frame_bytes = 320 * 180 * 3
+    if len(decoded) != 48 * frame_bytes:
+        raise AssertionError('Expected exactly 48 decodable output frames')
     colors = []
-    for timestamp, channel in ((.5, 2), (1.5, 2), (2.5, 0), (3.5, 0)):
-        pixels = command(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-ss', str(timestamp),
-                          '-frames:v', '1', '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], raw)
-        if len(pixels) != 320 * 180 * 3:
-            raise AssertionError('Output frame cannot be decoded')
+    for frame in range(48):
+        channel = 2 if frame < 24 else 0
+        pixels = decoded[frame * frame_bytes:(frame + 1) * frame_bytes]
         def pixel(x, y): return list(pixels[(y * 320 + x) * 3:(y * 320 + x + 1) * 3])
         center = pixel(160, 90)
         if center[channel] < 200 or any(center[i] > 45 for i in range(3) if i != channel):
@@ -59,7 +64,7 @@ def verify(raw):
         for x, y in ((2, 2), (40, 32)):
             if pixel(x, y)[channel] < 200 or any(pixel(x, y)[i] > 45 for i in range(3) if i != channel):
                 raise AssertionError('Overlay changes pixels outside its declared rectangle')
-        colors.append(center)
+        if frame in (6, 18, 30, 42): colors.append(center)
     pcm = command(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '8000',
                    '-f', 'f32le', 'pipe:1'], raw)
     values = array.array('f'); values.frombytes(pcm)
@@ -69,4 +74,5 @@ def verify(raw):
     if not .02 < rms < .5: raise AssertionError('Output audio is silent or corrupted')
     return {'duration_seconds':duration, 'size':[320,180], 'fps':12, 'video_codec':'h264',
             'audio_codec':'aac', 'audio_rms':round(rms,6), 'sampled_colors':colors,
-            'segment_order':'blue,blue,red,red', 'overlay_inside_and_outside_verified':True}
+            'segment_order':'blue,blue,red,red', 'verified_frame_count':48,
+            'overlay_inside_and_outside_verified':True}

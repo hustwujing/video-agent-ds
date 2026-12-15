@@ -245,7 +245,14 @@ def build():
             selector='real_video_edit_'+harness,
             suite_args=['--harness',harness,'--scenario','video','--output','.data/real-machine-results/video-edit-'+harness+'.json'],
             asserts=['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace',
-                     'decoded_frame_order','overlay_pixels','video_encoding','non_silent_audio','sandbox_cleanup'])
+                     'decoded_frame_order','all_48_frames','overlay_pixels','video_encoding','non_silent_audio','sandbox_cleanup'])
+    add(cases,'RM-VIDEO-VERIFY',methods('tests/test_real_video_edit.py','VideoAcceptanceFrames'),
+        'tests/test_real_video_edit.py','real local FFmpeg encoding and decoding; synthetic acceptance artifacts',
+        ['sandbox','video_acceptance'],'new')
+    for case in cases:
+        if case['suite_command']=='tests/test_real_video_edit.py':
+            case['asserts']=['all_48_frames','first_frame_and_cut_boundary','diagnostic_trace']
+            case['evidence_scope']='real local codec and independent verifier; does not prove cloud model reliability'
     for scenario in ('image', 'video'):
         base = next(case for case in cases if case['selector'] ==
                     ('real_upload_edit_delivery' if scenario == 'image' else 'real_video_edit_deepseek'))

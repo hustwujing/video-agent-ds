@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 467,
-  "total_cases": 528,
+  "new_cases": 470,
+  "total_cases": 531,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12298,6 +12298,7 @@
         "projection_or_external_state",
         "diagnostic_trace",
         "decoded_frame_order",
+        "all_48_frames",
         "overlay_pixels",
         "video_encoding",
         "non_silent_audio",
@@ -12341,6 +12342,7 @@
         "projection_or_external_state",
         "diagnostic_trace",
         "decoded_frame_order",
+        "all_48_frames",
         "overlay_pixels",
         "video_encoding",
         "non_silent_audio",
@@ -12384,6 +12386,7 @@
         "projection_or_external_state",
         "diagnostic_trace",
         "decoded_frame_order",
+        "all_48_frames",
         "overlay_pixels",
         "video_encoding",
         "non_silent_audio",
@@ -12473,6 +12476,7 @@
         "projection_or_external_state",
         "diagnostic_trace",
         "decoded_frame_order",
+        "all_48_frames",
         "overlay_pixels",
         "video_encoding",
         "non_silent_audio",
@@ -12584,6 +12588,63 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
+    },
+    {
+      "id": "RM-VIDEO-VERIFY-001",
+      "title": "green first frame is rejected",
+      "origin": "new",
+      "source": "real local FFmpeg encoding and decoding; synthetic acceptance artifacts",
+      "selector": "test_green_first_frame_is_rejected",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/test_real_video_edit.py",
+      "impacts": [
+        "sandbox",
+        "video_acceptance"
+      ],
+      "asserts": [
+        "all_48_frames",
+        "first_frame_and_cut_boundary",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real local codec and independent verifier; does not prove cloud model reliability"
+    },
+    {
+      "id": "RM-VIDEO-VERIFY-002",
+      "title": "green frame at cut is rejected",
+      "origin": "new",
+      "source": "real local FFmpeg encoding and decoding; synthetic acceptance artifacts",
+      "selector": "test_green_frame_at_cut_is_rejected",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/test_real_video_edit.py",
+      "impacts": [
+        "sandbox",
+        "video_acceptance"
+      ],
+      "asserts": [
+        "all_48_frames",
+        "first_frame_and_cut_boundary",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real local codec and independent verifier; does not prove cloud model reliability"
+    },
+    {
+      "id": "RM-VIDEO-VERIFY-003",
+      "title": "valid video checks every frame",
+      "origin": "new",
+      "source": "real local FFmpeg encoding and decoding; synthetic acceptance artifacts",
+      "selector": "test_valid_video_checks_every_frame",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/test_real_video_edit.py",
+      "impacts": [
+        "sandbox",
+        "video_acceptance"
+      ],
+      "asserts": [
+        "all_48_frames",
+        "first_frame_and_cut_boundary",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real local codec and independent verifier; does not prove cloud model reliability"
     }
   ]
 }
