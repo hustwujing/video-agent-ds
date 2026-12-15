@@ -6,6 +6,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import run_real_user_chaos_matrix as client_module
+import user_case_journal as journal_module
 
 import run_real_upload_edit as acceptance
 import run_real_v4_workflows as v4_acceptance
@@ -49,7 +53,10 @@ class UploadDownload(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'byte bound'):
                 acceptance.download(client, 'large')
             v4_acceptance.BASE = acceptance.BASE
-            with TemporaryDirectory() as directory:
+            with TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'.data') as directory, \
+                    patch.object(v4_acceptance, 'DATA', Path(directory)), \
+                    patch.object(journal_module, 'DATA', Path(directory)), \
+                    patch.object(client_module, 'BASE', acceptance.BASE):
                 flow = v4_acceptance.Workflow('owned', Path(directory)/'result.json')
                 flow.client = client
                 self.assertEqual(flow.call('GET', '/api/check'), {'authenticated': True})
@@ -60,7 +67,10 @@ class UploadDownload(unittest.TestCase):
                     urllib.request.urlopen(target, timeout=5)
                 self.assertEqual(caught.exception.code, 401)
                 for foreign in ('https://example.invalid/file', 'http://127.0.0.1:1/file'):
-                    self.assertIsNone(flow.request('GET', foreign).get_header('Cookie'))
+                    with patch.object(client.opener, 'open') as remote:
+                        with self.assertRaisesRegex(ValueError, 'original API origin'):
+                            flow.request('GET', foreign)
+                        remote.assert_not_called()
                 with client.opener.open(flow.request('GET', acceptance.BASE+'/redirect'), timeout=5) as response:
                     self.assertEqual(response.read(), b'clean')
                 independent = v4_acceptance.Workflow('independent', Path(directory)/'other.json')

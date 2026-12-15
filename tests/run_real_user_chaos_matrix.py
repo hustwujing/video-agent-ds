@@ -14,10 +14,13 @@ import urllib.request
 
 from shared import db
 import owned_case_cleanup
+from user_case_journal import UserJournal, MAX_BODY, MAX_REQUEST, wall_deadline, validate_receipt
 
 
 BASE=os.getenv('XIAOBAI_REAL_API','http://127.0.0.1:3458')
 TIMEOUT=int(os.getenv('XIAOBAI_REAL_USER_TIMEOUT','420'))
+CASE_SECONDS=1800
+if not 1 <= TIMEOUT <= 1800:raise ValueError('User wait timeout must be 1..1800 seconds')
 INTERNAL_MARKERS=('Traceback','KeyError','/data/','Landlock','run-view','cli_execution','程序执行异常')
 
 
@@ -25,56 +28,113 @@ class Client:
     def __init__(self):
         self.cookies=CookieJar();self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
         self.uid=None;self.cid=None;self.last_turn_id=None;self.username=None;self.pending_result=None
+        self.journal=None;self.deadline=time.monotonic()+CASE_SECONDS;self.cleanup_deadline=None
+
+    def remaining(self):
+        remaining=(self.cleanup_deadline or self.deadline)-time.monotonic()
+        if remaining<=0:raise TimeoutError('Original user case deadline expired; retain journal')
+        return remaining
+
+    def ensure_journal(self):
+        if self.journal is None:self.journal=UserJournal(timeout=CASE_SECONDS)
+        return self.journal
 
     def call(self,method,path,value=None,*,raw=None,expected=(200,201,202)):
+        if not path.startswith('/api/') or len(path)>1024 or '#' in path:
+            raise ValueError('Only bounded same-origin API paths are accepted')
+        parsed=urllib.parse.urlsplit(BASE)
+        if (parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password
+                or parsed.query or parsed.fragment or parsed.path not in ('','/')
+                or (parsed.scheme=='http' and parsed.hostname not in ('127.0.0.1','localhost','::1'))):
+            raise ValueError('Unsafe acceptance API origin')
         headers={}
         if list(self.cookies):headers['Cookie']='; '.join(cookie.name+'='+cookie.value for cookie in self.cookies)
         if raw is not None:data=raw
         elif value is None:data=None
         else:data=json.dumps(value,ensure_ascii=False).encode();headers['Content-Type']='application/json'
-        for attempt in range(6):
-            request=urllib.request.Request(BASE+path,data=data,headers=headers,method=method)
-            try:
-                response=self.opener.open(request,timeout=60);status=response.status;body=response.read();response_headers=response.headers
-            except urllib.error.HTTPError as error:
-                status=error.code;body=error.read();response_headers=error.headers
-            try:payload=json.loads(body) if body else {}
-            except ValueError:payload={'raw':body.decode(errors='replace')}
-            if status==503 and status not in expected and payload.get('waiting') is True and attempt<5:
-                retry=max(1,min(30,int(response_headers.get('Retry-After','1') or 1)))
-                time.sleep(retry+attempt*.05)
-                continue
-            if status not in expected:raise AssertionError(f'{method} {path}: HTTP {status}: {payload}')
-            return status,payload
+        if len(data or b'')>MAX_REQUEST:raise ValueError('API request exceeds acceptance byte bound')
+        self.remaining()
+        mutation=method not in ('GET','HEAD')
+        record=self.ensure_journal().begin(method,path,data) if mutation else None
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args,**kwargs):return None
+        opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies),NoRedirect())
+        try:
+            for attempt in range(6):
+                if record:self.journal.attempted(record)
+                request=urllib.request.Request(BASE.rstrip('/')+path,data=data,headers=headers,method=method)
+                with wall_deadline(min(60,self.remaining())):
+                    try:response=opener.open(request,timeout=min(60,self.remaining()))
+                    except urllib.error.HTTPError as error:response=error
+                    with response:
+                        status=response.code;body=response.read(MAX_BODY+1);response_headers=response.headers
+                    if len(body)>MAX_BODY:raise ValueError('API response exceeds two MiB')
+                    payload=json.loads(body) if body else {}
+                    if not isinstance(payload,dict):raise ValueError('API response is not an object')
+                validate_receipt(method,path,status,payload)
+                waiting=status==503 and payload.get('waiting') is True
+                if waiting and status not in expected and attempt<5:
+                    retry=max(1,min(30,int(response_headers.get('Retry-After','1') or 1)))+attempt*.05
+                    if retry>=self.remaining():
+                        if record:self.journal.resolved(record,status,payload,rejected=True)
+                        raise TimeoutError('Admission wait exceeds original case deadline')
+                    time.sleep(retry);continue
+                known=200<=status<300 or 400<=status<500 or waiting
+                if record:
+                    if known:self.journal.resolved(record,status,payload,rejected=status>=400)
+                    else:raise RuntimeError('Original API side effect is unconfirmed; HTTP '+str(status))
+                if status not in expected:raise AssertionError(f'{method} {path}: HTTP {status}')
+                return status,payload
+        except BaseException as error:
+            if record and self.journal.blocked:self.journal.unknown(record,error)
+            raise
 
     def start(self,title):
         suffix=db.ident()[:12];username='real-user-'+suffix;password=db.ident();self.username=username
+        journal=self.ensure_journal();journal.identity(username=username,password=password)
         self.call('POST','/api/register',{'username':username,'password':password})
         with db.tx() as cur:
-            cur.execute('SELECT id FROM accounts WHERE username=%s AND is_deleted=0',(username,));self.uid=cur.fetchone()['id']
-        _,created=self.call('POST','/api/conversations',{'title':title});self.cid=created['id'];return self
+            cur.execute('SELECT id FROM accounts WHERE username=%s AND is_deleted=0 LIMIT 1',(username,));row=cur.fetchone()
+            if not row:raise RuntimeError('Original registered account is not visible')
+            self.uid=row['id']
+        journal.identity(uid=self.uid)
+        _,created=self.call('POST','/api/conversations',{'title':title});self.cid=created['id']
+        journal.identity(cid=self.cid);return self
 
     def message(self,text,request_id,assets=(),expected=(202,)):
         result=self.call('POST',f'/api/conversations/{self.cid}/messages',
                          {'text':text,'request_id':request_id,'asset_ids':list(assets)},expected=expected)
-        if result[0]==202:self.last_turn_id=result[1]['turn_id']
+        if result[0]==202:
+            self.last_turn_id=result[1]['turn_id'];self.ensure_journal().identity(last_turn_id=self.last_turn_id)
         return result
 
     def upload(self,name,content):
+        import hashlib
+        if len(content)>64*1024*1024:raise ValueError('Owned fixture upload exceeds 64 MiB')
         _,intent=self.call('POST',f'/api/conversations/{self.cid}/assets/uploads',{'name':name,'size':len(content)},expected=(201,))
-        request=urllib.request.Request(intent['url'],data=content,headers=intent.get('headers') or {},method='PUT')
+        metadata={'upload_id':intent['id'],'name':name,'bytes':len(content),'sha256':hashlib.sha256(content).hexdigest(),
+                  'target_sha256':hashlib.sha256(intent['url'].encode()).hexdigest()}
+        record=self.ensure_journal().begin('PUT','owned-upload:'+str(intent['id']),b'',metadata=metadata)
         try:
-            with urllib.request.urlopen(request,timeout=120) as response:
-                if response.status not in (200,201,204):raise AssertionError(f'BOSS upload returned {response.status}')
-        except urllib.error.HTTPError as error:
-            raise AssertionError(f'BOSS upload returned {error.code}: {error.read()[:500]!r}') from error
+            self.journal.attempted(record)
+            request=urllib.request.Request(intent['url'],data=content,headers=intent.get('headers') or {},method='PUT')
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self,*args,**kwargs):return None
+            with wall_deadline(min(120,self.remaining())):
+                with urllib.request.build_opener(NoRedirect()).open(request,timeout=min(120,self.remaining())) as response:
+                    if response.status not in (200,201,204):raise RuntimeError('Owned upload response was not successful')
+                    if len(response.read(16385))>16384:raise ValueError('Owned upload response exceeds 16 KiB')
+                    self.journal.resolved(record,response.status,{'id':intent['id']})
+        except BaseException as error:
+            self.journal.unknown(record,error);raise
         _,asset=self.call('POST',f"/api/conversations/{self.cid}/assets/uploads/{intent['id']}/complete",{},expected=(200,))
         return asset['id']
 
     def activity(self):return self.call('GET',f'/api/conversations/{self.cid}/activity')[1]
 
     def wait_idle(self,timeout=TIMEOUT):
-        deadline=time.monotonic()+timeout;seen=False;quiet=0
+        if not 0<timeout<=1800:raise ValueError('Invalid bounded idle wait')
+        deadline=min(self.deadline,time.monotonic()+timeout);seen=False;quiet=0
         while time.monotonic()<deadline:
             state=self.activity();seen=seen or state['running'] or state['queued']
             terminal=False
@@ -90,21 +150,36 @@ class Client:
         raise TimeoutError(f'conversation did not become idle: {self.cid}')
 
     def events(self):
-        rows=[];after=0
+        rows=[];after=0;total_bytes=0
         for _ in range(100):
             page=self.call('GET',f'/api/conversations/{self.cid}/history?after={after}')[1]
-            batch=page['events'];rows.extend(batch)
-            if not batch or not page.get('more'):break
+            batch=page['events'];total_bytes+=len(json.dumps(batch,ensure_ascii=False).encode())
+            if total_bytes>8*1024*1024:raise ValueError('History exceeds eight MiB')
+            rows.extend(batch)
+            if len(rows)>4096:raise ValueError('History exceeds 4096 original events')
+            if not page.get('more'):return rows
+            if not batch:raise ValueError('History continuation has no cursor')
+            if batch[-1]['seq']<=after:raise ValueError('History cursor failed to advance')
             after=batch[-1]['seq']
-        return rows
+        raise ValueError('History page budget exceeded')
 
     def cleanup(self):
         original_failure=sys.exc_info()[0] is not None
         case={'uid':self.uid,'cid':self.cid,'username':self.username}
-        # Include every HTTP status so Client.call cannot retry an admission response.
-        result=owned_case_cleanup.finish(case,
-            request_delete=lambda:self.call('DELETE',f'/api/conversations/{self.cid}',expected=range(100,600))[0],
-            revoke_session=lambda:self.call('POST','/api/logout',expected=range(100,600))[0])
+        self.cleanup_deadline=time.monotonic()+300
+        try:
+            if self.journal and self.journal.blocked:
+                result={'cleanup_complete':False,'reason':'original_request_unknown','conversation_id':self.cid}
+            else:
+                with wall_deadline(300):
+                    result=owned_case_cleanup.finish(case,
+                        request_delete=lambda:self.call('DELETE',f'/api/conversations/{self.cid}',expected=range(100,600))[0],
+                        revoke_session=lambda:self.call('POST','/api/logout',expected=range(100,600))[0],
+                        timeout=min(300,self.remaining()))
+            if self.journal:self.journal.cleanup(result)
+        except Exception as error:
+            result={'cleanup_complete':False,'reason':'cleanup_unknown','conversation_id':self.cid,'error_type':type(error).__name__}
+        finally:self.cleanup_deadline=None
         if self.pending_result is not None:
             self.pending_result.update(cleanup_complete=result['cleanup_complete'])
             if not result['cleanup_complete']:self.pending_result['passed']=False
@@ -114,10 +189,17 @@ class Client:
 
 def database_rows(client):
     with db.tx() as cur:
-        cur.execute('SELECT id,status,source FROM turns WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id',(client.cid,));turns=cur.fetchall()
-        cur.execute('SELECT id,status,kind,result FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id',(client.cid,));jobs=cur.fetchall()
-        cur.execute('SELECT active_run,checkpoint FROM conversations WHERE id=%s',(client.cid,));conversation=cur.fetchone()
-    for job in jobs:job['result']=db.decode(job['result']) if job.get('result') else None
+        cur.execute('SELECT id,status,source FROM turns FORCE INDEX(ix_turn_conversation) WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id LIMIT 65',(client.cid,));turns=cur.fetchall()
+        cur.execute('SELECT pk_id,id,status,kind,OCTET_LENGTH(result) AS result_bytes,'
+                    'CASE WHEN OCTET_LENGTH(result)<=262144 THEN result ELSE NULL END AS result '
+                    'FROM media_jobs FORCE INDEX(ix_media_conversation) WHERE conversation_id=%s AND is_deleted=0 '
+                    'ORDER BY run_id,status,id LIMIT 33',(client.cid,));jobs=cur.fetchall()
+        cur.execute('SELECT active_run,checkpoint FROM conversations WHERE id=%s LIMIT 1',(client.cid,));conversation=cur.fetchone()
+    if len(turns)>64 or len(jobs)>32:raise ValueError('Original case task count exceeds bound')
+    jobs.sort(key=lambda row:row['pk_id'])
+    for job in jobs:
+        if (job.pop('result_bytes') or 0)>262144:raise ValueError('Original job result exceeds 256 KiB')
+        job.pop('pk_id');job['result']=db.decode(job['result']) if job.get('result') else None
     return turns,jobs,conversation
 
 
@@ -255,9 +337,12 @@ def restart_and_resume():
     client=Client().start('user_restart_and_resume')
     try:
         client.message('请记住暗号是“珊瑚”，只回复收到。','restart-before-'+db.ident()[:10]);client.wait_idle()
+        record=client.ensure_journal().begin('SERVICE_RESTART','owned-director-services',b'')
+        client.journal.attempted(record)
         subprocess.run(['systemctl','restart','updream-video-ds-dsh-worker.service','updream-video-ds-dsh-worker@2.service','updream-video-ds-dsh-worker@3.service'],check=True,timeout=60)
         active=subprocess.run(['systemctl','is-active','updream-video-ds-dsh-worker.service','updream-video-ds-dsh-worker@2.service','updream-video-ds-dsh-worker@3.service'],check=True,text=True,capture_output=True,timeout=30)
         assert active.stdout.split().count('active')==3,active.stdout
+        client.journal.resolved(record,200,{'status':'active'})
         client.message('刚才的暗号是什么？只回复暗号，不要执行工具。','restart-after-'+db.ident()[:10]);client.wait_idle()
         _,_,conversation=database_rows(client);assert conversation.get('checkpoint')
         text=public_text(client.events());assert '珊瑚' in text,text
@@ -271,15 +356,31 @@ CASES={fn.__name__:fn for fn in (simple_help,conflicting_requirements,ambiguous_
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES));parser.add_argument('--output',type=Path);args=parser.parse_args()
+    global CASE_SECONDS
+    parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES));parser.add_argument('--output',type=Path)
+    parser.add_argument('--timeout',type=int,default=1200);parser.add_argument('--allow-service-restart',action='store_true');args=parser.parse_args()
+    if not 60<=args.timeout<=1800:raise ValueError('Whole user invocation timeout must be 60..1800')
+    CASE_SECONDS=args.timeout
+    names=[args.case] if args.case else list(CASES)
+    if 'restart_and_resume' in names and not args.allow_service_restart:raise ValueError('Director restart requires an explicit exclusive window')
+    if args.output and args.output.exists():raise ValueError('Original result must not be overwritten')
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':raise RuntimeError('Set XIAOBAI_RUN_REAL_USER_CHAOS=1 for real model/provider cases')
     results=[]
     try:
-        names=[args.case] if args.case else list(CASES)
-        for name in names:results.append(CASES[name]())
+        with wall_deadline(args.timeout):
+            for name in names:results.append(CASES[name]())
     finally:
         if args.output:
-            args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(results,ensure_ascii=False,indent=2)+'\n')
+            original_failure=sys.exc_info()[0] is not None
+            try:
+                args.output.parent.mkdir(parents=True,exist_ok=True)
+                fd=os.open(args.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+                with os.fdopen(fd,'w') as out:
+                    out.write(json.dumps(results,ensure_ascii=False,indent=2)+'\n');out.flush();os.fsync(out.fileno())
+                UserJournal._sync(args.output.parent)
+            except Exception as error:
+                if not original_failure:raise
+                print(json.dumps({'event':'real_case.result_persist_failed','error_type':type(error).__name__}),flush=True)
 
 
 if __name__=='__main__':main()

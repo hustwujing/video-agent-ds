@@ -130,7 +130,7 @@ class RealUserTerminalWait(unittest.TestCase):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 self.rfile.read(int(self.headers['Content-Length']))
-                self.reply(202,{'turn_id':'owned-turn'})
+                self.reply(202,{'turn_id':'b'*32})
             def do_GET(self):
                 if self.path.endswith('/activity'):
                     self.reply(200,{'running':False,'queued':False})
@@ -145,9 +145,9 @@ class RealUserTerminalWait(unittest.TestCase):
         previous=user_cases.BASE
         try:
             user_cases.BASE='http://127.0.0.1:'+str(server.server_port)
-            client=user_cases.Client();client.cid='owned-conversation'
+            client=user_cases.Client();client.cid='a'*32
             client.message('owned test','owned-request');client.wait_idle(timeout=8)
-            self.assertTrue(all(path.endswith('/turns/owned-turn') for path in queries))
+            self.assertTrue(all(path.endswith('/turns/'+'b'*32) for path in queries))
             return len(queries)
         finally:
             user_cases.BASE=previous;server.shutdown();server.server_close();thread.join(2)

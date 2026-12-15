@@ -111,11 +111,11 @@ def finish_seed(case):
     with db.tx() as cur:
         cur.execute('UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL '
                     'WHERE id=%s AND owner_id=%s AND lease=%s AND lease_until>NOW(6) '
-                    'AND director_turn_id=%s AND is_deleted=0',
+                    'AND director_turn_id=%s AND director_cancel_requested IS NULL AND is_deleted=0',
                     (case['cid'],case['uid'],case['lease'],case['tid']))
         if cur.rowcount!=1:raise RuntimeError('Original seed lease no longer owns conversation')
-        cur.execute("UPDATE turns SET status='completed',mtime=NOW(6) WHERE id=%s AND conversation_id=%s "
-                    "AND owner_id=%s AND status='running' AND is_deleted=0",(case['tid'],case['cid'],case['uid']))
+        cur.execute("UPDATE turns FORCE INDEX(uk_turn_id) SET status='completed',mtime=NOW(6) WHERE id=%s AND conversation_id=%s "
+                    "AND owner_id=%s AND status='running' AND cancel_requested IS NULL AND is_deleted=0",(case['tid'],case['cid'],case['uid']))
         if cur.rowcount!=1:raise RuntimeError('Original seed turn no longer running')
         materials.release(cur,'turn',case['tid'])
     journal.save('handoff-complete',{'tid':case['tid'],'seed_released':True})
@@ -217,8 +217,9 @@ def director_native_tool_first():
         client.wait_idle(TIMEOUT);turns,jobs,_=database_rows(client);text=public_text(client.events())
         if turns[-1]['status']!='completed' or jobs:raise RuntimeError('local catalog question created background work')
         if '华强' not in text or not any(word in text for word in ('现成','方案','8','八')):raise RuntimeError('director did not return the local blueprint summary')
-        return emit('director_native_tool_first',conversation_id=client.cid,jobs=0,visible_chars=len(text))
+        evidence=dict(conversation_id=client.cid,jobs=0,visible_chars=len(text))
     finally:client.cleanup()
+    return emit('director_native_tool_first',**evidence)
 
 
 def director_extract_qc_continuation():
@@ -295,7 +296,10 @@ CASES={fn.__name__:fn for fn in (director_native_tool_first,director_extract_qc_
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES),required=True);args=parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':raise RuntimeError('Set XIAOBAI_RUN_REAL_USER_CHAOS=1 for real DSH/VLM cases')
-    CASES[args.case]()
+    if args.case=='director_native_tool_first':
+        from user_case_journal import wall_deadline
+        with wall_deadline(1800):CASES[args.case]()
+    else:CASES[args.case]()
 
 
 if __name__=='__main__':main()

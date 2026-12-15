@@ -18033,7 +18033,7 @@
         "--output",
         ".data/real-machine-results/v4-live-discovery.json"
       ],
-      "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval",
+      "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations cleaned only after verified success; failures/unknown retained; no paid generation approval",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -18090,7 +18090,7 @@
         "--output",
         ".data/real-machine-results/v4-live-script.json"
       ],
-      "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval",
+      "evidence_scope": "real deployed API/director/cloud dependencies; owned conversations cleaned only after verified success; failures/unknown retained; no paid generation approval",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

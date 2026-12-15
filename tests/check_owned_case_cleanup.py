@@ -249,17 +249,24 @@ class CleanupContracts(unittest.TestCase):
                 def verify(*_):
                     if failed: raise ValueError('original verify failure')
                     return {'job_id': 'owned-fixture-only'}
+                import legacy_paid_budget as budget
+                import run_real_material_shoot as shoot
                 with patch.multiple(entry, require_enabled=lambda: None, select_items=lambda *_: [],
-                                    create_case=lambda _: {'cid': 'fixture'}, upload_fixture_assets=lambda *_: ('video','image'),
-                                    compile_user_reshoot=lambda *_: ({},{},'shot',[]), submit=lambda *_: 'job',
-                                    wait_job=lambda *_: {}, verify=verify), \
-                     patch.object(entry, 'cleanup', side_effect=cleanup.CleanupIncomplete('cleanup refused')), \
-                     patch.object(sys, 'argv', ['run_real_upload_reshoot.py','--output',str(output)]):
+                                    upload_fixture_assets=lambda *_: ('video','image'),
+                                    compile_user_reshoot=lambda *_: ({},{},'shot',[]), submit=lambda *_,**kw: 'job',
+                                    wait_job=lambda *_: {'status':'completed'}, verify=verify), \
+                     patch.object(budget,'DATA',Path(directory)), \
+                     patch.object(shoot,'create_case',side_effect=lambda _,original_identity: original_identity), \
+                     patch.object(budget.PaidInvocation,'settle'), \
+                     patch.object(shoot, 'cleanup', side_effect=cleanup.CleanupIncomplete('cleanup refused')), \
+                     patch.object(sys, 'argv', ['run_real_upload_reshoot.py','--max-credits','1','--output',str(output)]):
                     with self.assertRaisesRegex(ValueError if failed else cleanup.CleanupIncomplete,
                                                 'original verify failure' if failed else 'cleanup refused'):
                         entry.main()
                 report = json.loads(output.read_text())
-                self.assertEqual(report['status'], 'failed'); self.assertFalse(report['cleanup_complete'])
+                self.assertEqual(report['status'], 'failed'); self.assertFalse(report['passed'])
+                self.assertEqual(len(report['fixtures']),1)
+                self.assertFalse(report['fixtures'][0]['cleanup_complete'])
                 if failed:self.assertEqual(report['error_type'], 'ValueError')
 
     def test_browser_missing_cid_never_enumerates_or_deletes(self):

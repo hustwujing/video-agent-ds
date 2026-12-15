@@ -497,6 +497,30 @@ def server_process(argv,environment,path):
     return process
 
 
+def wait_owned_redis(process, client, seconds=10):
+    """Accept only the original live child; a free-port race is not readiness."""
+    import redis
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise AssertionError('Owned Redis exited before readiness')
+        try:
+            if client.ping() is True:
+                actual_pid = client.info('server').get('process_id')
+                if type(actual_pid) is not int or actual_pid != process.pid:
+                    raise AssertionError('Redis endpoint does not belong to original child')
+                cluster = client.info('cluster').get('cluster_enabled')
+                if type(cluster) is not int or cluster != 0:
+                    raise AssertionError('Owned Redis must use standalone mode')
+                if process.poll() is not None:
+                    raise AssertionError('Owned Redis exited during readiness')
+                return {'pid': actual_pid, 'cluster_enabled': cluster}
+        except redis.RedisError:
+            pass
+        time.sleep(.05)
+    raise AssertionError('Owned Redis readiness timed out')
+
+
 from capacity_acceptance_policy import CAPACITY_POLICY
 
 def collect_process_evidence(collector,capture,report,work):
@@ -593,6 +617,7 @@ def run(preflight=False):
     monitor=None
     process_collector=None
     process_capture=None
+    redis_client=None
     name='xiaobai_claim_check_ultimate_'+nonce
     try:
         environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'}
@@ -608,6 +633,7 @@ def run(preflight=False):
             XIAOBAI_BOS_ACCESS_KEY_ID='owned-test',XIAOBAI_BOS_SECRET_ACCESS_KEY='owned-test',
             XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',
             XIAOBAI_REDIS_PREFIX='ultimate:'+nonce+':',XIAOBAI_DSH_WORKER_COUNT='3',
+            XIAOBAI_REDIS_CLUSTER_MODE='0',
             XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='3',XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='3',XIAOBAI_QUEUE_DIALOGUE_LIMIT='3',
             XIAOBAI_SECURE_COOKIE='0',XIAOBAI_COOKIE_PATH='/',XIAOBAI_SERVICE='ultimate-test',
             XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled',XIAOBAI_SANDBOX_HARNESSES='deepseek',
@@ -639,15 +665,13 @@ def run(preflight=False):
         report['test_profile']={'api_processes':2,'director_slots':3,'admitted_dialogue_limit':3,'same_role_configuration':'identical','ingress_workers':4,'ingress_connections_per_worker':65536,'external_calls':'controlled HTTP/local subprocess only'}
         report['fixture_seconds']=round(time.monotonic()-started,3)
         print(json.dumps({'event':'ultimate.fixture','seconds':report['fixture_seconds']},ensure_ascii=False),flush=True)
-        processes.append(server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),'--save','','--appendonly','no','--maxmemory','128mb','--maxmemory-policy','noeviction'],environment,work/'redis.log'))
+        redis_process=server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),'--save','','--appendonly','no','--maxmemory','128mb','--maxmemory-policy','noeviction'],environment,work/'redis.log')
+        processes.append(redis_process)
         import redis
-        redis_client=redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'])
-        def redis_ready():
-            try:
-                return redis_client.ping()
-            except redis.RedisError:
-                return False
-        until(redis_ready,10,'Redis startup')
+        redis_client=redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'],
+                                         socket_connect_timeout=.5,socket_timeout=.5)
+        report['owned_redis']=wait_owned_redis(redis_process,redis_client)
+        atomic(work/'report.json',report)
         monitor=Telemetry(work,processes,redis_client,name,environment)
         monitor.start()
         provider_http=ProviderHTTP()
@@ -896,6 +920,8 @@ def run(preflight=False):
             provider_http.close()
         if storage_http:
             storage_http.close()
+        if redis_client:
+            redis_client.close()
         if created:
             assert name.startswith('xiaobai_claim_check_ultimate_')
             with admin.cursor() as cur:

@@ -9,75 +9,96 @@ import json
 import os
 from pathlib import Path
 import time
+import stat
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from shared import db
 from run_real_user_chaos_matrix import BASE, Client
+from shared.settings import DATA
+from user_case_journal import wall_deadline
 
 
 class Workflow:
     def __init__(self, name, output):
-        self.output = output
-        self.report = {'case': name, 'passed': False, 'steps': [], 'requests': []}
+        self.output = Path(output).absolute()
+        root = Path(DATA).resolve()
+        if not self.output.is_relative_to(root) or self.output.resolve() != self.output:
+            raise ValueError('V4 evidence must be a new unsymlinked private DATA path')
+        self.output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = self.output.parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError('V4 evidence parent must be owned and private')
         self.client = Client()
+        self.failed = False
+        self.report = {'case': name, 'passed': False, 'business_passed': False, 'steps': [], 'requests': [],
+                       'cleanup_complete': False, 'process_acceptance': 'needs_review; requires original process logs',
+                       'limits': {'case_seconds': 1800, 'api_response_bytes': 2*1024*1024,
+                                  'preview_bytes': 8*1024*1024, 'report_bytes': 256*1024,
+                                  'workflow_submissions': 32, 'steps': 24},
+                       'cost_scope': 'Real director/discovery model calls; no generation authorization or quote'}
+        self._sync(self.output.parent.parent)
+        self.save(first=True)
+        # This private journal persists registration credentials and all mutation
+        # intents. It is never copied into stdout or the public workflow receipt.
+        self.report['request_journal'] = str(self.client.ensure_journal().path)
         self.save()
 
-    def save(self):
-        self.output.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.output.with_suffix('.tmp')
-        temporary.write_text(json.dumps(self.report, ensure_ascii=False, indent=2) + '\n')
-        temporary.replace(self.output)
+    @staticmethod
+    def _sync(path):
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+
+    def save(self, *, first=False):
+        temporary = None
+        try:
+            raw = (json.dumps(self.report, ensure_ascii=False, indent=2) + '\n').encode()
+            if len(raw) > 256*1024:
+                raise ValueError('V4 report exceeds 256 KiB')
+            if first:
+                fd = os.open(self.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            else:
+                fd, name = tempfile.mkstemp(prefix='.v4-report-', dir=self.output.parent)
+                temporary = Path(name); os.fchmod(fd, 0o600)
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+            if temporary: temporary.replace(self.output)
+            self._sync(self.output.parent)
+        except BaseException:
+            self.failed = True
+            if self.client.journal is not None: self.client.journal.blocked = True
+            raise
+        finally:
+            if temporary and temporary.exists(): temporary.unlink()
 
     def request(self, method, target, *, data=None, headers=None):
+        base = urllib.parse.urlsplit(BASE); destination = urllib.parse.urlsplit(target)
+        if ((destination.scheme, destination.netloc) != (base.scheme, base.netloc)
+                or destination.username or destination.password or destination.fragment):
+            raise ValueError('Preview must use the original API origin')
         request = urllib.request.Request(target, data=data, method=method, headers=headers or {})
-        base = urllib.parse.urlsplit(BASE)
-        destination = urllib.parse.urlsplit(target)
-        # Production cookies remain Secure/path scoped. Only the owned local
-        # acceptance connection bypasses browser transport/path restrictions.
-        if (base.scheme == 'http' and base.hostname in ('127.0.0.1', '::1', 'localhost')
-                and (destination.scheme, destination.netloc) == (base.scheme, base.netloc)):
+        if base.scheme == 'http' and base.hostname in ('127.0.0.1', '::1', 'localhost'):
             cookie = '; '.join(item.name + '=' + item.value for item in self.client.cookies)
-            if cookie:
-                request.add_unredirected_header('Cookie', cookie)
+            if cookie: request.add_unredirected_header('Cookie', cookie)
         return request
 
     def call(self, method, path, value=None, expected=(200, 201, 202)):
-        target = urllib.parse.urljoin(BASE.rstrip('/') + '/', path.lstrip('./'))
-        body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
-        request = self.request(method, target, data=body,
-                               headers={'Content-Type': 'application/json'})
-        for attempt in range(6):
-            try:
-                response = self.client.opener.open(request, timeout=45)
-            except urllib.error.HTTPError as error:
-                response = error
-            with response:
-                raw = response.read(2 * 1024 * 1024 + 1)
-                assert len(raw) <= 2 * 1024 * 1024, 'API response exceeds canary byte bound'
-                payload = json.loads(raw) if raw else {}
-                waiting = response.code == 503 and payload.get('waiting') is True
-                if waiting and response.code not in expected and attempt < 5:
-                    # Explicit ingress rejection; preserve the exact request ID/body.
-                    # Transport failures and unknown outcomes are never replayed.
-                    delay = max(1, min(30, int(response.headers.get('Retry-After', '1') or 1)))
-                    self.report.setdefault('admission_waits', []).append({
-                        'path': path, 'attempt': attempt + 1, 'seconds': delay})
-                    self.save()
-                else:
-                    assert response.code in expected, (method, path, response.code, str(payload)[:1000])
-                    return payload
-            time.sleep(delay)
+        self.require_open()
+        return self.client.call(method, path, value, expected=expected)[1]
+
+    def require_open(self):
+        if self.failed or self.client.ensure_journal().blocked:
+            raise RuntimeError('Original workflow failed; reconcile without replay')
+        self.client.remaining()
 
     def start(self):
-        username = 'real-v4-' + db.ident()[:12]
-        self.report['username'] = username
-        self.save()
-        self.call('POST', '/api/register', {'username': username, 'password': db.ident()})
-        created = self.call('POST', '/api/conversations', {'title': self.report['case']})
-        self.client.cid = created['id']
-        self.report['conversation_id'] = self.client.cid
+        self.require_open()
+        self.client.start(self.report['case'])
+        self.report.update(username=self.client.username, owner_id=self.client.uid,
+                           conversation_id=self.client.cid)
         self.save()
 
     @property
@@ -85,11 +106,14 @@ class Workflow:
         return '/api/conversations/' + self.client.cid
 
     def submit(self, path, value):
+        self.require_open()
+        if len(self.report['requests']) >= 32:
+            raise ValueError('V4 workflow submission count exceeds 32')
         value = {'request_id': db.ident(), **value}
         self.report['requests'].append({'path': path, 'body': value})
         self.save()
         result = self.call('POST', path, value, expected=(202,))
-        self.report['requests'][-1]['result'] = result
+        self.report['requests'][-1]['result'] = {key: result[key] for key in ('id','turn_id','status') if key in result}
         self.save()
         return value, result
 
@@ -97,23 +121,23 @@ class Workflow:
         return self.submit(self.path + '/messages', {'text': text})
 
     def upload(self, name, content):
-        intent = self.call('POST', self.path + '/assets/uploads', {'name': name, 'size': len(content)}, expected=(201,))
-        self.report['upload_intent'] = intent['id']
+        self.require_open()
+        asset_id = self.client.upload(name, content)
+        self.report['upload'] = {'asset_id': asset_id, 'bytes': len(content),
+                                 'sha256': hashlib.sha256(content).hexdigest()}
         self.save()
-        request = urllib.request.Request(intent['url'], data=content, headers=intent.get('headers') or {}, method='PUT')
-        with urllib.request.urlopen(request, timeout=60) as response:
-            assert response.status in (200, 201, 204)
-            assert len(response.read(16385)) <= 16384
-        asset = self.call('POST', self.path + '/assets/uploads/' + intent['id'] + '/complete', {})
-        return asset['id']
+        return asset_id
 
     def reply(self, card, action, **extra):
         return self.submit(self.path + '/interactions/' + card['id'] + '/responses',
                            {'revision': card['revision'], 'action': action, **extra})
 
     def wait(self, predicate, label, seconds=420):
-        deadline = time.monotonic() + seconds
+        if type(seconds) is not int or not 1 <= seconds <= 420:
+            raise ValueError('V4 poll timeout must be 1..420 seconds')
+        deadline = min(self.client.deadline, time.monotonic() + seconds)
         while time.monotonic() < deadline:
+            self.client.remaining()
             value = predicate()
             if value:
                 return value
@@ -141,34 +165,50 @@ class Workflow:
         self.wait(read, 'waiting for terminal tasks')
 
     def step(self, name, **evidence):
+        if len(self.report['steps']) >= 24:
+            raise ValueError('V4 workflow step limit exceeded')
         self.report['steps'].append({'name': name, **evidence})
         self.save()
+
+    def read_preview(self, method, target, headers=None, *, authenticated=True):
+        from http.cookiejar import CookieJar
+        self.require_open()
+        request = self.request(method, target, headers=headers)
+        if not authenticated:
+            request.remove_header('Cookie')
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs): return None
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.client.cookies if authenticated else CookieJar()), NoRedirect())
+        with wall_deadline(min(45, self.client.remaining())):
+            try: response = opener.open(request, timeout=min(45, self.client.remaining()))
+            except urllib.error.HTTPError as error: response = error
+            with response:
+                content = response.read(8*1024*1024 + 1)
+                if len(content) > 8*1024*1024:
+                    raise ValueError('Preview exceeds eight MiB')
+                return response.status, content, {key: response.headers.get(key) for key in ('Content-Length','Content-Type','Content-Range')}
 
     def preview(self, card):
         option = next(item for item in card['options'] if item.get('media'))
         target = urllib.parse.urljoin(BASE.rstrip('/') + '/', option['media'][0]['url'])
         assert urllib.parse.urlsplit(target).netloc == urllib.parse.urlsplit(BASE).netloc
-        results = {}
+        results = {}; statuses = []
         for method, headers in (('HEAD', {}), ('GET', {'Range': 'bytes=0-127'}), ('GET', {})):
-            request = self.request(method, target, headers=headers)
-            with self.client.opener.open(request, timeout=45) as response:
-                content = response.read(8 * 1024 * 1024 + 1)
-                assert len(content) <= 8 * 1024 * 1024
-                assert response.status == (206 if headers else 200)
-                if method == 'HEAD':
-                    assert not content and int(response.headers['Content-Length']) > 0
-                elif headers:
-                    assert 0 < len(content) <= 128 and response.headers.get('Content-Range')
-                else:
-                    assert content and response.headers.get('Content-Type', '').startswith('image/')
-                    results = {'bytes': len(content), 'sha256': hashlib.sha256(content).hexdigest()}
-        # The same frozen URL is inaccessible without the owning login.
-        try:
-            with urllib.request.urlopen(target, timeout=45) as response:
-                raise AssertionError('Unauthenticated preview was delivered: ' + str(response.status))
-        except urllib.error.HTTPError as error:
-            assert error.code in (401, 403)
-        self.step('preview_head_range_bytes_and_login', gate_id=card['id'], **results)
+            status, content, actual_headers = self.read_preview(method, target, headers)
+            statuses.append(status)
+            assert status == (206 if headers else 200)
+            if method == 'HEAD':
+                assert not content and int(actual_headers['Content-Length']) > 0
+            elif headers:
+                assert 0 < len(content) <= 128 and actual_headers.get('Content-Range')
+            else:
+                assert content and actual_headers.get('Content-Type', '').startswith('image/')
+                results = {'bytes': len(content), 'sha256': hashlib.sha256(content).hexdigest()}
+        # Same frozen URL, separate empty CookieJar, no redirect or credential forwarding.
+        status, _, _ = self.read_preview('GET', target, authenticated=False)
+        assert status in (401, 403), 'Unauthenticated preview must remain inaccessible'
+        self.step('preview_head_range_bytes_and_login', gate_id=card['id'], statuses=statuses,
+                  unauthenticated_status=status, **results)
 
     def finish(self):
         self.idle()
@@ -188,11 +228,40 @@ class Workflow:
                         'ORDER BY sequence_id LIMIT 65', (self.client.cid,))
             turns = cur.fetchall()
             assert turns and len(turns) <= 64 and all(row['status'] == 'completed' for row in turns), turns
-        self.report.update(passed=True, jobs=jobs, turns=turns, cleanup='retained_for_review')
-        # Keep the owned conversation and receipts until post-release evidence
-        # review; no deletion/cancellation hides a failed or uncertain request.
+        self.report.update(business_passed=True, jobs=jobs, turns=turns, cleanup='pending')
         self.save()
-        print(json.dumps(self.report, ensure_ascii=False), flush=True)
+
+    def finalize(self, error=None):
+        secondary = None
+        if error:
+            self.failed = True
+            self.report.update(error_type=type(error).__name__, cleanup='retained_for_reconciliation')
+        else:
+            try:
+                self.report['cleanup'] = 'intent'
+                self.save()
+                self.report['cleanup_complete'] = bool(self.client.cleanup())
+                self.report['cleanup'] = 'done' if self.report['cleanup_complete'] else 'retained_for_reconciliation'
+            except BaseException as caught:
+                secondary = caught
+                self.report.update(cleanup='retained_for_reconciliation', cleanup_error_type=type(caught).__name__)
+        self.report['passed'] = bool(error is None and secondary is None and self.report['business_passed']
+                                     and self.report['cleanup_complete'])
+        try:
+            self.save()
+        except BaseException as caught:
+            secondary = secondary or caught
+        print(json.dumps({'case': self.report['case'], 'passed': bool(self.report['passed'] and not secondary),
+                          'business_passed': self.report['business_passed'],
+                          'cleanup_complete': self.report['cleanup_complete'],
+                          'error_type': type(error or secondary).__name__ if error or secondary else None,
+                          'output': str(self.output)}, ensure_ascii=False), flush=True)
+        if error and secondary:
+            error.add_note('V4 final evidence/cleanup also failed: ' + type(secondary).__name__)
+        elif secondary:
+            raise secondary
+        elif error is None and not self.report['passed']:
+            raise RuntimeError('Original V4 cleanup did not complete; retained for reconciliation')
 
 
 def discovery(flow):
@@ -252,24 +321,27 @@ def script(flow):
     flow.step('version_bound_confirmation_without_paid_approval', turn_id=receipt['turn_id'])
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--case', choices=['discovery', 'script'], required=True)
     parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if os.getenv('XIAOBAI_RUN_REAL_V4') != '1':
         raise RuntimeError('Set XIAOBAI_RUN_REAL_V4=1 only for authorized post-deployment canaries')
     if args.output.exists():
         raise RuntimeError('Evidence already exists; reconcile that run before starting another')
     flow = Workflow('live_v4_' + args.case, args.output)
+    error = None
     try:
-        flow.start()
-        {'discovery': discovery, 'script': script}[args.case](flow)
-        flow.finish()
-    except Exception as error:
-        flow.report.update(error_type=type(error).__name__, error=str(error)[:2000], cleanup='retained_for_reconciliation')
-        flow.save()
+        with wall_deadline(min(1800, flow.client.remaining())):
+            flow.start()
+            {'discovery': discovery, 'script': script}[args.case](flow)
+            flow.finish()
+    except BaseException as caught:
+        error = caught
         raise
+    finally:
+        flow.finalize(error)
 
 
 if __name__ == '__main__':

@@ -634,7 +634,7 @@ def build():
             requires_env=['XIAOBAI_RUN_REAL_V4'], requires_env_values={'XIAOBAI_RUN_REAL_V4':'1'},
             suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
-            evidence_scope='real deployed API/director/cloud dependencies; owned conversations retained, no paid generation approval')
+            evidence_scope='real deployed API/director/cloud dependencies; owned conversations cleaned only after verified success; failures/unknown retained; no paid generation approval')
     for name in ('storyboard', 'reference'):
         add(cases, 'RM-V6-LIVE-' + name.upper(), ['live_v6_' + name],
             'tests/run_real_v6_workflows.py', 'deployed API and DSH, original model and research identities',
