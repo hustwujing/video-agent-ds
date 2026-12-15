@@ -36,6 +36,9 @@ V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED
 CLAUDE_NATIVE_POLICY=literal_policy('tests/check_claude_native_receipts.py','POLICY')
 OWNED_CLEANUP_POLICY=literal_policy('tests/check_owned_case_cleanup.py','POLICY')
 SANDBOX_SUBMISSION_POLICY=literal_policy('tests/check_sandbox_submission_contract.py','POLICY')
+QUEUE_DEFAULT_POLICY=literal_policy('tests/queue_process_hooks.py','DEFAULT_POLICY')
+QUEUE_POLICIES=literal_policy('tests/queue_process_hooks.py','POLICIES')
+PROVIDER_DELETION_POLICIES=literal_policy('tests/v6_provider_deletion_hooks.py','POLICIES')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
 
@@ -897,6 +900,10 @@ def build():
             case['acceptance_policy'].update(OWNED_CLEANUP_POLICY)
         if case['suite_command']=='tests/check_sandbox_submission_contract.py':
             case['acceptance_policy'].update(SANDBOX_SUBMISSION_POLICY)
+        if case['suite_command']=='tests/run_mysql_queue_checks.py':
+            case['acceptance_policy'].update(QUEUE_POLICIES.get(case['selector'],QUEUE_DEFAULT_POLICY))
+        if case['suite_command']=='tests/check_provider_deletion.py':
+            case['acceptance_policy'].update(PROVIDER_DELETION_POLICIES[case['selector']])
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

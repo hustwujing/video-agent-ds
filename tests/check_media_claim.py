@@ -39,7 +39,10 @@ def previous_candidate(sql):
     return old
 
 
-class MediaClaim(unittest.TestCase):
+from queue_process_hooks import QueueProcessMixin
+
+
+class MediaClaim(QueueProcessMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         name=os.environ.get('XIAOBAI_DB_NAME','')
@@ -48,7 +51,7 @@ class MediaClaim(unittest.TestCase):
             cur.execute('SELECT DATABASE() AS name');assert cur.fetchone()['name']==name
 
     def setUp(self):
-        settings=patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'','XIAOBAI_MEDIA_OWNER_CONCURRENCY':'1','XIAOBAI_SANDBOX_CAPACITY':'2'})
+        settings=patch.dict(os.environ,{'XIAOBAI_MEDIA_OWNER_CONCURRENCY':'1','XIAOBAI_SANDBOX_CAPACITY':'2'})
         settings.start();self.addCleanup(settings.stop)
         with db.tx() as cur:
             for table in ('material_task_refs','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs',
@@ -68,6 +71,7 @@ class MediaClaim(unittest.TestCase):
         with db.tx() as cur:
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until) VALUES(%s,%s,'media check',%s,'{}',%s,NOW(6)+INTERVAL 1 HOUR)",(cid,owner,cid,lease))
             cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
+        self.__dict__.setdefault('queue_owners', {})[cid]=owner
         return cid,tid,lease
 
     def job(self,owner=None,kind='video_read',status='queued',phase='queued',expired=False,future=False,held=False):
@@ -153,7 +157,7 @@ class MediaClaim(unittest.TestCase):
 
     def test_candidate_order_matches_previous_for_every_role_and_phase(self):
         with db.tx() as cur:
-            cur.execute("EXPLAIN SELECT job_id FROM media_job_queue FORCE INDEX(idx_media_job_owner) WHERE owner_id=%s AND category='editing' AND state='ready' AND phase_class='admission' AND is_deleted=0 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1",('x'*32,))
+            self.queue_execute(cur,"EXPLAIN SELECT job_id FROM media_job_queue FORCE INDEX(idx_media_job_owner) WHERE owner_id=%s AND category='editing' AND state='ready' AND phase_class='admission' AND is_deleted=0 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1",('x'*32,))
             plan=cur.fetchone();self.assertEqual(plan['key'],'idx_media_job_owner');self.assertNotIn('filesort',(plan['Extra'] or '').lower())
 
     def test_remote_running_without_worker_lease_still_uses_owner_slot(self):
@@ -178,9 +182,15 @@ class MediaClaim(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('UPDATE media_jobs SET created_at=NOW(6)-INTERVAL 2 DAY,next_at=NOW(6)+INTERVAL 1 HOUR,queue_deadline=NOW(6)-INTERVAL 1 DAY WHERE id=%s',(queued,))
             cur.execute('UPDATE media_job_queue SET next_at=NOW(6)+INTERVAL 1 HOUR,deadline=NOW(6)-INTERVAL 1 DAY WHERE job_id=%s',(queued,))
-        self.assertIsNone(media.claim('editing',admission=True))
+        with self.queue_fault(queued):
+            self.assertIsNone(media.claim('editing',admission=True))
         with db.tx() as cur:
-            cur.execute('SELECT status FROM media_jobs WHERE id=%s',(queued,));self.assertEqual(cur.fetchone()['status'],'failed')
+            cur.execute('SELECT status,result FROM media_jobs WHERE id=%s',(queued,));row=cur.fetchone()
+            self.assertEqual(row['status'],'failed')
+            error=db.decode(row['result'])['error']
+            self.assertEqual({key:error[key] for key in ('code','phase','retryable','side_effect_state','reference')},
+                             {'code':'queue_wait_timeout','phase':'admission','retryable':True,
+                              'side_effect_state':'none','reference':queued})
 
     def test_resume_running_and_skip_locked(self):
         running=self.job(status='running',phase='await_provider',held=True)
@@ -226,7 +236,7 @@ class MediaClaim(unittest.TestCase):
             cur.execute("SELECT COUNT(*) AS n FROM media_jobs j JOIN conversations c ON c.id=j.conversation_id WHERE c.owner_id=%s AND j.status='running'",(owner,));old=cur.fetchone()['n']
             sql="SELECT COUNT(*) AS n FROM media_jobs FORCE INDEX (ix_media_owner_status) WHERE owner_id=%s AND status='running'"
             cur.execute(sql,(owner,));self.assertEqual(cur.fetchone()['n'],old)
-            cur.execute('EXPLAIN '+sql,(owner,));plan=cur.fetchone()
+            self.queue_execute(cur,'EXPLAIN '+sql,(owner,));plan=cur.fetchone()
             self.assertEqual(plan['key'],'ix_media_owner_status');self.assertIn('Using index',plan['Extra'])
 
     def test_media_admission_uses_task_owner_without_join(self):

@@ -16,6 +16,7 @@ from api.studio import delete_conversation
 from scripts import migrate_provider_deletion_guard
 from shared import conversation_deletion, db, maintenance, provider, telemetry
 from high_risk_process_hooks import OriginalScopeEvidence
+from v6_provider_deletion_hooks import DeletionEvidence, SELECTORS, visible_assert_logs
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -38,6 +39,8 @@ class ProviderDeletion(unittest.TestCase):
             for file in ('shared/schema.sql','shared/material_schema.sql'):
                 for sql in (ROOT/file).read_text().split(';'):
                     if sql.strip():cur.execute(sql)
+        if self._testMethodName in SELECTORS:
+            self.evidence = self.enterContext(DeletionEvidence(self, globals()))
 
     def close_database(self):
         if self.created:
@@ -59,7 +62,10 @@ class ProviderDeletion(unittest.TestCase):
             else:
                 from generation_fixtures import authorize
                 authorize(cur,jid,['mountain-take','harbor-take','new-take','forest-shot','city-shot'])
-        return {'id':jid,'conversation_id':cid,'owner_id':uid,'turn_id':tid,'lease':lease},key
+        job = {'id':jid,'conversation_id':cid,'owner_id':uid,'turn_id':tid,'lease':lease}
+        if hasattr(self, 'evidence'):
+            self.evidence.register(job, key)
+        return job,key
 
     def drain(self):
         for _ in range(80):
@@ -84,9 +90,13 @@ class ProviderDeletion(unittest.TestCase):
                         cur.execute('SELECT id FROM conversation_deletion_jobs WHERE conversation_id=%s',(job['conversation_id'],))
                         self.assertIsNone(cur.fetchone())
 
+        self.evidence.finish({'delete_conversation':12}, 0, expected_jobs=0)
+
     def test_queued_and_finalizing_cleanup_preserve_unresolved_context(self):
+        expected_deleted = {}
         for deletion_state in ('queued','running','finalizing'):
             job,key=self.fixture();cid=job['conversation_id']
+            expected_deleted[job['id']] = int(deletion_state != 'finalizing')
             with db.tx() as cur:
                 cur.execute('INSERT INTO material_version_usage(item_id,item_version,active_count,retained_count) VALUES(%s,1,1,1)',(int(key[:8],16),))
                 item=int(key[:8],16)
@@ -101,7 +111,7 @@ class ProviderDeletion(unittest.TestCase):
                 barrier.wait(timeout=10)
                 provider.remember(job,key,state='accepted',task_id='original-'+deletion_state)
             with ThreadPoolExecutor(max_workers=2) as pool:
-                cleaner,receipt=pool.submit(clean),pool.submit(accept)
+                cleaner,receipt=(pool.submit(copy_context().run, fn) for fn in (clean,accept))
                 self.assertTrue(cleaner.result(timeout=20));receipt.result(timeout=20)
             with db.tx() as cur:
                 cur.execute('SELECT state,last_pk,error,next_at>NOW(6) AS deferred FROM conversation_deletion_jobs WHERE conversation_id=%s',(cid,))
@@ -120,6 +130,8 @@ class ProviderDeletion(unittest.TestCase):
                 if deletion_state!='finalizing':
                     cur.execute('SELECT active_count,retained_count FROM material_version_usage WHERE item_id=%s',(item,))
                     self.assertEqual(cur.fetchone(),{'active_count':0,'retained_count':0})
+
+        self.evidence.finish({'cleanup.enqueue':3,'cleanup.process_one':3,'provider.remember':3,'cleanup.drain':3}, 0, expected_jobs=expected_deleted)
 
     def test_late_terminal_receipt_races_cleanup_without_reopening(self):
         outcomes=[]
@@ -186,13 +198,15 @@ class ProviderDeletion(unittest.TestCase):
     def test_archived_terminal_submission_consumes_rate_until_window_expires(self):
         history,_=self.fixture(state='rejected');delete_conversation(history['conversation_id'],history['owner_id']);self.drain()
         job,_=self.fixture(state=None,running=True);calls=[]
-        def reject(cmd):calls.append(cmd);return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
+        def reject(cmd):calls.append(cmd);return {'ok':False,'error':{'code':'INVALID_ARGUMENT','message':'Owned invalid argument fixture'}}
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'1'}):
             reply=self.submit('mountain-take',reject)
             self.assertEqual(reply['error']['code'],'PROVIDER_CAPACITY');self.assertEqual(calls,[])
             with db.tx() as cur:cur.execute('UPDATE provider_attempts SET created_at=NOW(6)-INTERVAL 2 MINUTE WHERE job_id=%s',(history['id'],))
             reply=self.submit('harbor-take',reject)
             self.assertEqual(reply['error']['code'],'INVALID_ARGUMENT');self.assertEqual(len(calls),1)
+
+        self.evidence.finish({'delete_conversation':1,'cleanup.drain':1,'provider.submit_and_wait':2}, 1)
 
     def test_legacy_archived_unknown_retains_inflight_and_late_acceptance(self):
         original,key=self.fixture(state='unknown',archived=True);job,_=self.fixture(state=None,running=True)
@@ -210,9 +224,10 @@ class ProviderDeletion(unittest.TestCase):
         def lost_lease(command):
             calls.append(command)
             with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',(db.ident(),late['id']))
-            return {'ok':False,'error':{'code':'UPSTREAM_ERROR','data':{'node_id':77,'token':'private'}}}
+            self.evidence.lease_fault_jobs.add(late['id'])
+            return {'ok':False,'error':{'code':'UPSTREAM_ERROR','message':'Owned receipt arrives after lease loss','data':{'node_id':77,'token':'private'}}}
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':late['id'],'XIAOBAI_MEDIA_JOB_LEASE':late['lease']}), \
-                self.assertLogs('xiaobai.events',level='INFO') as logged:
+                visible_assert_logs(self) as logged:
             with self.assertRaises(db.LeaseLost):self.submit('forest-shot',lost_lease)
         events=[json.loads(row.getMessage()) for row in logged.records]
         observed=next(row for row in events if row['event']=='provider.submit.end')
@@ -247,7 +262,7 @@ class ProviderDeletion(unittest.TestCase):
             error=subprocess.TimeoutExpired(['updream','--prompt','PRIVATE_PROMPT'],7,output=b'PRIVATE_OUTPUT')
             def raises(command):calls.append(command);raise error
             with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':owned['id'],'XIAOBAI_MEDIA_JOB_LEASE':owned['lease']}), \
-                    self.assertLogs('xiaobai.events',level='INFO') as logged:
+                    visible_assert_logs(self) as logged:
                 with self.assertRaises(subprocess.TimeoutExpired) as caught:self.submit('city-shot',raises)
                 self.assertIs(caught.exception,error)
                 if phase=='submit':self.assertEqual(self.submit('city-shot',raises)['error']['code'],'SUBMISSION_UNKNOWN')
@@ -260,9 +275,10 @@ class ProviderDeletion(unittest.TestCase):
             if phase=='wait':
                 def late_completion(command):
                     with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',(db.ident(),owned['id']))
+                    self.evidence.lease_fault_jobs.add(owned['id'])
                     return {'ok':True,'data':{'status':'completed','task_id':'original-task'}}
                 with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':owned['id'],'XIAOBAI_MEDIA_JOB_LEASE':owned['lease']}), \
-                        self.assertLogs('xiaobai.events',level='INFO') as completion:
+                        visible_assert_logs(self) as completion:
                     with self.assertRaises(db.LeaseLost):self.submit('city-shot',late_completion)
                 events=[json.loads(row.getMessage()) for row in completion.records]
                 observed=next(row for row in events if row['event']=='provider.wait.end')
@@ -283,7 +299,7 @@ class ProviderDeletion(unittest.TestCase):
             return {'ok':False,'error':{'code':'UPSTREAM_ERROR','data':{'task':{
                 'status':'failed','error':{'detail':'upstream decoder unavailable secret="PRIVATE VALUE"'}}}}}
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':owned['id'],'XIAOBAI_MEDIA_JOB_LEASE':owned['lease']}), \
-                self.assertLogs('xiaobai.events',level='INFO') as logged:
+                visible_assert_logs(self) as logged:
             self.assertEqual(self.submit('harbor-take',terminal_error)['error']['code'],'TASK_FAILED')
             self.assertEqual(self.submit('harbor-take',terminal_error)['error']['code'],'TASK_FAILED')
         self.assertEqual(len(calls),2)
@@ -291,19 +307,23 @@ class ProviderDeletion(unittest.TestCase):
         self.assertEqual(end['upstream_error_code'],'UPSTREAM_ERROR')
         self.assertIn('upstream decoder unavailable',end['reason']);self.assertNotIn('PRIVATE',end['reason'])
 
+        self.evidence.finish({'provider.submit_and_wait':8,'provider.remember':1,'provider.remember_partial':2}, 3)
+
     def test_independent_connections_cannot_exceed_submission_rate(self):
         job,_=self.fixture(state=None,running=True);barrier=Barrier(2);lock=Lock();calls=[]
         def reject(cmd):
             with lock:calls.append(cmd)
-            return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
+            return {'ok':False,'error':{'code':'INVALID_ARGUMENT','message':'Owned invalid argument fixture'}}
         def submit(item):barrier.wait(timeout=10);return self.submit(item,reject)['error']['code']
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'1'}):
             with ThreadPoolExecutor(max_workers=2) as pool:
-                futures=[pool.submit(submit,item) for item in ('forest-shot','city-shot')]
+                futures=[pool.submit(copy_context().run,submit,item) for item in ('forest-shot','city-shot')]
                 results=[future.result(timeout=20) for future in futures]
         self.assertCountEqual(results,['INVALID_ARGUMENT','PROVIDER_CAPACITY']);self.assertEqual(len(calls),1)
         with db.tx() as cur:
             cur.execute('SELECT COUNT(*) AS n FROM provider_attempts WHERE job_id=%s',(job['id'],));self.assertEqual(cur.fetchone()['n'],1)
+
+        self.evidence.finish({'provider.submit_and_wait':2}, 1)
 
     def test_index_migration_is_lossless_repeatable_and_rejects_drift(self):
         job,key=self.fixture(state='unknown')
@@ -323,6 +343,8 @@ class ProviderDeletion(unittest.TestCase):
                 cur.execute('ALTER TABLE provider_attempts DROP INDEX ix_provider_conversation_state, ADD KEY ix_provider_conversation_state (state,conversation_id)')
             with self.assertRaisesRegex(RuntimeError,'index drift'):migrate_provider_deletion_guard.apply()
 
+        self.evidence.finish({'migration.apply':3}, 0, expected_jobs=0)
+
     def test_delete_enqueue_rolls_back_with_parent(self):
         job,_=self.fixture(state='failed')
         with self.assertRaisesRegex(RuntimeError,'abort'):
@@ -333,6 +355,8 @@ class ProviderDeletion(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT is_deleted FROM conversations WHERE id=%s',(job['conversation_id'],));self.assertEqual(cur.fetchone()['is_deleted'],0)
             cur.execute('SELECT id FROM conversation_deletion_jobs WHERE conversation_id=%s',(job['conversation_id'],));self.assertIsNone(cur.fetchone())
+
+        self.evidence.finish({'cleanup.enqueue':1}, 0, expected_jobs=0)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

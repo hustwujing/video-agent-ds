@@ -125,23 +125,81 @@ class VideoReadTakesAndViewModelTests(unittest.TestCase):
             self.assertTrue(audit["blockers"], f"Expected blockers for black+missing audio, got {audit}")
 
     def test_technical_audio_expectation_accepts_non_speech_and_rejects_silence(self) -> None:
+        import hashlib
+        import uuid
+        from scripts.real_machine_hooks import DirectToolEvidence
+
         test_root = EXP_ROOT.parents[1] / ".data"
         test_root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="audio-expectation-", dir=test_root) as td:
-            missing = _make_test_mp4(Path(td) / "no-audio.mp4", duration=1.5, with_audio=False)
-            audit = run_tech_audit(missing, expect_audio=True)
+        with tempfile.TemporaryDirectory(prefix="audio-expectation-", dir=test_root) as td, \
+                DirectToolEvidence(self._testMethodName, {'execution_id': uuid.uuid4().hex}) as evidence:
+            originals = []
+            audits = []
+
+            def make(name, **options):
+                path = Path(td) / name
+                self.assertFalse(path.exists())
+                def create():
+                    clip = _make_test_mp4(path, duration=1.5, **options)
+                    self.assertEqual(clip, path)
+                    size = clip.stat().st_size
+                    self.assertGreater(size, 0)
+                    self.assertLessEqual(size, 2 * 1024 * 1024)
+                    originals.append((clip, hashlib.sha256(clip.read_bytes()).hexdigest(), size))
+                    return size
+                evidence.call('ffmpeg_fixture_create', create,
+                              lambda size: {'result_category': 'synthetic_clip_created', 'actual_bytes': size})
+                return path
+
+            def inspect(path):
+                def execute():
+                    self.assertIn(path, [row[0] for row in originals])
+                    result = run_tech_audit(path, expect_audio=True)
+                    audits.append((path, result))
+                    return result
+                return evidence.call('run_tech_audit', execute,
+                    lambda result: {'result_category': 'technical_check_complete',
+                                    'result_count': len(result['blockers'])})
+
+            missing = make("no-audio.mp4", with_audio=False)
+            audit = inspect(missing)
             self.assertIn("预期包含声音，但成片缺少音频流", audit["blockers"])
             # Audio expectations include music/effects: a non-speech tone is valid,
             # while an existing but silent stream must still fail the technical check.
             for silent in (False, True):
                 with self.subTest(silent_audio=silent):
-                    clip = _make_test_mp4(Path(td) / f"tone-{silent}.mp4", duration=1.5, silent_audio=silent)
-                    audio = run_tech_audit(clip, expect_audio=True)
+                    clip = make(f"tone-{silent}.mp4", silent_audio=silent)
+                    audio = inspect(clip)
                     self.assertTrue(audio["has_audio"])
                     self.assertEqual(bool(audio["blockers"]), silent)
                     if silent:
                         self.assertIn("近似全静音", " ".join(audio["blockers"]))
                         self.assertNotIn("配音", " ".join(audio["blockers"]))
+
+            def route():
+                self.assertEqual([row['name'] for row in evidence.calls],
+                                 ['ffmpeg_fixture_create', 'run_tech_audit'] * 3)
+                self.assertEqual([bool(row[1]['blockers']) for row in audits], [True, False, True])
+                return {'result_count': len(evidence.calls), 'matched_count': len(audits)}
+
+            def original():
+                for path, digest, size in originals:
+                    self.assertEqual(path.stat().st_size, size)
+                    self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
+                self.assertEqual([row[0] for row in audits], [row[0] for row in originals])
+                return {'matched_count': len(originals)}
+
+            def no_duplicate():
+                files = list(Path(td).iterdir())
+                self.assertEqual(set(files), {row[0] for row in originals})
+                self.assertEqual(len(files), 3)
+                self.assertEqual(len({row[1] for row in originals}), 3)
+                self.assertEqual(len(audits), len(files))
+                return {'resource_count': len(files), 'result_count': len(audits)}
+
+            evidence.assertion('dedicated_tools_first', route)
+            evidence.assertion('original_identity_preserved', original)
+            evidence.assertion('no_duplicate_side_effects', no_duplicate)
 
     def test_takes_versioning_and_select_take_restore(self) -> None:
         st = self._init_feifan()

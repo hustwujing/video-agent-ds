@@ -1,13 +1,37 @@
 """Run queue regression suites inside a newly created, finally removed MySQL DB."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import unittest
 
 import pymysql
 from shared import db
+from run_pagination_check import owned_redis
 
 ROOT=Path(__file__).resolve().parents[1]
+
+
+class ObservedResult(unittest.TextTestResult):
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        print(json.dumps({'case': test._testMethodName, 'passed': True,
+                          'business_evidence': 'original_queue_assertions_completed'}), flush=True)
+
+    def addFailure(self, test, error):
+        super().addFailure(test, error)
+        print(json.dumps({'case': test._testMethodName, 'passed': False}), flush=True)
+
+    def addSubTest(self, test, subtest, error):
+        super().addSubTest(test, subtest, error)
+        if error is not None:
+            print(json.dumps({'case': test._testMethodName, 'passed': False}), flush=True)
+
+    def addError(self, test, error):
+        super().addError(test, error)
+        selector = getattr(test, '_testMethodName', None)
+        if selector:
+            print(json.dumps({'case': selector, 'passed': False}), flush=True)
 
 
 def main():
@@ -28,7 +52,8 @@ def main():
             spec=importlib.util.spec_from_file_location(filename[:-3],ROOT/'tests'/filename)
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
             suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))
-        if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():raise SystemExit(1)
+        with owned_redis():
+            if not unittest.TextTestRunner(verbosity=2, resultclass=ObservedResult).run(suite).wasSuccessful():raise SystemExit(1)
     finally:
         if created:
             with admin.cursor() as cur:cur.execute('DROP DATABASE `'+name+'`')

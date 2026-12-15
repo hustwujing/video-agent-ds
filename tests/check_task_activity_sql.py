@@ -54,4 +54,11 @@ class ActivitySQL(handoffs.DistributedHandoffs):
         with self.assertRaises(db.LeaseLost):sandbox_agents.commit_events(job,[self.event(1)])
 
 
+def load_tests(loader, tests, pattern):
+    # Inherit database lifecycle helpers, not the parent's separate case suite.
+    names = sorted(name for name, value in ActivitySQL.__dict__.items()
+                   if name.startswith('test_') and callable(value))
+    return unittest.TestSuite(ActivitySQL(name) for name in names)
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

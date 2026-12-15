@@ -10,7 +10,10 @@ from unittest.mock import patch
 from shared import db,director_queue,turns
 
 
-class DirectorClaim(unittest.TestCase):
+from queue_process_hooks import QueueProcessMixin
+
+
+class DirectorClaim(QueueProcessMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         name=os.environ.get('XIAOBAI_DB_NAME','')
@@ -18,7 +21,7 @@ class DirectorClaim(unittest.TestCase):
 
     def setUp(self):
         self.settings=patch.dict(os.environ,{'XIAOBAI_DSH_WORKER_COUNT':'1','XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY':'3',
-            'XIAOBAI_DIRECTOR_OWNER_CONCURRENCY':'2','XIAOBAI_REDIS_URL':'','XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
+            'XIAOBAI_DIRECTOR_OWNER_CONCURRENCY':'2','XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
         self.settings.start();self.addCleanup(self.settings.stop)
         with db.tx() as cur:
             for table in ('conversation_events','turns','conversations','owner_dispatch','accounts','director_conversation_queue','director_owner_queue'):
@@ -33,6 +36,7 @@ class DirectorClaim(unittest.TestCase):
     def conversation(self,owner=None):
         owner=owner or self.owner();cid=db.ident()
         with db.tx() as cur:cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,checkpoint) VALUES(%s,%s,'claim',%s,%s)",(cid,owner,cid,db.encode({'saved':'checkpoint'})))
+        self.__dict__.setdefault('queue_owners', {})[cid]=owner
         return cid
 
     def turn(self,cid,source='user',expired=False):
@@ -147,7 +151,7 @@ class DirectorClaim(unittest.TestCase):
             cur.execute("UPDATE director_owner_queue SET last_started='2026-01-01' WHERE owner_id=%s",(old,));cur.execute("UPDATE director_owner_queue SET last_started='2026-01-02' WHERE owner_id=%s",(new,))
             for sql,args,key in (("SELECT * FROM director_owner_queue FORCE INDEX(idx_director_owner_ready) WHERE eligible=1 AND ready_count>0 AND running_count<%s AND is_deleted=0 ORDER BY last_started,id LIMIT 1",(2,),'idx_director_owner_ready'),
                                  ("SELECT * FROM director_conversation_queue FORCE INDEX(idx_director_owner_head) WHERE owner_id=%s AND state='ready' AND is_deleted=0 ORDER BY head_sequence_id,id LIMIT 1",(old,),'idx_director_owner_head')):
-                cur.execute('EXPLAIN '+sql,args);self.assertEqual(cur.fetchone()['key'],key)
+                self.queue_execute(cur,'EXPLAIN '+sql,args);self.assertEqual(cur.fetchone()['key'],key)
         row,_=turns.claim();self.assertEqual(row['id'],old_cid)
 
     def test_expiry_bypasses_full_running_quota(self):

@@ -20,38 +20,78 @@ from scripts.set_user_priority import set_priority
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def wait_owned_redis(process, client):
+    deadline = time.monotonic() + 5
+    while True:
+        if process.poll() is not None:
+            raise RuntimeError('Owned priority Redis exited before readiness')
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Owned priority Redis readiness deadline exceeded')
+        try:
+            if client.ping():
+                if client.info('server')['process_id'] != process.pid:
+                    raise RuntimeError('Priority Redis port belongs to a different process')
+                if process.poll() is not None:
+                    raise RuntimeError('Owned priority Redis exited during readiness')
+                return
+        except redis.RedisError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(.03)
+
+
+def stop_owned_redis(process):
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
 class PriorityDispatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.original = dict(os.environ)
+        cls.addClassCleanup(cls.restore_environment)
         cls.temp = tempfile.TemporaryDirectory(dir=os.getenv('XIAOBAI_DATA', str(ROOT/'.data')))
+        cls.addClassCleanup(cls.temp.cleanup)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             number = sock.getsockname()[1]
         cls.redis_process = subprocess.Popen(['redis-server','--bind','127.0.0.1','--port',str(number),
-            '--save','','--appendonly','no'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            '--save','','--appendonly','no','--maxmemory','64mb','--maxmemory-policy','noeviction',
+            '--dir',cls.temp.name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cls.addClassCleanup(stop_owned_redis, cls.redis_process)
         cls.url = f'redis://127.0.0.1:{number}/0'
-        cls.client = redis.Redis.from_url(cls.url)
-        for _ in range(100):
-            try:
-                if cls.client.ping():break
-            except redis.RedisError:
-                time.sleep(.03)
-        else:raise RuntimeError('Owned Redis did not start')
+        cls.client = redis.Redis.from_url(cls.url, socket_timeout=.5, socket_connect_timeout=.5)
+        cls.addClassCleanup(cls.client.close)
+        wait_owned_redis(cls.redis_process, cls.client)
 
     @classmethod
-    def tearDownClass(cls):
-        cls.redis_process.terminate();cls.redis_process.wait(5)
-        cls.temp.cleanup();os.environ.clear();os.environ.update(cls.original)
+    def restore_environment(cls):
+        os.environ.clear();os.environ.update(cls.original)
 
     def setUp(self):
         self.env = patch.dict(os.environ, {'XIAOBAI_REDIS_URL':self.url,
+            'XIAOBAI_REDIS_CLUSTER_MODE':'0',
             'XIAOBAI_REDIS_PREFIX':'priority-test:'+secrets.token_hex(8)+':',
             'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_DSH_WORKER_COUNT':'1',
             'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY':'2','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'1',
             'XIAOBAI_QUEUE_OWNER_LIMIT':'10','XIAOBAI_SANDBOX_HARNESSES':'deepseek',
-            'XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'controlled'})
+            'XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'controlled',
+            # API startup requires shared-storage configuration; these cases
+            # never read/write objects and must not inherit deployed credentials.
+            'XIAOBAI_S3_BUCKET':'owned-priority-unused','XIAOBAI_S3_ENDPOINT':'http://127.0.0.1:1',
+            'AWS_ACCESS_KEY_ID':'owned-fixture','AWS_SECRET_ACCESS_KEY':'owned-fixture',
+            'AWS_SESSION_TOKEN':'','AWS_EC2_METADATA_DISABLED':'true'})
         self.env.start();self.addCleanup(self.env.stop)
+        storage = patch('botocore.endpoint.Endpoint.make_request',
+                        side_effect=AssertionError('Priority fixture must not call object storage'))
+        blocked_storage = storage.start()
+        self.addCleanup(storage.stop)
+        self.addCleanup(blocked_storage.assert_not_called)
         self.name = 'xiaobai_claim_check_priority_'+db.ident()[:10]
         self.admin = pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),
             port=int(os.getenv('XIAOBAI_DB_PORT','13307')),user='root',password=os.environ['MYSQL_ROOT_PASSWORD'],autocommit=True)

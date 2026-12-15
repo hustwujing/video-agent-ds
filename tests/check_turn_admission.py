@@ -11,7 +11,10 @@ LEGACY=("SELECT COUNT(*) AS total,COALESCE(SUM(c.owner_id=%s),0) AS personal,"
         "FROM turns j JOIN conversations c ON c.id=j.conversation_id "
         "WHERE j.status IN ('queued','running') AND j.source IN ('user','studio','copy','approval','interaction')")
 
-class TurnAdmission(unittest.TestCase):
+from queue_process_hooks import QueueProcessMixin
+
+
+class TurnAdmission(QueueProcessMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         name=os.environ.get('XIAOBAI_DB_NAME','')
@@ -20,7 +23,7 @@ class TurnAdmission(unittest.TestCase):
             cur.execute('SELECT DATABASE() AS name');assert cur.fetchone()['name']==name
 
     def setUp(self):
-        settings=patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_REDIS_URL':''})
+        settings=patch.dict(os.environ,{'XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
         settings.start();self.addCleanup(settings.stop)
         with db.tx() as cur:
             for table in ('material_task_refs','provider_attempts','sandbox_agent_updates','sandbox_agent_jobs','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
@@ -34,6 +37,7 @@ class TurnAdmission(unittest.TestCase):
     def conversation(self,uid):
         cid=db.ident()
         with db.tx() as cur:cur.execute("INSERT INTO conversations(id,owner_id,title,session_id) VALUES(%s,%s,'admission',%s)",(cid,uid,cid))
+        self.__dict__.setdefault('queue_owners', {})[cid]=uid
         return cid
 
     def test_all_sources_derive_owner_and_replay_is_idempotent(self):
@@ -64,7 +68,7 @@ class TurnAdmission(unittest.TestCase):
             self.assertEqual(counts[''],expected['total']);self.assertEqual(counts[uid],expected['personal'])
             ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),1)
             for sql,args in ages:
-                cur.execute('EXPLAIN '+sql,args);plans=cur.fetchall()
+                self.queue_execute(cur,'EXPLAIN '+sql,args);plans=cur.fetchall()
                 self.assertEqual(len(plans),5)
                 self.assertTrue(all(plan['key']=='ix_turn_queue' or 'optimized away' in (plan['Extra'] or '') for plan in plans))
 
@@ -82,7 +86,7 @@ class TurnAdmission(unittest.TestCase):
         uid=self.owner();cid=self.conversation(uid)
         with patch.dict(os.environ,{'XIAOBAI_QUEUE_DIALOGUE_LIMIT':'1','XIAOBAI_QUEUE_OWNER_LIMIT':'1'}):
             with db.tx() as cur:
-                for _ in range(100):db.enqueue(cur,cid,'media:'+db.ident(),'media',{})
+                self.queue_callback_batch(cur,cid)
                 first=db.enqueue(cur,cid,'user:firstmsg','user',{'text':'first'})
                 self.assertEqual(db.enqueue(cur,cid,'user:firstmsg','user',{'text':'first'}),first)
                 with self.assertRaises(admission.Overloaded) as caught:admission.check(cur,'dialogue',uid)
@@ -99,7 +103,7 @@ class TurnAdmission(unittest.TestCase):
         barrier=Barrier(len(requests))
         def submit(pair):
             uid,cid=pair;barrier.wait(timeout=10)
-            try:return message(cid,Message(text='concurrent admission',request_id=db.ident()),uid)
+            try:return self.queue_call('api.message',message,cid,Message(text='concurrent admission',request_id=db.ident()),uid)
             except admission.Overloaded as error:return error.status
         with patch.dict(os.environ,{'XIAOBAI_QUEUE_DIALOGUE_LIMIT':'5','XIAOBAI_QUEUE_OWNER_LIMIT':'2'}),ThreadPoolExecutor(max_workers=len(requests)) as pool:
             results=list(pool.map(submit,requests))

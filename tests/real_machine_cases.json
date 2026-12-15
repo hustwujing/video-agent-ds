@@ -641,7 +641,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "fixture_queue_rejected",
+            "phase": "admission",
+            "injection_point": "media_owner_limit_one",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "admission.rejected": {
+                "limit": 1
+              },
+              "tool.end": {
+                "result_revision": 429,
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -755,7 +772,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "fixture_queue_deadline",
+            "phase": "queue",
+            "injection_point": "expired_sandbox_queue",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "expected_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -831,7 +859,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "queue_input_key_conflict",
+            "phase": "admission",
+            "injection_point": "changed_payload_same_key",
+            "min_count": 6,
+            "max_count": 6,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -869,7 +909,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "fixture_queue_rejected",
+            "phase": "admission",
+            "injection_point": "old_queued_deadline",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "admission.rejected": {
+                "total": 1
+              },
+              "tool.end": {
+                "result_revision": 503,
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -907,7 +964,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "fixture_queue_rejected",
+            "phase": "admission",
+            "injection_point": "callback_owner_limit_one",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "admission.rejected": {
+                "limit": 1
+              },
+              "tool.end": {
+                "result_revision": 429,
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -945,7 +1019,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "fixture_queue_rejected",
+            "phase": "admission",
+            "injection_point": "twelve_requests_five_slots",
+            "min_count": 14,
+            "max_count": 14,
+            "expected_data_by_event": {
+              "admission.rejected": {
+                "expected_count": 1
+              },
+              "tool.end": {
+                "result_count": 0,
+                "expected_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4760,7 +4851,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "http_404",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_api_preserves_pending_requests_and_authorization",
+            "max_count": 6,
+            "min_count": 6,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "http_409",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_api_preserves_pending_requests_and_authorization",
+            "max_count": 6,
+            "min_count": 6,
+            "phase": "provider_fixture"
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4800,7 +4912,33 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "PROVIDER_CAPACITY",
+            "expected_data": {
+              "result_count": 1
+            },
+            "injection_point": "test_archived_terminal_submission_consumes_rate_until_window_expires",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "INVALID_ARGUMENT",
+            "expected_data_by_event": {
+              "provider.submit.end": {
+                "result_count": 0
+              },
+              "tool.end": {
+                "result_count": 1
+              }
+            },
+            "injection_point": "test_archived_terminal_submission_consumes_rate_until_window_expires",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "provider_fixture"
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4880,7 +5018,33 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "PROVIDER_CAPACITY",
+            "expected_data": {
+              "result_count": 1
+            },
+            "injection_point": "test_independent_connections_cannot_exceed_submission_rate",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "INVALID_ARGUMENT",
+            "expected_data_by_event": {
+              "provider.submit.end": {
+                "result_count": 0
+              },
+              "tool.end": {
+                "result_count": 1
+              }
+            },
+            "injection_point": "test_independent_connections_cannot_exceed_submission_rate",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "provider_fixture"
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4920,7 +5084,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "migration_index_drift",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_index_migration_is_lossless_repeatable_and_rejects_drift",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4963,13 +5138,13 @@
         "expected_errors": [
           {
             "code": "lease_lost",
-            "phase": "ownership",
-            "injection_point": "late_terminal_receipt_fenced",
-            "min_count": 2,
-            "max_count": 2,
             "expected_data": {
               "result_count": 0
-            }
+            },
+            "injection_point": "late_terminal_receipt_fenced",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "ownership"
           }
         ],
         "agent_required": false,
@@ -5011,7 +5186,106 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "PROVIDER_CAPACITY",
+            "expected_data": {
+              "result_count": 1
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "UPSTREAM_ERROR",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "lease_lost",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "ownership"
+          },
+          {
+            "code": "lease_lost",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "provider_receipt_conflict",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "PROVIDER_CALL_FAILED",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "provider_transport_timeout",
+            "expected_data": {
+              "result_count": 0
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 2,
+            "min_count": 2,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "SUBMISSION_UNKNOWN",
+            "expected_data": {
+              "result_count": 1
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 1,
+            "min_count": 1,
+            "phase": "provider_fixture"
+          },
+          {
+            "code": "TASK_FAILED",
+            "expected_data": {
+              "result_count": 0
+            },
+            "expected_data_by_event": {
+              "provider.wait.end": {
+                "result_count": 0
+              },
+              "tool.end": {
+                "result_count": 1
+              }
+            },
+            "injection_point": "test_legacy_archived_unknown_retains_inflight_and_late_acceptance",
+            "max_count": 3,
+            "min_count": 3,
+            "phase": "provider_fixture"
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
