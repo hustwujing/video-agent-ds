@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 466,
-  "total_cases": 527,
+  "new_cases": 467,
+  "total_cases": 528,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12563,6 +12563,27 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-CODE-DIAGNOSTICS-007",
+      "title": "process calls keep files but not imports or variables",
+      "origin": "new",
+      "source": "real MCP and script subprocesses with an owned local working directory",
+      "selector": "test_process_calls_keep_files_but_not_imports_or_variables",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_code_tool_diagnostics.py",
+      "impacts": [
+        "sandbox",
+        "diagnostics",
+        "input_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real protocol and child processes; only cwd is substituted, no cloud/model availability claim"
     }
   ]
 }

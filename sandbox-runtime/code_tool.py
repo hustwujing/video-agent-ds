@@ -16,7 +16,7 @@ from activity import begin,finish
 TOOL_LANGUAGES = {"execute_python": "python", "execute_bash": "bash"}
 TOOLS = [{
     "name": name,
-    "description": f"Run a complete {language} script in the sandbox. Pass only {{\"code\": \"your script\"}}; the tool name selects the interpreter. Read context.json input paths and write final files to /workspace/edit/deliverables.",
+    "description": f"Run a complete {language} script in the sandbox. Pass only {{\"code\": \"your script\"}}; the tool name selects the interpreter. Every call starts a fresh process: imports and variables do not persist; files in the working directory do. Send a self-contained script with all required imports. Read context.json input paths and write final files to /workspace/edit/deliverables.",
     "inputSchema": {"type": "object", "properties": {
         "code": {"type": "string", "minLength": 1, "maxLength": 100000}},
         "required": ["code"], "additionalProperties": False}

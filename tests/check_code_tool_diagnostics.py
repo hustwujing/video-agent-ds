@@ -108,5 +108,15 @@ class CodeToolDiagnostics(unittest.TestCase):
         self.assertEqual(issues[1]['code'], 'script_syntax_error')
         self.assertEqual(values[2]['stdout'], 'recovered')
 
+    def test_process_calls_keep_files_but_not_imports_or_variables(self):
+        values, issues = self.exchange([
+            {'code': "import math;from pathlib import Path;prior_value=17;Path('saved').write_text('kept');print(math.isqrt(49))"},
+            {'code': "from pathlib import Path;assert 'math' not in globals();assert 'prior_value' not in globals();print(Path('saved').read_text())"},
+            {'code': "import math;print(math.isqrt(81))"},
+        ])
+        self.assertEqual([row['exit_code'] for row in values], [0, 0, 0])
+        self.assertEqual([row['stdout'].strip() for row in values], ['7', 'kept', '9'])
+        self.assertEqual(issues, [])
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)
