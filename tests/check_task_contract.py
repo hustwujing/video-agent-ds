@@ -42,7 +42,7 @@ def main():
             bad=[{'title':'missing contract','instruction':'make film'},
                  {'title':'empty inputs','instruction':'use inputs','input_mode':'selected','result_mode':'files','expected_artifacts':['成片.mp4']},
                  {'title':'empty delivery','instruction':'deliver file','input_mode':'none','result_mode':'files'},
-                 {'title':'foreign asset','instruction':'use it','input_mode':'selected','result_mode':'text','input_refs':[{'ref':'asset:'+aid}]}]
+                 {'title':'foreign asset','instruction':'use it','input_mode':'selected','result_mode':'text','expected_artifacts':[],'input_refs':[{'ref':'asset:'+aid}]}]
             for args in bad:
                 try:tools.call('run_sandbox_task',args)
                 except (ValueError,OperationError):pass

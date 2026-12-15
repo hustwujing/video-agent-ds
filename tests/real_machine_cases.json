@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 965,
-  "total_cases": 1026,
+  "new_cases": 966,
+  "total_cases": 1027,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -44757,6 +44757,82 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-SUBMISSION-001",
+      "title": "explicit delivery contract rejects before submission and preserves updates",
+      "origin": "new",
+      "source": "owned MySQL and Redis; actual director tool validation, media submission, partial update and queued cancellation",
+      "selector": "test_explicit_delivery_contract_rejects_before_submission_and_preserves_updates",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_submission_contract.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SandboxSubmissionContract"
+      ],
+      "evidence_scope": "owned MySQL and Redis; actual director tool validation, media submission, partial update and queued cancellation; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "sandbox_missing_artifacts",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_attempt": 1,
+              "retry_limit": 2
+            }
+          },
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "sandbox_empty_files",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1,
+              "retry_limit": 2
+            }
+          },
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "sandbox_text_files",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_attempt": 1,
+              "retry_limit": 2
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

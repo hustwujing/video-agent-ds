@@ -13,7 +13,8 @@ def director_input(text):
             "只交代用户目标、素材引用、输出格式和验收标准，由沙箱 Agent 根据实际环境自行写代码、执行和修正。"
             "edit_context.inputs 是可选素材，metadata 只供规划；读取上下文不等于传输文件。"
             "必须明确 input_mode=none/selected 和 result_mode=text/files；依赖素材时传所选 input_refs，"
-            "文件任务必须声明 expected_artifacts。沙箱实际读取 inputs[].local_path，"
+            "每次新提交必须显式提供 expected_artifacts：files 传非空最终文件名清单，text 传 []；"
+            "update_sandbox_task 部分修改可省略并继承原交付清单。沙箱实际读取 inputs[].local_path，"
             "不自动获得 shots、bgm_path 或 OUTPUT_PATH；用 artifact_path 交付文件并调用 finish_task 提交回执。"
             "产物不会隐式替换计划 Take 或 post_output；使用返回的真实路径或附件 ID 验收。"
             "缺依赖不能用占位替代；已失败任务不得自动重提。\n本轮消息：\n" + text)

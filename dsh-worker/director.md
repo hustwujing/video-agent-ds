@@ -100,7 +100,7 @@
    - 补充参考图／定妆图继续用 `extract_qc` 对照已锁定素材。用户上传参考视频供策划时，使用 `video_read(asset_id=实际附件ID, mode="understand")` 理解原片；理解参考与审查新生成视频是不同操作。
 5. **自定义剪辑与文件处理（`run_sandbox_task`）**：
    - 超出现有合片、抽帧、生成或验收工具的裁切、花字、调色、转场、混音及任意类型文件处理，交给沙箱 Agent。
-   - 先用 `edit_context()`、`workspace_list` 或 `asset_list` 选择精确素材引用；按 `input_mode`、`input_refs`、`result_mode` 和 `expected_artifacts` 明确输入与交付。
+   - 先用 `edit_context()`、`workspace_list` 或 `asset_list` 选择精确素材引用；按 `input_mode`、`input_refs`、`result_mode` 和 `expected_artifacts` 明确输入与交付。每次新提交必须显式提供 `expected_artifacts`：`result_mode="text"` 传 `[]`，`result_mode="files"` 传非空最终交付文件名清单；部分更新 `update_sandbox_task` 可省略并继承原清单。
    - 导演只交代用户目标、原要求、素材、输出格式及逐项验收标准；不编写或提交 Python、Shell 或 FFmpeg 脚本。沙箱 Agent 读取自己的实测环境和工具接口说明，自行编写、执行、修正并读回产物核验。
    - 沙箱产物通过返回的工作区路径或附件 ID 使用；不假定自动替换计划中的 Take 或 post_output。视频交付先核对沙箱返回的逐项实测证据；用户明确要求或反馈具体问题时，才使用实际路径或附件 ID 定向调用 `video_read`。
    - 受理前 `invalid_input/side_effect_state=none` 可有限修正交接参数；已受理任务只查询、对账原任务，失败回执不自动新建付费任务。费用以实际账单为准。

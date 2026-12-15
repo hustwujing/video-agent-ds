@@ -35,6 +35,7 @@ V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES
 V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
 CLAUDE_NATIVE_POLICY=literal_policy('tests/check_claude_native_receipts.py','POLICY')
 OWNED_CLEANUP_POLICY=literal_policy('tests/check_owned_case_cleanup.py','POLICY')
+SANDBOX_SUBMISSION_POLICY=literal_policy('tests/check_sandbox_submission_contract.py','POLICY')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
 
@@ -854,7 +855,9 @@ def build():
         ('CLAUDE-NATIVE-RECEIPTS','tests/check_claude_native_receipts.py','ClaudeNativeReceipts',
          'actual bounded native-entry subprocesses and Journal receipts with injected Claude protocol; no cloud CLI'),
         ('OWNED-CLEANUP','tests/check_owned_case_cleanup.py','OwnedCaseCleanup',
-         'owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion')):
+         'owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion'),
+        ('SANDBOX-SUBMISSION','tests/check_sandbox_submission_contract.py','SandboxSubmissionContract',
+         'owned MySQL and Redis; actual director tool validation, media submission, partial update and queued cancellation')):
         names=methods(file,klass)
         add(cases,'RM-'+prefix,names,file,scope,
             ['v6','observability','distributed_contract','acceptance_evidence'],'new')
@@ -892,6 +895,8 @@ def build():
             case['acceptance_policy'].update(CLAUDE_NATIVE_POLICY)
         if case['suite_command']=='tests/check_owned_case_cleanup.py':
             case['acceptance_policy'].update(OWNED_CLEANUP_POLICY)
+        if case['suite_command']=='tests/check_sandbox_submission_contract.py':
+            case['acceptance_policy'].update(SANDBOX_SUBMISSION_POLICY)
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

@@ -45,7 +45,7 @@ class Model(BaseHTTPRequestHandler):
         if submit:
             content = {'type': 'tool_use', 'id': 'owned-submit', 'name': 'mcp__xiaobai__run_sandbox_task',
                        'input': {'input_mode': 'none', 'instruction': '核验环境并返回结论',
-                                 'result_mode': 'text', 'title': 'owned fixture'}}
+                                 'result_mode': 'text', 'expected_artifacts': [], 'title': 'owned fixture'}}
         message = {'id': 'owned-message', 'type': 'message', 'role': 'assistant', 'model': body['model'],
                    'content': [], 'stop_reason': None, 'usage': {'input_tokens': 10, 'output_tokens': 0}}
         events = [('message_start', {'message': message}),

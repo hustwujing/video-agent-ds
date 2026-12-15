@@ -29,7 +29,7 @@ class AgentOnlySandbox(lab.RealMySQL):
 
     def spec(self, **changes):
         return {'title': 'owned Agent task', 'instruction': '核验当前环境并汇报实际结果',
-                'input_mode': 'none', 'result_mode': 'text', 'continue_after': True, **changes}
+                'input_mode': 'none', 'result_mode': 'text', 'expected_artifacts': [], 'continue_after': True, **changes}
 
     def submit(self, **changes):
         return media.submit(self.cid, self.lease, self.tid, 'agent_edit', '', self.spec(**changes))

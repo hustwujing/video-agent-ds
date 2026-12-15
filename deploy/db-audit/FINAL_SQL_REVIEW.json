@@ -6571,19 +6571,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 360,
+    "line": 361,
     "function": "Tools._call",
     "call": "execute",
     "query_expression": "'SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0'",
     "parameters_expression": "(job_id,self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "0b70cdc009d16ef3a904",
     "id": "SQL-0073",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_media_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -6620,12 +6620,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "0b70cdc009d16ef3a904"
@@ -6640,19 +6646,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 363,
+    "line": 364,
     "function": "Tools._call",
     "call": "execute",
     "query_expression": "\"SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit' AND is_deleted=0\"",
     "parameters_expression": "(job_id, self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "bc6dd9ad82e4547c7f60",
     "id": "SQL-0074",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_media_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -6689,12 +6695,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "bc6dd9ad82e4547c7f60"
@@ -6707,19 +6719,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 421,
+    "line": 422,
     "function": "Tools._call",
     "call": "execute",
     "query_expression": "\"SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s\"",
     "parameters_expression": "(self.cid,after,size+1)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "fc3e213c389f63dd8d37",
     "id": "SQL-0075",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_asset_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -6756,12 +6768,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "fc3e213c389f63dd8d37"
@@ -6776,19 +6794,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 427,
+    "line": 428,
     "function": "Tools._call",
     "call": "execute",
     "query_expression": "\"SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0\"",
     "parameters_expression": "(args[\"job_id\"], self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "354eb2ed78a2df393d64",
     "id": "SQL-0076",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_media_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -6825,12 +6843,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "354eb2ed78a2df393d64"
@@ -6845,19 +6869,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 489,
+    "line": 490,
     "function": "Tools.approved_generation_args",
     "call": "execute",
     "query_expression": "'SELECT run_id,phase,scope FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0'",
     "parameters_expression": "(args['approval_id'],self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "6e33a7c4a233358c3b32",
     "id": "SQL-0077",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "d571a86d2dab1a17286f6b3d69b3d2b01e25ff8bd0b07cb8de21b4a4bb339b28",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_approval_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
@@ -6936,12 +6960,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",
@@ -6956,19 +6986,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 507,
+    "line": 508,
     "function": "Tools.resolve_text_file",
     "call": "execute",
     "query_expression": "\"SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0\"",
     "parameters_expression": "(self.cid, checked_id(aid))",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "2f2929dde1c8f7bea368",
     "id": "SQL-0078",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "ccecc6a3418e41f195ea25d73cbe2586ee5ca3775dc21d3de364fde83c3a0f8a",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_asset_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
@@ -7047,12 +7077,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",
@@ -7067,19 +7103,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 665,
+    "line": 666,
     "function": "Tools.import_plan_assets",
     "call": "execute",
     "query_expression": "\"SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0\"",
     "parameters_expression": "(self.cid, aid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "f40d1dada17311f06717",
     "id": "SQL-0079",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "c1dd0892776be4b1eafd6c265c80f66ff206bd5170ce704cfa8c20363c6499d6",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_asset_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
@@ -7158,12 +7194,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",
@@ -7178,19 +7220,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 726,
+    "line": 727,
     "function": "Tools.plan",
     "call": "execute",
     "query_expression": "\"SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s AND is_deleted=0\"",
     "parameters_expression": "(self.turn, key)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "a33f1433a57e5ddb46d3",
     "id": "SQL-0080",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_tool_receipt",
     "worst_case_rows": "Receipt exact unique(turn_id,call_key)<=1; workspace UPDATE exact conversation<=1; receipt INSERT1. Full plan operation retains fixed lease/parent reads and bounded research checks before/after external CLI, not one SQL total.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -7227,12 +7269,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "a33f1433a57e5ddb46d3"
@@ -7247,19 +7295,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 845,
+    "line": 846,
     "function": "Tools.plan",
     "call": "execute",
     "query_expression": "\"UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0\"",
     "parameters_expression": "(db.encode(manifest), selected, revision(),self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "3cbe8d354b641ee743b5",
     "id": "SQL-0081",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_conversation_id",
     "worst_case_rows": "Receipt exact unique(turn_id,call_key)<=1; workspace UPDATE exact conversation<=1; receipt INSERT1. Full plan operation retains fixed lease/parent reads and bounded research checks before/after external CLI, not one SQL total.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -7296,12 +7344,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "3cbe8d354b641ee743b5"
@@ -7316,19 +7370,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 854,
+    "line": 855,
     "function": "Tools.plan",
     "call": "execute",
     "query_expression": "\"INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)\"",
     "parameters_expression": "(self.turn, key, db.encode(result),self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "095020bbd18dc7024df2",
     "id": "SQL-0082",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "不适用：single_row_values_insert_source_review",
     "worst_case_rows": "Receipt exact unique(turn_id,call_key)<=1; workspace UPDATE exact conversation<=1; receipt INSERT1. Full plan operation retains fixed lease/parent reads and bounded research checks before/after external CLI, not one SQL total.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
@@ -7365,6 +7419,12 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "not_applicable",
@@ -7372,7 +7432,7 @@
       "reason": "Explicit-column VALUES INSERT/upsert has no SELECT source; no table scan plan claimed. Supplied batch and unique keys reviewed; real lifecycle/replay/rollback tests exercise statement."
     },
     "findings": [],
-    "review_basis": "manual_current_source_actual_isolated_explain_and_boundary_tests",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "plan_locator": {
       "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
       "key": "095020bbd18dc7024df2"
@@ -7384,19 +7444,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 899,
+    "line": 900,
     "function": "Tools.studio_action",
     "call": "execute",
     "query_expression": "\"SELECT id,status,run_id,phase,scope,summary FROM approvals \"\n                            \"WHERE id=%s AND conversation_id=%s AND is_deleted=0\"",
     "parameters_expression": "(checked_id(args[\"approval_id\"]), self.cid)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "c6d8301a385a64ae4615",
     "id": "SQL-0083",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e1d91fadcfa0f54834b924dce254e41bc7d9325037a313153f57d1eb7071ed1c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_approval_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
@@ -7475,12 +7535,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",
@@ -7495,19 +7561,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 1068,
+    "line": 1069,
     "function": "Tools.approval",
     "call": "execute",
     "query_expression": "\"SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 2\"",
     "parameters_expression": "(self.cid,dedupe)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "d22812d090b6e86c3432",
     "id": "SQL-0084",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "uk_approval_dedupe",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
@@ -7586,12 +7652,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",
@@ -7606,19 +7678,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 1075,
+    "line": 1076,
     "function": "Tools.approval",
     "call": "execute",
     "query_expression": "\"SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s\"",
     "parameters_expression": "(self.cid,approval_limit)",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "bd31f0c233cc42e89d56",
     "id": "SQL-0085",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "ix_approval_conv",
     "worst_case_rows": "本会话 pending/approved 索引集合≤APPROVAL_ACTIVE_LIMIT+1，原会话锁串行创建；允许该有限集合排序。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
@@ -7697,12 +7769,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",
@@ -7717,19 +7795,19 @@
   },
   {
     "file": "dsh-worker/tools.py",
-    "line": 1079,
+    "line": 1080,
     "function": "Tools.approval",
     "call": "execute",
     "query_expression": "\"INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES (%s,%s,%s,%s,%s,%s,%s)\"",
     "parameters_expression": "(approval_id, self.cid, selected, args[\"phase\"],dedupe, summary, db.encode(scope))",
-    "file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+    "file_sha256": "1a2efe565f4084eac39b912fe7a52af92d16acb6f4624538e6c2e255de3aa24b",
     "key": "392899864e7ac1a477e4",
     "id": "SQL-0086",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review; v6_templates new sandbox submission schema context reviewed",
     "expected_index": "不适用：bounded_values_or_local_ddl_source_review",
     "worst_case_rows": "本会话 pending/approved 索引集合≤APPROVAL_ACTIVE_LIMIT+1，原会话锁串行创建；允许该有限集合排序。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；DML/FOR UPDATE保留原父权威→任务→投影锁序；范围锁可能含next-key或跳过其他锁定候选。",
@@ -7802,12 +7880,18 @@
         "sha256": "b82b094b76a1bf0a31a496a5a388110c962a559198ecd225983201e90f7d0b32",
         "kind": "exact_quote_function_delta",
         "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim."
+      },
+      {
+        "path": "deploy/db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json",
+        "sha256": "991c6bd8358570ba25bee7073068877d47a2061aa70bf81b37ddbbd9737a95ad",
+        "kind": "exact_new_submission_schema_context",
+        "scope": "All 14 tools.py SQL calls/parameters/complete functions and schema/config dependencies exactly unchanged. Required artifact field rejects missing new calls before SQL; update inheritance and existing request/lease/cancellation remain. Original plans retained; no new EXPLAIN claim."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "bounded_values_or_local_ddl_source_review",
     "findings": [],
-    "review_basis": "Explicit V6 dependency/caller re-review of identical SQL and enclosing function; original measured evidence retained, not rerun or promoted as new measurement.",
+    "review_basis": "explicit_new_submission_schema_only_context_review_original_plans_retained",
     "v6_context_review": "Existing tool SQL retains parent lease, receipt identity, workspace CAS and bounded manifest/ref scope. New storyboard/research checks add bounded steps under the same parent lock; their changed functions are reviewed separately, and compilation/BOSS remains outside SQL. Final sibling-function changes reviewed: precise deletion range/PK fences and research source guards; unchanged enclosing SQL function retains the original contract. Separate changed-function plans/tests cover those changes.",
     "v5_source_binding": {
       "file_sha256": "c792a82b01c9492e13f4bfb966c1a990792706720252ab9d5bcf186bd6e8b1a4",

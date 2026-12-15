@@ -70,8 +70,9 @@ GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}
 TASK = {"input_mode": {"enum": ["none", "selected"]}, "input_refs": INPUT_REFS,
-        "result_mode": {"enum": ["text", "files"]}, **RUN, "instruction": STRING, "title": STRING, "upload_ids": IDS,
-        "workspace_paths": IDS, "expected_artifacts": IDS, "continue_after": BOOLEAN}
+        "result_mode": {"enum": ["text", "files"], "description": "text 为正文交付，expected_artifacts 必须显式为 []；files 为文件交付，必须显式列出非空 expected_artifacts。"}, **RUN, "instruction": STRING, "title": STRING, "upload_ids": IDS,
+        "workspace_paths": IDS, "expected_artifacts": {**IDS, "maxItems": 32,
+            "description": "每次新提交都必须显式提供。text 传 []；files 传 1–32 个最终交付文件名，每个 1–120 字符，不含目录，名称不以点开头且大小写不重复。不得省略文件清单绕过交付验收。"}, "continue_after": BOOLEAN}
 
 
 def schema(name, description, properties, required=()):
@@ -147,7 +148,7 @@ SCHEMAS = [
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
-    schema("run_sandbox_task", "现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode"]),
+    schema("run_sandbox_task", "每次新提交必须显式传 expected_artifacts：result_mode=text 时传 []，files 时传非空最终文件名清单。现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode", "expected_artifacts"]),
     schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "用户明确要求停止当前任务时，请求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
