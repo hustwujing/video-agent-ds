@@ -1,0 +1,90 @@
+{
+  "review_format": 2,
+  "reviewer": "root/v6_frontend explicit no-SQL context review",
+  "baseline_commit": "c4f90f4df87aaa776c5ea1c051a397322e39da2a",
+  "scope": [
+    {
+      "file": "experiments/video-agent/core/executor.py",
+      "before_sha256": "fd6dd8188be478e6cd3c2127db1e037ac1ce0368f76b3ae148451ebc188ff867",
+      "after_sha256": "ea2b1ef791f34e96f05ed80796ba095d42ac24c1698d52ec0ab5d4a19ef1ee8b",
+      "changed_functions": [
+        {
+          "function": "_generate_observation",
+          "before_sha256": null,
+          "after_sha256": "ffcc3bc66edb364b9f61a7501e296da039d21588839d8213fd943c6aae9fd9b5"
+        },
+        {
+          "function": "_read_generate_parameters",
+          "before_sha256": null,
+          "after_sha256": "7554e5449a12b1f1199a2b8cdbb54a6c6d6b25e6b96c86ec56e86e573eef57f2"
+        },
+        {
+          "function": "_record_generate_invocation",
+          "before_sha256": null,
+          "after_sha256": "ab8d05a5f2a70a260621524297ddb1e311be3d24ab32e56358f92cf2efb8b648"
+        },
+        {
+          "function": "default_updream_runner",
+          "before_sha256": "748ee34ddcb1eaa575147a8c86fc9948343837310f4cf4d0f1563b9bc1124e61",
+          "after_sha256": "c2fc61d0b0c266ced8556fa9fa5afdc8d3cb552c82ddf50d9edf5a715f423f67"
+        }
+      ],
+      "other_function_count_unchanged": 37
+    },
+    {
+      "file": "shared/business.py",
+      "before_sha256": "a614bf14cd5a9f649ba92a8a8b0020dcfa1d26f564ef08d297f051b9a13bf51a",
+      "after_sha256": "f5899f1ea7161941db507767827e519156444ffdc18ad95a53d50c8c94bac284",
+      "changed_functions": [
+        {
+          "function": "_forward_child_line",
+          "before_sha256": "02521b989f63c9e9c9b3e7907edb8ca1d06aa0cac5b46b15d982a619e3227d03",
+          "after_sha256": "8be9334b040ce33cd86d028f368c50f982e8c3e98581ed211be2f4e4af44c63f"
+        }
+      ],
+      "other_function_count_unchanged": 6
+    }
+  ],
+  "sql_inventory_keys": [],
+  "unchanged_global_sql_count": 1185,
+  "query_parameters_whole_function_and_file_bindings_unchanged": true,
+  "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
+  "dependencies": [
+    {
+      "file": "shared/material_schema.sql",
+      "sha256": "41dd1c5e9c6b3e0d8423cfca1fbd6582ebca846958538b767bfbd98dace2a474",
+      "unchanged": true
+    },
+    {
+      "file": "shared/schema.sql",
+      "sha256": "97ea4a01a4524485016acd6a3fbd650ed9ade9774552a2a3537b2ce7455f31a3",
+      "unchanged": true
+    },
+    {
+      "file": "shared/runtime_config.py",
+      "sha256": "471d1b55ddffccd95a567cd34625f5df7fa96bb6f5b773c837cb04727a62d9b2",
+      "unchanged": true
+    }
+  ],
+  "conclusion": "These two modules contain zero SQL inventory statements. Only bounded observation and child log forwarding changed; durable provider ledger and all 1185 existing SQL/DDL bindings and evidence remain unchanged. FINAL files deliberately retained, not blanket reapproved. No added SQL, Redis or provider calls.",
+  "plans": "not_applicable: no new or changed SQL; no new EXPLAIN or capacity certification claimed.",
+  "resource_bounds": {
+    "params_read_bytes_each": 1048577,
+    "max_reads_per_video_invocation": 2,
+    "max_ref_images": 32,
+    "max_ref_utf8_bytes": 16384,
+    "additional_network_requests": 0,
+    "additional_sql_queries": 0,
+    "max_valid_params_bytes": 1048576
+  },
+  "failure_boundaries": [
+    "No event on failed spawn.",
+    "Returned/timeout observation does not imply acceptance.",
+    "Changed/missing parameters produce missing evidence, never a retry.",
+    "Host job identity exact match; arbitrary child fields excluded."
+  ],
+  "validation_log": {
+    "private_path": ".data/source-migration/v6-reference-triage/generation-wire-regression.log",
+    "sha256": "3e1e12ccdc1c8b5d90c60851b97e13a48e0e490423ea5e12d935352df3a83d94"
+  }
+}

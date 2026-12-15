@@ -18,10 +18,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
+import logging
+import math
 import os
 import re
 import subprocess
+import stat
 import sys
 import threading
 import time
@@ -72,6 +76,69 @@ def _emit_progress(stage: str, message: str, **extra: Any) -> None:
         pass
 
 
+def _generate_observation(cmd: list[str]) -> dict[str, Any] | None:
+    """Snapshot bounded original video parameters, without logging their contents."""
+    from shared import telemetry as obs
+    if 'generate' not in cmd or cmd[cmd.index('generate') + 1:][:1] != ['video']:
+        return None
+    result = {'reason': 'original_parameters_unavailable'}
+    try:
+        if cmd.count('--params-json') != 1 or cmd.count('--idempotency-key') != 1:
+            return result
+        key = cmd[cmd.index('--idempotency-key') + 1]
+        if not re.fullmatch(r'[0-9a-f]{64}', key) or obs.context.get().get('request_key') != key:
+            return {'reason': 'original_request_identity_unavailable'}
+        path = Path(cmd[cmd.index('--params-json') + 1])
+        raw, stamp = _read_generate_parameters(path)
+        params = json.loads(raw)
+        duration, kind, refs = params.get('duration'), params.get('generate_type'), params.get('ref_images', [])
+        if (type(duration) not in (int, float) or not math.isfinite(duration) or not 0 < duration <= 86400
+                or not isinstance(kind, str) or not re.fullmatch(r'[a-z0-9_]{1,32}', kind)
+                or not isinstance(refs, list) or len(refs) > 32
+                or any(not isinstance(ref, str) or len(ref.encode()) > 16384 for ref in refs)):
+            return result
+        return {'path': path, 'stamp': stamp, 'fields': {
+            'request_key': key, 'duration': duration, 'generate_type': kind,
+            'params_sha256': hashlib.sha256(raw).hexdigest(), 'params_bytes': len(raw),
+            'ref_images_sha256': [hashlib.sha256(ref.encode()).hexdigest() for ref in refs],
+            'ref_images_order_sha256': hashlib.sha256(json.dumps(refs, ensure_ascii=False,
+                separators=(',', ':')).encode()).hexdigest(), 'ref_images_count': len(refs)}}
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, RecursionError):
+        return result
+
+
+def _read_generate_parameters(path: Path) -> tuple[bytes, tuple]:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1024**2:
+            raise ValueError('Original parameter file exceeds observation bound')
+        raw = stream.read(1024**2 + 1)
+        if len(raw) != info.st_size:
+            raise ValueError('Original parameter file changed while reading')
+        return raw, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _record_generate_invocation(snapshot: dict[str, Any] | None, state: str) -> None:
+    """A returned/timed-out local invocation is not proof of provider acceptance."""
+    from shared import telemetry as obs
+    if snapshot is None:
+        return
+    reason = snapshot.get('reason')
+    if not reason:
+        try:
+            raw, stamp = _read_generate_parameters(snapshot['path'])
+            if stamp != snapshot['stamp'] or hashlib.sha256(raw).hexdigest() != snapshot['fields']['params_sha256']:
+                reason = 'original_parameters_changed_during_invocation'
+        except (OSError, ValueError):
+            reason = 'original_parameters_unavailable_after_invocation'
+    if reason:
+        obs.event('updream.generate.evidence_unavailable', level=logging.WARNING,
+                  reason=reason, invocation_state=state)
+        return
+    obs.event('updream.generate.invoked', invocation_state=state, **snapshot['fields'])
+
+
 def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
     from shared import telemetry as obs
     observed = obs.debug_enabled()
@@ -82,12 +149,15 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
                 obs.capture("updream.cli.params", "input", json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text()))
             except (OSError, ValueError):
                 pass
+    snapshot = _generate_observation(cmd)
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=660)
     except subprocess.TimeoutExpired:
+        _record_generate_invocation(snapshot, 'timeout')
         return {"ok": False, "error": {"code": "TASK_TIMEOUT", "message": "updream CLI execution timed out"}}
     except OSError as exc:
         return {"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": f"updream CLI exec error: {exc}"}}
+    _record_generate_invocation(snapshot, 'returned')
     raw = proc.stdout.strip()
     if observed:
         try:detail = json.loads(raw)

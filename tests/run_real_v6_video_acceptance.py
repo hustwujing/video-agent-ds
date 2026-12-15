@@ -24,6 +24,67 @@ def load_journal(path):
     return result
 
 
+def pending_child(saved, state, parent_shot):
+    """Only the exact never-submitted second target of the original two-shot case."""
+    targets, jobs = saved.get('planned_targets'), saved.get('jobs')
+    require(saved.get('case') == SELECTORS['continuation'] and isinstance(targets, list)
+            and len(targets) == 2 and targets[0] == parent_shot and targets[1] != parent_shot,
+            'Pending-child recovery requires the original ordered two-target continuation journal')
+    require(isinstance(jobs, list) and len(jobs) == 1 and jobs[0].get('selected') == [parent_shot]
+            and jobs[0].get('domain') == 'video' and jobs[0].get('state') == 'completed'
+            and jobs[0].get('job_id') and jobs[0].get('approval_id'),
+            'Original journal must contain only one completed parent submission and no child intent')
+    shots = state.get('video_shots') or []
+    require(state.get('run_id') == saved['run_id'] and [shot.get('shot_id') for shot in shots] == targets,
+            'Original ordered shot set changed; no new compilation or positional matching is allowed')
+    child = shots[1]
+    require(child.get('continue_from_shot') == parent_shot and child.get('shot_state') == 'generate'
+            and child.get('status') == 'pending'
+            and not any(child.get(key) for key in ('takes', 'task_id', 'active_task_id', 'continuation_binding',
+                                                   'generated_local_path', 'result_url', 'attempts')),
+            'Original child is not an untouched pending dependency of the exact parent')
+    require(set(child.get('adapter_routes') or {}) == {'primary'}, 'Original child route changed')
+    return targets[1]
+
+
+def require_original_lookup(reply, task_id):
+    from shared import provider
+    from core.executor import _extract_result_url
+    data, returned_id = provider.task_data(reply)
+    task = data.get('task') if isinstance(data.get('task'), dict) else data
+    status = str(task.get('status') or '').lower()
+    matched = returned_id == task_id
+    known = provider.SUCCESS | provider.TERMINAL_ERROR | {'pending', 'queued', 'running', 'processing', 'creating'}
+    safe_status = status if status in known else 'missing_or_unrecognized'
+    ok = reply.get('ok') if type(reply.get('ok')) is bool else None
+    require(ok is True and matched and status in provider.SUCCESS,
+            f'Original supplier task is not positively completed: ok={ok}, status={safe_status}, task_match={matched}')
+    url = _extract_result_url(data)
+    require(url, 'Original supplier lookup has no media URL')
+    return url
+
+
+def save_lookup_receipt(output, attempt, reply):
+    """Private original response; never expose prompts/URLs through public diagnostics."""
+    import uuid
+    import hashlib
+    raw = (json.dumps(reply, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
+    require(len(raw) <= 512 * 1024, 'Original supplier lookup receipt exceeds 512 KiB')
+    directory = output.with_suffix('.provider-receipts')
+    directory.mkdir(mode=0o700, exist_ok=True)
+    require(not directory.is_symlink(), 'Original supplier receipt directory must not be a symlink')
+    path = directory / (uuid.uuid4().hex + '.json')
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+    attempt['lookup_receipt'] = {'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
+
+
 def workflow_class():
     # Delayed imports keep plan/help and pure contract checks fully offline.
     from run_real_generation_domains import Canary
@@ -110,7 +171,11 @@ def workflow_class():
                 state_file = root / 'runs' / rid / 'run_state.json'
                 require(state_file.is_file(), 'Compiled state path is unavailable')
                 state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n')
-                manifest = self.store.snapshot(root, portable=True, previous=previous)
+                # Metadata-only hydration must not drop original videos, tail frames,
+                # Takes or other immutable references from the authoritative manifest.
+                manifest = {**previous, **self.store.snapshot(root, portable=True, previous=previous)}
+                require(len(manifest) <= 256 and sum(ref['size'] for ref in manifest.values()) <= 2 * MAX_MEDIA_BYTES,
+                        'Preserved workspace exceeds the owned fixture bound')
                 generation, creative = generation_scope.prepare(state, manifest, root), script_confirmation.prepare(state)
             with db.tx() as cur:
                 row = db.fence(cur, self.case['cid'], self.case['lease'])
@@ -120,6 +185,37 @@ def workflow_class():
                 script_confirmation.sync(cur, self.case['cid'], creative)
                 generation_scope.sync(cur, self.case['cid'], generation)
             self.save()
+
+        def resume_pending_child(self, saved, parent_shot):
+            self.owned_for_submission()
+            with self.workspace() as (root, previous):
+                child_id = pending_child(saved, read_state(root, saved['run_id']), parent_shot)
+            parent = saved['jobs'][0]
+            with db.tx() as cur:
+                row = db.fence(cur, self.case['cid'], self.case['lease'])
+                require(not row.get('director_cancel_requested')
+                        and db.fingerprint(db.decode(row['workspace']) or {}) == db.fingerprint(previous),
+                        'Original pending-child workspace or cancellation changed')
+                # Include deleted/history and all runs: any extra intent in this tiny
+                # owned fixture refuses recovery. LIMIT 3 is a sentinel, not a page.
+                cur.execute('SELECT id,run_id,status,consumed_job_id FROM approvals FORCE INDEX(uk_approval_dedupe) '
+                            'WHERE conversation_id=%s ORDER BY dedupe_key LIMIT 3', (self.case['cid'],))
+                approvals = cur.fetchall()
+                require(len(approvals) == 1 and approvals[0] == {
+                    'id': parent['approval_id'], 'run_id': saved['run_id'], 'status': 'consumed',
+                    'consumed_job_id': parent['job_id']},
+                    'Original fixture has additional or mismatched approval intent; no child may be submitted')
+                cur.execute('SELECT id,status,cancel_requested FROM media_jobs FORCE INDEX(uk_media_dedupe) '
+                            'WHERE conversation_id=%s ORDER BY dedupe_key LIMIT 3', (self.case['cid'],))
+                jobs = cur.fetchall()
+                require(len(jobs) == 1 and jobs[0]['id'] == parent['job_id']
+                        and jobs[0]['status'] == 'completed' and not jobs[0]['cancel_requested'],
+                        'Original fixture has additional or cancelled work; no child may be submitted')
+            self.report.update(parent_shot_id=parent_shot, child_shot_id=child_id,
+                               recovery_mode='original_pending_child_without_recompile',
+                               original_workspace_hash=db.fingerprint(previous))
+            self.save()
+            return child_id
 
         @staticmethod
         def shot(sid, seconds, parent=None):
@@ -132,7 +228,6 @@ def workflow_class():
 
         def verify_original(self, attempt):
             from shared import provider, external_reconciliation
-            from core.executor import _extract_result_url
             from shared.video_continuation import selected_take
             from shared.transfers import download
             jid, sid = attempt['job_id'], attempt['selected'][0]
@@ -175,23 +270,24 @@ def workflow_class():
                 command = external_reconciliation.lookup_command(row)
                 require(command and command[-1] == row['task_id'], 'Original provider lookup identity unavailable')
                 reply = external_reconciliation.query(command)
-                data, returned_id = provider.task_data(reply)
-                task = data.get('task') if isinstance(data.get('task'), dict) else data
-                require(reply.get('ok') is True and returned_id == row['task_id']
-                        and str(task.get('status') or '').lower() in provider.SUCCESS,
-                        'Original supplier task is not positively completed')
-                result_url = _extract_result_url(data)
-                require(result_url, 'Original supplier lookup has no media URL')
+                save_lookup_receipt(self.output, attempt, reply)
+                self.save()
+                result_url = require_original_lookup(reply, row['task_id'])
                 remote = root / 'verified-original-provider.mp4'
                 download(result_url, remote, MAX_MEDIA_BYTES)
                 require(digest(remote) == artifact['sha256'], 'Delivered Take differs from original supplier file')
                 params_path = root / 'runs' / self.report['run_id'] / 'params' / (sid + '_primary.json')
+                params_ref = manifest.get(params_path.relative_to(root).as_posix())
+                require(params_ref and 0 < params_ref['size'] <= 1024**2,
+                        'Original immutable supplier parameters missing or oversized')
+                params_path = original_file(params_path)
                 params = json.loads(params_path.read_text())
                 require(params.get('duration') == expected, 'Prepared supplier duration differs')
                 attempt.update(provider_request_key=key, provider_task_id=row['task_id'], artifact=artifact,
                                wire_expected={'job_id': jid, 'request_key': key, 'task_id': row['task_id'],
                                               'duration': expected, 'generate_type': params['generate_type'],
-                                              'ref_images': params.get('ref_images', [])})
+                                              'ref_images': params.get('ref_images', []),
+                                              'params_sha256': digest(params_path), 'params_bytes': params_path.stat().st_size})
                 if shot.get('continue_from_shot'):
                     parent = next(item for item in state['video_shots'] if item['shot_id'] == shot['continue_from_shot'])
                     parent_take = selected_take(parent)
@@ -328,10 +424,14 @@ def main():
             parents = [item for item in saved['jobs'] if item.get('selected') == [args.parent_shot]
                        and item.get('domain') == 'video' and item.get('state') == 'completed']
             require(len(parents) == 1, 'No exact qualifying parent; use an explicitly planned fresh invocation')
-            flow.verify_original(parents[0])
             flow.report['reused_parent'] = parents[0]
-            flow.compile_video(reuse=True, parent_shot=args.parent_shot)
-            targets = [flow.report['child_shot_id']]
+            flow.save()
+            flow.verify_original(parents[0])
+            if saved.get('planned_targets') == [args.parent_shot]:
+                flow.compile_video(reuse=True, parent_shot=args.parent_shot)
+                targets = [flow.report['child_shot_id']]
+            else:
+                targets = [flow.resume_pending_child(saved, args.parent_shot)]
         else:
             flow.start()
             flow.compile_video()

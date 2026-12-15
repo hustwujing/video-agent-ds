@@ -70,6 +70,11 @@ class StoryboardProtocol(unittest.TestCase):
         view = protocol._build_a2a_response(result)
         self.assertNotIn('artifact', view)  # Main injects the exact persisted revision.
         self.assertIn('storyboard_revision=2', view['next_action_hint'])
+        self.assertIn("storyboard_task_id='" + self.session()['task_id'] + "'", view['next_action_hint'])
+        self.assertIn('必须省略 script_shots、script_doc、staging_bible', view['next_action_hint'])
+        self.assertIn('包括 null、空对象和空数组', view['next_action_hint'])
+        self.assertIn('stage="script"、payload={}', view['next_action_hint'])
+        self.assertIn('其他创作修改单独提交', view['next_action_hint'])
 
     def test_model_flags_cannot_turn_false_strings_into_enabled_features(self):
         for field in ('is_hero_smoke_shot', 'requires_source_video', 'native_bgm', 'native_subtitles', 'enable_audio'):

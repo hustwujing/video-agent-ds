@@ -6576,20 +6576,20 @@
     "call": "execute",
     "query_expression": "'SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0'",
     "parameters_expression": "(job_id,self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "0b70cdc009d16ef3a904",
     "id": "SQL-0073",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_media_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -6608,6 +6608,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -6633,20 +6639,20 @@
     "call": "execute",
     "query_expression": "\"SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit' AND is_deleted=0\"",
     "parameters_expression": "(job_id, self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "bc6dd9ad82e4547c7f60",
     "id": "SQL-0074",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_media_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -6665,6 +6671,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -6688,20 +6700,20 @@
     "call": "execute",
     "query_expression": "\"SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s\"",
     "parameters_expression": "(self.cid,after,size+1)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "fc3e213c389f63dd8d37",
     "id": "SQL-0075",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_asset_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -6720,6 +6732,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -6745,20 +6763,20 @@
     "call": "execute",
     "query_expression": "\"SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0\"",
     "parameters_expression": "(args[\"job_id\"], self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "354eb2ed78a2df393d64",
     "id": "SQL-0076",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_media_id",
     "worst_case_rows": "Exact job+cid read <=1; asset listing only: stable id cursor,limit1..200 plusone probe(max201), ix_asset_conversation_id actual201 among10008 assets. No OFFSET/JOIN/perasset lookup.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Tool dispatch adds noSQL;existing per-tool branches unchanged. Plan calls nowboundedresearchfences; corrected input rejection noexternal sideeffects. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -6777,6 +6795,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -6802,20 +6826,20 @@
     "call": "execute",
     "query_expression": "'SELECT run_id,phase,scope FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0'",
     "parameters_expression": "(args['approval_id'],self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "6e33a7c4a233358c3b32",
     "id": "SQL-0077",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "d571a86d2dab1a17286f6b3d69b3d2b01e25ff8bd0b07cb8de21b4a4bb339b28",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_approval_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -6876,6 +6900,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -6901,20 +6931,20 @@
     "call": "execute",
     "query_expression": "\"SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0\"",
     "parameters_expression": "(self.cid, checked_id(aid))",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "2f2929dde1c8f7bea368",
     "id": "SQL-0078",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "ccecc6a3418e41f195ea25d73cbe2586ee5ca3775dc21d3de364fde83c3a0f8a",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_asset_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -6975,6 +7005,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7000,20 +7036,20 @@
     "call": "execute",
     "query_expression": "\"SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0\"",
     "parameters_expression": "(self.cid, aid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "f40d1dada17311f06717",
     "id": "SQL-0079",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "c1dd0892776be4b1eafd6c265c80f66ff206bd5170ce704cfa8c20363c6499d6",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_asset_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -7074,6 +7110,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7099,20 +7141,20 @@
     "call": "execute",
     "query_expression": "\"SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s AND is_deleted=0\"",
     "parameters_expression": "(self.turn, key)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "a33f1433a57e5ddb46d3",
     "id": "SQL-0080",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_tool_receipt",
     "worst_case_rows": "Receipt exact unique(turn_id,call_key)<=1; workspace UPDATE exact conversation<=1; receipt INSERT1. Full plan operation retains fixed lease/parent reads and bounded research checks before/after external CLI, not one SQL total.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Two originalparentfencedtransactions;each adds0..4 bounded queries per require_plan. Compiler/objectI/O remainsbetween transactions; finalfence rejects new pendinggroup/workspace/active_media beforepublishing receipt. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Two originalparentfencedtransactions;each adds0..4 bounded queries per require_plan. Compiler/objectI/O remainsbetween transactions; finalfence rejects new pendinggroup/workspace/active_media beforepublishing receipt. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -7131,6 +7173,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7156,20 +7204,20 @@
     "call": "execute",
     "query_expression": "\"UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0\"",
     "parameters_expression": "(db.encode(manifest), selected, revision(),self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "3cbe8d354b641ee743b5",
     "id": "SQL-0081",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_conversation_id",
     "worst_case_rows": "Receipt exact unique(turn_id,call_key)<=1; workspace UPDATE exact conversation<=1; receipt INSERT1. Full plan operation retains fixed lease/parent reads and bounded research checks before/after external CLI, not one SQL total.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Two originalparentfencedtransactions;each adds0..4 bounded queries per require_plan. Compiler/objectI/O remainsbetween transactions; finalfence rejects new pendinggroup/workspace/active_media beforepublishing receipt. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Two originalparentfencedtransactions;each adds0..4 bounded queries per require_plan. Compiler/objectI/O remainsbetween transactions; finalfence rejects new pendinggroup/workspace/active_media beforepublishing receipt. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -7188,6 +7236,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7213,20 +7267,20 @@
     "call": "execute",
     "query_expression": "\"INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)\"",
     "parameters_expression": "(self.turn, key, db.encode(result),self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "095020bbd18dc7024df2",
     "id": "SQL-0082",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15",
+    "reviewer": "v6_templates independent exact SQL and surrounding-function review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "不适用：single_row_values_insert_source_review",
     "worst_case_rows": "Receipt exact unique(turn_id,call_key)<=1; workspace UPDATE exact conversation<=1; receipt INSERT1. Full plan operation retains fixed lease/parent reads and bounded research checks before/after external CLI, not one SQL total.",
     "concurrency_and_locks": "Original turn lease checked; plan first conversation fence and bounded active media guard, then object/CLI work outside transaction, then original turn+conversation fence and exact workspace comparison, research and storyboard revision recheck before publish. Receipt/material/scope/workspace projection/events same transaction.",
     "distributed_contract": "No extra remote call/retry or new authority. Original tool receipt unique(turn_id,call_key) returns exact completed result. New input compilation cannot publish after cancellation/lease loss/workspace or research selection change.",
     "business_and_soft_delete": "Exact job+modality+token only; old selected/skipped/replaced rows retained. Cancels/lateleases do not authorize. Newtables join existing softdeletewhitelist; migration keeps rawresult/cardcontent/receipt columns and hashes them.",
-    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Two originalparentfencedtransactions;each adds0..4 bounded queries per require_plan. Compiler/objectI/O remainsbetween transactions; finalfence rejects new pendinggroup/workspace/active_media beforepublishing receipt. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "Reviewed current statement and adjacent function independently, including original identity, parent serialization, rollback, late completion, soft deletion and offline preservation. Source/function/DDL dependency bound review of complete surrounding function. Two originalparentfencedtransactions;each adds0..4 bounded queries per require_plan. Compiler/objectI/O remainsbetween transactions; finalfence rejects new pendinggroup/workspace/active_media beforepublishing receipt. Representative EXPLAIN only for two research probes; other statements not independently EXPLAINed inthissubtask. Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/V6_RESEARCH_SQL_PLANS.json",
@@ -7245,6 +7299,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "not_applicable",
@@ -7269,20 +7329,20 @@
     "call": "execute",
     "query_expression": "\"SELECT id,status,run_id,phase,scope,summary FROM approvals \"\n                            \"WHERE id=%s AND conversation_id=%s AND is_deleted=0\"",
     "parameters_expression": "(checked_id(args[\"approval_id\"]), self.cid)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "c6d8301a385a64ae4615",
     "id": "SQL-0083",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e1d91fadcfa0f54834b924dce254e41bc7d9325037a313153f57d1eb7071ed1c",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_approval_id",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -7343,6 +7403,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7368,20 +7434,20 @@
     "call": "execute",
     "query_expression": "\"SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 2\"",
     "parameters_expression": "(self.cid,dedupe)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "d22812d090b6e86c3432",
     "id": "SQL-0084",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "uk_approval_dedupe",
     "worst_case_rows": "完整唯一键等值定位，语句目标至多1行；事务内关联投影／触发器、唯一冲突及间隙锁另计，不等同整事务只锁1行。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -7442,6 +7508,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7467,20 +7539,20 @@
     "call": "execute",
     "query_expression": "\"SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s\"",
     "parameters_expression": "(self.cid,approval_limit)",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "bd31f0c233cc42e89d56",
     "id": "SQL-0085",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "ix_approval_conv",
     "worst_case_rows": "本会话 pending/approved 索引集合≤APPROVAL_ACTIVE_LIMIT+1，原会话锁串行创建；允许该有限集合排序。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；普通SELECT为MVCC只读，不增加写锁；同函数其他锁语句单独审查。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -7541,6 +7613,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "verified",
@@ -7566,20 +7644,20 @@
     "call": "execute",
     "query_expression": "\"INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES (%s,%s,%s,%s,%s,%s,%s)\"",
     "parameters_expression": "(approval_id, self.cid, selected, args[\"phase\"],dedupe, summary, db.encode(scope))",
-    "file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+    "file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
     "key": "392899864e7ac1a477e4",
     "id": "SQL-0086",
     "review_status": "reviewed",
     "review_format": 2,
     "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15",
+    "reviewer": "root/V6 explicit dependency and caller review; original Codex / activity refresh and dependency review 2026-12-15; root/v6_search storyboard injection declaration review",
     "expected_index": "不适用：bounded_values_or_local_ddl_source_review",
     "worst_case_rows": "本会话 pending/approved 索引集合≤APPROVAL_ACTIVE_LIMIT+1，原会话锁串行创建；允许该有限集合排序。",
     "concurrency_and_locks": "原API SQL连接预算／Worker本地槽位与集群准入不变；DML/FOR UPDATE保留原父权威→任务→投影锁序；范围锁可能含next-key或跳过其他锁定候选。",
     "distributed_contract": "工具回执去重仍绑定 turn/call_key；授权卡和方案持会话 lease，素材引用与卡片原子写入。",
     "business_and_soft_delete": "原语句的is_deleted语义保留；归档唯一归属／未决外部请求仍须回读，临时session/SSE与本地派生数据允许限定清理；业务历史不硬删。",
-    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged.",
+    "review_conclusion": "按上述明确范围通过本次源码审查；EXPLAIN为代表性计划，规模／并发／线上结果另附，不声明所有数据库操作都是常数成本。 Resolution validation and safe allowed-value message reviewed before SQL; SQL expressions, parameters, function bodies and shared dependency hashes remain unchanged. Exact schema-description-only source delta reviewed; SQL, enclosing function and dependency hash unchanged. Original plan and budget retained.",
     "evidence_records": [
       {
         "path": "deploy/db-audit/SQL_REVIEW_NOTES.md",
@@ -7634,6 +7712,12 @@
         "sha256": "6a0b33fdb5f5683105649eaa7e2e389f4539ccc634f3354c9e5ef2df0d55c9bb",
         "kind": "director_enum_validation_review",
         "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes; original execution-plan evidence retained"
+      },
+      {
+        "path": "deploy/db-audit/V6_STORYBOARD_INJECTION_SQL_CONTEXT.json",
+        "sha256": "6dd9b979d41d2bec422e6ee4c6fa092f64dc23d1178e032fb9dba3c9254edc24",
+        "kind": "explicit_schema_description_only_context_review",
+        "scope": "Exactly the 14 listed SQL keys in tools.py; SQL text/parameters/enclosing function and schema/config dependencies unchanged. Existing actual plans retained, no new EXPLAIN claim."
       }
     ],
     "plan_status": "not_applicable",

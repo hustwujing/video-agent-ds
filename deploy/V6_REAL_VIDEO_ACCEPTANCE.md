@@ -1,6 +1,6 @@
 # V6 接续与 45 秒真实供应商验收入口
 
-当前仅完成测试入口与离线契约验证，**没有执行这两项付费 Case**。既有 `duration_audio` 的 22 秒结果不能覆盖 45 秒；隔离接续回归的受控供应商也不能作为真实云可用性证据。
+当前接续 Case 已提交唯一原父请求并生成成功，但原结果查询验收失败，尚未启动子镜头；45 秒付费 Case 尚未执行。原失败报告保留。既有 `duration_audio` 的 22 秒结果不能覆盖 45 秒；隔离接续回归的受控供应商也不能作为真实云可用性证据。
 
 入口为 [run_real_v6_video_acceptance.py](../tests/run_real_v6_video_acceptance.py)，辅助检查为 [v6_video_acceptance.py](../tests/v6_video_acceptance.py)。只复用原测试账号、严格确认、`Tools.approval`、`media.submit` 和 `provider_attempts`，不增产品队列、供应商路由或配置。原 [Canary](../tests/run_real_generation_domains.py) 新增可选准确目标与报价上限；原调用默认行为保留。
 
@@ -24,7 +24,7 @@ PYTHONPATH=.:tests .venv/bin/python tests/run_real_v6_video_acceptance.py plan -
 PYTHONPATH=.:tests .venv/bin/python tests/run_real_v6_video_acceptance.py plan --case duration45
 ```
 
-`start` 只允许在维护结束、对应部署及真实媒体 Worker 就绪、本轮已授权的针对性测试范围内，由操作者显式配置本次总预算上限后执行。使用正确应用运行环境、原供应商账号/团队、对象存储和已安装 CLI；不使用迁移 root 账号运行。必须包含当前 `XIAOBAI_DATA/logs/media-worker.log` 共享角色日志，另提供 CLI 参数诊断实际所在的日志（同一文件无需重复）。本入口只支持本机共享角色日志部署：入队前核对 `MEDIA_WORKER_COUNT` 与全部媒体 runtime PID、原 supervisor/child 启动身份、真实命令代码及进程环境中的共享 DATA/角色/实例数，缺失或不一致直接拒绝；不把本机清单当跨主机证明。路径不能重复；采集在入队前固定 inode/偏移。若原服务没有 CLI DEBUG 参数诊断，不能仅传普通日志声称参数已验证，也不能由本脚本修改服务配置开启它。
+`start` 只允许在维护结束、对应部署及真实媒体 Worker 就绪、本轮已授权的针对性测试范围内，由操作者显式配置本次总预算上限后执行。使用正确应用运行环境、原供应商账号/团队、对象存储和已安装 CLI；不使用迁移 root 账号运行。必须包含当前 `XIAOBAI_DATA/logs/media-worker.log` 共享角色日志，另提供实际 INFO 生成调用证据所在的日志（同一文件无需重复）。本入口只支持本机共享角色日志部署：入队前核对 `MEDIA_WORKER_COUNT` 与全部媒体 runtime PID、原 supervisor/child 启动身份、真实命令代码及进程环境中的共享 DATA/角色/实例数，缺失或不一致直接拒绝；不把本机清单当跨主机证明。路径不能重复；采集在入队前固定 inode/偏移。需先部署 [INFO 生成调用证据](V6_GENERATION_WIRE_EVIDENCE.md)。若缺少原实际 invoked 及 accepted 记录，不能仅凭准备参数声称已发送，也不为补证据重放原请求。
 
 ```bash
 # CREDIT_CEILING 是操作者显式配置的本次总报价上限，不是默认建议额度。
@@ -38,7 +38,7 @@ XIAOBAI_RUN_PAID_MATERIAL_SHOOT=1 PYTHONPATH=.:tests:dsh-worker:experiments/vide
 
 接续替换 `--case continuation`。未提供合格父产物时计划明确为两次新请求；只缩窄编译所得的 primary 路由，不换模型或缩短时长，不提供自动 fallback。若原 primary 不支持准确时长，真实产品错误保留，不能以短片替代。
 
-准确复用使用 `--parent-journal PATH --parent-shot EXACT_ID`，并在离线 plan 中同样声明该路径。只接受原自有 `real-material-*` 测试账号、未归档会话、原有效导演租约、原运行人工轮次、一个准确父镜头、completed job/provider/单 Take、原不可变对象及原供应商查询返回字节。子产物核验还从准确父文件独立重新提取尾帧，不能只相信数据库里两个相同的 hash。历史普通用户、删除后的 Case、失效租约、多镜模糊匹配、未知/失败任务均拒绝；不会扫描业务会话猜父产物。父 journal 旁创建排他的 `.continuation-claim`，失败也保留，防同一父 journal 被重复 start。无合格父产物时停止，必须重新明确规划新父生成，不能静默增加费用。
+准确复用使用 `--parent-journal PATH --parent-shot EXACT_ID`，并在离线 plan 中同样声明该路径。接受两种明确形状：原 journal 的唯一已完成父目标，或原有序两镜计划中仅父目标已提交完成、子目标仍为原 pending。只接受原自有 `real-material-*` 测试账号、未归档会话、原有效导演租约、原运行人工轮次、一个准确父镜头、completed job/provider/单 Take、原不可变对象及原供应商查询返回字节。单镜追加子时，metadata-only 工作区的本次 snapshot 与原 manifest 合并，保留原视频、尾帧及所有 Take 的不可变对象引用；不能把只 hydrate 的 JSON 清单当成整个工作区。原两镜恢复则完全不调用编译、不改 workspace、路由或原父 Take：要求 journal 的 planned_targets 精确为原父/子顺序，jobs 仅一个 completed 父 job；原 child 仍 pending、continue_from 精确父镜头、仅原 primary 路由，且无 Take、请求、回执或产物痕迹。事务内复核原 workspace 指纹，所有审批历史（含软删除/invalidated）必须只有该父 consumed 审批并绑定原父 job；所有媒体历史必须只有该父 completed job。任何额外意图、取消、替换身份或有界查询哨兵都拒绝。子产物核验还从准确父文件独立重新提取尾帧，不能只相信数据库里两个相同的 hash。历史普通用户、删除后的 Case、失效租约、多镜模糊匹配、未知/失败任务均拒绝；不会扫描业务会话猜父产物。父 journal 旁创建排他的 `.continuation-claim`，失败也保留，防同一父 journal 被重复 start。无合格父产物时停止，必须重新明确规划新父生成，不能静默增加费用。
 
 `start` 的输出文件必须不存在，原审批意图先 fsync；取得原 job 后再次 fsync。报价超过剩余总上限时，原 pending 意图保留，**不会批准或提交**。每阶段前复核自有 owner、租约和全部有界原任务；父失败或未决不进入子阶段。原父与子分两次准确授权，子冻结已完成父 Take。
 
@@ -50,6 +50,7 @@ XIAOBAI_RUN_PAID_MATERIAL_SHOOT=1 PYTHONPATH=.:tests:dsh-worker:experiments/vide
 | submit 已提交、journal 尚未写入 job | 原 approval_id，原 SQL dedupe/job | 人工按准确 approval/会话定位原 job；入口明确停下 | 重跑整个 start 或猜测未提交 |
 | 供应商 unknown/超时、本地退出 | 原 journal/job/request/task | `observe` 只查询已知原 SQL/task 与下载原结果 | 重提同镜、换路由、自动开始尚未提交的子镜 |
 | 供应商完成但下载/校验失败 | completed 原 task 和原文件引用 | 重做原结果只读验证 | 重新生成视频掩盖文件错误 |
+| 原两镜父已完成而校验入口中断，子从未提交 | 原失败 journal、原父 job/Take、未改动的原 pending child | 先 observe 原父；独立新 journal + 排他 continuation claim，复核唯一原父审批/任务后仅审批提交原子镜 | 重发父、重编译原计划、复活 consumed 授权、绕过取消/额外 child 意图 |
 | 已完整验证 | 原对象/Take/receipt/journal | 准确自有协议关闭轮次/引用/租约，enqueue 原会话并只读等待原后台删除；原 journal 保留 | 调用全局删除队列顺带处理其他会话 |
 
 ```bash
@@ -58,6 +59,10 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
   --output "$AUDIT_DIR/continuation.json" \
   --observation-output "$AUDIT_DIR/continuation-observation-01.json"
 ```
+
+若只有父目标完成，observe 不会把两目标业务结果改成成功。操作者在原失败 journal 上显式使用 `start --case continuation --parent-journal "$AUDIT_DIR/continuation.json" --parent-shot shot_01 --output "$AUDIT_DIR/continuation-child.json"`，并仍提供新 child 的总报价上限及完整日志参数，才允许上述严格单子镜恢复。原 journal 不改写；新 journal 保存原 SHA、reused_parent 和恢复工作区指纹。它是新子镜的一次明确授权，不是原父重试。
+
+每次原 task 查询回复先以新 UUID 文件保存到该输出旁的 `.provider-receipts/` 私有目录，单份最多 512 KiB、文件 0600、fsync 文件和目录；journal 引用其原字节数/SHA。公开失败诊断只包含 ok、固定状态分类和原 task 是否匹配，不输出 URL、提示词或响应正文。查询仍仅一次、有界超时，无自动重试；未确认、错误、缺结果或错 task 一律拒绝。
 
 恢复后若全部原目标已实际核验，可单独收尾：
 
@@ -74,7 +79,7 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 
 ## 证据和边界
 
-内部独立 `ProcessCollector` 从原日志偏移收集字节、原行 SHA、SQL身份与实际工具调用边界。收尾重新读取媒体池来源清单；实际 PID/启动时间/命令或实例数发生变化、无法读取时记 `worker_pool_coverage_not_certified`，不以部分日志声称无重复提交。清单最多 512 runtime 文件、64 个媒体 supervisor，单进程环境读取 128 KiB且不落盘凭证，原清单受理前先写 `media-pool-before.json`，结束的前后对照写私有 `media-pool.json`。共享日志轮转仍由原 collector 独立判缺口。最多 8 个日志源、4 MiB 原始附加日志预算；缺失、轮转、截断、实际错误、未知结果均不冒充完成。外层统一 runner 还必须以相同顺序 `--process-log` 独立重读同一组源；不能只信子脚本最终 JSON。日志中的实际 generate 命令、参数和 accepted task 必须同原 job/request key；准备好的 params 文件单独不算已发送证据。采集到的是实际 CLI 执行边界，不宣称看到了供应商服务器内部 HTTP 实现。签名图片引用被原诊断脱敏而无法逐项核对时明确待核查。
+内部独立 `ProcessCollector` 从原日志偏移收集字节、原行 SHA、SQL身份与实际工具调用边界。收尾重新读取媒体池来源清单；实际 PID/启动时间/命令或实例数发生变化、无法读取时记 `worker_pool_coverage_not_certified`，不以部分日志声称无重复提交。清单最多 512 runtime 文件、64 个媒体 supervisor，单进程环境读取 128 KiB且不落盘凭证，原清单受理前先写 `media-pool-before.json`，结束的前后对照写私有 `media-pool.json`。共享日志轮转仍由原 collector 独立判缺口。最多 8 个日志源、4 MiB 原始附加日志预算；缺失、轮转、截断、实际错误、未知结果均不冒充完成。外层统一 runner 还必须以相同顺序 `--process-log` 独立重读同一组源；不能只信子脚本最终 JSON。日志中的实际 generate 调用参数哈希和 accepted task 必须同原 job/request key；原参数字节摘要、时长、引用摘要及顺序逐项核对，准备好的 params 文件单独不算已发送证据。采集到的是实际 CLI 执行边界，不宣称看到了供应商服务器内部 HTTP 实现。历史缺失诊断或引用被脱敏而无法核对时仍待核查。
 
 工具模式为 `direct_tools`，使用明确授权的人工测试导演；不冒充 LLM 自主选工具。成功路径默认执行准确自有收尾：仅在本次原 job 全部 completed、无未决 provider、无异常 sandbox 分配且原人工身份仍匹配、原 director/turn 没有取消标记时，事务内完成原人工 turn、释放素材引用、释放原租约并 enqueue 准确自有会话。仅取消 payload、dedupe、origin turn、owner、run、kind、completed job 均匹配的未消费 queued 媒体续办；普通任务、运行中续办和无关 callback 一律拒绝。之后仅按本 cid 有界观察原后台删除完成，再归档唯一自有测试账号，不调用全局 `process_one`。后台未完成或显式 `--retain-fixture` 时保留 `owned_fixture_retained_cleanup_not_certified` 和 needs_review；成功收尾且其他原始过程证据齐全才允许通过。
 
@@ -82,6 +87,12 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 
 ## 本地验证与登记建议
 
-`tests/test_v6_real_video_acceptance.py` 覆盖离线 plan、付费门槛、私有 journal、准确子目标/报价超限前拒绝、原身份/unknown/重复请求、22 秒替代拒绝、缺失/脱敏 wire 证据、原 Take/尾帧 hash、真实 45 秒全文件 FFmpeg 解码、真实编译器时长与接续图，以及两个自有真实 service_runner 子进程的共享日志来源/退出检测，共 13 项。它是离线契约与本地依赖验证，不登记为两项付费成功。[隔离收尾 SQL 测试](../tests/check_v6_video_fixture_cleanup.py)另验证真实 Redis/SQL 的 unknown/在途拒绝且零修改、替换租约/账号、原 director/turn 取消不可改写完成、准确与无关回调、原后台删除、独立连接竞争、回滚和素材 active/retained 分离；17 条新只读语句均实际 EXPLAIN/ANALYZE，六表各 10000 行历史（媒体/轮次/供应商同 cid、会话同 owner）用于查计划，不当作用户容量。原 state IN 扫描计划与首次失败保留，修订后的等值 UNION 对照记录在私有证据。最终 11 项真实隔离 SQL/Redis 测试全部通过；实际同 cid 大量历史下媒体/轮次分别只读取 5/9 行，同 owner 会话只读取 2 行，所有新只读语句无全表/全索引扫描、无排序。首次取消注入把 DATETIME 列误写为 bool 的夹具失败日志保留，修正为真实 NOW/NULL 后精准复测及完整回归通过；没有据此改产品取消语义。
+`tests/test_v6_real_video_acceptance.py` 覆盖离线 plan、付费门槛、私有 journal、准确子目标/报价超限前拒绝、原身份/unknown/重复请求、22 秒替代拒绝、缺失/脱敏 wire 证据、原 Take/尾帧 hash、真实 45 秒全文件 FFmpeg 解码、真实编译器时长与接续图，以及两个自有真实 service_runner 子进程的共享日志来源/退出检测，本轮共 20 项（含 2 项显式隔离 MySQL）。它是离线契约与本地依赖验证，不登记为两项付费成功。[隔离收尾 SQL 测试](../tests/check_v6_video_fixture_cleanup.py)另验证真实 Redis/SQL 的 unknown/在途拒绝且零修改、替换租约/账号、原 director/turn 取消不可改写完成、准确与无关回调、原后台删除、独立连接竞争、回滚和素材 active/retained 分离；17 条新只读语句均实际 EXPLAIN/ANALYZE，六表各 10000 行历史（媒体/轮次/供应商同 cid、会话同 owner）用于查计划，不当作用户容量。原 state IN 扫描计划与首次失败保留，修订后的等值 UNION 对照记录在私有证据。最终 11 项真实隔离 SQL/Redis 测试全部通过；实际同 cid 大量历史下媒体/轮次分别只读取 5/9 行，同 owner 会话只读取 2 行，所有新只读语句无全表/全索引扫描、无排序。首次取消注入把 DATETIME 列误写为 bool 的夹具失败日志保留，修正为真实 NOW/NULL 后精准复测及完整回归通过；没有据此改产品取消语义。
 
-两个 selector 已登记为 `RM-V6-REAL-VIDEO-CONTINUATION-001` 和 `RM-V6-REAL-VIDEO-45S-001`，`fidelity=end_to_end_no_mock`、`execution_class=exclusive`、`requires_env_values={XIAOBAI_RUN_PAID_MATERIAL_SHOOT:1}`。策略引用辅助文件 `POLICY`，`agent_required=false`。执行还要求测试专用 `XIAOBAI_REAL_VIDEO_MAX_CREDITS` 与 `XIAOBAI_REAL_VIDEO_PROCESS_LOGS`（JSON 路径数组）；仅在缺相应 CLI 参数时读取，仍无默认预算或日志猜测。实际输出必须使用全新私有路径。登记状态不代表执行结果，这两项仍为 `not_run`；本地验证不计为真实云通过。
+两个 selector 已登记为 `RM-V6-REAL-VIDEO-CONTINUATION-001` 和 `RM-V6-REAL-VIDEO-45S-001`，`fidelity=end_to_end_no_mock`、`execution_class=exclusive`、`requires_env_values={XIAOBAI_RUN_PAID_MATERIAL_SHOOT:1}`。策略引用辅助文件 `POLICY`，`agent_required=false`。执行还要求测试专用 `XIAOBAI_REAL_VIDEO_MAX_CREDITS` 与 `XIAOBAI_REAL_VIDEO_PROCESS_LOGS`（JSON 路径数组）；仅在缺相应 CLI 参数时读取，仍无默认预算或日志猜测。实际输出必须使用全新私有路径。登记状态不代表执行结果；当前接续真实父请求已完成，首次入口原查询未能确认完成，原报告仍失败且未提交子镜。首次查询未保存回复，原因不能推测为字段分层问题；之后一次原 task 只读查询返回 flat data.status=completed 与准确原 task_id，仅证明该次查询状态。45 秒任务尚未执行；本地验证不计为真实云通过。
+
+### 原两镜恢复的新增 SQL 证据
+
+`resume_pending_child` 只新增两个只读查询：审批按 `uk_approval_dedupe(conversation_id,dedupe_key)`，媒体按 `uk_media_dedupe(conversation_id,dedupe_key)`，均准确 cid、按 dedupe_key 排序、LIMIT 3 哨兵，不按 run_id 过滤后遍历同会话历史；取出的标量 run_id/consumed_job_id 必须与原 journal 精确相等。只允许唯一父行，因此其他 run 的历史也拒绝，不误判不存在子意图。原会话 fence 先锁会话，随后只读两个列表；无新写 SQL、网络、对象或大 JSON 进入事务。
+
+隔离随机自有库每表同 cid 10,001 行实测：EXPLAIN 使用对应索引 ref 访问；EXPLAIN ANALYZE 索引 lookup 与 LIMIT 均实际 rows=3/loops=1，无排序或全表/全索引扫描。估算 rows=9001 不是实际扫描量。证据私有 `.data/source-migration/v6-video-entry-review/resume-sql-plans.json`；业务反向验证额外/软删除/invalidated 审批、错 run/原消费 job、原 director/turn 取消均拒绝且不改原记录。本轮仅隔离测试与一次原 task 只读查询，没有生成新云任务或修改生产 SQL。

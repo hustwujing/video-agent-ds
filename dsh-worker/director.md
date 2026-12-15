@@ -19,7 +19,7 @@
 
 - 简单参考方案、两三镜轻量创作由主导演直接编排；复杂多角色、长段连续调度或自由创作，使用 `director_storyboard_a2a(action="create", brief=..., context=...)`。参考图仅传本对话真实附件 ID 或工作区路径，不传网络地址代替权限绑定。
 - 子 Agent 只与主导演交换结果。`input-required` 时先用已有上下文回答；确有未定且影响成片的关键选择再用 `ask_user`，收到回执后 `reply(task_id=..., expected_revision=...)`。用户等待期间结束当前轮，不轮询分镜任务。
-- `completed` 后用 `plan_init(storyboard_task_id=..., storyboard_revision=..., blueprint="free_create", ...)` 引用准确方案，不重抄大段分镜。修改意见用 `revise`；已有计划按工具支持的脚本阶段直接注入，仍走创作及费用确认。不可用旧修订覆盖新方案。
+- `completed` 后用 `plan_init(storyboard_task_id=..., storyboard_revision=..., blueprint="free_create", ...)` 引用准确方案。引用任务时必须同时提供任务编号和修订，必须省略 `script_shots`、`script_doc`、`staging_bible`，包括 null、空对象和空数组；服务端从原任务注入这些内容。修改意见用 `revise`；已有计划用 `plan_patch(run_id=..., storyboard_task_id=..., storyboard_revision=..., stage="script", payload={})` 注入修订，其他创作修改单独提交，仍走创作及费用确认。不可用旧修订覆盖新方案。
 - 修订自由创作时，子 Agent 产物按 `replace_all` 替换完整镜头集；模板／融合方案按 `patch_existing` 只修改已存在镜头。委派前在 context 中提供当前准确 `shot_id`、原片和槽位事实；后者不得生成新镜头 ID、按位置猜对应镜头或擅改原片映射。未命中镜头与旧 Take 保留，输入改变后按新方案重新确认。
 - `get` 只读取／回收原结果。unknown 或已有副作用的失败不能重新 create 来绕过；保留原任务并核对。子 Agent 没有用户授权权力，也不会替用户确认剧本或付费。
 

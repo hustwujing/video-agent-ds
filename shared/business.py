@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -69,6 +70,34 @@ def _forward_child_line(raw,operation,job=None):
             obs.event('reference.detail_unavailable', level=logging.ERROR, status=status,
                       error_code='reference_detail_http_error', error_phase='reference_metadata',
                       side_effect_state='none', reason='bilibili_detail_http_non200', retry_limit=0)
+    elif entry.get('event') in {'updream.generate.invoked', 'updream.generate.evidence_unavailable'}:
+        if not job or entry.get('job_id') != job.get('id') or operation != 'run-generation':
+            return
+        state = entry.get('invocation_state')
+        if state not in {'returned', 'timeout'}:
+            return
+        if entry['event'] == 'updream.generate.evidence_unavailable':
+            reason = entry.get('reason')
+            if reason in {'original_parameters_unavailable', 'original_request_identity_unavailable',
+                          'original_parameters_changed_during_invocation',
+                          'original_parameters_unavailable_after_invocation'}:
+                obs.event(entry['event'], level=logging.WARNING, job_id=job['id'],
+                          reason=reason, invocation_state=state)
+            return
+        hashes = ('request_key', 'params_sha256', 'ref_images_order_sha256')
+        if any(not isinstance(entry.get(key), str) or not re.fullmatch(r'[0-9a-f]{64}', entry[key]) for key in hashes):
+            return
+        refs, duration, kind = entry.get('ref_images_sha256'), entry.get('duration'), entry.get('generate_type')
+        if (not isinstance(refs, list) or len(refs) > 32
+                or any(not isinstance(ref, str) or not re.fullmatch(r'[0-9a-f]{64}', ref) for ref in refs)
+                or type(entry.get('ref_images_count')) is not int or entry['ref_images_count'] != len(refs)
+                or type(entry.get('params_bytes')) is not int or not 0 < entry['params_bytes'] <= 1024**2
+                or type(duration) not in (int, float) or not math.isfinite(duration) or not 0 < duration <= 86400
+                or not isinstance(kind, str) or not re.fullmatch(r'[a-z0-9_]{1,32}', kind)):
+            return
+        fields = {key: entry[key] for key in (*hashes, 'params_bytes', 'ref_images_sha256',
+                                             'ref_images_count', 'duration', 'generate_type')}
+        obs.event(entry['event'], job_id=job['id'], invocation_state=state, **fields)
     elif isinstance(entry.get('event'),str) and re.fullmatch(r'video_review\.[a-z_]{1,64}',entry['event']):
         # Original review receipts and failures must survive the CLI boundary.
         # Accept only diagnostic scalars; never forward model response bodies.

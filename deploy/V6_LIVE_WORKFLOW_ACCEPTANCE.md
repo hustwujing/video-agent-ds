@@ -1,6 +1,6 @@
 # V6 主导演分镜与视频参考真机入口
 
-本次只实现入口和本地契约／隔离 MySQL 验证。**未执行真实 API 写入、DSH、云模型、外部搜索或分析**。两个新 Case 的业务与过程均为 `not_run`，不能算入已有 61 项通过。入口为 `tests/run_real_v6_workflows.py`，审计为 `tests/v6_workflow_acceptance.py`；稳定 ID 由根负责人整合 manifest：
+两个 Case 已进行两次真实部署验收。分镜两次均完成真实委派与 plan_init；首次非法 resolution 导致过程 failed，枚举修复部署后未再出现该错误，但第二次引用任务时同时传入手写内容被互斥校验拒绝，修正后完成，原过程仍 failed。工具说明确有互斥声明缺口，正在精确补齐；条件 reply 未触发。参考搜索首次详情 HTTP 412 使原任务失败；局部失败修复部署后，新 Case 的唯一发现任务与原模型请求已完成，但记录 6 次详情 HTTP 412，结果为 ambiguous/partial_result、视频候选 0、预览图片 2、警告 9；导演按原规则创建文字澄清卡，没有用图片冒充视频或继续建计划。缺少原视频选择和分析，业务及过程仍 failed。原诊断 unexpected_or_duplicate_reference_jobs 在此表示预期两项、实际一项，缺少分析任务一项，并非观察到重复提交；原 INFO 不足以进一步判定 WBI 无结果、拒绝还是筛选原因。所有原报告保留，下文的本地结果不能替代真实验收。入口为 `tests/run_real_v6_workflows.py`，审计为 `tests/v6_workflow_acceptance.py`；稳定 ID 已登记到 manifest：
 
 | ID / selector | 参数 | 授权与边界 |
 | --- | --- | --- |

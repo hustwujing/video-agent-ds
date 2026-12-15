@@ -175,3 +175,7 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 鉴权失败在既有 http.server.end 记录固定词表 auth_rejection_reason 与 error_phase，关联原 trace/request；无需新增 SQL 或持久诊断行。必须区分缺少凭证、格式异常、已知过期、撤销、记录不存在和依赖读取失败；禁止记录 Cookie、token 或其 hash。具体错误与用户 reference 可互查，已有历史 401 缺失的原因不得凭空回填。
 
 共享视觉模型的 `vision.headers` 失败事件与 `vision.end/vision.responses.end` 必须保留实际 Failure 的 `error_code/error_phase/side_effect_state`、固定 reason 和真实 HTTP 状态（headers）；`phase` 仍表示传输阶段，不能代替错误阶段。`request_sent` 仅表示 POST 已开始尝试，不是远端受理证明。未确认 HTTP 5xx 及审片／参考分析 CLI 父超时不得标为无副作用；固定网关 401/403/404/429 的明确拒绝契约不因错误正文读取失败而丢失。诊断不读取或记录错误正文，宿主保持原任务身份和标量白名单。见[审片传输边界](../../deploy/V6_REVIEW_TRANSPORT.md)。
+
+视频生成的实际 CLI 调用必须在 INFO 保留 `updream.generate.invoked`：原 job/request_key、duration/generate_type、原参数文件字节数及 SHA256、按实际顺序的引用图字符串 SHA256 和整个引用数组 SHA256。参数读取最多 1 MiB、引用最多 32 个且每项最多 16 KiB；不输出原参数、提示词、路径、URL 或凭证。只在真实子进程调用返回或超时后记录，调用前后原文件身份和字节必须一致；未启动、文件变化或无法核验不得伪造有效事件。宿主精确匹配原 job、固定事件/字段及格式；不得信任子进程覆盖任务身份。
+
+`updream.generate.invoked` 只证明本地 CLI 调用，不等于供应商受理或完成。验收必须结合原 provider accepted、准确 task/request/job 账本和不可变持久参数逐项核对；超时、unknown、缺失、重复及哈希冲突不能通过。历史缺失证据保持 needs_review，不能补造或为补证据重发已受理请求。详见[生成 CLI 安全证据](../../deploy/V6_GENERATION_WIRE_EVIDENCE.md)。

@@ -69,45 +69,51 @@ def continuation_binding(binding, receipt, parent_take, source_path, tail_path):
 
 
 def wire_evidence(records, expected):
-    """Read actual CLI diagnostics with original SQL request keys, never prepared params alone.
+    """Match actual INFO invocation hashes, immutable parameters and original acceptance.
 
-    Each key must have one actual generate command, one parameters capture and an
-    accepted original provider receipt. Missing/redacted evidence stays unverified.
+    A parameter file alone, an old DEBUG capture, or a timed-out invocation does
+    not certify a submitted request. The original persisted receipt is checked
+    separately by original_receipt; this only checks independent log evidence.
     """
     missing, proofs = [], []
     for item in expected:
         rows = [row for row in records if row.get('job_id') == item['job_id']
                 and row.get('request_key') == item['request_key']]
-        commands, parameters, accepted = [], [], []
+        commands, accepted = [], []
+        refs = item.get('ref_images', [])
+        expected_refs = [hashlib.sha256(ref.encode()).hexdigest() for ref in refs]
+        expected_order = hashlib.sha256(json.dumps(refs, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+        if not item.get('params_sha256') or not item.get('params_bytes'):
+            missing.append('missing_original_immutable_parameter_digest')
         for row in rows:
-            if row.get('truncated'):
-                missing.append('truncated_original_cli_capture')
-                continue
-            try:
-                body = json.loads(row['body']) if isinstance(row.get('body'), str) else row.get('body')
-            except (ValueError, TypeError):
-                continue
-            if row.get('event') == 'updream.cli' and row.get('direction') == 'input' and isinstance(body, list) and 'generate' in body:
-                require('--idempotency-key' in body and body[body.index('--idempotency-key') + 1] == item['request_key'], 'Wire request key differs')
+            if row.get('event') == 'updream.generate.invoked':
                 commands.append(row)
-            if row.get('event') == 'updream.cli.params' and row.get('direction') == 'input' and isinstance(body, dict):
-                require(body.get('duration') == item['duration'], 'Actual supplier request duration differs')
-                require(body.get('generate_type') == item['generate_type'], 'Actual supplier generation mode differs')
-                if item.get('ref_images'):
-                    if any('[REDACTED]' in str(value) for value in body.get('ref_images', [])):
-                        missing.append('original_tail_wire_reference_redacted')
-                    else:
-                        require(body.get('ref_images') == item['ref_images'], 'Actual supplier image references differ')
-                parameters.append(row)
+                if row.get('invocation_state') != 'returned':
+                    missing.append('original_cli_invocation_not_returned')
+                require(row.get('duration') == item['duration'], 'Actual supplier request duration differs')
+                require(row.get('generate_type') == item['generate_type'], 'Actual supplier generation mode differs')
+                require(row.get('ref_images_sha256') == expected_refs
+                        and row.get('ref_images_order_sha256') == expected_order
+                        and type(row.get('ref_images_count')) is int and row['ref_images_count'] == len(refs),
+                        'Actual supplier image references differ')
+                if item.get('params_sha256') and item.get('params_bytes'):
+                    require(row.get('params_sha256') == item['params_sha256']
+                            and row.get('params_bytes') == item['params_bytes'],
+                            'Actual supplier parameter bytes differ')
+                if not row.get('_line_sha256'):
+                    missing.append('missing_original_invocation_line_digest')
             if row.get('event') == 'provider.submit.end' and row.get('status') == 'accepted':
                 require(row.get('provider_job_id') == item['task_id'], 'Accepted supplier task differs')
                 accepted.append(row)
-        require(len(commands) <= 1 and len(parameters) <= 1 and len(accepted) <= 1, 'Duplicate original supplier submission observed')
-        if not (len(commands) == len(parameters) == len(accepted) == 1):
-            missing.append('missing_actual_supplier_command_params_or_acceptance')
+                if not row.get('_line_sha256'):
+                    missing.append('missing_original_acceptance_line_digest')
+        require(len(commands) <= 1 and len(accepted) <= 1, 'Duplicate original supplier submission observed')
+        if not (len(commands) == len(accepted) == 1):
+            missing.append('missing_actual_supplier_invocation_or_acceptance')
         else:
             proofs.append({'job_id': item['job_id'], 'request_key': item['request_key'],
-                           'duration': item['duration'], 'line_sha256': [row['_line_sha256'] for row in [*commands, *parameters, *accepted]]})
+                           'duration': item['duration'], 'params_sha256': item.get('params_sha256'),
+                           'line_sha256': [row.get('_line_sha256') for row in [*commands, *accepted]]})
     return {'complete': bool(expected) and not missing, 'missing': sorted(set(missing)), 'requests': proofs}
 
 

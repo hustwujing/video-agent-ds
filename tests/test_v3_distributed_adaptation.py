@@ -78,7 +78,14 @@ class V3DistributedAdaptation(unittest.TestCase):
         director=(ROOT/'dsh-worker/director.md').read_text()
         self.assertIn('同一对话的媒体任务严格串行',runtime)
         self.assertIn('多个 `video_read` 必须对用户表述为“逐镜验收”',runtime)
-        self.assertIn('禁止对用户声称“并行提交多个验收”',director)
+        self.assertIn('不得承诺或声称并行提交多个验收任务',runtime)
+        self.assertIn('同一对话按原媒体任务串行接续，不同时提交多份审片',director)
+        self.assertIn('默认不逐镜、逐批或成片调用 `video_read`',director)
+        self.assertIn('用户指出具体内容问题或明确要求审片时',director)
+        self.assertIn('才对对应原镜头调用 `video_read(mode="qc_audit")`',director)
+        self.assertIn('生成与专用合片默认自动 L0 技术检查',runtime)
+        self.assertIn('技术通过不代表角色、台词、口型或语义已审片',runtime)
+        self.assertIn('`tech_ok=true` 仅代表已完成的技术检查通过',director)
         self.assertIn('不得凭记忆手写、交换 width/height',runtime)
 
     def test_plan_cli_does_not_eagerly_load_offline_template_migration(self):
@@ -120,7 +127,8 @@ class V3DistributedAdaptation(unittest.TestCase):
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'a'*32}), \
              patch('shared.provider.submit_and_wait',return_value={'ok':True}) as submit:
             result=executor._submit_media(command,'shot_01','primary',executor.default_updream_runner)
-        self.assertTrue(result['ok']);submit.assert_called_once_with(command,'shot_01','primary',executor.default_updream_runner)
+        self.assertTrue(result['ok']);submit.assert_called_once_with(
+            command,'shot_01','primary',executor.default_updream_runner,continuation=None)
         pending={'code':'PROVIDER_PENDING','data':{'task_id':'task-existing'}}
         collecting={'code':'COLLECTION_FAILED','data':{'task_id':'task-existing'}}
         self.assertEqual(executor._durable_pending_task(pending),'task-existing')

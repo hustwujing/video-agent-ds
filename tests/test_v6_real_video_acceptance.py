@@ -2,6 +2,7 @@
 from copy import deepcopy
 from contextlib import nullcontext, redirect_stdout
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from run_real_v6_video_acceptance import load_journal, main
+from run_real_v6_video_acceptance import (load_journal, main, pending_child, require_original_lookup,
+                                         save_lookup_receipt, workflow_class)
 from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
                                 media_file, original_receipt, wire_evidence)
 
@@ -31,20 +33,143 @@ class VideoAcceptanceContract(unittest.TestCase):
                         'item_id': 'source', 'request_key': 'original-key', 'state': 'completed',
                         'task_id': 'original-source'}
         self.expected = {'job_id': 'original-job', 'request_key': 'original-key', 'task_id': 'original-source',
-                         'duration': 45, 'generate_type': 't2v', 'ref_images': []}
+                         'duration': 45, 'generate_type': 't2v', 'ref_images': [],
+                         'params_sha256': 'a' * 64, 'params_bytes': 50}
 
     def records(self):
         common = {'job_id': 'original-job', 'request_key': 'original-key'}
         values = [
-            {**common, 'event': 'updream.cli', 'direction': 'input', 'body': json.dumps(['updream', 'generate', 'video', '--idempotency-key', 'original-key'])},
-            {**common, 'event': 'updream.cli.params', 'direction': 'input', 'body': json.dumps({'duration': 45, 'generate_type': 't2v'})},
+            {**common, 'event': 'updream.generate.invoked', 'invocation_state': 'returned',
+             'duration': 45, 'generate_type': 't2v', 'params_sha256': 'a' * 64, 'params_bytes': 50,
+             'ref_images_sha256': [], 'ref_images_count': 0,
+             'ref_images_order_sha256': hashlib.sha256(b'[]').hexdigest()},
             {**common, 'event': 'provider.submit.end', 'status': 'accepted', 'provider_job_id': 'original-source'}]
-        import hashlib
         return [{**row, '_line_sha256': hashlib.sha256((json.dumps(row) + '\n').encode()).hexdigest()} for row in values]
 
     def verify_receipt(self, rows):
         return original_receipt(rows, job_id='original-job', cid='owned-cid', shot_id='source',
                                 request_key='original-key', take=self.take)
+
+    @staticmethod
+    def recovery_fixture():
+        saved = {'case': SELECTORS['continuation'], 'run_id': 'original-run',
+                 'planned_targets': ['parent', 'child'], 'jobs': [
+                     {'selected': ['parent'], 'domain': 'video', 'state': 'completed',
+                      'job_id': 'original-job', 'approval_id': 'original-approval'}]}
+        state = {'run_id': saved['run_id'], 'video_shots': [
+            {'shot_id': 'parent', 'status': 'completed', 'takes': [{'task_id': 'original-task'}]},
+            {'shot_id': 'child', 'continue_from_shot': 'parent', 'shot_state': 'generate',
+             'status': 'pending', 'takes': [], 'adapter_routes': {'primary': {'model': 'original-model'}}}]}
+        return saved, state
+
+    def test_pending_child_keeps_exact_plan_and_rejects_every_existing_intent(self):
+        saved, state = self.recovery_fixture()
+        before = deepcopy((saved, state))
+        self.assertEqual(pending_child(saved, state, 'parent'), 'child')
+        self.assertEqual((saved, state), before)
+        for key, value in [('status', 'cancelled'), ('takes', [{'task_id': 'paid'}]),
+                           ('task_id', 'paid'), ('active_task_id', 'unknown'),
+                           ('continue_from_shot', 'other'), ('continuation_binding', {'media_job_id': 'old'}),
+                           ('generated_local_path', '/old.mp4'), ('attempts', [{}]),
+                           ('adapter_routes', {'primary': {}, 'fallback': {}})]:
+            altered = deepcopy(state); altered['video_shots'][1][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pending_child(saved, altered, 'parent')
+        for altered in ({**saved, 'jobs': saved['jobs'] + [{'approval_id': 'child-intent'}]},
+                        {**saved, 'planned_targets': ['child', 'parent']},
+                        {**saved, 'case': SELECTORS['duration45']}):
+            with self.assertRaises(ValueError):pending_child(altered, state, 'parent')
+
+    def test_explicit_recovery_dispatches_only_child_and_preserves_failed_parent_journal(self):
+        import run_real_v6_video_acceptance as entry
+        saved, _ = self.recovery_fixture()
+        saved['fixture'] = {'cid': 'owned', 'tid': 'original-turn', 'uid': 'owner', 'lease': 'original-lease'}
+        saved['error'] = 'Original supplier task is not positively completed'
+        original = self.root / 'original.json'; original.write_text(json.dumps(saved)); original.chmod(0o600)
+        before = original.read_bytes()
+        flow = Mock(); flow.case = None; flow.report = {'jobs': []}
+        flow.resume_pending_child.return_value = 'child'
+        def generate(*args, **kwargs):
+            flow.report['jobs'].append({'selected': kwargs['selected'], 'quote': {'estimated_credits': 4},
+                                       'job_id': 'child-job', 'verified': True})
+        flow.generate.side_effect = generate
+        audit = Mock(); audit.finish.return_value = {'status': 'needs_review'}
+        argv = ['entry', 'start', '--case', 'continuation', '--output', str(self.root / 'child.json'),
+                '--parent-journal', str(original), '--parent-shot', 'parent', '--max-credits', '5',
+                '--process-log', str(self.root / 'service.log'), '--retain-fixture']
+        with patch('run_real_material_shoot.require_enabled'), patch.object(sys, 'argv', argv), \
+                patch.object(entry, 'workflow_class', return_value=Mock(return_value=flow)), \
+                patch.object(entry, 'MediaPoolProof'), patch.object(entry, 'VideoAudit', return_value=audit):
+            audit.call.side_effect = lambda ids, operation, action, summarize: action()
+            main()
+            flow.generate.assert_called_once_with('video', 'smoke', selected=['child'], max_credits=5)
+            flow.start.assert_not_called(); flow.compile_video.assert_not_called()
+            self.assertEqual(flow.case, saved['fixture'])
+            self.assertEqual(flow.report['reused_parent']['job_id'], saved['jobs'][0]['job_id'])
+            self.assertEqual(original.read_bytes(), before)
+            with self.assertRaises(FileExistsError):main()
+            self.assertEqual(flow.generate.call_count, 1, 'An already claimed original parent may not submit twice')
+
+    def test_lookup_keeps_flat_nested_exact_completion_and_private_original_receipt(self):
+        # Shape of the independently observed original task, without its private content.
+        data = {'status': 'completed', 'task_id': 'original-task',
+                'result_urls': ['https://example.invalid/original.mp4'],
+                'result': {'videos': [{'video_url': 'https://example.invalid/original.mp4'}]}}
+        for body in (data, {'task': data}):
+            self.assertEqual(require_original_lookup({'ok': True, 'data': body}, 'original-task'), data['result_urls'][0])
+        for reply in ({'ok': False, 'data': data}, {'ok': True, 'data': {**data, 'status': 'processing'}},
+                      {'ok': True, 'data': {**data, 'task_id': 'different'}},
+                      {'ok': True, 'data': {**data, 'status': 'https://secret.invalid/body'}}):
+            with self.assertRaisesRegex(ValueError, 'ok=.*status=.*task_match=') as error:
+                require_original_lookup(reply, 'original-task')
+            self.assertNotIn('secret', str(error.exception))
+        attempt = {}; output = self.root / 'journal.json'
+        reply = {'ok': True, 'data': data}
+        save_lookup_receipt(output, attempt, reply)
+        path = Path(attempt['lookup_receipt']['path']); raw = path.read_bytes()
+        self.assertEqual(json.loads(raw), reply)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(attempt['lookup_receipt']['sha256'], digest(path))
+        save_lookup_receipt(output, attempt, reply)
+        self.assertEqual(path.read_bytes(), raw, 'Later observations must not overwrite the original reply')
+        with self.assertRaises(ValueError):save_lookup_receipt(output, {}, {'body': 'x' * (512 * 1024)})
+
+    def test_recompile_preserves_unhydrated_parent_object_manifest_and_take(self):
+        from shared import db, generation_scope, objects, script_confirmation, workspace_projection, business
+        cls = workflow_class(); flow = cls.__new__(cls)
+        flow.case = {'cid': 'owned', 'lease': 'lease'}
+        flow.report = {'run_id': 'original-run'}; flow.save = Mock(); flow.owned_for_submission = Mock()
+        root = self.root / 'workspace'; root.mkdir()
+        run = root / 'runs/original-run'; run.mkdir(parents=True)
+        video = run / 'parent.mp4'; video.write_bytes(b'original immutable paid video')
+        state = {'run_id': 'original-run', 'video_shots': [{'shot_id': 'parent', 'status': 'completed',
+                  'takes': [{'task_id': 'paid', 'local_path': str(video)}], 'active_take_index': 0}]}
+        state_path = run / 'run_state.json'; state_path.write_text(json.dumps(state))
+        with patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}), patch.object(objects, 'DATA', self.root / 'objects-data'):
+            flow.store = objects.ObjectStore()
+            previous = flow.store.snapshot(root, portable=True)
+            video.unlink()  # The real workspace() deliberately hydrates only JSON metadata.
+            flow.workspace = lambda: nullcontext((root, previous))
+            def compile_child(*args):
+                fresh = deepcopy(state)
+                fresh['video_shots'].append({'shot_id': 'v6_continuation_child', 'takes': [],
+                                            'adapter_routes': {'primary': {'model': 'original', 'params': {}}}})
+                state_path.write_text(json.dumps(fresh))
+            cur = Mock()
+            with patch.object(business, 'run_cli', side_effect=compile_child), \
+                    patch.object(db, 'tx', return_value=nullcontext(cur)), \
+                    patch.object(db, 'fence', return_value={'workspace': previous}), \
+                    patch.object(generation_scope, 'prepare', return_value={}), patch.object(generation_scope, 'sync'), \
+                    patch.object(script_confirmation, 'prepare', return_value={}), patch.object(script_confirmation, 'sync'), \
+                    patch.object(workspace_projection, 'replace') as replace:
+                # workflow_class captures run_cli at creation time.
+                cls = workflow_class(); flow.__class__ = cls
+                flow.compile_video(reuse=True, parent_shot='parent')
+            published = replace.call_args.args[2]
+            self.assertEqual(published['runs/original-run/parent.mp4'], previous['runs/original-run/parent.mp4'])
+            self.assertEqual(json.loads(state_path.read_text())['video_shots'][0], state['video_shots'][0])
+            restored = self.root / 'restored.mp4'; flow.store.get(published['runs/original-run/parent.mp4'], restored)
+            self.assertEqual(restored.read_bytes(), b'original immutable paid video')
 
     def test_offline_plan_declares_one_45_second_request_or_exact_parent_plan(self):
         for case, requests in [('duration45', 1), ('continuation', 2)]:
@@ -107,7 +232,7 @@ class VideoAcceptanceContract(unittest.TestCase):
 
     def test_actual_wire_requires_original_command_parameters_and_acceptance(self):
         self.assertTrue(wire_evidence(self.records(), [self.expected])['complete'])
-        for removed in range(3):
+        for removed in range(2):
             with self.subTest(removed=removed):
                 self.assertFalse(wire_evidence([row for index, row in enumerate(self.records()) if index != removed],
                                                [self.expected])['complete'])
@@ -115,10 +240,10 @@ class VideoAcceptanceContract(unittest.TestCase):
 
     def test_22_seconds_or_wrong_provider_task_cannot_satisfy_45_seconds(self):
         rows = self.records()
-        rows[1]['body'] = json.dumps({'duration': 22, 'generate_type': 't2v'})
+        rows[0]['duration'] = 22
         with self.assertRaisesRegex(ValueError, 'duration'):
             wire_evidence(rows, [self.expected])
-        rows = self.records(); rows[2]['provider_job_id'] = 'unrelated-task'
+        rows = self.records(); rows[1]['provider_job_id'] = 'unrelated-task'
         with self.assertRaisesRegex(ValueError, 'task'):
             wire_evidence(rows, [self.expected])
         with self.assertRaisesRegex(ValueError, 'Duplicate'):
@@ -127,11 +252,32 @@ class VideoAcceptanceContract(unittest.TestCase):
     def test_redacted_reference_stays_needs_review_and_wrong_reference_fails(self):
         expected = {**self.expected, 'generate_type': 'ref2v', 'ref_images': ['https://example.invalid/exact-tail']}
         rows = self.records()
-        rows[1]['body'] = json.dumps({'duration': 45, 'generate_type': 'ref2v', 'ref_images': ['[REDACTED]']})
-        self.assertIn('original_tail_wire_reference_redacted', wire_evidence(rows, [expected])['missing'])
-        rows[1]['body'] = json.dumps({'duration': 45, 'generate_type': 'ref2v', 'ref_images': ['https://example.invalid/other']})
+        rows[0]['event'] = 'updream.cli.params'
+        rows[0]['body'] = json.dumps({'duration': 45, 'generate_type': 'ref2v', 'ref_images': ['[REDACTED]']})
+        self.assertFalse(wire_evidence(rows, [expected])['complete'])
+        rows = self.records(); rows[0]['generate_type'] = 'ref2v'
         with self.assertRaisesRegex(ValueError, 'references'):
             wire_evidence(rows, [expected])
+        refs = expected['ref_images']
+        rows[0].update(ref_images_sha256=[hashlib.sha256(ref.encode()).hexdigest() for ref in refs],
+                       ref_images_count=1, ref_images_order_sha256=hashlib.sha256(json.dumps(
+                           refs, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest())
+        self.assertTrue(wire_evidence(rows, [expected])['complete'])
+
+    def test_unknown_missing_or_changed_parameter_evidence_never_passes(self):
+        for state in ('unknown', 'rejected'):
+            rows = self.records(); rows[1]['status'] = state
+            self.assertFalse(wire_evidence(rows, [self.expected])['complete'])
+        rows = self.records(); rows[0]['invocation_state'] = 'timeout'
+        self.assertFalse(wire_evidence(rows, [self.expected])['complete'])
+        rows = self.records(); rows[0]['params_sha256'] = 'b' * 64
+        with self.assertRaisesRegex(ValueError, 'parameter bytes'):
+            wire_evidence(rows, [self.expected])
+        expected = {**self.expected}; expected.pop('params_sha256')
+        self.assertFalse(wire_evidence(self.records(), [expected])['complete'])
+        for field in ('job_id', 'request_key'):
+            rows = self.records(); rows[0][field] = 'foreign'
+            self.assertFalse(wire_evidence(rows, [self.expected])['complete'])
 
     def test_tail_binding_rejects_new_take_or_changed_original_bytes(self):
         source, tail = self.root / 'source.mp4', self.root / 'tail.png'
@@ -235,6 +381,105 @@ class VideoAcceptanceContract(unittest.TestCase):
                 {'shot_id': 'child', 'duration_sec': 5, 'enable_audio': False, 'dialogue_mode': 'none',
                  'continue_from_shot': 'original'}], _persist=False)
             self.assertEqual(chain['video_shots'][1]['continue_from_shot'], 'original')
+
+
+@unittest.skipUnless(os.getenv('MYSQL_ROOT_PASSWORD'), 'Explicit disposable MySQL fixture credentials required')
+class VideoPendingChildSQL(unittest.TestCase):
+    def setUp(self):
+        from check_provider_deletion import ProviderDeletion
+        self.close_database = ProviderDeletion.close_database.__get__(self)
+        ProviderDeletion.setUp(self)
+        self.job, _ = ProviderDeletion.fixture(self, state='completed', running=True)
+        from shared import db
+        self.case = {'uid': self.job['owner_id'], 'cid': self.job['conversation_id'],
+                     'tid': self.job['turn_id'], 'lease': self.job['lease']}
+        self.saved, self.state = VideoAcceptanceContract.recovery_fixture()
+        self.parent = self.saved['jobs'][0]
+        self.parent.update(job_id=self.job['id'], approval_id=db.ident())
+        self.directory = tempfile.TemporaryDirectory(); self.addCleanup(self.directory.cleanup)
+        root = Path(self.directory.name)
+        state_file = root / 'runs/original-run/run_state.json'
+        state_file.parent.mkdir(parents=True); state_file.write_text(json.dumps(self.state))
+        cls = workflow_class(); self.flow = cls.__new__(cls)
+        self.flow.case, self.flow.report = self.case, {'run_id': self.saved['run_id']}
+        self.flow.workspace = lambda: nullcontext((root, {})); self.flow.save = Mock()
+        with db.tx() as cur:
+            cur.execute('UPDATE accounts SET username=%s WHERE id=%s',
+                        ('real-material-' + self.case['uid'][:12], self.case['uid']))
+            cur.execute('UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR,director_turn_id=%s WHERE id=%s',
+                        (self.case['lease'], self.case['tid'], self.case['cid']))
+            cur.execute("UPDATE turns SET status='running' WHERE id=%s", (self.case['tid'],))
+            cur.execute("UPDATE media_jobs SET status='completed',phase='done',run_id='original-run' WHERE id=%s", (self.job['id'],))
+            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,consumed_job_id,dedupe_key,status,summary,scope) "
+                        "VALUES(%s,%s,'original-run','smoke',%s,%s,'consumed','owned fixture','{}')",
+                        (self.parent['approval_id'], self.case['cid'], self.job['id'], db.ident()))
+
+    def test_exact_pending_child_and_every_extra_intent_refuse_without_write(self):
+        from shared import db, business
+        with patch.object(business, 'run_cli', side_effect=AssertionError('Recovery recompiled the original plan')):
+            self.assertEqual(self.flow.resume_pending_child(self.saved, 'parent'), 'child')
+        self.assertEqual(self.flow.report['recovery_mode'], 'original_pending_child_without_recompile')
+        for column, value in [('status', 'approved'), ('consumed_job_id', db.ident()), ('run_id', 'other-run')]:
+            with db.tx() as cur:
+                cur.execute(f'UPDATE approvals SET {column}=%s WHERE id=%s', (value, self.parent['approval_id']))
+                cur.execute('SELECT * FROM approvals WHERE id=%s', (self.parent['approval_id'],)); before = cur.fetchone()
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, 'approval intent'):
+                self.flow.resume_pending_child(self.saved, 'parent')
+            with db.tx() as cur:
+                cur.execute('SELECT * FROM approvals WHERE id=%s', (self.parent['approval_id'],)); self.assertEqual(cur.fetchone(), before)
+                cur.execute("UPDATE approvals SET status='consumed',consumed_job_id=%s,run_id='original-run' WHERE id=%s",
+                            (self.job['id'], self.parent['approval_id']))
+        for deleted in (0, 1):
+            identifier = db.ident()
+            with db.tx() as cur:
+                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope,is_deleted) "
+                            "VALUES(%s,%s,'original-run','smoke',%s,'invalidated','child intent','{}',%s)",
+                            (identifier, self.case['cid'], identifier, deleted))
+            with self.subTest(deleted=deleted), self.assertRaisesRegex(ValueError, 'approval intent'):
+                self.flow.resume_pending_child(self.saved, 'parent')
+            with db.tx() as cur:cur.execute('DELETE FROM approvals WHERE id=%s', (identifier,))
+        for table, column, identity in [('conversations', 'director_cancel_requested', self.case['cid']),
+                                        ('turns', 'cancel_requested', self.case['tid'])]:
+            with db.tx() as cur:cur.execute(f'UPDATE {table} SET {column}=NOW(6) WHERE id=%s', (identity,))
+            with self.subTest(table=table), self.assertRaises(ValueError):
+                self.flow.resume_pending_child(self.saved, 'parent')
+            with db.tx() as cur:
+                cur.execute(f'SELECT {column} FROM {table} WHERE id=%s', (identity,)); self.assertIsNotNone(cur.fetchone()[column])
+                cur.execute(f'UPDATE {table} SET {column}=NULL WHERE id=%s', (identity,))
+
+    def test_original_scope_queries_stop_at_three_rows_with_ten_thousand_history(self):
+        import ast
+        import inspect
+        import textwrap
+        from shared import db
+        identifiers = [db.ident() for _ in range(10000)]
+        for start in range(0, len(identifiers), 500):
+            batch = identifiers[start:start + 500]
+            with db.tx() as cur:
+                cur.executemany("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) "
+                                "VALUES(%s,%s,'other-run','smoke',%s,'invalidated','owned history','{}')",
+                                [(identifier, self.case['cid'], identifier) for identifier in batch])
+                cur.executemany("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status) "
+                                "VALUES(%s,%s,%s,%s,'other-run','run_generation',%s,'{}','completed')",
+                                [(identifier, self.case['cid'], self.case['uid'], self.case['tid'], identifier) for identifier in batch])
+        tree = ast.parse(textwrap.dedent(inspect.getsource(type(self.flow).resume_pending_child)))
+        queries = [ast.literal_eval(node.args[0]) for node in ast.walk(tree)
+                   if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'execute']
+        plans = []
+        self.assertEqual(len(queries), 2)
+        for sql in queries:
+            with db.tx() as cur:
+                cur.execute(sql, (self.case['cid'],)); self.assertEqual(len(cur.fetchall()), 3)
+                cur.execute('EXPLAIN ' + sql, (self.case['cid'],)); explain = cur.fetchall()
+                cur.execute('EXPLAIN ANALYZE ' + sql, (self.case['cid'],))
+                actual = '\n'.join(str(next(iter(row.values()))) for row in cur.fetchall())
+            self.assertNotIn('Table scan', actual)
+            self.assertNotIn('Sort:', actual)
+            self.assertIn('rows=3 loops=1', actual)
+            plans.append({'sql': sql, 'same_conversation_history': 10001, 'explain': explain, 'analyze': actual})
+        output = os.getenv('VIDEO_RESUME_PLAN_OUT')
+        if output:
+            with Path(output).open('x') as stream:json.dump(plans, stream, indent=2, default=str)
 
 
 if __name__ == '__main__':

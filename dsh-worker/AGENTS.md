@@ -16,6 +16,7 @@
 - Harness 常驻；单轮结束仅释放原生会话并保存 checkpoint。取消一个对话不能关闭共享进程；未知副作用的中断轮次不自动重放。
 - MCP 线程必须显式绑定当前任务素材视图。旧会话已绑定 X 时继续读取 X，不得混用新描述与旧文件。
 - 工具 schema、验证、返回形状和提示词同步修改；`asset_list` 用 after/limit 与 next_cursor 分页。异步提交只结束对应输入的处理，不能吞掉后来追加的用户消息；工具、模型和事件必须绑定当前步骤实际消费的输入身份，旧工具保持原上下文。
+- 分镜任务注入的工具说明、导演提示和完成提示必须明确：`storyboard_task_id/storyboard_revision` 成对提供；`plan_init` 必须省略 `script_shots/script_doc/staging_bible`，包括 null、空对象和空数组；已有计划修订使用 `plan_patch(stage="script", payload={})`。保留服务端严格校验，禁止静默忽略冲突输入；后续纠错成功不能豁免原真机过程错误。
 - 追加预留／确认、idle/append 原子封口、取消及未知结果恢复遵循 [会话追加协议](../deploy/DIRECTOR_SESSION_APPEND.md)。只有明确未接受才能退回 queued；未知结果不得自动重放。
 - 自定义处理统一提交 run_sandbox_task；导演不写执行脚本。旧直接脚本工具已移除，checkpoint 恢复必须刷新交接协议，不能复活旧入口。
 - 导演必须优先使用已有专用工具；方案、生成、验收、抽帧、合片、文件读取和状态查询已有能力时，不得绕到通用沙箱。只有现有工具确实无法覆盖的自定义代码／文件处理才进入沙箱。

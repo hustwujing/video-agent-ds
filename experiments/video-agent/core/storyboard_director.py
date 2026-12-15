@@ -352,8 +352,10 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
         ]
         resp["next_action_hint"] = (
             f"分镜拍摄单已定稿（{len(shots)} 段，v{resp['artifact_version']}）。"
-            f"可把 storyboard_task_id='{sess['task_id']}'、storyboard_revision={sess['revision']} 传入 plan_init 或 plan_patch(stage='script') "
-            "无损注入完整 staging_bible、beats、blocking 与台词，无需手工抄写大段分镜提示词。"
+            f"同时传 storyboard_task_id='{sess['task_id']}'、storyboard_revision={sess['revision']} 引用原方案。"
+            "plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；"
+            "服务端无损注入完整场景布局、beats、blocking、创作概要与台词。"
+            "已有计划用 plan_patch 注入修订时必须使用 stage=\"script\"、payload={}，其他创作修改单独提交。"
         )
     else:
         resp["error"] = sess.get("error") or "分镜导演子代理执行失败"
