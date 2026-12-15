@@ -130,6 +130,14 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
             asserts=['total_deadline','no_automatic_replay','original_request_id','unknown_outcome','successful_response_preserved'],
             evidence_scope='real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation')
+    names=methods('tests/check_sandbox_create.py','SandboxCreate')
+    add(cases,'RM-SANDBOX-CREATE',names,'tests/check_sandbox_create.py',
+        'isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death',
+        ['mysql','sandbox','reconciliation','lease','bounded_resources'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            asserts=['original_allocation_identity','no_duplicate_create','total_deadline','parent_death_cleanup','local_client_restoration'],
+            evidence_scope='owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim')
     names=methods('tests/check_sandbox_reconciliation.py','SandboxReconciliation')
     add(cases,'RM-SANDBOX-RECONCILIATION',names,'tests/check_sandbox_reconciliation.py',
         'isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection',

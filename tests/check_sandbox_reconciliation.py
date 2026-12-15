@@ -125,7 +125,7 @@ class SandboxReconciliation(unittest.TestCase):
 
     def test_duplicate_create_never_calls_provider_twice(self):
         job=self.job(allocated=False)
-        with patch.object(aliyun.Sandbox,'create',side_effect=TimeoutError('receipt lost')) as create:
+        with patch.object(aliyun.sandbox_create,'create',side_effect=TimeoutError('receipt lost')) as create:
             with self.assertRaises(TimeoutError):aliyun.create_sandbox(job,timeout=600)
             with self.assertRaises(OperationError) as caught:aliyun.create_sandbox(job,timeout=600)
         self.assertEqual(create.call_count,1)
@@ -135,12 +135,12 @@ class SandboxReconciliation(unittest.TestCase):
 
     def test_late_create_receipt_preserves_expired_identity_and_never_reopens(self):
         job=self.job(allocated=False)
-        def create(**kwargs):
+        def create(options, **kwargs):
             with db.tx() as cur:
                 cur.execute("UPDATE sandbox_allocation_attempts SET state='expired_unknown',review_at=NOW(6),"
                             "review_reason='sandbox_cleanup_unconfirmed' WHERE job_id=%s",(job['id'],))
             return SimpleNamespace(sandbox_id='late-original')
-        with patch.object(aliyun.Sandbox,'create',side_effect=create):
+        with patch.object(aliyun.sandbox_create,'create',side_effect=create):
             with self.assertRaises(db.LeaseLost):aliyun.create_sandbox(job,timeout=600)
         row=aliyun.allocation(job)
         self.assertEqual((row['state'],row['sandbox_id']),('expired_unknown','late-original'))

@@ -4,6 +4,9 @@
 
 ## 协议
 
+- 创建使用独立短命子进程，但不新增服务或调度器。总墙钟取 `SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS`（默认 60 秒）与原 preparation deadline 剩余时间较小者；进程组超时 TERM 后最多 1 秒 KILL。Linux 父进程死亡信号覆盖 Worker SIGKILL，SDK 慢响应/解析不能继续占住宿主线程。子进程地址空间 256 MiB、匿名输入 16 KiB、输出 64 KiB；原凭证和 envd token 不进入命令行或日志。成功客户端直接本地恢复，不额外 connect/resume/续期。
+- 创建超时/进程退出/回执解析失败保持原 SQL allocation 身份和 unknown；已有原 metadata 查询和释放期限负责后续处理。新封装不增加 SQL 或 Redis 操作，原 create 前后的 media→allocation 锁顺序、单行唯一键、迟到 fencing 均不变。并发仍由编辑执行池与原全局沙箱配额限制；每个已准入创建最多一个子进程，两个 Media 实例配置相同。
+
 - 首次插入原 job/attempt/token 的调用才可创建。重复调用返回核对中；失去回执不重发。准备自动恢复只在原分配已确认清理、无 execution 且原有限次数允许时进行。仅 expired_unknown 不允许准备重试。
 - 原分配创建前保存 unconfirmed_until = 当前时间 + max(SANDBOX_UNKNOWN_RELEASE_SECONDS, 请求 TTL + SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS)，默认未知期限 3600 秒。历史记录从原 ctime/预期 expires_at 计算，迁移不移动旧时间或修改原身份。
 - 清理按原 job/attempt 唯一键领取 cleanup_token，保护窗为外部总墙钟加 10 秒。远程操作在事务外；迟到返回必须匹配 token，已释放终态不重开。
@@ -35,3 +38,11 @@
 5. 回退必须停写；保留新列和审计证据，禁止将 expired_unknown 改回允许自动创建的状态。旧代码不理解释放状态，必须补齐状态保护再恢复，不能仅 Git 回退。历史数据、模板和原沙箱身份不删除。
 
 模型网关、原生 Agent 模型调用的未知重试和其他外部系统仍单独跟进，不能把沙箱控制面完成等同于全外部调用机制完成。
+
+## 创建时限增量发布与恢复
+
+本增量无 DDL、配置值、前端或跨服务协议变更，只需发布同一代码并重启两个 Media Worker。先核对媒体/原请求是否可恢复，备份旧代码和正式配置、检查 Nginx；上线后先执行 `RM-SANDBOX-CREATE` 6 条新增用例，再跑原清理/准备/租约回归与全量非付费用例。原数据库、模板和请求身份保持原样。若异常，恢复发布前完整代码树和配置并重启两个 Media Worker；无需恢复数据库，不能为回退修改原 allocation 状态或重发创建。
+
+隔离慢响应基线：真实 SDK 的 0.3 秒读超时仍在响应开始 1.2 秒后运行，测试监督器终止它；修复用真实子进程总期限拦截。新增 SDK 导入成本发生在已准入创建，需记录同负载成功路径耗时；小规模隔离测试只证明边界与原身份安全，不证明十万用户容量达标。API/导演/Indexer/模型网关不增加调用、线程或队列，后续沙箱文件/命令等 SDK 调用仍须分别审查总时限。
+
+同一 loopback 成功响应各 3 次：直接 SDK 1.21～16.31 ms，创建子进程 305.64～324.90 ms，每次均仅一次 POST。约 0.3 秒的固定隔离成本计入原总时限，不新增准入名额；该开销有意用于 SDK 卡住/Worker 退出时可回收，不能据此推断云端延迟或十万用户吞吐。

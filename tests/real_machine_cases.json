@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 624,
-  "total_cases": 685,
+  "new_cases": 630,
+  "total_cases": 691,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -16465,6 +16465,150 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-CREATE-001",
+      "title": "create expired preparation does not start provider",
+      "origin": "new",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
+      "selector": "test_create_expired_preparation_does_not_start_provider",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration"
+      ],
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-CREATE-002",
+      "title": "create parent death closes original request without replay",
+      "origin": "new",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
+      "selector": "test_create_parent_death_closes_original_request_without_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration"
+      ],
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-CREATE-003",
+      "title": "create restores sdk without connect resume or extra post",
+      "origin": "new",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
+      "selector": "test_create_restores_sdk_without_connect_resume_or_extra_post",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration"
+      ],
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-CREATE-004",
+      "title": "create trickle has total deadline and never replays",
+      "origin": "new",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
+      "selector": "test_create_trickle_has_total_deadline_and_never_replays",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration"
+      ],
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-CREATE-005",
+      "title": "oversized create receipt keeps unknown identity without replay",
+      "origin": "new",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
+      "selector": "test_oversized_create_receipt_keeps_unknown_identity_without_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration"
+      ],
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-CREATE-006",
+      "title": "two create workers submit original identity once",
+      "origin": "new",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
+      "selector": "test_two_create_workers_submit_original_identity_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration"
+      ],
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim"
     }
   ]
 }

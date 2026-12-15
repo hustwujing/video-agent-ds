@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager
 
 from e2b import Sandbox
+import sandbox_create
 
 from core.remote_edit import SANDBOX_USER, WORK_DIR, _configuration, _download
 from shared import db, edit_runtime, media, media_queue, sandbox_control, telemetry as obs
@@ -198,7 +199,7 @@ def create_sandbox(job, **kwargs):
             raise OperationError(Failure('sandbox_allocation_pending','正在核对沙箱创建结果',
                                          'sandbox_allocation','只查询原创建身份，不重复创建',True,'unknown'))
     kwargs['metadata']={'app':APP,'job_id':job['id'],'allocation_token':attempt['allocation_token']}
-    sandbox=Sandbox.create(**kwargs)
+    sandbox=sandbox_create.create(kwargs, deadline=max(0, current['allocation_deadline']-time.time()))
     # This receipt belongs to the original attempt even if the job has moved on.
     with db.tx() as cur:
         cur.execute('UPDATE sandbox_allocation_attempts SET sandbox_id=COALESCE(sandbox_id,%s),expires_at=GREATEST(expires_at,%s),next_cleanup_at=IF(cleanup_token IS NULL,NOW(6),next_cleanup_at) WHERE allocation_token=%s',
