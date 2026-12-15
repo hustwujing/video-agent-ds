@@ -96,3 +96,13 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 `resume_pending_child` 只新增两个只读查询：审批按 `uk_approval_dedupe(conversation_id,dedupe_key)`，媒体按 `uk_media_dedupe(conversation_id,dedupe_key)`，均准确 cid、按 dedupe_key 排序、LIMIT 3 哨兵，不按 run_id 过滤后遍历同会话历史；取出的标量 run_id/consumed_job_id 必须与原 journal 精确相等。只允许唯一父行，因此其他 run 的历史也拒绝，不误判不存在子意图。原会话 fence 先锁会话，随后只读两个列表；无新写 SQL、网络、对象或大 JSON 进入事务。
 
 隔离随机自有库每表同 cid 10,001 行实测：EXPLAIN 使用对应索引 ref 访问；EXPLAIN ANALYZE 索引 lookup 与 LIMIT 均实际 rows=3/loops=1，无排序或全表/全索引扫描。估算 rows=9001 不是实际扫描量。证据私有 `.data/source-migration/v6-video-entry-review/resume-sql-plans.json`；业务反向验证额外/软删除/invalidated 审批、错 run/原消费 job、原 director/turn 取消均拒绝且不改原记录。本轮仅隔离测试与一次原 task 只读查询，没有生成新云任务或修改生产 SQL。
+
+### 只读 observe 的原素材绑定与失败记录
+
+原 `4787921` 入口在集中素材模式下用空 context 恢复 portable JSON，触发“尚未绑定精确素材版本”，尚未查询供应商；原失败日志保留，不将此设施错误算供应商异常。observe 现在只读取原 turn 的 active task refs，复用 `attach_task_refs`/`bound` 在自有临时目录绑定原 item/version（不读无关 current-release marker）；不调用会写入引用的 `pinned_task`，不继承当前会话版本、不建立引用、不续租。缺失原引用或版本撤销明确拒绝，不能自动换成新版本。
+
+`lease_package` 可初始化有界本机 SQLite/包缓存、读取原对象及取得本地文件锁；它的 SQL cache-status reporter 只有配置 `_node` 后才会上报，因此独立 observe 入口在创建视图前强制确认 reporter 未配置，否则拒绝。原 task/版本/撤销读取复用既有 SELECT；没有新增 SQL、配置或产品调用。临时目录在查询前已受 context 管理；初始化失败、退出及 hydrate 失败关闭原包 FD、删除本次 view 与 metadata 临时目录。包缓存是可重建本地派生内容，不改原任务、供应商状态或对象原件。
+
+新观察文件在查询前记录原 journal SHA256、`observation_only`、未完成状态和零新提交；清除复制来的旧 `verified/business_passed/error` 判定。无论成功或异常都保存本次状态、准确阶段及已验证原 job/task 身份。已知素材阻断记录固定原因及 package_count/reporter_configured；原供应商完成判定保留安全 `ok/status/task_match`，未知状态只写固定分类。其他异常只记录异常类型、阶段与最多 8192 字节诊断前缀 SHA256/长度/截断标志，不保存异常正文或签名 URL；该摘要不是服务日志哈希。原 journal 字节不变，单次观察完成也不补造原过程证据。
+
+`test_v6_video_observation_binding.py` 使用开启 `XIAOBAI_LIBRARY_SYNC_ENABLED=1` 的真实本地包缓存、文件租约、ObjectStore 和 portable metadata hydrate；SQL 边界是拒绝所有非 SELECT 的离线夹具，不冒充真实 MySQL/云验证。覆盖准确版本不随 current revision 变化、缺引用/撤销/reporter 拒绝、异常清理、实际 workspace 接线和失败报告隐私/原 journal 保留。相邻离线视频契约共同回归，不执行生产 observe、不查询供应商、不新建云任务。

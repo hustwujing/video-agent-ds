@@ -4,7 +4,8 @@ observe only reads original identities/artifacts. It never submits or approves.
 Unknown, timeout and process death retain the journal; never rerun start to retry.
 """
 import argparse
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -47,7 +48,7 @@ def pending_child(saved, state, parent_shot):
     return targets[1]
 
 
-def require_original_lookup(reply, task_id):
+def require_original_lookup(reply, task_id, *, diagnostic=None):
     from shared import provider
     from core.executor import _extract_result_url
     data, returned_id = provider.task_data(reply)
@@ -57,8 +58,12 @@ def require_original_lookup(reply, task_id):
     known = provider.SUCCESS | provider.TERMINAL_ERROR | {'pending', 'queued', 'running', 'processing', 'creating'}
     safe_status = status if status in known else 'missing_or_unrecognized'
     ok = reply.get('ok') if type(reply.get('ok')) is bool else None
-    require(ok is True and matched and status in provider.SUCCESS,
-            f'Original supplier task is not positively completed: ok={ok}, status={safe_status}, task_match={matched}')
+    if diagnostic is not None:
+        diagnostic.update(ok=ok, status=safe_status, task_match=matched)
+    if not (ok is True and matched and status in provider.SUCCESS):
+        raise ObservationValidationError('original_provider_not_positively_completed',
+                                         {'ok': ok, 'status': safe_status, 'task_match': matched},
+                                         f'Original supplier task is not positively completed: ok={ok}, status={safe_status}, task_match={matched}')
     url = _extract_result_url(data)
     require(url, 'Original supplier lookup has no media URL')
     return url
@@ -85,6 +90,48 @@ def save_lookup_receipt(output, attempt, reply):
     attempt['lookup_receipt'] = {'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
 
 
+@contextmanager
+def observation_material_view(task_id):
+    """Read the original task's grants; never inherit, pin, renew or publish refs.
+
+    Package leasing may populate the bounded local cache. Its optional SQL cache
+    status reporter must be disabled in this standalone observation process.
+    """
+    from shared import library_paths, material_cache
+    from shared.runtime_config import value
+    if not value('LIBRARY_SYNC_ENABLED'):
+        with library_paths.pinned() as root:
+            yield root
+        return
+    if material_cache._node is not None:
+        raise ObservationValidationError('material_cache_reporter_enabled', {'reporter_configured': True},
+                                         'Read-only observation requires an unconfigured material cache reporter')
+    views = library_paths.cache_root() / 'task-views'
+    views.mkdir(parents=True, exist_ok=True)
+    # Unlike task_view(), observation needs no current-release marker. Own the
+    # directory before reading refs so initialization failures also clean it up.
+    with tempfile.TemporaryDirectory(prefix='observation-', dir=views) as folder:
+        root, handles = Path(folder), []
+        token = library_paths._package_handles.set(handles)
+        try:
+            library_paths.attach_task_refs(root, 'turn', task_id)
+            if not handles:
+                raise ObservationValidationError('original_material_grants_missing', {'package_count': 0},
+                                                 'Original task has no active exact material grants; observation cannot repin')
+            with library_paths.bound(root):
+                yield root
+        finally:
+            library_paths._package_handles.reset(token)
+            for fd in handles:
+                os.close(fd)
+
+
+class ObservationValidationError(ValueError):
+    def __init__(self, reason, data, message):
+        super().__init__(message)
+        self.reason, self.data = reason, data
+
+
 def workflow_class():
     # Delayed imports keep plan/help and pure contract checks fully offline.
     from run_real_generation_domains import Canary
@@ -99,6 +146,8 @@ def workflow_class():
         @contextmanager
         def workspace(self):
             # Read-only even in observe mode. No renewed lease, approval, task or provider mutation.
+            if getattr(self, 'observation_only', False):
+                self.report['observation']['stage'] = 'workspace_metadata_hydration'
             with db.connect() as connection, connection.cursor() as cur:
                 cur.execute('SELECT owner_id,workspace FROM conversations WHERE id=%s AND is_deleted=0', (self.case['cid'],))
                 row = cur.fetchone()
@@ -107,7 +156,7 @@ def workflow_class():
                 require(len(manifest) <= 256 and sum(ref['size'] for ref in manifest.values()) <= 2 * MAX_MEDIA_BYTES,
                         'Owned test workspace exceeds 256 files or one GiB')
             with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder, \
-                    (nullcontext() if getattr(self, 'observation_only', False) else
+                    (observation_material_view(self.case['tid']) if getattr(self, 'observation_only', False) else
                      library_paths.pinned_task('turn', self.case['tid'], self.case['cid'])):
                 root = Path(folder) / self.case['cid']
                 root.mkdir()
@@ -231,6 +280,8 @@ def workflow_class():
             from shared.video_continuation import selected_take
             from shared.transfers import download
             jid, sid = attempt['job_id'], attempt['selected'][0]
+            if getattr(self, 'observation_only', False):
+                self.report['observation']['stage'] = 'original_identity_read'
             require(len(attempt['selected']) == 1, 'One target per supplier request is required')
             with db.connect() as connection, connection.cursor() as cur:
                 cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0', (self.case['uid'],))
@@ -256,6 +307,8 @@ def workflow_class():
                     require(digest(path) == ref['sha256'], 'Original immutable object digest differs')
                     return path
                 state = read_state(root, self.report['run_id'])
+                if getattr(self, 'observation_only', False):
+                    self.report['observation']['stage'] = 'original_artifact_verification'
                 shot = next(row for row in state['video_shots'] if row['shot_id'] == sid)
                 take = selected_take(shot)
                 require(len(shot['takes']) == 1, 'Exact test shot must have one original Take')
@@ -269,10 +322,16 @@ def workflow_class():
                 # Compare original delivered supplier bytes, never a stitched/retimed assembly.
                 command = external_reconciliation.lookup_command(row)
                 require(command and command[-1] == row['task_id'], 'Original provider lookup identity unavailable')
+                if getattr(self, 'observation_only', False):
+                    self.report['observation'].update(stage='original_provider_query', task_id=row['task_id'])
+                    self.save()
                 reply = external_reconciliation.query(command)
                 save_lookup_receipt(self.output, attempt, reply)
+                if getattr(self, 'observation_only', False):
+                    self.report['observation']['stage'] = 'original_provider_receipt_verification'
                 self.save()
-                result_url = require_original_lookup(reply, row['task_id'])
+                lookup_diagnostic = attempt.setdefault('lookup_observation', {})
+                result_url = require_original_lookup(reply, row['task_id'], diagnostic=lookup_diagnostic)
                 remote = root / 'verified-original-provider.mp4'
                 download(result_url, remote, MAX_MEDIA_BYTES)
                 require(digest(remote) == artifact['sha256'], 'Delivered Take differs from original supplier file')
@@ -384,21 +443,48 @@ def main():
         require(args.observation_output is not None and not args.observation_output.exists(),
                 'Observe requires a new --observation-output; original failure journal is immutable')
         args.observation_output.parent.mkdir(parents=True, exist_ok=True)
+        source_hash = digest(args.output)
+        source_business = saved.pop('business_passed', None)
+        for key in ('passed', 'error', 'error_type', 'failure_reason'):
+            saved.pop(key, None)
+        for attempt in saved['jobs']:
+            attempt.pop('verified', None)
+        saved.update(source_journal_sha256=source_hash, source_business_passed=source_business,
+                     observation_only=True, business_passed=False, process_status='needs_review',
+                     observation={'status': 'running', 'stage': 'observation_initialization', 'new_submissions': 0})
         with args.observation_output.open('x') as stream:
             stream.write(json.dumps(saved, ensure_ascii=False) + '\n')
+            stream.flush(); os.fsync(stream.fileno())
         # No constructor: observe never creates a new invocation or task.
         from shared.objects import ObjectStore
         flow = cls.__new__(cls)
         flow.name, flow.output, flow.report = args.case, args.observation_output, saved
-        flow.case, flow.store = saved['fixture'], ObjectStore()
+        flow.case = saved['fixture']
         flow.observation_only = True
-        for attempt in saved['jobs']:
-            require(attempt.get('job_id'), 'Submission may have committed before journal update; reconcile exact approval_id in SQL, never restart')
-            flow.verify_original(attempt)
-        flow.report['business_passed'] = bool(saved.get('planned_targets')) and [item['selected'][0] for item in saved['jobs']] == saved.get('planned_targets') and all(item.get('verified') for item in saved['jobs'])
-        flow.report['observation_only'] = True
-        flow.report['process_status'] = 'needs_review'
-        flow.save()
+        try:
+            flow.store = ObjectStore()
+            for attempt in saved['jobs']:
+                saved['observation']['job_id'] = attempt.get('job_id')
+                require(attempt.get('job_id'), 'Submission may have committed before journal update; reconcile exact approval_id in SQL, never restart')
+                flow.verify_original(attempt)
+            flow.report['business_passed'] = bool(saved.get('planned_targets')) and [item['selected'][0] for item in saved['jobs']] == saved.get('planned_targets') and all(item.get('verified') for item in saved['jobs'])
+            saved['observation'].update(status='completed', stage='original_verification_complete')
+        except BaseException as error:
+            # Exception text may contain supplier bodies/URLs. Persist only a fixed
+            # reason and the stage/identities already established by this observer.
+            saved['observation'].update(status='failed', error_type=type(error).__name__[:80],
+                                        reason='original_observation_failed_at_recorded_stage')
+            if isinstance(error, ObservationValidationError):
+                saved['observation'].update(reason=error.reason, data=error.data)
+            else:
+                raw = str(error).encode('utf-8', errors='replace')
+                saved['observation'].update(diagnostic_prefix_sha256=hashlib.sha256(raw[:8192]).hexdigest(),
+                                            diagnostic_hashed_bytes=min(len(raw), 8192),
+                                            diagnostic_truncated=len(raw) > 8192)
+            flow.report['business_passed'] = False
+            raise
+        finally:
+            flow.save()
         print(json.dumps({'case': saved['case'], 'observed_original_jobs': len(saved['jobs']),
                           'process_status': 'needs_review', 'new_submissions': 0}))
         return

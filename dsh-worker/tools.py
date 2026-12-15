@@ -947,6 +947,53 @@ class Tools:
             self.store.hydrate(metadata(self.manifest or {}), copied, portable=True)
             state = self.cli(["run-get", "--run-id", run_id(selected)], copied)
             raw = self.cli(["run-generation", *self.quote_args(selected, args)], copied)
+            videos, designs = raw.get('video_results'), raw.get('design_results')
+            limit = configured('GENERATION_SCOPE_TARGET_LIMIT')
+            if (not isinstance(videos, list) or not isinstance(designs, list)
+                    or len(videos) > limit or len(designs) > limit):
+                raise ValueError('报价结果缺失或超过计划上限，不能创建确认卡')
+            results = videos + designs
+            failed = [item for item in results if not isinstance(item, dict)
+                      or item.get('status') != 'completed' or item.get('dry_run') is not True]
+            if raw.get('ok') is not True or raw.get('dry_run') is not True or raw.get('halted') or raw.get('blocked_shot_ids') or failed:
+                error = next((item.get('error') for item in failed if isinstance(item, dict) and isinstance(item.get('error'), dict)), {})
+                reason = {'UNSUPPORTED_DURATION': '路由不支持原镜头时长',
+                          'VIDEO_FAILED': '没有可用视频生成路由',
+                          'MISSING_LOCAL_ASSETS': '缺少必需参考素材',
+                          'generation_quote_invalid': '接续来源或生成参数不完整'}.get(error.get('code'),
+                          '存在失败、阻塞或未完整校验的生成对象')
+                blocked = raw.get('blocked_shot_ids')
+                blocked_count = min(len(blocked), limit) if isinstance(blocked, list) else 0
+                obs.event('generation.quote_rejected', error_code='generation_quote_failed',
+                          error_phase='generation_quote', reason=reason,
+                          failed_count=len(failed), blocked_count=blocked_count, result_count=len(results))
+                raise OperationError(Failure('generation_quote_failed',
+                    f'无法报价：{reason}（失败 {len(failed)} 项，阻塞 {blocked_count} 项）',
+                    'generation_quote', '核对原依赖与当前方案后重新报价；尚未提交生成', False, 'none'))
+            identities = [item.get('shot_id') for item in videos] + [item.get('design_id') for item in designs]
+            known_videos = {item['shot_id'] for item in state['video_shots']}
+            known_designs = {item['design_id'] for item in state['design_image_stage']}
+            if (any(not isinstance(item, str) for item in identities)
+                    or len(set(identities)) != len(identities)
+                    or any(item['shot_id'] not in known_videos for item in videos)
+                    or any(item['design_id'] not in known_designs for item in designs)
+                    or args.get('shot_ids') and set(args['shot_ids']) != set(identities)):
+                raise ValueError('报价结果与请求范围不一致，不能创建确认卡')
+            if videos:
+                from shared.video_continuation import graph, selected_take
+                indexed, parents = graph(state['video_shots'])
+                selected_ids = {item['shot_id'] for item in videos}
+                for identifier in selected_ids:
+                    parent = parents.get(identifier)
+                    if parent and parent not in selected_ids:
+                        take = selected_take(indexed[parent])
+                        path = Path(take['local_path']).resolve()
+                        if not path.is_relative_to(copied.resolve()):
+                            raise ValueError('接续来源 Take 不属于当前工作区，不能报价')
+                        ref = (self.manifest or {}).get(path.relative_to(copied).as_posix()) or {}
+                        if (not isinstance(ref.get('sha256'), str) or not re.fullmatch('[0-9a-f]{64}', ref['sha256'])
+                                or type(ref.get('size')) is not int or ref['size'] <= 0):
+                            raise ValueError('接续来源 Take 缺少原文件摘要或字节记录，不能报价')
             budget = state["budget"]
             rate = budget.get("rate_per_video_sec", 0)
             design_rate = budget["image_per_task"]
@@ -955,9 +1002,9 @@ class Tools:
             seconds = {shot["shot_id"]: float(shot["duration_sec"]) for shot in state["video_shots"]}
             items = [{"id": item["shot_id"], "name": "视频镜头", "seconds": seconds[item["shot_id"]],
                       "credits": round(seconds[item["shot_id"]] * rate)}
-                     for item in raw.get("video_results", [])]
+                     for item in videos]
             items.extend({"id": item["design_id"], "name": "参考图", "credits": design_rate}
-                         for item in raw.get("design_results", []))
+                         for item in designs)
             return {"estimated_credits": sum(item["credits"] for item in items), "items": items,
                     "phase": args["phase"], "resolution": state.get("resolution")}
 

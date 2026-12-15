@@ -1,0 +1,132 @@
+{
+  "baseline_commit": "4787921",
+  "scope": "Only Tools.quote body changed in tools.py. All 14 SQL calls, parameters, SQL-containing functions and shared schema/config dependencies exactly unchanged. Quote now rejects incomplete results and missing original continuation object metadata before approval SQL; existing workspace/scope/turn/lease CAS and consumed history are unchanged. No new SQL, no new plan claim.",
+  "old_file_sha256": "6a0d41ab4d92762b1ba68d5eec847ff9ab3e3fa139afd84dd5973e001b832155",
+  "new_file_sha256": "2cff78100c3708f0bb76478accf656006c0a62039b26c4fcdd828f4db9c9dbdf",
+  "sql_callpoints": 14,
+  "all_function_sources_equal": true,
+  "changed_non_sql_function": "Tools.quote",
+  "changed_executor_functions": [
+    "_continuation_inputs",
+    "_execute_single_video_shot",
+    "_run_generation_locked",
+    "_quote_continuation"
+  ],
+  "executor_sql_callpoints": 0,
+  "executor_sha256": "033ecfd9ef9a6eb2e800f878e0135f455661ffb369c2f77b9b4aade621cd6133",
+  "bounds": "Existing metadata-only workspace, per-domain GENERATION_SCOPE_TARGET_LIMIT, existing bounded DAG. No parent video download/extract/upload in continuation dry-run; actual execution keeps file and hash checks.",
+  "validation": {
+    "new_quote_contracts": 10,
+    "existing_sql_and_quote_regressions": 13,
+    "independent_continuation_process_passed": 9,
+    "cloud_generations": 0,
+    "production_sql_writes": 0,
+    "new_execution_plans": 0
+  },
+  "private_evidence": {
+    "before.log": "512e8e470d5bea4198f63d734f690e3d4401a69d29752ad67d3c862c83b46514",
+    "contracts.log": "bb5a9890d02a66233d6b4fdf44dd901235a15e67973b61e1e6a13de78ac397a7",
+    "execution-sql.log": "44994c5811e047961c8bd6008bb09726d27e635f208b08e57e15ec16fe601000",
+    "execution-process.json": "662556f88fbf94c41c8c9bcd2b438b79d832a47b863d04fdd27b44a5ee6f800e"
+  },
+  "callpoints": [
+    {
+      "key": "0b70cdc009d16ef3a904",
+      "function": "Tools._call",
+      "line": 360,
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "bc6dd9ad82e4547c7f60",
+      "function": "Tools._call",
+      "line": 363,
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "fc3e213c389f63dd8d37",
+      "function": "Tools._call",
+      "line": 421,
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "354eb2ed78a2df393d64",
+      "function": "Tools._call",
+      "line": 427,
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "6e33a7c4a233358c3b32",
+      "function": "Tools.approved_generation_args",
+      "line": 489,
+      "function_sha256": "d571a86d2dab1a17286f6b3d69b3d2b01e25ff8bd0b07cb8de21b4a4bb339b28",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "2f2929dde1c8f7bea368",
+      "function": "Tools.resolve_text_file",
+      "line": 507,
+      "function_sha256": "ccecc6a3418e41f195ea25d73cbe2586ee5ca3775dc21d3de364fde83c3a0f8a",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "f40d1dada17311f06717",
+      "function": "Tools.import_plan_assets",
+      "line": 665,
+      "function_sha256": "c1dd0892776be4b1eafd6c265c80f66ff206bd5170ce704cfa8c20363c6499d6",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "a33f1433a57e5ddb46d3",
+      "function": "Tools.plan",
+      "line": 726,
+      "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "3cbe8d354b641ee743b5",
+      "function": "Tools.plan",
+      "line": 845,
+      "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "095020bbd18dc7024df2",
+      "function": "Tools.plan",
+      "line": 854,
+      "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "c6d8301a385a64ae4615",
+      "function": "Tools.studio_action",
+      "line": 899,
+      "function_sha256": "e1d91fadcfa0f54834b924dce254e41bc7d9325037a313153f57d1eb7071ed1c",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "d22812d090b6e86c3432",
+      "function": "Tools.approval",
+      "line": 1068,
+      "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "bd31f0c233cc42e89d56",
+      "function": "Tools.approval",
+      "line": 1075,
+      "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    },
+    {
+      "key": "392899864e7ac1a477e4",
+      "function": "Tools.approval",
+      "line": 1079,
+      "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
+    }
+  ]
+}

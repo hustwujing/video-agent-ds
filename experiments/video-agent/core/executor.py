@@ -1289,13 +1289,34 @@ def _execute_checked_video_shot(*args, **kwargs):
     return result
 
 
-def _continuation_inputs(run_id, run_dir, shot, state, project_id, dry_run):
+def _quote_continuation(run_dir, shot, state, completed_predecessors):
+    """Validate quote metadata only; a quote never creates or resolves a Take."""
+    from shared.video_continuation import graph, selected_take
+    indexed, parents = graph(state['video_shots'])
+    source_id = parents[shot['shot_id']]
+    # Only successful earlier dry-run nodes in this exact invocation qualify.
+    # An old completed Take must not replace a parent being regenerated here.
+    if source_id in completed_predecessors:
+        return shot
+    take = selected_take(indexed[source_id])
+    if take['version'] < 1 or not isinstance(take['local_path'], str):
+        raise ValueError(f"接续来源 {source_id} 的原 Take 版本或文件身份无效")
+    path = Path(take['local_path'])
+    if not path.is_absolute() or not path.resolve().is_relative_to(run_dir.resolve()):
+        raise ValueError(f"接续来源 {source_id} 的原 Take 文件不属于当前方案")
+    return shot
+
+
+def _continuation_inputs(run_id, run_dir, shot, state, project_id, dry_run,
+                         quote_predecessors=frozenset()):
     """Build wire-only references from the exact approved source Take."""
     from shared.video_continuation import selected_take
     from shared import db
     source_id = shot.get('continue_from_shot')
     if not source_id:
         return shot
+    if dry_run:
+        return _quote_continuation(run_dir, shot, state, quote_predecessors)
     source = next((item for item in state['video_shots'] if item['shot_id'] == source_id), None)
     if source is None:
         raise ValueError(f"镜头 {shot['shot_id']} 缺少接续来源 {source_id}")
@@ -1417,6 +1438,7 @@ def _execute_single_video_shot(
     state_snapshot: dict[str, Any] | None = None,
     cancel_event: threading.Event | None = None,
     original_attempts: list[dict[str, Any]] | None = None,
+    quote_predecessors: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     sid = shot["shot_id"]
     if not dry_run:
@@ -1463,7 +1485,8 @@ def _execute_single_video_shot(
 
     field_map = policy.get("updream_field_map", {}).get("video", {})
     if shot.get('continue_from_shot'):
-        shot = _continuation_inputs(run_id, run_dir, shot, state_snapshot, project_id, dry_run)
+        shot = _continuation_inputs(run_id, run_dir, shot, state_snapshot, project_id, dry_run,
+                                    quote_predecessors)
     # Deduplicate superseded refs BEFORE freezing params['ref_images'] so wire indices stay strictly 1:1
     prep_shot = {**shot, "ref_images": list(shot.get("ref_images", []))}
     if state_snapshot is not None:
@@ -1509,6 +1532,11 @@ def _execute_single_video_shot(
             })
             continue
         if dry_run:
+            if needs_source_video(shot) and not any(shot.get(key) for key in (
+                    'source_clip_local', 'source_clip_asset_id', 'uploaded_clip_url')):
+                return {'shot_id': sid, 'status': 'failed', 'attempts': attempts,
+                        'error': {'code': 'MISSING_LOCAL_ASSETS',
+                                  'message': '镜头要求参考视频，但方案没有绑定原参考视频'}}
             return {
                 "shot_id": sid, "status": "completed", "dry_run": True, "route_used": tier,
                 "model": model, "params": params, "local_path": shot.get("source_clip_local"),
@@ -2351,7 +2379,8 @@ def _run_generation_locked(
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futs = {
                     pool.submit(copy_context().run, _execute_checked_video_shot, run_id, rdir, sh, policy, effective_project_id, dry_run, runner, phase == "repair", state, cancel_event,
-                                original_attempts=wave_control.attempts('video', sh['shot_id'])): sh["shot_id"]
+                                original_attempts=wave_control.attempts('video', sh['shot_id']),
+                                quote_predecessors=frozenset(completed_this_round) if dry_run else frozenset()): sh["shot_id"]
                     for sh in ready
                 }
                 for fut in as_completed(futs):
@@ -2364,6 +2393,8 @@ def _run_generation_locked(
                         from shared import telemetry
                         from shared.failure_diagnostics import exception_chain
                         failure = (exc.failure if isinstance(exc, OperationError) else
+                                   Failure('generation_quote_invalid', '接续来源或生成参数不完整', 'generation_quote',
+                                           '核对原依赖与当前方案后重新报价；尚未提交生成', False, 'none') if dry_run else
                                    Failure('WORKER_EXCEPTION', '视频执行中断，需要核对原请求', 'video_execution',
                                            '保留排查编号，查询原任务后再决定下一步', False, 'unknown'))
                         error = failure.public(reference=uuid.uuid4().hex)
