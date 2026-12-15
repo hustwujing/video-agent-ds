@@ -16,6 +16,9 @@ MAX_SAMPLES = 20
 MAX_LABELS = 128
 LABEL = re.compile(r'[A-Za-z0-9_.:-]{1,128}')
 ERROR_WORDS = ('error', 'fail', 'timeout', 'deadlock', 'retry', 'reject')
+FAILED_STATES = ('failed', 'error', 'interrupted', 'timed_out')
+OBSERVED_STATES = FAILED_STATES + ('unknown', 'accepted', 'started', 'running',
+                                  'completed', 'cancelled', 'pending')
 SAMPLE_LABELS = ('event', 'operation', 'code', 'phase', 'error_code',
                  'error_phase', 'error_type', 'side_effect_state', 'trace_id',
                  'conversation_id', 'turn_id', 'job_id')
@@ -55,8 +58,17 @@ def error_signals(row):
     for field in ('error_code', 'error_type'):
         if row.get(field) not in (None, '', False):
             signals.append(field)
-    if row.get('status') in ('failed', 'error', 'interrupted', 'timed_out'):
-        signals.append('failed_status')
+    for field in ('status', 'outcome'):
+        if row.get(field) in FAILED_STATES:
+            signals.append('failed_' + field)
+        elif row.get(field) == 'unknown':
+            signals.append('unknown_' + field)
+    levelno = _integer(row.get('levelno'))
+    if (any(isinstance(row.get(field), str)
+            and row[field].upper() in ('ERROR', 'CRITICAL', 'FATAL')
+            for field in ('level', 'levelname', 'severity'))
+            or (levelno is not None and 40 <= levelno <= 50)):
+        signals.append('error_severity')
     status = _integer(row.get('status'))
     if status is not None and 400 <= status <= 599:
         signals.append('http_status')
@@ -84,6 +96,8 @@ def _increment(counter, label):
 
 def _sample(row, signals):
     sample = {key: _label(row[key]) for key in SAMPLE_LABELS if key in row}
+    if row.get('outcome') in OBSERVED_STATES:
+        sample['outcome'] = row['outcome']
     for key in ('ts', 'duration_ms', 'status', 'returncode', 'exit_code'):
         value = row.get(key)
         if type(value) is int and -(2**63) <= value < 2**63:

@@ -31,7 +31,7 @@ B 站只读检索的 `reference.search_outcome` 失败记录只允许固定 stag
 
 素材同步失败必须保留 `trace_id/node/sync_service/phase/error_code/error_type`，区分同步锁、索引状态、Milvus 健康、状态上报、废弃缓存回收和本进程缓存清理；索引落后同时保留当前及已应用版本。Milvus 健康检查默认布尔接口不变，但同步调用必须取得原始异常，不能先吞掉再只记 RuntimeError。INFO 模式下将脱敏异常链保存到私有 `material-sync-failures.jsonl`：最多三层原因、每层最多八个位置、单条 16 KiB，4 MiB 轮转加两个备份；文件锁最多等待 50ms。日志没有请求正文、源码行或局部变量，详细原因不进入公开状态。状态行保存机器码和排查编号；状态上报自身失败另记 `library.sync.report_failed`，诊断存储失败须保留原错误身份及 `evidence_saved=false`。下一次完整同步成功记录同排查编号的 `library.sync.recovered`，使用 previous_error_code，不能让恢复事件被当成新的失败。
 
-只读日志巡检使用 [observe_logs.py](../../scripts/observe_logs.py) 识别结构化错误，不能只匹配事件名称：中性 `*.end` 的非空 `error_code/error_type`、失败状态、HTTP 4xx/5xx、非零命令退出码、显式失败及不完整响应均须保留。中间尝试失败与业务终态分别核对，后续成功不抹去诊断。每个日志源每次最多读取 256KiB，计数标签最多 128 个加溢出桶，样本最多 20 条，仅保留脱敏受控字段；不输出消息、参数、正文或完整异常。非法行单独计数，整块没有换行的超长记录显式报错；半行留待下次读取，解析成功后才能推进私有检查点。
+只读日志巡检使用 [observe_logs.py](../../scripts/observe_logs.py) 识别结构化错误，不能只匹配事件名称：中性 `*.end` 的非空 `error_code/error_type`、`status/outcome` 失败状态或 `unknown`、显式 ERROR/CRITICAL/FATAL 级别（`level/levelname/severity`，以及 `levelno` 40–50）、HTTP 4xx/5xx、非零命令退出码、显式失败及不完整响应均须保留。`unknown_status/unknown_outcome` 表示本次结果尚未确认，不能等同已确认失败；两者均进入有界过程信号摘要。`outcome` 样本只保留固定状态词表，不复制任意正文。中间尝试失败与业务终态分别核对，后续成功不抹去诊断。每个日志源每次最多读取 256KiB，计数标签最多 128 个加溢出桶，样本最多 20 条，仅保留脱敏受控字段；不输出消息、参数、正文或完整异常。非法行单独计数，整块没有换行的超长记录显式报错；半行留待下次读取，解析成功后才能推进私有检查点。
 
 ## 生命周期事件
 

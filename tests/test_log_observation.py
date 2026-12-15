@@ -13,6 +13,45 @@ def records(*rows):
 
 
 class LogObservation(unittest.TestCase):
+    def test_outcome_and_unknown_signals_survive_later_success(self):
+        for field in ('status', 'outcome'):
+            for state in ('failed', 'error', 'interrupted', 'timed_out', 'unknown'):
+                with self.subTest(field=field, state=state):
+                    report = observer.summarize_log_chunk(records(
+                        {'event': 'tool.end', 'operation': 'Write', field: state},
+                        {'event': 'sandbox.tool_summary', field: state},
+                        {'event': 'job.end', 'status': 'completed', 'outcome': 'completed'}))
+                    self.assertEqual(report['errors'], {'tool.end': 1, 'sandbox.tool_summary': 1})
+                    signal = ('unknown_' if state == 'unknown' else 'failed_') + field
+                    self.assertEqual(report['samples'][0]['signals'], [signal])
+                    self.assertEqual(report['samples'][0][field], state)
+
+    def test_explicit_severity_on_neutral_events(self):
+        for field, values in (('level', ('ERROR', 'critical', 'Fatal')),
+                              ('levelname', ('ERROR', 'CRITICAL', 'FATAL')),
+                              ('severity', ('error', 'critical', 'fatal')),
+                              ('levelno', (40, 50, '40'))):
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    report = observer.summarize_log_chunk(records(
+                        {'event': 'operation.end', field: value}))
+                    self.assertEqual(report['samples'][0]['signals'], ['error_severity'])
+        report = observer.summarize_log_chunk(records(
+            {'event': 'operation.end', 'level': 'ERROR', 'levelname': 'ERROR', 'levelno': 40}))
+        self.assertEqual(report['samples'][0]['signals'], ['error_severity'])
+
+    def test_normal_states_and_untrusted_outcome_or_severity(self):
+        rows = [{'event': 'operation.end', 'status': state, 'outcome': state}
+                for state in ('accepted', 'started', 'running', 'completed', 'cancelled', 'pending')]
+        rows.extend({'event': 'operation.end', field: value}
+                    for field in ('outcome', 'status', 'level', 'levelname', 'severity', 'levelno')
+                    for value in (None, [], {}, True, 'password:private', 10**100, -1, 'INFO', 30))
+        self.assertEqual(observer.summarize_log_chunk(records(*rows))['errors'], {})
+        report = observer.summarize_log_chunk(records(
+            {'event': 'operation.end', 'error_code': 'invalid_input',
+             'outcome': 'private', 'level': 'private', 'severity': {'private': 'secret'}}))
+        self.assertNotIn('private', json.dumps(report))
+
     def test_structured_error_on_neutral_event_survives_later_success(self):
         report = observer.summarize_log_chunk(records(
             {'event': 'mcp.end', 'operation': 'plan_init', 'error_code': 'invalid_input',
@@ -94,7 +133,9 @@ class LogObservation(unittest.TestCase):
                 observer.summarize_log_chunk(invalid)
 
     def test_real_file_cursor_does_not_repeat_consumed_error(self):
-        with tempfile.TemporaryDirectory(prefix='log-observation-') as directory:
+        data = Path(__file__).resolve().parents[1] / '.data'
+        data.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='log-observation-', dir=data) as directory:
             path = Path(directory) / 'events.jsonl'
             error = records({'event': 'operation.end', 'error_code': 'input_invalid'})
             path.write_bytes(error + b'{"event":')
