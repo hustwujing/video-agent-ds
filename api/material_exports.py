@@ -2,12 +2,14 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .auth import owner
 from .studio import media_response
 from shared import material_exports as exports
+from shared.material_export_delivery import signed_download
+from shared.errors import OperationError
 
 router = APIRouter(prefix='/exports')
 
@@ -53,4 +55,24 @@ def download_export(key: str, request: Request, uid: str = Depends(owner)):
     ref = operation(exports.download, uid, key)
     if isinstance(ref, JSONResponse):
         return ref
-    return media_response(request, '素材库导出-'+key[:8]+'.zip', 'application/zip', ref, download=True)
+    if ref.get('storage') == 'bos':
+        return redirect(key,ref,request.method)
+    try:
+        # media_response opens the local stream before returning the response.
+        # Existing S3 readers keep their body; if cleanup won the open race,
+        # reread authority once and redirect. Never retry unrelated I/O errors.
+        return media_response(request, '素材库导出-'+key[:8]+'.zip', 'application/zip', ref, download=True)
+    except OperationError as error:
+        if error.failure.code != 'stored_file_missing':
+            raise
+        current=operation(exports.download,uid,key)
+        if isinstance(current,JSONResponse):
+            return current
+        if current.get('storage') != 'bos':
+            raise
+        return redirect(key,current,request.method)
+
+
+def redirect(key,ref,method):
+    url,_=signed_download(key,ref,method)
+    return RedirectResponse(url,status_code=302,headers={'Cache-Control':'private, no-store'})

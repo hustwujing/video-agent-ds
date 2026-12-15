@@ -73,7 +73,7 @@ def digest(path):
 
 
 class ObjectStore:
-    def __init__(self, profile=None):
+    def __init__(self, profile=None, *, retry_attempts=None):
         self.profile = profile
         self.local = DATA / "objects"
         self.prefix = ""
@@ -89,12 +89,14 @@ class ObjectStore:
             credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}
             self.prefix = os.getenv("XIAOBAI_BOS_PREFIX", "").strip("/")
             options = {"signature_version": "s3v4", "connect_timeout": value("BOS_CONNECT_TIMEOUT"), "read_timeout": value("BOS_READ_TIMEOUT"),
-                       "retries": {"max_attempts": value("BOS_RETRIES")}, "request_checksum_calculation": "when_required",
+                       "retries": {"max_attempts": value("BOS_RETRIES") if retry_attempts is None else retry_attempts}, "request_checksum_calculation": "when_required",
                        "response_checksum_validation": "when_required"}
         else:
             self.bucket = os.getenv("XIAOBAI_S3_BUCKET")
             endpoint = os.getenv("XIAOBAI_S3_ENDPOINT")
             credentials = {}
+        if retry_attempts is not None:
+            options['retries'] = {'max_attempts':retry_attempts}
         if self.bucket:
             import boto3
             from botocore.config import Config

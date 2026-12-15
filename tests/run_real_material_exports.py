@@ -10,11 +10,57 @@ import os
 from pathlib import Path
 import time
 import urllib.request
+import urllib.error
 import zipfile
 
 from shared import db, material_exports as exports
 from shared.process import run as run_process
+from shared.objects import ObjectStore, boss_public_origin
+from shared.errors import OperationError
 from run_real_user_chaos_matrix import Client, BASE
+
+
+def check_delivery(client,uid,key):
+    deadline=time.monotonic()+3900
+    while time.monotonic()<deadline:
+        with db.tx() as cur:
+            cur.execute('SELECT state,verified,local_ref,boss_ref FROM material_export_transfers WHERE job_key=%s',(key,))
+            transfer=cur.fetchone()
+        if transfer['state']=='failed':raise AssertionError('Background delivery exhausted attempts')
+        if transfer['state']=='done':break
+        time.sleep(5)
+    else:raise TimeoutError('BOSS handoff did not finish')
+    assert transfer['verified']
+    local=db.decode(transfer['local_ref']);remote=db.decode(transfer['boss_ref'])
+    try:ObjectStore().verify_size(local)
+    except OperationError as error:assert error.failure.code=='stored_file_missing'
+    else:raise AssertionError('Host export object still exists after cleanup')
+    assert exports.download(uid,key)==remote
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):return None
+    opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(client.cookies),NoRedirect())
+    for method in ('GET','HEAD'):
+        request=urllib.request.Request(BASE+'/api/library/exports/'+key+'/download',method=method)
+        try:opener.open(request,timeout=30)
+        except urllib.error.HTTPError as response:
+            assert response.code==302 and response.headers['Location'].startswith(boss_public_origin()+'/')
+            assert response.headers['Cache-Control']=='private, no-store'
+            target=response.headers['Location'];response.close()
+            if method=='HEAD':
+                with urllib.request.urlopen(urllib.request.Request(target,method='HEAD'),timeout=30) as head:
+                    assert head.status==200 and int(head.headers['Content-Length'])==remote['size']
+        else:raise AssertionError('Stable download entry did not redirect with 302')
+    _,detail=client.call('GET','/api/library/exports/'+key)
+    url=detail['download_url'];assert url.startswith(boss_public_origin()+'/')
+    # A fresh unauthenticated client independently reads every BOSS byte. Never
+    # forward the application session cookie or store signed URLs in reports.
+    digest=hashlib.sha256();count=0;started=time.monotonic()
+    with urllib.request.urlopen(url,timeout=60) as response:
+        while block:=response.read(1024**2):
+            count+=len(block);digest.update(block)
+            if count>remote['size'] or time.monotonic()-started>1800:raise RuntimeError('BOSS acceptance exceeds bound')
+    assert count==remote['size'] and digest.hexdigest()==remote['sha256']
+    return {'boss_full_sha256_verified':True,'host_copy_removed':True,'old_link_status':302,'head_redirect_verified':True,'new_link_direct':True,'bytes':count}
 
 
 def run(scope, output):
@@ -48,8 +94,10 @@ def run(scope, output):
         else:raise TimeoutError('Live export did not become terminal before acceptance deadline')
         assert job['status']=='completed',job
         report.update(total=job['total'],processed=job['processed'],original_bytes=job['byte_count'],revision=job['revision']);save()
-        headers={'Cookie':'; '.join(cookie.name+'='+cookie.value for cookie in client.cookies)}
-        request=urllib.request.Request(BASE+'/api/library/exports/'+job_key+'/download',headers=headers)
+        initial=db.decode(exports.get(uid,job_key)['result_ref'])
+        report['initial_download_storage']=initial.get('storage','host_s3')
+        # CookieJar sends cookies only to their matching origin on redirects.
+        request=urllib.request.Request(BASE+'/api/library/exports/'+job_key+'/download')
         archive_path=output.with_suffix('.zip');sha=hashlib.sha256();size=0;limit=int(os.getenv('XIAOBAI_LIBRARY_EXPORT_MAX_BYTES',str(20*1024**3)))+512*1024**2
         started=time.monotonic()
         with client.opener.open(request,timeout=60) as response,archive_path.open('wb') as file:
@@ -89,6 +137,7 @@ def run(scope, output):
         _,history=client.call('GET','/api/library/exports?page_size=1');assert history['items'][0]['id']==job_key and history['items'][0]['status']=='completed'
         report.update(archive_size=size,archive_sha256=sha.hexdigest(),verified_packages=len(entries),kinds=sorted(expected_kinds),idempotency=True,history_restored=True)
         archive_path.unlink();report['download_scratch_removed']=True
+        report['delivery']=check_delivery(client,uid,job_key);save()
         if scope=='selected':
             # Exercise the public static deployment and actual browser actions,
             # using only this owned account's short-lived session.
@@ -102,6 +151,7 @@ def run(scope, output):
             browser_ref=db.decode(browser_job['result_ref'])
             assert browser_ref['size']==browser['size'] and browser_ref['sha256']==browser['sha256']
             report['live_browser']=browser
+            report['browser_delivery']=check_delivery(client,uid,browser['job_id'])
         report['passed']=True
     finally:
         if uid:

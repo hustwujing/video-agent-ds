@@ -98,3 +98,5 @@
 导出错误沿用 `code/message/phase/retryable/side_effect_state`。受理前队列满为 `export_queue_full`（429），原请求／选择保留；同账号活动任务为 `export_owner_busy`（409），提示到任务中心查看。幂等范围冲突、空库、缺失素材、未完成下载和越权均有明确拒绝。执行中的 `export_source_corrupt/export_source_missing/export_snapshot_mismatch/export_too_large/export_revoked/export_timeout/export_interrupted` 保存为任务终态，不能给出部分下载。任务中心显示公开原因，不泄露存储凭证、SQL、租约、服务器路径或异常栈；失败不会自动重建导出任务。只读导出没有模型／生成付费副作用，原素材不受失败影响。
 
 model_outcome_unknown 对用户明确结果尚未确认、停止自动重试；retryable=false、side_effect_state=unknown。桥接对原生 SDK 使用不可自动重试的 400，但保留内部机器错误码，不把它伪装成请求格式问题。
+
+导出转存的后台错误使用 export_delivery 阶段、机器 code、retryable 与 unknown 副作用状态，不能把已可下载的 completed 改成 failed。上传／校验失败保留本地下载，清理失败保留 BOSS 下载；重试耗尽保留原引用，运维修复依赖后只能显式重试原传输。不得在记录或日志中包含签名 URL 和凭证。

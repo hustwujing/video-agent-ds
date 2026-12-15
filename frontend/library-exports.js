@@ -108,6 +108,17 @@
    const button=row.querySelector('[data-cancel]');button.disabled=true;
    try{await request('/'+job.id+'/cancel',{method:'POST'});await refresh(true)}catch(error){toast(error.message)}finally{button.disabled=false}
   };
+  row.querySelector('[data-download]').onclick=async event=>{
+   const link=event.currentTarget,expiry=Number(link.dataset.expires||0);
+   if(!expiry||Date.now()<expiry*1000-30000)return;
+   event.preventDefault();if(link.dataset.loading==='1')return;
+   link.dataset.loading='1';
+   try{
+    const current=await request('/'+encodeURIComponent(job.id));updateJob(row,current);
+    if(!current.download_url)throw Error(current.download_error||'下载暂不可用，请刷新任务中心');
+    location.assign(link.href);
+   }catch(error){toast(error.message)}finally{delete link.dataset.loading}
+  };
   return row;
  }
  function updateJob(row,job){
@@ -119,7 +130,9 @@
   query('.export-progress').hidden=!['queued','running'].includes(job.status);query('.export-progress').setAttribute('aria-valuenow',String(progress));query('.export-progress>span').style.width=progress+'%';
   query('[data-progress]').textContent=job.status==='completed'?`已完成 ${job.total} 份素材 · 原包合计 ${bytes(job.byte_count)}`:job.status==='queued'?'任务已受理，正在等待导出名额':job.status==='running'?`已打包 ${job.processed} / ${job.total} 份 · ${job.byte_count?bytes(job.byte_count):'准备读取素材'}`:job.status==='cancelled'?'任务已取消，素材原件保持完整':'';
   query('[data-error]').hidden=!job.error;query('[data-error]').textContent=job.error?.message||'';
-  query('[data-download]').hidden=job.status!=='completed';if(job.status==='completed')query('[data-download]').href='./api/library/exports/'+encodeURIComponent(job.id)+'/download';
+  const link=query('[data-download]');link.hidden=job.status!=='completed'||!!job.download_error;
+  if(job.status==='completed'){link.href=job.download_url||'./api/library/exports/'+encodeURIComponent(job.id)+'/download';link.dataset.expires=job.download_expires_at||''}
+  if(job.download_error){query('[data-error]').hidden=false;query('[data-error]').textContent=job.download_error}
   query('[data-cancel]').hidden=!['queued','running'].includes(job.status);query('[data-cancel]').disabled=job.cancel_requested;
  }
  function schedule(seconds=pollSeconds){

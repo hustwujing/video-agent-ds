@@ -128,3 +128,5 @@ V4 启动触发器校验：运行账号不授予 TRIGGER/DDL 权限。离线迁�
 沙箱未决清理继续使用 sandbox_allocation_attempts：新增 cleanup_receipt、cleanup_token、unconfirmed_until、review_at/review_reason，后台 ix_allocation_cleanup(state,next_cleanup_at,id) 取 1 行，唯一 job/attempt 短锁领取后释放事务，再执行远程控制；回执按原主键与 token 围栏。审计列表 ix_allocation_review(review_at,id) 固定截止时间与键集，最多 101 行。父任务 cleanup→done、原资源投影减一和清理事件仍在原会话→任务事务提交，不能因本地释放改成功业务结果。离线迁移只回填新列，保持全部旧列包括 mtime。
 
 模型网关新增 model_gateway_capacity/model_gateway_requests；全局准入锁→原 job→原请求，完成结算一次；到期只锁原记录且不退预算。索引、离线 DDL 校验和历史保护见[模型生命周期](../../deploy/MODEL_REQUEST_LIFECYCLE.md)。
+
+导出两阶段交付使用 `material_export_transfers`：打包前预留唯一 job_key，外部写入前保存独立 local_ref／boss_ref／multipart 身份。`ready/retained` 为 STORED GENERATED 列，分别索引到期领取与保留本地副本；历史行不会参与在线扫描。大小及全量远端 SHA256 校验后，同事务切换任务引用并安排清理。锁顺序 control→export job→transfer；领取过期回收每批 64、队列上界 1025、签名列表按整页共用一次撤销高水位读取，禁止逐行回源。详见[交付 SQL 审查](../../deploy/MATERIAL_EXPORT_DELIVERY.md#sql-审查)。

@@ -21,7 +21,7 @@ import check_real_machine_expansion as lab
 from shared import db, material_exports as exports, material_export_worker as worker, objects
 
 
-class ExportSQL(lab.RealMySQL):
+class ExportFixture(lab.RealMySQL):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -47,7 +47,7 @@ class ExportSQL(lab.RealMySQL):
 
     def setUp(self):
         with db.tx() as cur:
-            for table in ('material_export_jobs','material_revocations','material_release_changes','material_item_versions','material_items'):
+            for table in ('material_export_transfers','material_export_jobs','material_revocations','material_release_changes','material_item_versions','material_items'):
                 cur.execute('DELETE FROM '+table)
             cur.execute("UPDATE material_release_state SET current_revision=1,item_count=0,kind_counts=JSON_OBJECT() WHERE scope_key='global'")
         self.uid, self.other = db.ident(), db.ident()
@@ -78,6 +78,8 @@ class ExportSQL(lab.RealMySQL):
     def submit(self, owner=None, scope='all', ids=None, key=None):
         return exports.submit(owner or self.uid, key or db.ident(), scope, ids or [])
 
+
+class ExportSQL(ExportFixture):
     def test_concurrent_duplicate_request_and_conflict_preserve_one_job(self):
         key=db.ident();barrier=Barrier(2)
         def post():

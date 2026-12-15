@@ -253,3 +253,32 @@ CREATE TABLE IF NOT EXISTS material_export_jobs (
   KEY idx_export_queue(status,is_deleted,id), KEY idx_export_lease(status,is_deleted,lease_until,id),
   KEY idx_export_mtime(mtime,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='素材异步导出权威任务及不可变版本范围';
+
+CREATE TABLE IF NOT EXISTS material_export_transfers (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  job_key CHAR(32) NOT NULL COMMENT '唯一导出身份，也是独立对象命名空间',
+  state VARCHAR(16) NOT NULL DEFAULT 'packing' COMMENT 'packing/queued/running/retry/failed/done',
+  local_ref JSON DEFAULT NULL COMMENT '本机S3独立导出副本，清理后仍保留审计引用',
+  local_upload_id VARCHAR(1024) DEFAULT NULL COMMENT '本机S3 multipart身份，失败只清理原上传',
+  local_pending TINYINT(1) NOT NULL DEFAULT 0 COMMENT '本机S3写入回执未确认，保留容量待对账',
+  boss_ref JSON DEFAULT NULL COMMENT '首次远程副作用前固定的BOSS目标',
+  verified TINYINT(1) NOT NULL DEFAULT 0 COMMENT '全量远程大小和SHA256校验已提交',
+  discard TINYINT(1) NOT NULL DEFAULT 0 COMMENT '打包失败的独立临时对象，仅允许清理',
+  attempts INT NOT NULL DEFAULT 0 COMMENT '当前上传或清理阶段尝试数',
+  upload_id VARCHAR(1024) DEFAULT NULL COMMENT '最近一次BOSS multipart身份，重试先对账',
+  next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '持久退避或迟到写安全截止',
+  lease CHAR(32) DEFAULT NULL COMMENT '独立传输fencing租约',
+  lease_until DATETIME(6) DEFAULT NULL COMMENT '续租截止',
+  deadline_at DATETIME(6) DEFAULT NULL COMMENT '当前尝试不可延长的总墙钟截止',
+  error JSON DEFAULT NULL COMMENT '后台错误，不污染已完成导出状态',
+  ready TINYINT GENERATED ALWAYS AS (IF(is_deleted=0 AND state IN ('queued','retry'),1,0)) STORED COMMENT '有界到期领取索引',
+  retained TINYINT GENERATED ALWAYS AS (IF(is_deleted=0 AND state NOT IN ('packing','done'),1,0)) STORED COMMENT '未释放本地副本占位，含失败项',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+  PRIMARY KEY(id), UNIQUE KEY uk_export_transfer_job(job_key),
+  KEY idx_export_transfer_ready(ready,next_at,id),
+  KEY idx_export_transfer_retained(retained,id),
+  KEY idx_export_transfer_state(state,is_deleted,id),
+  KEY idx_export_transfer_lease(state,is_deleted,lease_until,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导出完成后的BOSS交付与本地清理权威账本';

@@ -17,7 +17,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 
 from . import db, material_exports as exports
 from .errors import OperationError
-from .objects import ObjectStore
+from .objects import ObjectStore, digest
 from .runtime_config import allocation, value
 from .settings import DATA
 from .storage_budget import require_space
@@ -27,7 +27,7 @@ ROOT = DATA / 'material-exports'
 
 
 @contextmanager
-def workspace():
+def workspace(*, reservation=None):
     """Cross-process disk reservations, with kernel locks as liveness authority.
 
     This private root contains only our scratch directories. At most 128 entries
@@ -35,7 +35,9 @@ def workspace():
     their exclusive file lock; neither another export nor original objects move.
     """
     ROOT.mkdir(parents=True, exist_ok=True)
-    needed = value('LIBRARY_EXPORT_MAX_BYTES') + value('LIBRARY_MAX_ITEMS')*2048 + 1024**2
+    # Local S3 may temporarily hold multipart parts and the assembled object
+    # alongside the source ZIP. Reserve all three copies, then release scratch.
+    needed = reservation if reservation is not None else 3*(value('LIBRARY_EXPORT_MAX_BYTES') + value('LIBRARY_MAX_ITEMS')*2048 + 1024**2)
     with (ROOT / '.gate').open('a') as gate:
         fcntl.flock(gate, fcntl.LOCK_EX)
         reserved = 0
@@ -134,9 +136,39 @@ def build(job, folder):
     exports.progress(job, count, byte_count, 'publishing')
     with db.tx() as cur:
         exports.check_revocations(cur, job)
-    ref = store.put(archive)
+    from .material_export_delivery import local_prefix, stage_local
+    store.prefix = local_prefix(job['job_key'])
+    ref = {**digest(archive), 'prefix':store.prefix}
+    stage_local(job,ref)
+    publish_local(job,archive,ref)
     exports.progress(job, count, byte_count, 'publishing')
     (folder / 'result.json').write_text(json.dumps({'ref': ref}), encoding='utf-8')
+
+
+def publish_local(job,archive,ref):
+    """Record local multipart identity; a killed SDK cannot strand unowned parts."""
+    from .material_export_delivery import local_upload
+    from .objects import storage_access
+    store=ObjectStore(retry_attempts=0)
+    if not store.bucket:
+        store.prefix=ref['prefix']
+        if store.put(archive)!=ref:raise RuntimeError('Export staging digest changed')
+        return
+    key=store.key(ref);local_upload(job,pending=True)
+    with storage_access('storage_write'),archive.open('rb') as source:
+        if ref['size']<64*1024**2:
+            store.client.put_object(Bucket=store.bucket,Key=key,Body=source,ContentLength=ref['size'],ContentType='application/zip')
+        else:
+            result=store.client.create_multipart_upload(Bucket=store.bucket,Key=key,ContentType='application/zip')
+            upload_id=result['UploadId'];local_upload(job,pending=True,upload_id=upload_id)
+            parts=[]
+            part_size=max(64*1024**2,((ref['size']+9999)//10000+1024**2-1)//1024**2*1024**2)
+            while block:=source.read(part_size):
+                part=store.client.upload_part(Bucket=store.bucket,Key=key,UploadId=upload_id,PartNumber=len(parts)+1,Body=block)
+                parts.append({'PartNumber':len(parts)+1,'ETag':part['ETag']})
+            store.client.complete_multipart_upload(Bucket=store.bucket,Key=key,UploadId=upload_id,MultipartUpload={'Parts':parts})
+    store.verify_size(ref)
+    local_upload(job,pending=False)
 
 
 def re_sha(sha):
@@ -179,7 +211,7 @@ def execute(job, stopping):
         check()
         with workspace() as (folder, lease_fd):
             # Only fields used by the child, no credentials or owner information.
-            payload = {key: job[key] for key in ('id', 'lease', 'scope', 'selection', 'revision', 'upper_item_id', 'revocation_id', 'total')}
+            payload = {key: job[key] for key in ('id', 'job_key', 'lease', 'scope', 'selection', 'revision', 'upper_item_id', 'revocation_id', 'total')}
             (folder / 'job.json').write_text(json.dumps(payload), encoding='utf-8')
             check()
             result = run([sys.executable, '-m', 'shared.material_export_worker', str(folder), str(os.getpid())],
@@ -192,6 +224,8 @@ def execute(job, stopping):
                 raise RuntimeError('Export result exceeds bound')
             outcome = json.loads((folder / 'result.json').read_text())
         exports.finish(job, outcome.get('ref'), outcome.get('error'))
+        from .material_export_delivery_worker import wake
+        wake.set()
     except Exception as error:
         if isinstance(error, subprocess.TimeoutExpired):
             failure = exports.failure('export_timeout', '导出超时，请缩小范围后重新创建任务')
@@ -225,6 +259,8 @@ def start(stopping):
         thread = Thread(target=loop, args=(stopping,), name='material-export', daemon=True)
         thread.start()
         threads.append(thread)
+    from .material_export_delivery_worker import start as start_delivery
+    threads.extend(start_delivery(stopping))
     return threads
 
 

@@ -34,7 +34,7 @@ def selection(scope, ids):
     return sorted(set(ids))
 
 
-def public(row):
+def public(row, *, revoked_id=None, signer=None):
     result = {key: row[key] for key in ('scope', 'status', 'phase', 'total', 'processed', 'byte_count', 'revision')}
     result['id'] = row['job_key']
     result['created_at'] = row['ctime'].isoformat()+'Z' if row['ctime'] else None
@@ -42,7 +42,25 @@ def public(row):
     result['error'] = db.decode(row['error']) if row['error'] else None
     result['cancel_requested'] = bool(row.get('cancel_requested'))
     result['download_url'] = './api/library/exports/'+row['job_key']+'/download' if row['status'] == 'completed' else None
+    result['download_expires_at'] = None
+    ref = db.decode(row.get('result_ref')) if result['download_url'] and row.get('result_ref') else None
+    if result['download_url'] and ref and ref.get('storage') == 'bos':
+        if revoked_id is None:
+            with db.tx() as cur:
+                revoked_id = latest_revocation(cur)
+        if revoked_id > row['revocation_id']:
+            result['download_url'] = None
+            result['download_error'] = '素材库存在新下架记录，请重新创建导出任务'
+        else:
+            from .material_export_delivery import signed_download
+            result['download_url'],result['download_expires_at'] = signed_download(row['job_key'],ref,store=signer)
     return result
+
+
+def latest_revocation(cur):
+    cur.execute('SELECT id FROM material_revocations FORCE INDEX(idx_material_revocation_active) WHERE is_deleted=0 ORDER BY id DESC LIMIT 1')
+    row=cur.fetchone()
+    return row['id'] if row else 0
 
 
 def guard(cur):
@@ -52,6 +70,10 @@ def guard(cur):
 
 
 def submit(uid, request_key, scope, ids):
+    return public(submit_row(uid,request_key,scope,ids))
+
+
+def submit_row(uid, request_key, scope, ids):
     keys = selection(scope, ids)
     if not value('MEDIA_WORKER_COUNT'):
         raise ExportError('导出服务尚未启用，请稍后重试', 'export_unavailable', 503)
@@ -67,13 +89,14 @@ def submit(uid, request_key, scope, ids):
                 raise ExportError('该导出记录已归档，请创建新的导出请求', 'export_archived', 410)
             if old['request_hash'] != fingerprint:
                 raise ExportError('同一导出请求不能更改范围，请重新创建任务', 'export_request_conflict', 409)
-            return public(old)
+            return old
         cur.execute('SELECT owner_id FROM material_export_jobs FORCE INDEX(idx_export_active) WHERE active=1 ORDER BY id LIMIT %s',
                     (value('LIBRARY_EXPORT_QUEUE_LIMIT')+1,))
         active = cur.fetchall()
         if any(row['owner_id'] == uid for row in active):
             raise ExportError('你已有一个未完成的导出任务，请到任务中心查看或取消', 'export_owner_busy', 409)
-        if len(active) >= value('LIBRARY_EXPORT_QUEUE_LIMIT'):
+        from .material_export_delivery import retained
+        if len(active)+retained(cur) >= value('LIBRARY_EXPORT_QUEUE_LIMIT'):
             raise ExportError('导出任务较多，请稍后重试；你的选择会保留', 'export_queue_full', 429)
         # Release writers lock this same row before publishing items. Capture a
         # coherent revision/count/high-water, without reading the full library.
@@ -100,7 +123,7 @@ def submit(uid, request_key, scope, ids):
                     (key, uid, request_key, fingerprint, scope, db.encode(selected), state['current_revision'], last['id'] if last else 0,
                      revoked['id'] if revoked else 0, total))
         cur.execute('SELECT '+FIELDS+' FROM material_export_jobs WHERE job_key=%s', (key,))
-        return public(cur.fetchone())
+        return cur.fetchone()
 
 
 def get(uid, key):
@@ -118,12 +141,20 @@ def listing(uid, after=0, size=20):
         cur.execute('SELECT '+FIELDS+' FROM material_export_jobs FORCE INDEX(idx_export_owner) WHERE owner_id=%s AND is_deleted=0'+
                     (' AND id<%s' if after else '')+' ORDER BY id DESC LIMIT %s', (uid, *([after] if after else []), size+1))
         rows = cur.fetchall()
-    return {'owner_id': uid, 'items': [public(row) for row in rows[:size]], 'has_more': len(rows)>size,
+        revoked_id = latest_revocation(cur)
+    from .objects import ObjectStore
+    has_remote = any((db.decode(row['result_ref']) or {}).get('storage')=='bos' for row in rows[:size])
+    signer = ObjectStore('bos') if has_remote else None
+    return {'owner_id': uid, 'items': [public(row,revoked_id=revoked_id,signer=signer) for row in rows[:size]], 'has_more': len(rows)>size,
             'next_cursor': str(rows[size-1]['id']) if len(rows)>size else None,
             'poll_seconds': value('LIBRARY_EXPORT_POLL_SECONDS'), 'selection_limit': SELECT_LIMIT}
 
 
 def cancel(uid, key):
+    return public(cancel_row(uid,key))
+
+
+def cancel_row(uid, key):
     with db.tx() as cur:
         # A queued cancellation frees capacity atomically. Running cancellation
         # retains its slot until the supervisor has killed and reaped its child.
@@ -136,7 +167,7 @@ def cancel(uid, key):
         elif row['status'] == 'running':
             cur.execute('UPDATE material_export_jobs SET cancel_requested=1 WHERE id=%s', (row['id'],))
         cur.execute('SELECT '+FIELDS+' FROM material_export_jobs WHERE id=%s', (row['id'],))
-        return public(cur.fetchone())
+        return cur.fetchone()
 
 
 def failure(code, message):
@@ -148,12 +179,17 @@ def claim():
         guard(cur)
         # Interrupted read-only exports are not silently resubmitted. Immutable
         # uploaded bytes may remain, but no late child can publish a download.
-        cur.execute("SELECT id FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT %s", (PAGE,))
-        stale = [row['id'] for row in cur.fetchall()]
+        cur.execute("SELECT id,job_key FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT %s", (PAGE,))
+        stale_rows = cur.fetchall()
+        stale = [row['id'] for row in stale_rows]
         if stale:
             cur.execute("UPDATE material_export_jobs SET status=IF(cancel_requested=1,'cancelled','failed'),phase=IF(cancel_requested=1,'cancelled','failed'),error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id IN ("+
                         ','.join(['%s']*len(stale))+") AND status='running' AND lease_until<=NOW(6)",
                         (db.encode(failure('export_interrupted', '导出执行已中断，请重新创建任务；素材原件不受影响')), *stale))
+        if stale:
+            # One batch preserves bounded DB round trips for orphan cleanup.
+            cur.execute("UPDATE material_export_transfers SET state=IF(local_ref IS NULL,'done','queued'),discard=1,next_at=NOW(6)+INTERVAL %s SECOND WHERE job_key IN ("+','.join(['%s']*len(stale_rows))+") AND state='packing'",
+                        (value('LIBRARY_EXPORT_TIMEOUT_SECONDS')+LEASE_SECONDS,*(row['job_key'] for row in stale_rows)))
         cur.execute("SELECT id FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='running' AND is_deleted=0 ORDER BY id LIMIT %s", (allocation('CLUSTER_LIBRARY_EXPORT_SLOTS', 'MEDIA_WORKER_COUNT')*value('MEDIA_WORKER_COUNT')+1,))
         if len(cur.fetchall()) >= allocation('CLUSTER_LIBRARY_EXPORT_SLOTS', 'MEDIA_WORKER_COUNT')*value('MEDIA_WORKER_COUNT'):
             return None
@@ -161,6 +197,8 @@ def claim():
         row = cur.fetchone()
         if not row:
             return None
+        from .material_export_delivery import reserve
+        reserve(cur,row['job_key'])
         lease = db.ident()
         cur.execute("UPDATE material_export_jobs SET status='running',phase='packing',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,started_at=NOW(6),deadline_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
                     (lease, LEASE_SECONDS, value('LIBRARY_EXPORT_TIMEOUT_SECONDS'), row['id']))
@@ -188,7 +226,8 @@ def progress(job, processed, byte_count, phase='packing'):
 
 def finish(job, ref=None, error=None):
     with db.tx() as cur:
-        cur.execute("SELECT cancel_requested,deadline_at>NOW(6) AS timely FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND lease_until>NOW(6) FOR UPDATE", (job['id'], job['lease']))
+        guard(cur)
+        cur.execute("SELECT job_key,cancel_requested,deadline_at>NOW(6) AS timely FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND lease_until>NOW(6) FOR UPDATE", (job['id'], job['lease']))
         row = cur.fetchone()
         if not row:
             return False
@@ -197,6 +236,8 @@ def finish(job, ref=None, error=None):
         status = 'cancelled' if row['cancel_requested'] else 'failed' if error else 'completed'
         cur.execute('UPDATE material_export_jobs SET status=%s,phase=%s,result_ref=%s,error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id=%s AND lease=%s',
                     (status, status, db.encode(ref) if status=='completed' else None, db.encode(error) if status=='failed' else None, job['id'], job['lease']))
+        from .material_export_delivery import packed
+        packed(cur,row['job_key'],status=='completed')
         return True
 
 
@@ -273,6 +314,13 @@ def require_ready():
         'material_item_versions': {'uk_material_item_version': ('item_id', 'item_version')},
         'material_release_changes': {'idx_material_change_snapshot': ('item_id', 'is_deleted', 'revision', 'change_seq')},
         'material_export_control': {'uk_export_control': ('scope_key',)},
+        'material_export_transfers': {
+            'uk_export_transfer_job': ('job_key',),
+            'idx_export_transfer_ready': ('ready','next_at','id'),
+            'idx_export_transfer_retained': ('retained','id'),
+            'idx_export_transfer_state': ('state','is_deleted','id'),
+            'idx_export_transfer_lease': ('state','is_deleted','lease_until','id'),
+        },
         'material_export_jobs': {
             'uk_export_job': ('job_key',), 'uk_export_request': ('owner_id', 'request_key'),
             'uk_export_active_owner': ('active_owner',), 'idx_export_owner': ('owner_id', 'is_deleted', 'id'),
@@ -306,6 +354,21 @@ def require_ready():
         for column in cur.fetchall():
             if normalized(column['GENERATION_EXPRESSION']) != normalized(expressions[column['COLUMN_NAME']]):
                 raise RuntimeError('Material export generated admission expression drift')
+        from .material_export_delivery import FIELDS as transfer_fields
+        cur.execute('SHOW COLUMNS FROM material_export_transfers')
+        transfer_columns={row['Field']:row for row in cur.fetchall()}
+        if not set(transfer_fields.split(',')) <= transfer_columns.keys():
+            raise RuntimeError('Material export delivery schema migration required')
+        cur.execute("SELECT COLUMN_NAME,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='material_export_transfers' AND COLUMN_NAME IN ('ready','retained')")
+        expressions={'ready': "IF(is_deleted=0 AND state IN ('queued','retry'),1,0)",
+                     'retained': "IF(is_deleted=0 AND state NOT IN ('packing','done'),1,0)"}
+        rows=cur.fetchall()
+        if len(rows)!=2:
+            raise RuntimeError('Material export delivery generated column missing')
+        for column in rows:
+            name=column['COLUMN_NAME']
+            if 'STORED GENERATED' not in transfer_columns[name]['Extra'] or normalized(column['GENERATION_EXPRESSION']) != normalized(expressions[name]):
+                raise RuntimeError('Material export delivery expression drift')
         cur.execute("SELECT id FROM material_export_control WHERE scope_key='global' AND is_deleted=0")
         if not cur.fetchone():
             raise RuntimeError('Material export admission control missing')

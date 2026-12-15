@@ -108,3 +108,5 @@
 导出 SQL 批次由 LIBRARY_EXPORT_BATCH_SIZE（1–128，默认 64）与 LIBRARY_EXPORT_BATCH_PAUSE_MS（100–5000，默认 500）共同限制，均为服务端启动校验项；不能设零停顿或整库读取，所有媒体实例配置相同。默认两个执行槽合计至多约四个素材查询批次／秒，真实速率还受原包 I/O 限制；暂停时连接和事务均已释放。
 
 模型网关连接/入口按 GATEWAY_ENTRY_LIMIT 除 GATEWAY_INSTANCE_COUNT 向下均分，SQL GATEWAY_INFLIGHT_LIMIT 为集群总量，含未知结果；同类实例相同配置。沙箱桥接固定每实例最多 4 个线程并具有总墙钟，不能以扩大进程数绕过。
+
+BOSS 导出转存新增 CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS（默认 2，按媒体部署数向下均分）、LIBRARY_EXPORT_UPLOAD_TIMEOUT_SECONDS（3600）、LIBRARY_EXPORT_UPLOAD_ATTEMPTS（5）、LIBRARY_EXPORT_UPLOAD_RETRY_SECONDS（30，指数退避至一小时）。SQL 独立限制上传／清理并发；每槽一个子进程、串行分片，默认至多约 128 MiB 分片缓冲，配置允许的 1 TiB 包时每片最多 112 MiB。已受理打包与未释放本地副本之和受原 QUEUE_LIMIT 限制；打包磁盘按源 ZIP、本机 S3 分片和最终对象三份峰值预留。详见[交付容量边界](../../deploy/MATERIAL_EXPORT_DELIVERY.md)。

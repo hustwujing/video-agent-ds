@@ -100,3 +100,5 @@
 素材库批量导出使用 `material_export_jobs` 独立权威队列，由统一媒体服务内的独立导出调度线程消费；不得进入剪辑、生成执行池或调用模型。任务按 `queued → running → completed/failed/cancelled` 转换，运行阶段为 packing/publishing。取消运行任务只记录意图，进程组退出后才释放活动名额；排队取消立即终态。租约过期明确失败，不自动重新读取或上传，迟到进度及完成不能发布下载。
 
 集群控制行只串行化短准入／领取事务，不维护易漂移计数；`active` 与唯一 `active_owner` 由权威状态生成，回滚、取消和终态自动维护。请求使用账号内 request_key 和规范化范围摘要幂等，相同请求不能改变范围。领取按主键 FIFO，账号最多一个活动任务，集群排队上限与执行上限分开检查。协议、SQL 审查及发布证据见[素材导出任务中心](../../deploy/MATERIAL_EXPORTS.md)。
+
+导出 completed 表示本地包已可下载，后续 BOSS 转存不占打包名额，不改用户终态。传输账本 packing→queued→running→retry/failed，校验成功后回 queued 进行本地清理，确认清理后 done；上传与清理阶段分别有尝试上限。失败保留可下载引用；原目标对账成功才允许同字节重传，旧 lease 禁止发布。已完成但未清理副本继续计入全局导出准入，防止上传依赖故障放大磁盘占用。详见[交付状态机](../../deploy/MATERIAL_EXPORT_DELIVERY.md)。

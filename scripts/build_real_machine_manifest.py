@@ -619,11 +619,18 @@ def build():
     for case in cases[-len(export_names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
                     evidence_scope='real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim')
+    delivery_names=methods('tests/check_material_export_delivery.py','DeliverySQL')
+    add(cases,'RM-EXPORT-DELIVERY',delivery_names,'tests/check_material_export_delivery.py',
+        'owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults',
+        ['material_exports','export_delivery','mysql','storage','api','media_scheduler','permissions'],'new')
+    for case in cases[-len(delivery_names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+                    evidence_scope='real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately')
     add(cases,'RM-EXPORT-BROWSER',['cross_page_selection_idempotent_waiting',
-        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile'],
+        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','boss_direct_link_and_expired_signature_refresh'],
         'tests/check_material_exports_client.cjs','Chromium material export task center with controlled API',
         ['material_exports','browser','materials','user_visible'],'new')
-    for case in cases[-3:]:
+    for case in cases[-4:]:
         case.update(fidelity='browser_contract',evidence_scope='actual desktop/mobile Chromium, intercepted API responses; live API verified separately')
     for scope in ('selected','all'):
         add(cases,'RM-EXPORT-LIVE',['live_material_export_'+scope],'tests/run_real_material_exports.py',

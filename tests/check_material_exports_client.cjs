@@ -15,9 +15,9 @@ const http=require('node:http');
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try{
-  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];
+  const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];page.setDefaultTimeout(20000);
   page.on('pageerror',error=>errors.push(String(error)));
-  const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false;
+  const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false,detailReads=0;
   const material=(id,kind,title)=>({id,kind,title,description:'完整保留原始文件和版本',tags:['示例'],readiness:'ready',file_count:6,size_bytes:20480,preview_url:null});
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),pathname=url.pathname;
@@ -35,6 +35,7 @@ const http=require('node:http');
     if(delayList){delayList=false;await new Promise(resolve=>setTimeout(resolve,800))}
     return route.fulfill({json:{owner_id:owner,items,poll_seconds:15,selection_limit:500,has_more:items.length>0,next_cursor:items.length?'1':null}});
    }
+   if(/^\/api\/library\/exports\/[a-f0-9]{32}$/.test(pathname)&&request.method()==='GET'){detailReads++;const job=jobs.find(job=>job.id===pathname.split('/').at(-1));return route.fulfill({json:{...job,download_url:'https://boss.example.test/owned.zip?fresh=1',download_expires_at:Math.floor(Date.now()/1000)+300}})}
    if(pathname.endsWith('/cancel')){cancellations++;const id=pathname.split('/').at(-2),job=jobs.find(job=>job.id===id);job.status='cancelled';job.phase='cancelled';return route.fulfill({json:job})}
    return route.fulfill({status:404,json:{detail:'not found'}});
   });
@@ -58,6 +59,15 @@ const http=require('node:http');
   await page.reload();await page.locator('#open-export-center').click();await page.locator('#export-center [data-download]:visible').waitFor();
   const before=reads;await page.locator('[data-close="export-center"]').click();await page.waitForTimeout(1000);assert.equal(reads,before);
   console.log(JSON.stringify({case:'task_center_progress_reload_download_and_stable_dom',passed:true}));
+  jobs[0]={...jobs[0],download_url:'https://boss.example.test/owned.zip?expired=1',download_expires_at:Math.floor(Date.now()/1000)-1};
+  await page.route('https://boss.example.test/**',route=>route.fulfill({status:200,headers:{'Content-Disposition':'attachment; filename="owned.zip"'},contentType:'application/zip',body:Buffer.from('PK-owned-test')}));
+  await page.locator('#open-export-center').click();
+  await page.waitForFunction(()=>document.querySelector('#export-center [data-download]').href.includes('expired=1'));
+  const downloadEvent=page.waitForEvent('download');await page.locator('#export-center [data-download]').click();
+  const download=await downloadEvent;assert.match(download.url(),/fresh=1/);assert.equal(detailReads,1);
+  assert.match(await page.locator('#export-center [data-download]').getAttribute('href'),/^https:\/\/boss[.]example[.]test/);
+  console.log(JSON.stringify({case:'boss_direct_link_and_expired_signature_refresh',passed:true}));
+  await page.locator('[data-close="export-center"]').click();
   await page.locator('#export-all').click();delayList=true;await page.locator('#export-confirm-submit').click();
   await page.locator('[data-title]').filter({hasText:'全库素材导出'}).waitFor();assert.equal(posts.at(-1).scope,'all');assert.deepEqual(posts.at(-1).item_ids,[]);
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-cancel]:visible').click();

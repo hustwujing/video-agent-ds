@@ -107,3 +107,5 @@
 沙箱分配账本补充：同一 job/attempt 只有首次插入 allocation_token 的调用能执行 create；已存在身份只观察原分配，不能用重入或连接恢复再次创建。原身份查询和清理由有界子进程执行，单次总墙钟 EXTERNAL_RECONCILE_REQUEST_SECONDS、输出 64 KiB；先删除已知原 ID，再按原 metadata 读取最多 16 项的一页，多页即明确未确认。cleanup_token 围栏保护接管；到 SANDBOX_UNKNOWN_RELEASE_SECONDS 与请求 TTL 加请求时限的较大者仍无法确认时，记 expired_unknown 释放本地名额，保留原身份、review_at/reason，不宣称远端终止或退款，禁止自动准备重试。迟到 create 只补原 sandbox_id/预期 TTL，不重开释放状态或绑定父任务。只有明确原环境删除或证明从未创建过分配身份，才允许原有有限准备恢复。
 
 沙箱模型必须在 POST 前保存原请求身份、预留预算与可配置未知期限；断流/进程退出不重发，软删不释放未到期占位。无可用状态查询契约时明确保留未知，不猜测接口。见[模型生命周期](../../deploy/MODEL_REQUEST_LIFECYCLE.md)。
+
+素材导出 BOSS 上传是独立 job_key 命名空间内的同字节副作用。首次请求前提交目标；每次尝试先按完整对象键、MaxUploads=2 查询并清理未完成 multipart，再 HEAD／全量 GET 校验可能已经完成的原对象。禁止因 complete 回执丢失直接再上传。串行 64 MiB 分片、固定总墙钟、父进程死亡回收；远端大小或 SHA256 不一致时保留本地副本，不把 ETag 当内容摘要。详见[导出交付](../../deploy/MATERIAL_EXPORT_DELIVERY.md)。

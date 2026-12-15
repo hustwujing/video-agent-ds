@@ -142,3 +142,5 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 沙箱分配/准备/清理异常在 INFO 保留原 job/allocation 身份、异常类型、安全原因最多 280 字符和最多 8 个栈位置；控制子进程仅传回这些字段，不输出凭证、命令参数或 SDK 原始正文。未知释放必须保留 remote_outcome=unknown、local_occupancy_released 和原期限，并进入 SQL review 队列；清理事件区分远端已删除与仅本地释放，不能把本地 cleanup 完成当成远端取消证明。
 
 模型网关日志保留原 model_request_id、job/execution、HTTP 状态、未知错误码、响应字节数和最多 8 个异常位置；不记录提示词、响应正文、密钥或 capability。期限释放和迟到记录与原账本关联，不冒充远端取消。
+
+素材导出打包进度独立于后台转存：completed 即可下载，不以等待 BOSS 为由虚增百分比或撤回完成状态。后台以 material_export_transfers.state/attempts/verified/next_at/error 观测重试及清理；记录原身份和摘要，不记录 BOSS 签名 URL。

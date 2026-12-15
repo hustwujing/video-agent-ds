@@ -6,7 +6,7 @@ from pathlib import Path
 from shared import db, maintenance
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = ('material_export_control', 'material_export_jobs')
+TABLES = ('material_export_control', 'material_export_jobs', 'material_export_transfers')
 INDEXES = {'idx_material_revocation_active': ('is_deleted', 'id'),
            'idx_material_revocation_export': ('item_id', 'is_deleted', 'id', 'item_version')}
 
@@ -17,7 +17,7 @@ def apply():
     statements = [statement for statement in sql.split(';') if any(
         statement.strip().startswith(prefix+table) for table in TABLES
         for prefix in ('CREATE TABLE IF NOT EXISTS ', 'INSERT IGNORE INTO '))]
-    if len(statements) != 3:
+    if len(statements) != 4:
         raise RuntimeError('Export migration schema is incomplete')
     with db.connect(autocommit=True) as connection, connection.cursor() as cur:
         cur.execute('SET SESSION lock_wait_timeout=5')

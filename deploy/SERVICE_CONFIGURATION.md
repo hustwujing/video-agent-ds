@@ -145,3 +145,5 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 沙箱本地未知占位由 XIAOBAI_SANDBOX_UNKNOWN_RELEASE_SECONDS 控制（默认 3600）；所有 Media 实例使用相同值，实际原期限在 create 前持久化，至少覆盖请求 TTL 加供应商请求时限。外部查询/原环境清理复用 XIAOBAI_EXTERNAL_RECONCILE_REQUEST_SECONDS（默认 20）的总墙钟。新字段必须先停写迁移并通过启动门禁，详见 [沙箱未决恢复](SANDBOX_RECONCILIATION.md)。
 
 模型网关 GATEWAY_INSTANCE_COUNT/GATEWAY_ENTRY_LIMIT/GATEWAY_INFLIGHT_LIMIT 与各 Harness 未知期限必须同类实例一致。Uvicorn 入口连接和 ASGI gate 同份额，SQL 总量不随扩容增加；详见[模型生命周期](MODEL_REQUEST_LIFECYCLE.md)。
+
+素材导出两阶段交付要求 API 和全部媒体实例使用相同 storage.env 的 BOSS bucket/prefix/public endpoint；沿用已配置 BOSS 凭证，不写入示例或日志。新增转存参数和停写加表顺序见 [MATERIAL_EXPORT_DELIVERY.md](MATERIAL_EXPORT_DELIVERY.md)。
