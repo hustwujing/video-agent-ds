@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 541,
-  "total_cases": 602,
+  "new_cases": 566,
+  "total_cases": 627,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -14437,6 +14437,631 @@
         "preserve_history"
       ],
       "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-001",
+      "title": "deadline release retains identity and late usage cannot refund or replay",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_deadline_release_retains_identity_and_late_usage_cannot_refund_or_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-002",
+      "title": "global pending limit is shared and expiry admits next job",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_global_pending_limit_is_shared_and_expiry_admits_next_job",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-003",
+      "title": "known usage settles once across new execution revision",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_known_usage_settles_once_across_new_execution_revision",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-004",
+      "title": "migration repeat preserves original data and rejects drift",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_migration_repeat_preserves_original_data_and_rejects_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-005",
+      "title": "new execution cannot bypass original unknown",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_new_execution_cannot_bypass_original_unknown",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-006",
+      "title": "process exit started intent blocks resubmit and archive retains occupancy",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_process_exit_started_intent_blocks_resubmit_and_archive_retains_occupancy",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-007",
+      "title": "review page has fixed cutoff and bounded cursor",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_review_page_has_fixed_cutoff_and_bounded_cursor",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-008",
+      "title": "same request concurrently submits once",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_same_request_concurrently_submits_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-LEDGER-009",
+      "title": "unknown blocks original and changed payload without extra budget",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_unknown_blocks_original_and_changed_payload_without_extra_budget",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-001",
+      "title": "http complete preserves original identity and settles",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_http_complete_preserves_original_identity_and_settles",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-002",
+      "title": "http heartbeat cannot extend total deadline",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_http_heartbeat_cannot_extend_total_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-003",
+      "title": "http known rejection can retry after no effect",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_http_known_rejection_can_retry_after_no_effect",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-004",
+      "title": "http lost headers keeps budget and stops retry",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_http_lost_headers_keeps_budget_and_stops_retry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-005",
+      "title": "http slow headers total deadline blocks changed retry",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_http_slow_headers_total_deadline_blocks_changed_retry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-001",
+      "title": "heartbeat stream cannot extend bridge deadline",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_heartbeat_stream_cannot_extend_bridge_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-002",
+      "title": "lost response headers never replays",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_lost_response_headers_never_replays",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-003",
+      "title": "original capability route and success allow next call",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_original_capability_route_and_success_allow_next_call",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-004",
+      "title": "original gateway unknown blocks native sdk retry",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_original_gateway_unknown_blocks_native_sdk_retry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-005",
+      "title": "slow headers are terminated by total clock",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_slow_headers_are_terminated_by_total_clock",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-006",
+      "title": "slow local headers use bounded slots and expire",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_slow_local_headers_use_bounded_slots_and_expire",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-007",
+      "title": "unknown or missing agent issue does not restart harness",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_unknown_or_missing_agent_issue_does_not_restart_harness",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-006",
+      "title": "two gateway processes share one global pending slot",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_two_gateway_processes_share_one_global_pending_slot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-BRIDGE-008",
+      "title": "diagnostic write failure cannot disable deadline or unknown latch",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_diagnostic_write_failure_cannot_disable_deadline_or_unknown_latch",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_bridge.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-007",
+      "title": "thousand gateway arrivals respect equal share before sql",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_thousand_gateway_arrivals_respect_equal_share_before_sql",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
+    },
+    {
+      "id": "RM-MODEL-NATIVE-001",
+      "title": "native sdk stops after original unknown without second post",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_native_sdk_stops_after_original_unknown_without_second_post",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_model_native_retry.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion"
     }
   ]
 }

@@ -138,6 +138,18 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
             asserts=['original_allocation_identity','no_duplicate_create','unknown_release_no_replay','cleanup_fencing','bounded_control_process','preserve_history'],
             evidence_scope='isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion')
+    for prefix,file,klass in (
+        ('RM-MODEL-LEDGER','tests/check_gateway_lifecycle.py','GatewayLifecycle'),
+        ('RM-MODEL-TRANSPORT','tests/check_gateway_transport.py','GatewayTransport'),
+        ('RM-MODEL-BRIDGE','tests/check_model_bridge.py','ModelBridge'),
+        ('RM-MODEL-NATIVE','tests/check_model_native_retry.py','NativeModelRetry')):
+        names=methods(file,klass)
+        add(cases,prefix,names,file,'isolated SQL, real loopback sockets and native runtime fault injection',
+            ['model_gateway','sandbox','reconciliation','admission','bounded_resources','schema'],'new')
+        for case in cases[-len(names):]:
+            case.update(fidelity='real_dependency_with_fault_injection',
+                asserts=['original_request_identity','no_unknown_replay','bounded_transport','durable_occupancy','once_only_budget'],
+                evidence_scope='isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')

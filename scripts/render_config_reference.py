@@ -248,6 +248,15 @@ SANDBOX_TOKEN_BUDGET|单个沙箱任务的模型 token 总预算，包含请求�
 SANDBOX_EVENT_BYTES|单个沙箱任务执行日志允许回收的最大字节数。
 GATEWAY_MAX_REQUEST_BYTES|模型网关接收单次模型请求的最大字节数。
 GATEWAY_CONNECT_SECONDS|模型网关连接上游的超时秒数。
+GATEWAY_INSTANCE_COUNT|模型网关相同实例总数，入口连接预算按此值向下均分，余数保留。
+GATEWAY_INFLIGHT_LIMIT|集群付费模型请求的本地在途上限，包含结果未知请求；SQL 准入锁在预留预算和请求身份前串行校验，扩容不放大。未知到期后释放本地占位，不代表远端终止。
+GATEWAY_ENTRY_LIMIT|集群模型 HTTP 入口并发，按网关实例总数向下均分；在鉴权、读正文和 SQL 前拦截，无等待队列。
+GATEWAY_BODY_SECONDS|单次模型请求正文接收的总时限秒数，超时前没有提交上游。
+GATEWAY_TOTAL_SECONDS|模型上游连接、响应头、完整正文及下游发送的总墙钟秒数；持续心跳不能延长。
+GATEWAY_MAX_RESPONSE_BYTES|一次模型响应的最大总字节数；网关与下发的沙箱桥接同时执行。
+GATEWAY_DEEPSEEK_UNKNOWN_RELEASE_SECONDS|DeepSeek 模型请求未确认时保留本地占位的秒数，默认 1800；到期保留原请求身份和保守预算，禁止自动重发。
+GATEWAY_CLAUDE_UNKNOWN_RELEASE_SECONDS|Claude 模型请求未确认时的本地占位期限秒数，默认 1800，可单独配置。
+GATEWAY_CODEX_UNKNOWN_RELEASE_SECONDS|Codex 模型请求未确认时的本地占位期限秒数，默认 1800，可单独配置。
 GATEWAY_READ_SECONDS|模型网关读取上游响应的超时秒数。
 SANDBOX_GATEWAY_TIMEOUT_SECONDS|沙箱客户端等待模型网关响应的超时秒数。
 GATEWAY_MAX_OUTPUT_TOKENS|网关允许单次模型请求预留的最大输出 token 数。
@@ -320,6 +329,7 @@ def scope(name, group):
         'LEASE_HEARTBEAT_SECONDS':'每份运行中租约',
         'SANDBOX_PREPARATION_RETRIES':'单个媒体任务',
     }
+    if name in {'GATEWAY_INFLIGHT_LIMIT','GATEWAY_ENTRY_LIMIT','GATEWAY_INSTANCE_COUNT'}:return '模型网关集群'
     if name in specific: return specific[name]
     if name.startswith('DSH_PROXY_'): return '单个导演模型 HTTP 请求'
     if name.startswith('REDIS_WAKE_'): return 'Redis 唤醒通道／Worker 通知连接'

@@ -304,7 +304,7 @@ RETRYABLE_AGENT_ISSUES = {
     "script_arguments_invalid", "script_python_error",
     "script_dependency_missing", "script_input_missing", "script_permission_denied",
     "script_syntax_error", "script_timeout", "script_command_missing", "script_command_failed",
-    "model_throttled", "model_request_unavailable",
+    "model_throttled", "model_preconnect_failed", "model_capacity",
 }
 
 
@@ -366,7 +366,8 @@ def main(revision):
     bridge = server(spec["gateway"], spec["harness"], spec["capability"],
                     lambda value: journal.emit("issue", issue=value),
                     max_request_bytes=options.get("gateway_bytes", 8 * 1024**2),
-                    timeout=options.get("gateway_timeout", 125),activity=journal.activity)
+                    timeout=options.get("gateway_timeout", 125),activity=journal.activity,
+                    max_response_bytes=options.get("gateway_response_bytes",16*1024**2))
     thread = Thread(target=bridge.serve_forever, daemon=True)
     thread.start()
     gateway = f"http://127.0.0.1:{bridge.server_port}"

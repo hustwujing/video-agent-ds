@@ -62,6 +62,10 @@ MESSAGES = {
     "script_command_failed": "脚本命令执行失败",
     "model_throttled": "上游模型请求受限",
     "model_request_rejected": "上游模型拒绝了请求",
+    "model_request_duplicate": "原模型请求已处理，未重复提交",
+    "model_outcome_unknown": "模型请求结果尚未确认，已停止自动重试以避免重复调用",
+    "model_preconnect_failed": "尚未连上模型服务，请稍后再试",
+    "model_capacity": "模型服务当前名额已满",
     "model_request_unavailable": "暂时无法获取上游模型响应",
     "model_budget_exhausted": "任务的模型调用次数已用完",
     "model_context_over_budget": "当前模型请求的上下文超过任务剩余预算",
@@ -140,7 +144,11 @@ def public(value):
         message += f"（退出码 {exit_code}）"
     phase = ('input_validation' if code == 'script_arguments_invalid' else
              'model' if code.startswith('model_') else 'sandbox_execution')
-    return {"code": code, "message": message, "phase": phase}
+    result={"code": code, "message": message, "phase": phase}
+    if code in {'model_outcome_unknown','model_request_duplicate','model_preconnect_failed','model_capacity'}:
+        result.update(retryable=code in {'model_preconnect_failed','model_capacity'},
+                      side_effect_state='unknown' if code=='model_outcome_unknown' else 'completed' if code=='model_request_duplicate' else 'none')
+    return result
 
 
 def retain(previous, current, sequence, revision):

@@ -96,3 +96,5 @@
 沙箱执行中的已知 Python 异常统一归一为 `script_python_error/sandbox_execution`，保留白名单异常类型和有界行号；公开事件只展示固定中文类型与行号，不能展示堆栈、文件路径或参数值。优先报告沙箱脚本调用位置，避免把 JSON 等库内部行号当成调用脚本行号。与原生脚本终态诊断共用解析器；未知类型继续使用通用失败，不臆测类型。分类细化不扩大原任务重试预算，不自动新建或重放任务。
 
 导出错误沿用 `code/message/phase/retryable/side_effect_state`。受理前队列满为 `export_queue_full`（429），原请求／选择保留；同账号活动任务为 `export_owner_busy`（409），提示到任务中心查看。幂等范围冲突、空库、缺失素材、未完成下载和越权均有明确拒绝。执行中的 `export_source_corrupt/export_source_missing/export_snapshot_mismatch/export_too_large/export_revoked/export_timeout/export_interrupted` 保存为任务终态，不能给出部分下载。任务中心显示公开原因，不泄露存储凭证、SQL、租约、服务器路径或异常栈；失败不会自动重建导出任务。只读导出没有模型／生成付费副作用，原素材不受失败影响。
+
+model_outcome_unknown 对用户明确结果尚未确认、停止自动重试；retryable=false、side_effect_state=unknown。桥接对原生 SDK 使用不可自动重试的 400，但保留内部机器错误码，不把它伪装成请求格式问题。

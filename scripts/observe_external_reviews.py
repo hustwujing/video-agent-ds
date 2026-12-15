@@ -8,6 +8,8 @@ from shared import db
 
 def page(*,limit=50,after=None,through=None,resource='provider'):
     definitions={
+        'model':('model_gateway_requests','ix_gateway_review','id',
+                 'id,job_id,request_id,harness,state,provider_request_id,unconfirmed_until,review_at,error_code,is_deleted'),
         'provider':('provider_attempts','ix_provider_review','pk_id',
                     'pk_id,job_id,request_key,media_kind,state,task_id,unconfirmed_until,review_at,review_reason,is_deleted'),
         'sandbox':('sandbox_allocation_attempts','ix_allocation_review','id',
@@ -37,7 +39,7 @@ def page(*,limit=50,after=None,through=None,resource='provider'):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--limit',type=int,default=50)
-    parser.add_argument('--resource',choices=('provider','sandbox'),default='provider')
+    parser.add_argument('--resource',choices=('provider','sandbox','model'),default='provider')
     parser.add_argument('--through',type=datetime.fromisoformat)
     parser.add_argument('--after-time',type=datetime.fromisoformat)
     parser.add_argument('--after-pk',type=int)

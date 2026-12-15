@@ -152,7 +152,10 @@ class TaskActivity(unittest.TestCase):
             root=Path(folder);delivery=root/'deliverables';delivery.mkdir();status=root/'result.json';journal=self.journal(root)
             journal.last_issue={'code':'script_command_failed','exit_code':1,'stderr_tail':'ffmpeg bad option'}
             spec={'harness':'deepseek','runtime_options':{'agent_retries':5,'task_seconds':60,'dsh_timeout':30}}
-            with patch.object(runner,'run_harness',side_effect=[False,False,True]) as run:
+            def failure(*args):
+                journal.last_issue={'code':'script_command_failed','exit_code':1,'stderr_tail':'ffmpeg bad option'}
+                return args[-1]==2
+            with patch.object(runner,'run_harness',side_effect=failure) as run:
                 ok,retries=runner.run_with_retries(spec,'extract frames','http://gateway',journal,delivery,status)
             self.assertTrue(ok);self.assertEqual(retries,2);self.assertEqual(run.call_count,3)
             self.assertEqual([call.args[-1] for call in run.call_args_list],[0,1,2])
@@ -194,11 +197,13 @@ class TaskActivity(unittest.TestCase):
                     status=200;headers={};sent=False
                     def __enter__(self):return self
                     def __exit__(self,*args):pass
+                    def close(self):pass
                     def read1(self,size):
                         release.wait(3)
                         if self.sent:return b''
                         self.sent=True;return b'{}'
-                opener=types.SimpleNamespace(open=lambda *args,**kwargs:Response())
+                opener=types.SimpleNamespace(connect=lambda:None,request=lambda *args,**kwargs:None,
+                    getresponse=lambda:Response(),close=lambda:None,sock=None)
                 bridge=model_transport.server('http://upstream',harness,'private-key',lambda issue:None,activity=observe)
                 server=Thread(target=bridge.serve_forever,daemon=True);server.start()
                 route='responses' if harness=='codex' else 'messages'
@@ -207,7 +212,7 @@ class TaskActivity(unittest.TestCase):
                         results.append(response.read())
                 worker=Thread(target=request)
                 try:
-                    with patch.object(model_transport,'build_opener',return_value=opener):
+                    with patch.object(model_transport,'HTTPConnection',return_value=opener):
                         worker.start();self.assertTrue(started.wait(2));self.assertEqual(len(notices),1)
                         release.set();worker.join(3)
                     self.assertEqual(results,[b'{}']);self.assertEqual([n[-1] for n in notices],['started','finished'])

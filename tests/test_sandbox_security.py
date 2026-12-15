@@ -109,24 +109,24 @@ class SandboxSecurityTests(unittest.TestCase):
         opened.headers = upstream.headers
         opened.read1 = upstream.read1
         opener = unittest.mock.Mock()
-        opener.open.return_value = opened
+        opener.getresponse.return_value = opened
         bridge = model_transport.server('http://private-gateway', 'codex', 'scoped-canary-token', lambda issue: None)
         thread = Thread(target=bridge.serve_forever, daemon=True)
         thread.start()
         client = build_opener(ProxyHandler({}))
         try:
-            with patch.object(model_transport, 'build_opener', return_value=opener):
+            with patch.object(model_transport, 'HTTPConnection', return_value=opener):
                 request = Request(f'http://127.0.0.1:{bridge.server_port}/v1/responses', data=b'{}',
                                   headers={'Authorization': 'Bearer ' + runner.LOCAL_MODEL_KEY})
                 with client.open(request, timeout=3) as response:
                     self.assertEqual(json.load(response), {'ok': True})
-                forwarded = opener.open.call_args.args[0]
-                self.assertEqual(forwarded.get_header('Authorization'), 'Bearer scoped-canary-token')
-                self.assertEqual(forwarded.full_url, 'http://private-gateway/v1/models/codex/v1/responses')
+                forwarded = opener.request.call_args
+                self.assertEqual(forwarded.kwargs['headers']['Authorization'], 'Bearer scoped-canary-token')
+                self.assertEqual(forwarded.args[:2], ('POST','/v1/models/codex/v1/responses'))
                 with self.assertRaises(HTTPError) as error:
                     client.open(Request(f'http://127.0.0.1:{bridge.server_port}/admin', data=b'{}'), timeout=3)
                 self.assertEqual(error.exception.code, 404)
-                self.assertEqual(opener.open.call_count, 1)
+                self.assertEqual(opener.request.call_count, 1)
         finally:
             bridge.shutdown()
             bridge.server_close()
@@ -148,16 +148,16 @@ class SandboxSecurityTests(unittest.TestCase):
                 upstream = HTTPError('http://private-gateway', 429, 'rejected',
                                      {'x-xiaobai-model-error': code}, io.BytesIO(b'{}'))
                 opener = unittest.mock.Mock()
-                opener.open.side_effect = upstream
+                opener.getresponse.return_value = upstream
                 try:
-                    with patch.object(model_transport, 'build_opener', return_value=opener):
+                    with patch.object(model_transport, 'HTTPConnection', return_value=opener):
                         request = Request(f'http://127.0.0.1:{bridge.server_port}/v1/messages', data=b'{}')
                         with self.assertRaises(HTTPError) as error:
                             client.open(request, timeout=3)
                         self.assertEqual(error.exception.code, expected)
                         error.exception.close()
                         self.assertEqual(issues, [{'code': code}])
-                        self.assertEqual(opener.open.call_count, 1)
+                        self.assertEqual(opener.request.call_count, 1)
                 finally:
                     bridge.shutdown()
                     bridge.server_close()

@@ -1,5 +1,7 @@
 """Xiaobai sandbox model routes. Model traffic carries no storage capability."""
 
+import asyncio
+import anyio
 from hashlib import sha256
 import json
 import os
@@ -11,8 +13,9 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from shared import db, telemetry as obs
+from shared import db, model_requests, telemetry as obs
 from shared.runtime_config import validate, value as configured
+from shared.errors import exception_site
 
 validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -45,31 +48,6 @@ def grant(token, harness):
     if not row or row['auth_harness']!=harness or not row['auth_model']:
         raise HTTPException(401, "invalid_capability")
     return job_id, execution_id, digest, row['auth_model']
-
-
-def reserve(job_id, execution_id, digest, input_tokens, maximum, *, count_only=False):
-    with db.tx() as cur:
-        cur.execute("SELECT requests_left,tokens_left FROM sandbox_agent_jobs "
-                    "WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0 "
-                    "FOR UPDATE", (job_id, execution_id, digest))
-        budget = cur.fetchone()
-        if budget is None:
-            raise HTTPException(401, "invalid_capability")
-        if budget["requests_left"] <= 0:
-            raise HTTPException(429, "request_budget_exhausted", headers={"x-xiaobai-model-error": "model_budget_exhausted"})
-        amount = 0
-        if not count_only:
-            remaining_output = budget["tokens_left"] - input_tokens
-            if remaining_output < min(maximum, 1024):
-                obs.event("sandbox.model_budget_rejected", job_id=job_id, input_token_estimate=input_tokens,
-                          tokens_left=budget["tokens_left"], requests_left=budget["requests_left"])
-                raise HTTPException(429, "context_exceeds_remaining_budget",
-                                    headers={"x-xiaobai-model-error": "model_context_over_budget"})
-            maximum = min(maximum, remaining_output)
-            amount = input_tokens + maximum
-        cur.execute("UPDATE sandbox_agent_jobs SET requests_left=requests_left-1,tokens_left=tokens_left-%s "
-                    "WHERE job_id=%s AND is_deleted=0", (amount, job_id))
-        return amount, maximum
 
 
 class StreamUsage:
@@ -130,12 +108,78 @@ class StreamUsage:
         return count(usage.get("total_tokens")) or None
 
 
-def settle(job_id, reserved, actual):
-    if actual is None or not reserved or actual == reserved:
-        return
-    with db.tx() as cur:
-        cur.execute("UPDATE sandbox_agent_jobs SET tokens_left=GREATEST(0,tokens_left+%s) WHERE job_id=%s AND is_deleted=0",
-                    (reserved - actual, job_id))
+class GatewayEntry:
+    """Reject before body/SQL, with equal cluster shares and no wait queue."""
+    def __init__(self, app):
+        self.app=app
+        self.active=0
+        self.limit=configured('GATEWAY_ENTRY_LIMIT')//configured('GATEWAY_INSTANCE_COUNT')
+
+    async def __call__(self, scope, receive, send):
+        if scope['type']!='http' or scope.get('path')=='/healthz':
+            return await self.app(scope,receive,send)
+        if self.active>=self.limit:
+            return await Response(status_code=503,headers={'x-xiaobai-model-error':'model_capacity'})(scope,receive,send)
+        self.active+=1
+        try:
+            await self.app(scope,receive,send)
+        finally:self.active-=1
+
+
+app.add_middleware(GatewayEntry)
+
+
+async def complete(upstream,client,request_id,*,state,actual=None,code=None):
+    # Starlette client-disconnect cancellation must not skip durable settlement.
+    with anyio.CancelScope(shield=True):
+        with anyio.move_on_after(12):
+            try:
+                if upstream is not None:await upstream.aclose()
+                await client.aclose()
+            except (httpx.HTTPError,OSError):pass
+            try:
+                await run_in_threadpool(model_requests.finish,request_id,state=state,actual_tokens=actual,error_code=code)
+            except Exception as error:
+                obs.event('sandbox.model_settlement_failed',model_request_id=request_id,error_type=type(error).__name__,exception_site=exception_site(error))
+
+
+class ModelStream(StreamingResponse):
+    def __init__(self,upstream,client,request_id,deadline,**kwargs):
+        self.upstream,self.client,self.request_id,self.deadline=upstream,client,request_id,deadline
+        self.usage=StreamUsage();self.total=0;self.received=bytearray();self.done=False
+        self.is_sse='text/event-stream' in upstream.headers.get('content-type','')
+        super().__init__(self.fragments(),**kwargs)
+
+    async def fragments(self):
+        async for fragment in self.upstream.aiter_bytes():
+            self.total+=len(fragment)
+            if self.total>configured('GATEWAY_MAX_RESPONSE_BYTES'):raise ValueError('model_response_too_large')
+            if self.is_sse:self.usage.feed(fragment)
+            else:self.received.extend(fragment)
+            yield fragment
+        if not self.is_sse:
+            try:
+                body=json.loads(self.received)
+                usage=body.get('usage')
+                if isinstance(usage,dict):self.usage.usage=usage;self.usage.terminal=True
+            except (ValueError,AttributeError,TypeError):pass
+        self.done=self.usage.terminal
+
+    async def __call__(self,scope,receive,send):
+        code=None
+        try:
+            async with asyncio.timeout_at(self.deadline):
+                await super().__call__(scope,receive,send)
+        except (TimeoutError,httpx.HTTPError,ValueError,OSError) as error:
+            code='model_outcome_unknown'
+            obs.event('sandbox.model_stream_failed',model_request_id=self.request_id,
+                      error_type=type(error).__name__,code=code,side_effect_state='unknown',
+                      response_bytes=self.total,exception_site=exception_site(error))
+        finally:
+            await complete(self.upstream,self.client,self.request_id,
+                           state='completed' if self.done else 'unknown',
+                           actual=self.usage.charged() if self.done else None,
+                           code=None if self.done else code or 'model_outcome_unknown')
 
 
 @app.post("/v1/models/{harness}/v1/{route:path}")
@@ -146,84 +190,63 @@ async def forward(harness: str, route: str, request: Request):
     job_id, execution_id, digest, model = await run_in_threadpool(grant, token, harness)
     raw = bytearray()
     try:
-        async for chunk in request.stream():
-            if len(raw) + len(chunk) > BODY_LIMIT:
-                raise HTTPException(413, "model_request_too_large")
-            raw.extend(chunk)
-    except ClientDisconnect:
-        return Response(status_code=499)
-    try:
-        payload = json.loads(raw)
-    except (ValueError, UnicodeError):
-        raise HTTPException(400, "invalid_model_request") from None
+        async with asyncio.timeout(configured('GATEWAY_BODY_SECONDS')):
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > BODY_LIMIT:raise HTTPException(413, "model_request_too_large")
+                raw.extend(chunk)
+    except ClientDisconnect:return Response(status_code=499)
+    except TimeoutError:raise HTTPException(408,'model_request_body_timeout') from None
+    try:payload = json.loads(raw)
+    except (ValueError, UnicodeError):raise HTTPException(400, "invalid_model_request") from None
     if not isinstance(payload, dict) or payload.get("model") != model:
         obs.event("sandbox.model_rejected", job_id=job_id, harness=harness, reason="model_scope_invalid")
         raise HTTPException(403, "model_scope_invalid")
     key_name = "max_output_tokens" if harness == "codex" else "max_tokens"
     maximum = payload.get(key_name, configured("GATEWAY_DEFAULT_OUTPUT_TOKENS"))
-    if type(maximum) is not int or maximum < 1:
-        raise HTTPException(400, "model_output_budget_invalid")
+    if type(maximum) is not int or maximum < 1:raise HTTPException(400, "model_output_budget_invalid")
     prefix = "XIAOBAI_GATEWAY_" + harness.upper()
     base = os.environ.get(prefix + "_UPSTREAM", "").rstrip("/")
     key = os.environ.get(prefix + "_KEY", "")
-    if not base or not key:
-        raise HTTPException(503, "model_route_unavailable")
+    if not base or not key:raise HTTPException(503, "model_route_unavailable")
     count_only = route.endswith("count_tokens")
-    if harness == "deepseek":
-        maximum = min(maximum, configured("GATEWAY_DEEPSEEK_OUTPUT_TOKENS"))
-    amount, allowed_output = await run_in_threadpool(
-        reserve, job_id, execution_id, digest, len(raw) // 2, min(maximum, configured("GATEWAY_MAX_OUTPUT_TOKENS")), count_only=count_only)
+    if harness == "deepseek":maximum = min(maximum, configured("GATEWAY_DEEPSEEK_OUTPUT_TOKENS"))
+    request_hash=sha256((route+'\n'+json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False)).encode()).hexdigest()
+    try:
+        reservation=await run_in_threadpool(model_requests.reserve,job_id,execution_id,digest,len(raw)//2,
+                    min(maximum,configured('GATEWAY_MAX_OUTPUT_TOKENS')),harness=harness,
+                    request_hash=request_hash,count_only=count_only)
+    except model_requests.Rejected as error:
+        raise HTTPException(error.status,error.code,headers={'x-xiaobai-model-error':error.code}) from None
+    request_id=reservation['request_id'];allowed_output=reservation['allowed_output']
     if not count_only and allowed_output != payload.get(key_name):
         payload[key_name] = allowed_output
         raw = json.dumps(payload, ensure_ascii=False).encode()
-    # Ali base URLs include their native /v1 suffix.
     headers = {"authorization": "Bearer " + key, "x-api-key": key, "content-type": "application/json"}
+    if request_id:headers['x-client-request-id']=request_id
     for header in ("anthropic-version", "anthropic-beta", "accept"):
-        if header in request.headers:
-            headers[header] = request.headers[header]
+        if header in request.headers:headers[header] = request.headers[header]
     client = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(configured("GATEWAY_READ_SECONDS"), connect=configured("GATEWAY_CONNECT_SECONDS")))
+    deadline=asyncio.get_running_loop().time()+configured('GATEWAY_TOTAL_SECONDS');upstream=None
     try:
-        upstream = await client.send(client.build_request("POST", base + "/" + route, content=bytes(raw), headers=headers), stream=True)
-    except httpx.HTTPError:
-        await client.aclose()
-        raise HTTPException(502, "model_transport_unavailable") from None
-    obs.event("sandbox.model_upstream", job_id=job_id, harness=harness, status=upstream.status_code)
-    media = upstream.headers.get("content-type", "application/json")
-    if upstream.status_code >= 400:
-        status = upstream.status_code
-        # Classify provider failures without logging provider request/response bodies.
-        try:
-            error_body = bytearray()
-            async for fragment in upstream.aiter_bytes():
-                if len(error_body) + len(fragment) > 16_384:
-                    break
-                error_body.extend(fragment)
-            err = (json.loads(error_body).get("error") or {})
-            code = err.get("code") or err.get("type") or ""
-            if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,64}", code):
-                obs.event("sandbox.model_provider_error", job_id=job_id, harness=harness, status=status, code=code)
-        except (ValueError, AttributeError, TypeError, httpx.HTTPError):
-            pass
-        await upstream.aclose()
-        await client.aclose()
-        if status in {400, 401, 403, 404, 422, 429}:
-            await run_in_threadpool(settle, job_id, amount, 0)
-        return Response(json.dumps({"error": {"message": f"模型请求失败（HTTP {status}）",
-                                               "type": "model_upstream_error"}}),
-                        status_code=status, media_type="application/json")
-
-    async def stream():
-        usage = StreamUsage()
-        try:
-            async for fragment in upstream.aiter_bytes():
-                usage.feed(fragment)
-                yield fragment
-        finally:
-            await upstream.aclose()
-            await client.aclose()
-            try:
-                await run_in_threadpool(settle, job_id, amount, usage.charged())
-            except Exception as error:
-                obs.event("sandbox.model_settlement_failed", job_id=job_id, error_type=type(error).__name__)
-
-    return StreamingResponse(stream(), media_type=media, headers={"Cache-Control": "no-cache"})
+        async with asyncio.timeout_at(deadline):
+            upstream = await client.send(client.build_request("POST", base + "/" + route, content=bytes(raw), headers=headers), stream=True)
+            await run_in_threadpool(model_requests.record_identity,request_id,
+                                   upstream.headers.get('request-id') or upstream.headers.get('x-request-id'))
+            obs.event("sandbox.model_upstream", job_id=job_id, harness=harness, status=upstream.status_code,model_request_id=request_id)
+            if upstream.status_code >= 400:
+                status=upstream.status_code
+                known=status in {400,401,403,404,422,429}
+                code='model_throttled' if status==429 else 'model_request_rejected' if known else 'model_outcome_unknown'
+                await complete(upstream,client,request_id,state='rejected' if known else 'unknown',actual=0 if known else None,code=code)
+                return Response(json.dumps({'error':{'message':f'模型请求失败（HTTP {status}）','type':code}}),
+                                status_code=status if known else 409,media_type='application/json',headers={'x-xiaobai-model-error':code})
+    except (httpx.ConnectError,httpx.ConnectTimeout,httpx.PoolTimeout) as error:
+        await complete(upstream,client,request_id,state='rejected',actual=0,code='model_preconnect_failed')
+        raise HTTPException(503,'model_preconnect_failed',headers={'x-xiaobai-model-error':'model_preconnect_failed'}) from None
+    except (Exception,asyncio.CancelledError) as error:
+        await complete(upstream,client,request_id,state='unknown',code='model_outcome_unknown')
+        obs.event('sandbox.model_transport_failed',job_id=job_id,model_request_id=request_id,error_type=type(error).__name__,exception_site=exception_site(error))
+        if isinstance(error,asyncio.CancelledError):raise
+        raise HTTPException(409,'model_outcome_unknown',headers={'x-xiaobai-model-error':'model_outcome_unknown'}) from None
+    return ModelStream(upstream,client,request_id,deadline,media_type=upstream.headers.get('content-type','application/json'),
+                       headers={'Cache-Control':'no-cache','x-xiaobai-model-request-id':request_id or ''})

@@ -9,13 +9,19 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 import httpx
-from shared import conversation_deletion,db,media,media_queue,turns,sandbox_agents,sandbox_authority
+from shared import conversation_deletion,db,media,media_queue,turns,sandbox_agents,sandbox_authority,model_requests
 from shared.settings import ROOT
 from api.studio import delete_conversation
 sys.path[:0]=[str(ROOT/'edit-worker'),str(ROOT/'experiments/video-agent')]
 
 spec=importlib.util.spec_from_file_location('batch_test_gateway',ROOT/'model-gateway/main.py')
 gateway=importlib.util.module_from_spec(spec);spec.loader.exec_module(gateway)
+
+def reserve(*args,**kwargs):
+    try:
+        result=model_requests.reserve(*args,**kwargs,harness='deepseek',request_hash=sha256(db.ident().encode()).hexdigest())
+    except model_requests.Rejected as error:raise HTTPException(error.status,error.code) from None
+    return result['reserved_tokens'],result['allowed_output']
 
 class BatchQueryState(unittest.TestCase):
     @classmethod
@@ -33,7 +39,7 @@ class BatchQueryState(unittest.TestCase):
         settings=patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'','XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
         settings.start();self.addCleanup(settings.stop)
         with db.tx() as cur:
-            for table in ('material_task_refs','provider_attempts','tool_receipts','sandbox_agent_updates','sandbox_agent_jobs','sandbox_allocation_attempts','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
+            for table in ('material_task_refs','provider_attempts','tool_receipts','model_gateway_requests','sandbox_agent_updates','sandbox_agent_jobs','sandbox_allocation_attempts','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
                 cur.execute('DELETE FROM '+table)
             cur.execute("INSERT INTO media_admission(resource) VALUES('sandbox')")
         self.uid=db.ident()
@@ -59,17 +65,18 @@ class BatchQueryState(unittest.TestCase):
 
     def test_gateway_single_table_scope_budget_and_settlement(self):
         job,token,execution=self.sandbox();identity=gateway.grant(token,'deepseek');self.assertEqual(identity[-1],'fixture')
-        self.assertEqual(gateway.reserve(*identity[:3],10,100),(110,100));gateway.settle(job['id'],110,15)
+        reservation=model_requests.reserve(*identity[:3],10,100,harness='deepseek',request_hash='a'*64)
+        model_requests.finish(reservation['request_id'],state='completed',actual_tokens=15)
         with db.tx() as cur:
             cur.execute('SELECT requests_left,tokens_left FROM sandbox_agent_jobs WHERE job_id=%s',(job['id'],));self.assertEqual(cur.fetchone(),{'requests_left':69,'tokens_left':99985})
         with self.assertRaises(HTTPException) as wrong:gateway.grant(token,'claude')
         self.assertEqual(wrong.exception.status_code,401)
-        self.assertEqual(gateway.reserve(*identity[:3],10,100,count_only=True),(0,100))
+        self.assertEqual(reserve(*identity[:3],10,100,count_only=True),(0,100))
 
     def test_cancel_between_grant_and_reserve_revokes_without_charging(self):
         job,token,_=self.sandbox();identity=gateway.grant(token,'deepseek')
         with db.tx() as cur:media.cancel(cur,job['conversation_id'],job['id'])
-        for operation in (lambda:gateway.grant(token,'deepseek'),lambda:gateway.reserve(*identity[:3],10,100)):
+        for operation in (lambda:gateway.grant(token,'deepseek'),lambda:reserve(*identity[:3],10,100)):
             with self.assertRaises(HTTPException) as denied:operation()
             self.assertEqual(denied.exception.status_code,401)
         with db.tx() as cur:
@@ -77,7 +84,7 @@ class BatchQueryState(unittest.TestCase):
             self.assertEqual(cur.fetchone(),{'requests_left':70,'tokens_left':100000,'capability_hash':None})
 
     def test_finished_and_superseded_execution_cannot_reuse_token(self):
-        job,token,execution=self.sandbox();identity=gateway.grant(token,'deepseek');gateway.reserve(*identity[:3],10,100)
+        job,token,execution=self.sandbox();identity=gateway.grant(token,'deepseek');reserve(*identity[:3],10,100)
         with db.tx() as cur:
             cur.execute('UPDATE sandbox_agent_jobs SET execution_id=NULL,execution_revision=1,capability_hash=NULL WHERE job_id=%s',(job['id'],))
         with self.assertRaises(HTTPException):gateway.grant(token,'deepseek')
@@ -131,16 +138,16 @@ class BatchQueryState(unittest.TestCase):
 
     def test_budget_competition_and_no_parent_row_lock(self):
         job,token,_=self.sandbox(requests=3);identity=gateway.grant(token,'deepseek');barrier=Barrier(8)
-        def reserve(_):
+        def compete(_):
             barrier.wait(timeout=10)
-            try:gateway.reserve(*identity[:3],10,100);return 200
+            try:reserve(*identity[:3],10,100,count_only=True);return 200
             except HTTPException as error:return error.status_code
-        with ThreadPoolExecutor(max_workers=8) as pool:result=list(pool.map(reserve,range(8)))
+        with ThreadPoolExecutor(max_workers=8) as pool:result=list(pool.map(compete,range(8)))
         self.assertEqual(result.count(200),3);self.assertEqual(result.count(429),5)
         with db.tx() as cur:cur.execute('UPDATE sandbox_agent_jobs SET requests_left=1 WHERE job_id=%s',(job['id'],))
         with db.connect() as parent,parent.cursor() as cur,ThreadPoolExecutor(max_workers=1) as pool:
             cur.execute('SELECT id FROM media_jobs WHERE id=%s FOR UPDATE',(job['id'],))
-            try:self.assertEqual(pool.submit(gateway.reserve,*identity[:3],10,100).result(timeout=2),(110,100))
+            try:self.assertEqual(pool.submit(reserve,*identity[:3],10,100).result(timeout=2),(110,100))
             finally:parent.rollback()
 
     def test_authority_rollback_and_worker_lease_are_separate(self):

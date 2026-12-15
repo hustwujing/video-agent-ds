@@ -174,3 +174,5 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 
 素材导出新增 `tests/check_material_exports.py`（隔离 MySQL、真实子进程／文件及 HTTP 故障）、`tests/check_material_exports_client.cjs`（真实 Chromium、受控 API）及 `tests/run_real_material_exports.py`（部署后的 API→Worker→对象存储→下载，无 mock）。所选与全库分别登记 Case，真实下载逐项验证全部包的版本、大小与 SHA256，不用抽样或仅检查 ZIP 可打开代替。故障覆盖取消、过期、父进程退出、迟到完成、队列并发、损坏、超限、权限、版本更新和备份恢复。新增素材导出 Case 及验证记录见[发布说明](../../deploy/MATERIAL_EXPORTS.md)。
 沙箱未决释放 Case 使用真实隔离 MySQL、双 Worker 争抢、独立进程退出、真实 SDK 连接本地 HTTP 和总墙钟故障注入；只推进隔离记录的期限，不修改生产时间或等待一小时。覆盖重复 create、迟到回执、清理配置失败、空库存、原资源投影只释放一次和离线重复迁移；不能把这些用例报告为付费云沙箱端到端证明。
+
+模型请求身份/期限变更必须覆盖两个独立网关进程共享 SQL 名额、持续心跳/慢响应头、断流、原生重试阻断、进程退出、归档、迟到结算与重复迁移。短期限注入须标为 real_dependency_with_fault_injection，不冒充云供应商可用性。

@@ -3,4 +3,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 service=model-gateway
 source shared/configure.sh
-exec .venv/bin/python scripts/service_runner.py .venv/bin/uvicorn main:app --app-dir model-gateway --host "${XIAOBAI_GATEWAY_BIND:?}" --port "${XIAOBAI_GATEWAY_PORT:-29892}" --no-access-log
+gateway_connections="$(.venv/bin/python -c "from shared.runtime_config import allocation; print(allocation('GATEWAY_ENTRY_LIMIT','GATEWAY_INSTANCE_COUNT'))")"
+exec .venv/bin/python scripts/service_runner.py .venv/bin/uvicorn main:app --app-dir model-gateway --host "${XIAOBAI_GATEWAY_BIND:?}" --port "${XIAOBAI_GATEWAY_PORT:-29892}" --no-access-log --limit-concurrency "$gateway_connections" --timeout-keep-alive 2 --backlog 128

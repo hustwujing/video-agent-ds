@@ -106,3 +106,5 @@
 导出任务新增独立 `CLUSTER_LIBRARY_EXPORT_SLOTS`、`LIBRARY_EXPORT_QUEUE_LIMIT`、`LIBRARY_EXPORT_MAX_BYTES`、`LIBRARY_EXPORT_TIMEOUT_SECONDS`、`LIBRARY_EXPORT_POLL_SECONDS`。执行线程按统一媒体部署数向下均分，余量保留；SQL 再限制有效集群份额。默认 2 个名额、32 个已受理任务、每任务原包 20 GiB、总墙钟 3600 秒、前台刷新 15 秒。每任务最多一个子进程、一个流式素材读取、一个上传，父子各最多一个瞬时 DB 连接（默认增加最多 4 个），内存／ZIP 目录按 LIBRARY_MAX_ITEMS 有界，暂存预算包含清单和 ZIP 元信息。新增配置必须随同类型全部服务一致部署。测试不把素材条数当作十万用户容量；测量及缺口见[导出容量证据](../../deploy/MATERIAL_EXPORTS.md#验证与容量边界)。
 
 导出 SQL 批次由 LIBRARY_EXPORT_BATCH_SIZE（1–128，默认 64）与 LIBRARY_EXPORT_BATCH_PAUSE_MS（100–5000，默认 500）共同限制，均为服务端启动校验项；不能设零停顿或整库读取，所有媒体实例配置相同。默认两个执行槽合计至多约四个素材查询批次／秒，真实速率还受原包 I/O 限制；暂停时连接和事务均已释放。
+
+模型网关连接/入口按 GATEWAY_ENTRY_LIMIT 除 GATEWAY_INSTANCE_COUNT 向下均分，SQL GATEWAY_INFLIGHT_LIMIT 为集群总量，含未知结果；同类实例相同配置。沙箱桥接固定每实例最多 4 个线程并具有总墙钟，不能以扩大进程数绕过。

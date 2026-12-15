@@ -15,6 +15,10 @@ TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'upda
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
 TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
+    'model_gateway_capacity': {'id','scope_key','is_deleted','ctime','mtime'},
+    'model_gateway_requests': {'id','request_id','job_id','conversation_id','execution_id','harness','request_hash',
+                               'state','reserved_tokens','actual_tokens','provider_request_id','unconfirmed_until',
+                               'review_at','error_code','is_deleted','ctime','mtime'},
     'sandbox_allocation_attempts': {'cleanup_receipt','cleanup_token','unconfirmed_until','review_at','review_reason'},
     'approvals': {'id','conversation_id','run_id','scope','status','consumed_job_id'},
     'generation_plans': {'id','conversation_id','run_id','plan_version','targets','creative_hash','is_deleted','ctime','mtime'},
@@ -33,6 +37,13 @@ TABLE_COLUMNS = {
                                'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime','unconfirmed_until'},
 }
 TABLE_INDEXES = {
+    'model_gateway_capacity': {'uk_gateway_capacity': ('scope_key',)},
+    'model_gateway_requests': {
+        'uk_gateway_request': ('request_id',), 'ix_gateway_job_state': ('job_id','state','id'),
+        'ix_gateway_execution_hash': ('execution_id','request_hash','id'), 'ix_gateway_pending': ('state','id'),
+        'ix_gateway_expiry': ('state','unconfirmed_until','id'), 'ix_gateway_review': ('review_at','id'),
+        'ix_gateway_delete': ('conversation_id','is_deleted','id'),
+    },
     'sandbox_allocation_attempts': {'ix_allocation_review': ('review_at','id'),
                                     'ix_allocation_cleanup': ('state','next_cleanup_at','id')},
     'approvals': {},

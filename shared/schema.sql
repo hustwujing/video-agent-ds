@@ -247,6 +247,29 @@ CREATE TABLE IF NOT EXISTS sandbox_agent_jobs (
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_sandbox_agent_job(job_id), KEY ix_agent_conversation (conversation_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS model_gateway_capacity (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义主键', scope_key VARCHAR(32) NOT NULL COMMENT '集群准入锁',
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id), UNIQUE KEY uk_gateway_capacity(scope_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模型集群准入串行化锁';
+INSERT IGNORE INTO model_gateway_capacity(scope_key) VALUES ('global');
+
+CREATE TABLE IF NOT EXISTS model_gateway_requests (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义主键', request_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '提交前持久化原请求身份',
+ job_id CHAR(32) NOT NULL, conversation_id CHAR(32), execution_id CHAR(32) NOT NULL,
+ harness VARCHAR(16) NOT NULL, request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ state VARCHAR(24) NOT NULL DEFAULT 'started' COMMENT 'started/completed/rejected/unknown/expired_unknown',
+ reserved_tokens INT NOT NULL, actual_tokens INT, provider_request_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin,
+ unconfirmed_until DATETIME(6) NOT NULL, review_at DATETIME(6), error_code VARCHAR(64),
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(id), UNIQUE KEY uk_gateway_request(request_id),
+ KEY ix_gateway_job_state(job_id,state,id), KEY ix_gateway_execution_hash(execution_id,request_hash,id),
+ KEY ix_gateway_pending(state,id), KEY ix_gateway_expiry(state,unconfirmed_until,id),
+ KEY ix_gateway_review(review_at,id), KEY ix_gateway_delete(conversation_id,is_deleted,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模型原请求、保守预算与未知占位审计';
+
 CREATE TABLE IF NOT EXISTS sandbox_agent_updates (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', job_id CHAR(32) NOT NULL, revision INT NOT NULL, turn_id CHAR(32) NOT NULL,
   payload JSON NOT NULL, conversation_id CHAR(32),

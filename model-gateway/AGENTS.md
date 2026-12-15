@@ -20,3 +20,5 @@
 - 运行[沙箱安全测试](../tests/test_sandbox_security.py)和[协议控制检查](../tests/check_controls.py)中相应网关用例；先核对检查脚本的数据库／环境前提。
 - 覆盖无效／过期／已撤销能力、模型越界、并发预算、流中断与跨修订结算；本地上游替身优先，不为验证鉴权发真实模型请求。
 - 排障按 HTTP 错误码、job/execution、授权期限、requests_left/tokens_left 和上游终止信息定位；余额异常先核对预留与原回执，不直接给当前任务清零或补满。
+
+原请求账本、未知阻断、总墙钟、双进程准入及迁移恢复遵守[模型生命周期](../deploy/MODEL_REQUEST_LIFECYCLE.md)；不得恢复只有内存/任务总预算的重试路径。

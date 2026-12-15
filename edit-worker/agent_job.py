@@ -255,6 +255,7 @@ def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gatew
                        "dsh_timeout": configured("SANDBOX_DSH_TIMEOUT_SECONDS"),
                        "event_bytes": configured("SANDBOX_EVENT_BYTES"),
                        "gateway_bytes": configured("GATEWAY_MAX_REQUEST_BYTES"),
+                       "gateway_response_bytes": configured("GATEWAY_MAX_RESPONSE_BYTES"),
                        "gateway_timeout": configured("SANDBOX_GATEWAY_TIMEOUT_SECONDS"),
                        "deepseek_tokens": configured("GATEWAY_DEEPSEEK_OUTPUT_TOKENS"),
                    },

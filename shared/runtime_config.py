@@ -257,6 +257,15 @@ GROUPS = {
         ("SANDBOX_EVENT_BYTES", 2 * 1024**2, 65536, 16 * 1024**2, "Bytes per execution journal"),
         ("GATEWAY_MAX_REQUEST_BYTES", 8 * 1024**2, 1024, 64 * 1024**2, "Bytes per model request"),
         ("GATEWAY_CONNECT_SECONDS", 8, 1, 60, "Gateway upstream connection timeout"),
+        ("GATEWAY_INSTANCE_COUNT", 1, 1, 64, "Identical gateway instances dividing cluster ingress capacity"),
+        ("GATEWAY_INFLIGHT_LIMIT", 24, 1, 4096, "Cluster paid model requests including unknown outcomes"),
+        ("GATEWAY_ENTRY_LIMIT", 32, 1, 4096, "Cluster gateway HTTP admission before authentication and body reads"),
+        ("GATEWAY_BODY_SECONDS", 15, 1, 120, "Total gateway request body deadline"),
+        ("GATEWAY_TOTAL_SECONDS", 120, 1, 3600, "Total upstream model response wall clock including stream delivery"),
+        ("GATEWAY_MAX_RESPONSE_BYTES", 16 * 1024**2, 1024, 64 * 1024**2, "Maximum complete upstream model response bytes"),
+        ("GATEWAY_DEEPSEEK_UNKNOWN_RELEASE_SECONDS", 1800, 60, 86400, "DeepSeek unknown local occupancy deadline"),
+        ("GATEWAY_CLAUDE_UNKNOWN_RELEASE_SECONDS", 1800, 60, 86400, "Claude unknown local occupancy deadline"),
+        ("GATEWAY_CODEX_UNKNOWN_RELEASE_SECONDS", 1800, 60, 86400, "Codex unknown local occupancy deadline"),
         ("GATEWAY_READ_SECONDS", 120, 1, 3600, "Gateway upstream read timeout"),
         ("SANDBOX_GATEWAY_TIMEOUT_SECONDS", 125, 1, 3600, "Sandbox to gateway request timeout"),
         ("GATEWAY_MAX_OUTPUT_TOKENS", 32768, 1, 1000000, "Maximum reserved output tokens per request"),
@@ -376,6 +385,11 @@ def validate():
     for kind in ('IMAGE','VIDEO','AUDIO','MUSIC','TEXT'):
         if value('PROVIDER_'+kind+'_UNKNOWN_RELEASE_SECONDS') <= value('EXTERNAL_RECONCILE_REQUEST_SECONDS')+10:
             raise ValueError('Provider unknown release interval must exceed the bounded lookup claim')
+    if value('GATEWAY_ENTRY_LIMIT')//value('GATEWAY_INSTANCE_COUNT')<1:
+        raise ValueError('Every gateway instance must receive at least one admission slot')
+    for harness in ('DEEPSEEK','CLAUDE','CODEX'):
+        if value('GATEWAY_'+harness+'_UNKNOWN_RELEASE_SECONDS')<=value('GATEWAY_TOTAL_SECONDS')+12:
+            raise ValueError('Unknown model release must exceed transport and settlement deadlines')
     for suffix in ('INFLIGHT_LIMIT','REQUESTS_PER_MINUTE'):
         if value('PROVIDER_IMAGE_'+suffix)+value('PROVIDER_VIDEO_'+suffix)>value('PROVIDER_'+suffix):
             raise ValueError('Provider domain budgets must fit within the global '+suffix)

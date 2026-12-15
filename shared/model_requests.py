@@ -1,0 +1,107 @@
+"""Durable sandbox-model intent, conservative occupancy and once-only settlement."""
+import re
+
+from . import db, telemetry as obs
+from .runtime_config import value
+
+
+class Rejected(RuntimeError):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status,self.code=status,code
+
+
+def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, request_hash, count_only=False):
+    if harness not in {'deepseek','claude','codex'}:raise ValueError('Invalid model harness')
+    if not re.fullmatch(r'[0-9a-f]{64}',request_hash):raise ValueError('Invalid request hash')
+    with db.tx() as cur:
+        # One short global admission lock; SQL intent and budget are atomic.
+        if not count_only:
+            cur.execute("SELECT id FROM model_gateway_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
+            if not cur.fetchone():raise RuntimeError('Missing model admission authority')
+        cur.execute('SELECT requests_left,tokens_left,conversation_id FROM sandbox_agent_jobs '
+                    'WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_harness=%s '
+                    'AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0 FOR UPDATE',
+                    (job_id,execution_id,digest,harness))
+        budget=cur.fetchone()
+        if budget is None:raise Rejected(401,'invalid_capability')
+        if not count_only:
+            cur.execute("SELECT id FROM model_gateway_requests WHERE job_id=%s "
+                        "AND state IN ('started','unknown','expired_unknown') ORDER BY id LIMIT 1",(job_id,))
+            if cur.fetchone():raise Rejected(409,'model_outcome_unknown')
+            cur.execute('SELECT state FROM model_gateway_requests WHERE execution_id=%s AND request_hash=%s '
+                        'ORDER BY id DESC LIMIT 1',(execution_id,request_hash))
+            prior=cur.fetchone()
+            if prior and prior['state']!='rejected':raise Rejected(409,'model_request_duplicate')
+            limit=value('GATEWAY_INFLIGHT_LIMIT')
+            cur.execute("SELECT id FROM model_gateway_requests WHERE state IN ('started','unknown') LIMIT %s",(limit,))
+            if len(cur.fetchall())>=limit:raise Rejected(429,'model_capacity')
+        if budget['requests_left']<=0:raise Rejected(429,'model_budget_exhausted')
+        amount=0
+        if not count_only:
+            remaining=budget['tokens_left']-input_tokens
+            if remaining<min(maximum,1024):raise Rejected(429,'model_context_over_budget')
+            maximum=min(maximum,remaining);amount=input_tokens+maximum
+        request_id=None
+        if not count_only:
+            request_id=db.ident()
+            cur.execute('INSERT INTO model_gateway_requests(request_id,job_id,conversation_id,execution_id,harness,'
+                        'request_hash,state,reserved_tokens,unconfirmed_until) '
+                        "VALUES(%s,%s,%s,%s,%s,%s,'started',%s,NOW(6)+INTERVAL %s SECOND)",
+                        (request_id,job_id,budget['conversation_id'],execution_id,harness,request_hash,amount,
+                         value('GATEWAY_'+harness.upper()+'_UNKNOWN_RELEASE_SECONDS')))
+        cur.execute('UPDATE sandbox_agent_jobs SET requests_left=requests_left-1,tokens_left=tokens_left-%s '
+                    'WHERE job_id=%s AND is_deleted=0',(amount,job_id))
+    return {'request_id':request_id,'reserved_tokens':amount,'allowed_output':maximum}
+
+
+def finish(request_id, *, state, actual_tokens=None, error_code=None):
+    if request_id is None:return
+    if state not in {'completed','rejected','unknown'}:raise ValueError('Invalid model outcome')
+    if actual_tokens is not None and (type(actual_tokens) is not int or actual_tokens<0):
+        raise ValueError('Invalid model usage')
+    with db.tx() as cur:
+        cur.execute('SELECT job_id FROM model_gateway_requests WHERE request_id=%s',(request_id,))
+        identity=cur.fetchone()
+        if not identity:raise RuntimeError('Missing original model request')
+        # Preserve job-wide accounting across user revisions, without granting
+        # old requests any permission to execute or rewrite the current scope.
+        cur.execute('SELECT pk_id FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE',(identity['job_id'],))
+        budget=cur.fetchone()
+        cur.execute('SELECT * FROM model_gateway_requests WHERE request_id=%s FOR UPDATE',(request_id,))
+        row=cur.fetchone()
+        if row['state'] in {'completed','rejected'}:return
+        if row['state']=='expired_unknown':
+            if actual_tokens is not None:
+                cur.execute('UPDATE model_gateway_requests SET actual_tokens=COALESCE(actual_tokens,%s) WHERE id=%s',
+                            (actual_tokens,row['id']))
+            return
+        if state=='unknown':actual_tokens=None
+        if actual_tokens is not None and budget:
+            cur.execute('UPDATE sandbox_agent_jobs SET tokens_left=GREATEST(0,tokens_left+%s) '
+                        'WHERE job_id=%s',(row['reserved_tokens']-actual_tokens,row['job_id']))
+        cur.execute('UPDATE model_gateway_requests SET state=%s,actual_tokens=%s,error_code=%s WHERE id=%s',
+                    (state,actual_tokens,error_code,row['id']))
+    obs.event('sandbox.model_result',job_id=row['job_id'],execution_id=row['execution_id'],
+              model_request_id=request_id,status=state,actual_tokens=actual_tokens,error_code=error_code)
+
+
+def expire_one():
+    with db.tx() as cur:
+        cur.execute("SELECT id,job_id,request_id FROM model_gateway_requests FORCE INDEX(ix_gateway_expiry) "
+                    "WHERE state IN ('started','unknown') AND unconfirmed_until<=NOW(6) "
+                    'ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED')
+        row=cur.fetchone()
+        if not row:return False
+        cur.execute("UPDATE model_gateway_requests SET state='expired_unknown',review_at=NOW(6),"
+                    "error_code='model_outcome_unknown' WHERE id=%s",(row['id'],))
+    obs.event('sandbox.model_occupancy_expired',job_id=row['job_id'],model_request_id=row['request_id'],
+              side_effect_state='unknown',local_occupancy_released=True)
+    return True
+
+
+def record_identity(request_id, provider_id):
+    if request_id is None or not isinstance(provider_id,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}',provider_id):return
+    with db.tx() as cur:
+        cur.execute('UPDATE model_gateway_requests SET provider_request_id=COALESCE(provider_request_id,%s) WHERE request_id=%s',
+                    (provider_id,request_id))

@@ -24,3 +24,5 @@
 - 运行[沙箱安全](../tests/test_sandbox_security.py)、[任务契约](../tests/test_task_contract.py)和[准备恢复](../tests/test_sandbox_recovery.py)相关测试；覆盖三种 Harness 启动参数、环境过滤、伪造回执和恶意文件名。
 - 真实模型攻击／云实例联调单独说明资源、调用次数和执行身份；先用替身验证协议，不能用单测结果宣称真实模型完全抵抗攻击。
 - 已下发的执行使用原运行时版本；不要中途替换其脚本。排障同时核对宿主版本、下发版本、execution/revision、事件及 receipt。
+
+模型桥接必须限制接入线程/总时长；未知结果锁住当前执行后续模型提交，不能自动重启 Harness 或依赖原生 SDK 自觉不重试。具体协议见[模型生命周期](../deploy/MODEL_REQUEST_LIFECYCLE.md)。

@@ -1,0 +1,50 @@
+# 沙箱模型原请求生命周期
+
+本批修复模型网关与沙箱运行时，不新增服务。原实现只有任务 token 预留，没有持久请求身份；响应头或 SSE 心跳可无限延长空闲超时，运行时又把未取得响应当成自动重试理由。视觉请求总时限、供应商和沙箱分配对账沿用已发布协议。
+
+## 请求与未知结果
+
+- SQL 在 POST 前原子写入 request_id、原 job/execution、规范请求摘要、预留预算和绝对 unconfirmed_until。上游收到 X-Client-Request-Id，响应的 request-id/x-request-id 只在安全字符和 128 字符内落库。不保存模型提示词、响应正文、能力或上游密钥。
+- 一个 job 最多一个付费模型调用在途；started、unknown 或 expired_unknown 阻止同 job 的新付费调用，包括更换 payload/execution。count_tokens 无付费副作用，仍消耗原任务请求次数并经过入口和时限保护。正常 completed 后不同请求可以继续；已完成的同请求摘要拒绝重复 POST。rejected 只有明确未受理才允许再次提交。
+- 连接失败发生在发送前、或上游明确 400/401/403/404/422/429 才记 rejected、退回该次 token 预留。上游 5xx、断流、总时限、进程退出都保留 started/unknown 和保守预算，不自动重放。可信终止与 usage 只结算一次；旧合法请求的预算仍属于原 job，不能因为修订变化而丢失结算。
+- 当前同步 Messages/Responses 通道未配置可用的原请求状态查询契约；供应商 request-id 仅作对账证据，不能当成生成 task-id 调用查询。没有查询能力或查不到结果时采用明确期限兜底，禁止猜测 GET 地址或以重发验证是否成功。若后续接入可查询异步模型，必须新增原身份查询适配和真实查询用例。
+- DeepSeek、Claude、Codex 分别配置 GATEWAY_*_UNKNOWN_RELEASE_SECONDS，默认 1800 秒。每个 Media 对账池周期最多释放一条到期记录，状态 expired_unknown、review_at/error_code 保留；软删除不影响占位或到期扫描。只释放本地集群名额，不修改远端状态、不给 token 退款、不推进父任务、不允许原 job 自动重试。迟到 usage 只补原记录，不能重新结算或重新占位。
+- 异常审计使用 `scripts/observe_external_reviews.py --resource model --limit 50`，固定截止时间和稳定游标。查询不能触发重试、取消或删除记录。
+
+## 传输与容量
+
+| 层 | 默认边界 | 保护点 |
+| --- | --- | --- |
+| 网关 HTTP 入口 | 集群 32 / GATEWAY_INSTANCE_COUNT 向下取整 | Uvicorn 连接和 ASGI 鉴权/正文/SQL 前，无等待队列 |
+| 付费原请求 | SQL 集群 24，包含未知结果 | 短事务全局准入锁，扩容不放大 |
+| 请求正文 | 8 MiB、总时限 15 秒 | 逐块读取，超时未提交上游 |
+| 上游响应 | 总墙钟 120 秒、总 16 MiB | 包含响应头、心跳正文及下游发送，断连清理仍结算原身份 |
+| 沙箱桥接 | 每沙箱 4 个线程、监听队列 4、总 125 秒 | 从 HTTP 解析开始计时，到期 shutdown 原连接；不接受无界线程 |
+| 未知释放 | 每个供应商默认 1800 秒 | 大于网关总时限加 12 秒结算清理窗 |
+
+沙箱桥接在结果未知后关闭本次执行的后续模型提交；向原生 SDK 返回明确 400 和内部 model_outcome_unknown，避免 SDK 对 409/5xx 再次自动重试。运行时未知或缺失错误不重启 Harness。已确认未发送、容量不足或明确 429 可以按原预算退避。新错误向用户提供 code/phase/retryable/side_effect_state；内部原请求 ID 可用于审计。
+
+内存峰值受入口数×正文上限、付费并发×响应上限约束；JSON 解析和复制仍有倍率，应按实际任务分布观察 RSS。计数、排队和响应字节是不同约束，不能只提高其中一个值。没有新增 API 热点查询或 Redis 键。
+
+## SQL 审查
+
+| 操作 | 索引和行数边界 | 锁顺序 |
+| --- | --- | --- |
+| 准入锁 | uk_gateway_capacity 单行 | global → 原 sandbox_agent_jobs → 原模型记录 |
+| 原授权/预算 | uk_sandbox_agent_job 单行 | 与原授权撤销使用同一原任务行 |
+| 原 job 阻断 | ix_gateway_job_state，LIMIT 1 | 含归档行，不能软删绕过 |
+| 同摘要去重 | ix_gateway_execution_hash，LIMIT 1 | 不从外部回包猜测可重试性 |
+| 全局在途 | ix_gateway_pending，LIMIT GATEWAY_INFLIGHT_LIMIT（默认 24） | 全局锁内计算，包含 started/unknown |
+| 原请求完成/回执 | uk_gateway_request 单行 | job → request，结算与状态原子提交 |
+| 到期释放 | ix_gateway_expiry，LIMIT 1 SKIP LOCKED | 只锁 request；不锁 job、不退预算 |
+| 删除投影/审计 | ix_gateway_delete / ix_gateway_review，有界游标 | 保留原身份和未知占位 |
+
+## 发布与恢复
+
+停全部数据库写者，备份配置、代码和完整数据库；恢复到空隔离库验证原列摘要，再运行 `scripts/migrate_model_requests.py` 并重复验证。迁移只增加两张表，不改历史模板或业务行；重复执行逐表比较完整 DDL，发现漂移拒绝继续。新生产者、消费者、清理池一起启动，不能混用缺少账本的旧网关。
+
+发布后先运行新增 ledger/HTTP/桥接用例，再执行授权预算、沙箱、供应商对账和普通单元回归；核对实际两个 Media 的期限一致、网关启动连接上限、部署文件哈希及全库恢复证据。按用户本次要求，线上验证通过后才提交推送，提交树必须等于冻结候选。
+
+故障测试使用真实隔离 SQL、真实 TCP、两个独立网关进程、1000 次受控 ASGI 到达和已安装的原生 DeepSeek SDK，注入短期限/回包，不等待半小时、不消耗真实模型费用。该证据证明所列故障和局部并发边界，不是十万用户并发认证，也不代表所有外部调用已经整改完成。导演模型代理、对象存储/索引和沙箱其他 SDK 调用仍在独立审查范围。
+
+恢复不能直接用不认识模型未知状态的旧代码重启：保留账本和审计数据，先停止写者并保持原请求阻断，再恢复已验证代码或向前修复。不把本地释放解释为远端取消或费用结清。

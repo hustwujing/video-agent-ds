@@ -187,5 +187,7 @@ def expire_discovery():
 
 
 def run_once():
+    from .model_requests import expire_one
+    expire_one()
     expire_discovery()
     reconcile_provider()

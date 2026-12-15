@@ -126,3 +126,5 @@ V4 启动触发器校验：运行账号不授予 TRIGGER/DDL 权限。离线迁�
 
 素材导出新增 `material_export_control` 和 `material_export_jobs`，停写后加表并为撤销记录添加活动游标／素材活动复合索引；原业务行与字段摘要必须不变。活动索引／账号唯一约束由 STORED GENERATED 列驱动，无独立计数投影。全库历史快照按 LIBRARY_EXPORT_BATCH_SIZE 逐页读取主键（默认 64、范围 1–128），使用一次 UNION ALL 批量组合每素材一条索引尾部 LIMIT 1 变更查询，再批量读取准确版本的有限字段；不 JOIN、不取整个 descriptor、不持长一致性事务。两批间按 LIBRARY_EXPORT_BATCH_PAUSE_MS 强制停顿（默认 500、范围 100–5000 毫秒），等待时必须释放事务和连接。导出队列的全局控制行是有界小队列的显式串行化例外，最坏读 1025 个活动 ID，不扫描已完成历史。索引、锁顺序和最坏行数见[逐条 SQL 审查](../../deploy/MATERIAL_EXPORTS.md#sql-与跨服务审查)。
 沙箱未决清理继续使用 sandbox_allocation_attempts：新增 cleanup_receipt、cleanup_token、unconfirmed_until、review_at/review_reason，后台 ix_allocation_cleanup(state,next_cleanup_at,id) 取 1 行，唯一 job/attempt 短锁领取后释放事务，再执行远程控制；回执按原主键与 token 围栏。审计列表 ix_allocation_review(review_at,id) 固定截止时间与键集，最多 101 行。父任务 cleanup→done、原资源投影减一和清理事件仍在原会话→任务事务提交，不能因本地释放改成功业务结果。离线迁移只回填新列，保持全部旧列包括 mtime。
+
+模型网关新增 model_gateway_capacity/model_gateway_requests；全局准入锁→原 job→原请求，完成结算一次；到期只锁原记录且不退预算。索引、离线 DDL 校验和历史保护见[模型生命周期](../../deploy/MODEL_REQUEST_LIFECYCLE.md)。
