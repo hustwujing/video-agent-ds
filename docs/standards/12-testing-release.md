@@ -225,6 +225,10 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 
 V4 真实工作流复用同一提交保护，预览保留 HEAD／Range／完整字节及未登录拒绝核验；业务成功后精确清理原账号和会话，失败或 unknown 保留原身份。报告与 manifest 的 evidence_scope 同步描述真实清理行为，不得继续宣称成功任务一律保留，见[V4 工作流保护](../../deploy/V6_V4_WORKFLOW_SAFETY.md)。
 
+导演 seed 入口必须先持久预分配身份，再创建 fixture；入队和直接媒体提交前保存原 dedupe／参数，未知时禁止后续操作及自动清理。回调证据绑定准确 job 和原 callback turn，不能用跨表 JOIN、最终文案或最新 job 推断；所有列表与整次墙钟有界，取消不被迟到 workspace／handoff 写覆盖，见[导演 seed 入口保护](../../deploy/V6_DIRECTOR_SEED_SAFETY.md)。
+
+浏览器原意图、真实 UI bootstrap 的唯一 cid，以及 HTTP 201 响应头与后续导航失败的区分，见[浏览器原请求日志](../../deploy/V6_BROWSER_ORIGINAL_JOURNAL.md)。
+
 沙箱未决释放 Case 使用真实隔离 MySQL、双 Worker 争抢、独立进程退出、真实 SDK 连接本地 HTTP 和总墙钟故障注入；只推进隔离记录的期限，不修改生产时间或等待一小时。覆盖重复 create、迟到回执、清理配置失败、空库存、原资源投影只释放一次和离线重复迁移；不能把这些用例报告为付费云沙箱端到端证明。
 
 模型请求身份/期限变更必须覆盖两个独立网关进程共享 SQL 名额、持续心跳/慢响应头、断流、原生重试阻断、进程退出、归档、迟到结算与重复迁移。短期限注入须标为 real_dependency_with_fault_injection，不冒充云供应商可用性。

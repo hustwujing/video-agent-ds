@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 import run_real_v3_director_extensions as entry
+import director_seed_journal
 import owned_case_cleanup as owned
 
 
@@ -19,6 +20,7 @@ class DirectorCleanupHandoff(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'.data')
         self.addCleanup(self.temp.cleanup)
         self.enterContext(patch.object(entry,'DATA',Path(self.temp.name)))
+        self.enterContext(patch.object(director_seed_journal,'DATA',Path(self.temp.name)))
         self.enterContext(patch.object(socket,'create_connection',side_effect=AssertionError('offline test attempted network')))
         self.enterContext(patch.object(entry.db,'tx',side_effect=AssertionError('offline test attempted SQL')))
         self.output=io.StringIO();self.enterContext(redirect_stdout(self.output))
@@ -154,15 +156,22 @@ class DirectorCleanupHandoff(unittest.TestCase):
         old.assert_called_once_with(self.case);guard.assert_not_called()
 
     def test_journal_failure_retains_exact_created_case_and_original_error(self):
-        case={k:v for k,v in self.case.items() if k!='_handoff'}
+        journal=entry.SeedJournal();case={**journal.original,'_seed':journal}
+        case['_handoff']=entry.SeedHandoff(case)
         failure=OSError('controlled journal disk failure')
-        with patch.object(entry,'select_items',return_value=[]),patch.object(entry,'create_case',return_value=case),\
-             patch.object(entry,'SeedHandoff',side_effect=failure),patch.object(entry,'emit') as emit:
+        save=journal.save
+        def fail_receipt():
+            if journal.state['operations'] and journal.state['operations'][-1]['state']=='received':raise failure
+            return save()
+        with patch.object(entry,'preallocate_seed_case',return_value=case),\
+             patch.object(entry,'select_items',return_value=[]),patch.object(entry,'create_case',return_value=journal.original) as created,\
+             patch.object(journal,'save',side_effect=fail_receipt),patch.object(entry,'emit') as emit:
             with self.assertRaises(OSError) as caught:entry.director_extract_qc_continuation()
         self.assertIs(caught.exception,failure);emit.assert_not_called();entry.db.tx.assert_not_called()
+        created.assert_called_once_with([],original_identity=journal.original)
         records=[json.loads(line) for line in self.output.getvalue().splitlines()]
         retained=next(row for row in records if row['event']=='real_case.cleanup')
-        self.assertEqual(retained['reason'],'seed_journal_unavailable')
+        self.assertEqual(retained['reason'],'original_seed_operation_unconfirmed')
         self.assertFalse(retained['cleanup_complete'])
         self.assertEqual((retained['owner_id'],retained['conversation_id'],retained['seed_turn_id']),
                          tuple(case[k] for k in ('uid','cid','tid')))
@@ -179,12 +188,16 @@ class DirectorCleanupHandoff(unittest.TestCase):
                     def transaction():yield cur
                     stack.enter_context(patch.object(entry.db,'tx',transaction))
                     stack.enter_context(patch.object(entry.db,'enqueue',return_value='original-turn'))
+                    stack.enter_context(patch.object(entry,'preallocate_seed_case',return_value=self.case))
                     stack.enter_context(patch.object(entry,'create_seed_case',return_value=self.case))
                     stack.enter_context(patch.object(entry,'prepare_huaqiang_case',return_value=(self.case,'original-run')))
-                    stack.enter_context(patch.object(entry,'finish_seed'))
+                    stack.enter_context(patch.object(entry,'recorded_handoff'))
+                    stack.enter_context(patch.object(entry,'enqueue_seed_user',return_value='e'*32))
+                    stack.enter_context(patch.object(entry,'callback_receipt',return_value=({'seq':2},{'original':True},1)))
                     stack.enter_context(patch.object(entry,'wait_conversation',return_value=([],[{'kind':kind,'status':'completed'}])))
-                    stack.enter_context(patch.object(entry.media,'submit',return_value={'job_id':'f'*32}))
-                    stack.enter_context(patch.object(entry,'wait_job',return_value={'status':'completed','result':{'engine':'actual:decision_rubric'}}))
+                    stack.enter_context(patch.object(entry,'submit_seed_video',return_value={'job_id':'f'*32}))
+                    stack.enter_context(patch.object(entry,'wait_seed_job',return_value={'status':'completed','result':{'engine':'actual:decision_rubric'}}))
+                    stack.enter_context(patch.object(entry,'review_stages',return_value=[]))
                     order=[]
                     def clean(case):
                         self.assertIs(case,self.case);order.append('cleanup')

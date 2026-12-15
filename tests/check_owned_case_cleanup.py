@@ -274,7 +274,7 @@ class CleanupContracts(unittest.TestCase):
         import run_real_live_browser as browser
         output = json.dumps({'case': 'live_browser_identity', 'username': 'real-browser-owned'})
         with patch.dict(os.environ, {'XIAOBAI_RUN_REAL_USER_CHAOS': '1', 'XIAOBAI_DATA': str(Path(__file__).resolve().parents[1]/'.data')}), \
-             patch.object(browser.subprocess, 'run', side_effect=subprocess.TimeoutExpired('node', 240, output=output)), \
+             patch.object(browser.BrowserRun, 'capture', side_effect=subprocess.TimeoutExpired('node', 240, output=output)), \
              patch.object(browser.db, 'tx', side_effect=AssertionError('SQL must not guess a cid')):
             with self.assertRaises(subprocess.TimeoutExpired): browser.main()
 

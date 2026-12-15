@@ -13,7 +13,9 @@ from shared import db,library_paths,materials,media,workspace_projection
 from shared.business import run_cli
 from shared.objects import ObjectStore
 from shared.settings import DATA
-from run_real_material_shoot import cleanup,create_case,select_items,wait_job
+from run_real_material_shoot import cleanup,create_case,select_items
+from director_seed_journal import SeedJournal
+from user_case_journal import wall_deadline
 from run_real_user_chaos_matrix import Client,database_rows,public_text
 import owned_case_cleanup
 
@@ -72,18 +74,30 @@ class SeedHandoff:
             raise ValueError('Original handoff identity changed')
 
 
-def create_seed_case():
-    case=create_case(select_items())
-    # Keep exact identities observable even if local evidence persistence fails.
-    print(json.dumps({'event':'real_case.seed_created',**{k:case[k] for k in ('uid','cid','tid')}},sort_keys=True),flush=True)
+def preallocate_seed_case():
+    journal=SeedJournal();case={**journal.original,'_seed':journal}
+    # Both identity journals precede SQL creation, including failures in fsync.
+    case['_handoff']=SeedHandoff(case)
+    print(json.dumps({'event':'real_case.seed_journal','conversation_id':case['cid'],
+                      'path':str(journal.path)},sort_keys=True),flush=True)
+    return case
+
+
+def create_seed_case(case):
+    journal=case['_seed'];journal.verify(case);items=select_items()
+    journal.perform('create_fixture',{'identity':journal.original,'material_items':items},
+                    lambda:create_case(items,original_identity=journal.original),lambda value:value)
     return case
 
 
 def prepare_huaqiang_case(case):
-    # The caller owns case before any journal/disk operation can fail.
-    case['_handoff']=SeedHandoff(case)
-    print(json.dumps({'event':'real_case.seed_journal','conversation_id':case['cid'],
-                      'path':str(case['_handoff'].path)},sort_keys=True),flush=True)
+    case['_seed'].verify(case)
+    return case['_seed'].perform('prepare_workspace',{'blueprint':'bp_huaqiang_maigua',
+        'variant':'original_dub_swap','slots':{'Slot_Buyer':'char_doubao','Slot_Seller':'char_dafeiyu'}},
+        lambda:_prepare_huaqiang_case(case),lambda value:{'run_id':value[1]})
+
+
+def _prepare_huaqiang_case(case):
     store=ObjectStore()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
         workspace=Path(folder)/case['cid'];workspace.mkdir()
@@ -99,8 +113,20 @@ def prepare_huaqiang_case(case):
         state_path.write_text(json.dumps(state,ensure_ascii=False,indent=2)+'\n')
         manifest=store.snapshot(workspace,portable=True)
     with db.tx() as cur:
-        cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s AND is_deleted=0',
-                    (db.encode(manifest),plan['run_id'],case['cid']))
+        parent=db.fence(cur,case['cid'],case['lease'])
+        if (parent['owner_id']!=case['uid'] or parent.get('director_turn_id')!=case['tid']
+                or parent.get('director_cancel_requested')):raise RuntimeError('Original seed no longer owns workspace')
+        cur.execute('SELECT status,cancel_requested FROM turns FORCE INDEX(uk_turn_id) '
+                    'WHERE id=%s AND conversation_id=%s AND owner_id=%s AND is_deleted=0 LIMIT 1 FOR UPDATE',
+                    (case['tid'],case['cid'],case['uid']))
+        turn=cur.fetchone()
+        if not turn or turn['status']!='running' or turn['cancel_requested'] is not None:
+            raise RuntimeError('Original seed is cancelled or no longer running')
+        cur.execute('UPDATE conversations FORCE INDEX(uk_conversation_id) SET workspace=%s,active_run=%s '
+                    'WHERE id=%s AND owner_id=%s AND lease=%s AND lease_until>NOW(6) '
+                    'AND director_turn_id=%s AND director_cancel_requested IS NULL AND is_deleted=0',
+                    (db.encode(manifest),plan['run_id'],case['cid'],case['uid'],case['lease'],case['tid']))
+        if cur.rowcount!=1:raise RuntimeError('Original workspace commit lost seed authority')
         workspace_projection.replace(cur,case['cid'],manifest)
     return case,plan['run_id']
 
@@ -156,7 +182,7 @@ def handoff_cleanup_state(case):
         return 'already_deleting' if parent['is_deleted'] else 'ready'
 
 
-def cleanup_seed_case(case):
+def _cleanup_seed_case(case):
     """Only these handed-off fixtures use the normal owner-scoped delete path."""
     if not case:return True
     original_failure=sys.exc_info()[0] is not None
@@ -194,20 +220,132 @@ def cleanup_seed_case(case):
     return owned_case_cleanup.report(result,original_failure=original_failure)
 
 
+def cleanup_seed_case(case):
+    journal=(case or {}).get('_seed')
+    if journal is None:return _cleanup_seed_case(case)
+    original_failure=sys.exc_info()[0] is not None
+    try:
+        journal.verify(case)
+        if journal.blocked:raise RuntimeError('original_seed_operation_unconfirmed')
+        with wall_deadline(min(300,journal.remaining())):
+            result=_cleanup_seed_case(case)
+        journal.cleaned(result)
+        return result
+    except BaseException as error:
+        result={'cleanup_complete':False,'conversation_id':case['cid'],'owner_id':case['uid'],
+                'seed_turn_id':case['tid'],'reason':'original_seed_operation_unconfirmed' if journal.blocked else
+                'seed_cleanup_unconfirmed','error_type':type(error).__name__}
+        try:journal.cleaned(False)
+        except BaseException:pass
+        if not original_failure and not isinstance(error,Exception):raise
+        return owned_case_cleanup.report(result,original_failure=original_failure)
+
+
+def recorded_handoff(case):
+    return case['_seed'].perform('handoff_seed',{key:case[key] for key in ('uid','cid','tid','lease')},
+        lambda:finish_seed(case),lambda _:{'tid':case['tid'],'seed_released':True})
+
+
+def enqueue_seed_user(case,prefix,text):
+    request=prefix+'-'+db.ident()[:12];dedupe='user:'+request;payload={'text':text}
+    def submit():
+        with db.tx() as cur:return db.enqueue(cur,case['cid'],dedupe,'user',payload)
+    return case['_seed'].perform('enqueue_user',{'cid':case['cid'],'dedupe_key':dedupe,'source':'user','payload':payload},
+        submit,lambda tid:{'turn_id':tid})
+
+
+def submit_seed_video(case,run_id):
+    args={'source':'shot_03','mode':'qc_audit','expected_character_count':2,'title':'精确参考图视频验收'}
+    original={'cid':case['cid'],'turn_id':case['tid'],'lease':case['lease'],'kind':'video_read','run_id':run_id,
+              'args':args,'dedupe_key':db.fingerprint([case['tid'],'video_read',run_id,args])}
+    return case['_seed'].perform('submit_video_read',original,
+        lambda:media.submit(case['cid'],case['lease'],case['tid'],'video_read',run_id,args),lambda value:value)
+
+
 def wait_conversation(case,*,require_job=True):
-    deadline=time.monotonic()+TIMEOUT;seen=False;quiet=0
+    deadline=time.monotonic()+min(TIMEOUT,case['_seed'].remaining());seen=False;quiet=0
     while time.monotonic()<deadline:
         with db.tx() as cur:
-            cur.execute("SELECT status,kind FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id",(case['cid'],));jobs=cur.fetchall()
-            cur.execute("SELECT status,source FROM turns WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id",(case['cid'],));turns=cur.fetchall()
+            cur.execute('SELECT pk_id,id,turn_id,status,kind FROM media_jobs FORCE INDEX(ix_media_conversation) '
+                        'WHERE conversation_id=%s AND is_deleted=0 ORDER BY run_id,status,id LIMIT 5',(case['cid'],));jobs=list(cur.fetchall())
+            cur.execute('SELECT id,status,source FROM turns FORCE INDEX(ix_turn_conversation) '
+                        'WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id LIMIT 65',(case['cid'],));turns=list(cur.fetchall())
+        if len(jobs)>4 or len(turns)>64:raise RuntimeError('Original seed history exceeds bounded fixture scope')
+        jobs.sort(key=lambda item:item['pk_id'])
         seen=seen or bool(jobs)
         active=any(row['status'] in {'queued','running'} for row in [*jobs,*turns])
         if (seen or not require_job) and not active:
             quiet+=1
             if quiet>=2:return turns,jobs
         else:quiet=0
-        time.sleep(1)
+        time.sleep(min(1,case['_seed'].remaining()))
     raise TimeoutError('V3 director extension case did not become idle')
+
+
+def wait_seed_job(case,jid):
+    deadline=time.monotonic()+min(TIMEOUT,case['_seed'].remaining())
+    while time.monotonic()<deadline:
+        with db.tx() as cur:
+            cur.execute('SELECT id,conversation_id,turn_id,kind,status,OCTET_LENGTH(result) AS result_bytes,'
+                        'CASE WHEN OCTET_LENGTH(result)<=262144 THEN result ELSE NULL END AS result '
+                        'FROM media_jobs FORCE INDEX(uk_media_id) WHERE id=%s AND is_deleted=0 LIMIT 1',(jid,))
+            row=cur.fetchone()
+        if not row or (row['conversation_id'],row['turn_id'],row['kind'])!=(case['cid'],case['tid'],'video_read'):
+            raise RuntimeError('Original video review identity no longer matches')
+        if (row['result_bytes'] or 0)>262144:raise RuntimeError('Original video review result exceeds byte limit')
+        row['result']=db.decode(row['result'])
+        if row['status'] in {'completed','failed','cancelled'}:return row
+        time.sleep(min(1,case['_seed'].remaining()))
+    raise TimeoutError('Original video review did not reach terminal state')
+
+
+def callback_receipt(case,job,*,images=False):
+    operation=next(item for item in case['_seed'].state['operations'] if item['operation']=='enqueue_user')
+    if job['turn_id']!=operation['receipt']['turn_id']:raise RuntimeError('Media job belongs to another original turn')
+    with db.tx() as cur:
+        cur.execute('SELECT id,owner_id,source,status,origin_turn_id,'
+                    "JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id')) AS job_id "
+                    'FROM turns FORCE INDEX(uk_turn_dedupe) WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 1',
+                    (case['cid'],'media:'+job['id']))
+        callback=cur.fetchone()
+        if (not callback or callback['owner_id']!=case['uid'] or callback['source']!='media' or callback['status']!='completed'
+                or callback['origin_turn_id']!=job['turn_id'] or callback['job_id']!=job['id']):
+            raise RuntimeError('Original media callback identity is missing or mismatched')
+        cur.execute("SELECT seq,turn_id FROM conversation_events FORCE INDEX(ix_event_ref) WHERE conversation_id=%s "
+                    "AND ref_type='job' AND ref_id=%s AND is_deleted=0 AND kind='job.completed' ORDER BY seq LIMIT 2",
+                    (case['cid'],job['id']))
+        completed=list(cur.fetchall())
+        if len(completed)!=1 or completed[0]['turn_id']!=job['turn_id']:
+            raise RuntimeError('Original media completion event is missing or duplicated')
+        cur.execute("SELECT seq FROM conversation_events FORCE INDEX(ix_event_turn_kind) WHERE conversation_id=%s "
+                    "AND turn_id=%s AND is_deleted=0 AND kind='assistant.message' AND seq>%s ORDER BY seq LIMIT 1",
+                    (case['cid'],callback['id'],completed[0]['seq']))
+        summary=cur.fetchone()
+        cur.execute('SELECT OCTET_LENGTH(checkpoint) AS checkpoint_bytes,'
+                    'CASE WHEN OCTET_LENGTH(checkpoint)<=262144 THEN checkpoint ELSE NULL END AS checkpoint '
+                    'FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 LIMIT 1',(case['cid'],case['uid']))
+        parent=cur.fetchone()
+        if not parent or (parent['checkpoint_bytes'] or 0)>262144:raise RuntimeError('Original checkpoint is absent or exceeds byte bound')
+        checkpoint=db.decode(parent['checkpoint']);image_count=0
+        if images:
+            cur.execute('SELECT id,media_type FROM assets FORCE INDEX(ix_asset_conversation_id) '
+                        'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 65',(case['cid'],))
+            assets=list(cur.fetchall())
+            if len(assets)>64:raise RuntimeError('Original seed asset history exceeds fixture bound')
+            image_count=sum(str(item['media_type']).startswith('image/') for item in assets)
+    return summary,checkpoint,image_count
+
+
+def review_stages(case,jid):
+    with db.tx() as cur:
+        cur.execute("SELECT LEFT(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stage')),128) AS stage,"
+                    "OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stage'))) AS stage_bytes FROM conversation_events "
+                    "FORCE INDEX(ix_event_ref) WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
+                    "AND is_deleted=0 AND kind='job.progress' ORDER BY seq LIMIT 129",(case['cid'],jid))
+        rows=list(cur.fetchall())
+    if len(rows)>128 or any((item['stage_bytes'] or 0)>128 for item in rows):
+        raise RuntimeError('Original review progress exceeds bounded fixture scope')
+    return [item['stage'] for item in rows]
 
 
 def director_native_tool_first():
@@ -225,18 +363,12 @@ def director_native_tool_first():
 def director_extract_qc_continuation():
     case=None
     try:
-        case=create_seed_case();case,run_id=prepare_huaqiang_case(case);finish_seed(case)
-        with db.tx() as cur:
-            request='qc-'+db.ident()[:12]
-            db.enqueue(cur,case['cid'],'user:'+request,'user',{'text':'请从当前方案 shot_03 抽几帧做成联系表给我看。使用现成的镜头抽帧能力，不要写自定义代码。'})
+        case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case);recorded_handoff(case)
+        enqueue_seed_user(case,'qc','请从当前方案 shot_03 抽几帧做成联系表给我看。使用现成的镜头抽帧能力，不要写自定义代码。')
         turns,jobs=wait_conversation(case)
         kinds=[row['kind'] for row in jobs]
         if kinds!=['extract_qc'] or jobs[0]['status']!='completed':raise RuntimeError('director did not use the native extract_qc tool: '+repr(jobs))
-        with db.tx() as cur:
-            cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND kind='job.completed' AND ref_type='job' AND ref_id=(SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='extract_qc' AND is_deleted=0 ORDER BY pk_id DESC LIMIT 1) ORDER BY seq DESC LIMIT 1",(case['cid'],case['cid']));completed=cur.fetchone()
-            cur.execute("SELECT e.seq FROM conversation_events e JOIN turns t ON t.id=e.turn_id WHERE e.conversation_id=%s AND e.kind='assistant.message' AND t.source='media' AND e.seq>%s ORDER BY e.seq LIMIT 1",(case['cid'],completed['seq']));summary=cur.fetchone()
-            cur.execute('SELECT checkpoint FROM conversations WHERE id=%s',(case['cid'],));checkpoint=db.decode(cur.fetchone()['checkpoint'])
-            cur.execute("SELECT COUNT(*) n FROM assets WHERE conversation_id=%s AND media_type LIKE 'image/%%' AND is_deleted=0",(case['cid'],));images=cur.fetchone()['n']
+        summary,checkpoint,images=callback_receipt(case,jobs[0],images=True)
         if not summary or not checkpoint or not images:raise RuntimeError('QC result did not resume and summarize the original session')
         evidence=dict(conversation_id=case['cid'],run_id=run_id,job_kind=kinds[0],images=images,media_callback=True)
     finally:cleanup_seed_case(case)
@@ -246,21 +378,21 @@ def director_extract_qc_continuation():
 def exact_reference_video_audit():
     case=None
     try:
-        case=create_seed_case();case,run_id=prepare_huaqiang_case(case)
-        result=media.submit(case['cid'],case['lease'],case['tid'],'video_read',run_id,
-                            {'source':'shot_03','mode':'qc_audit','expected_character_count':2,'title':'精确参考图视频验收'})
-        finish_seed(case);row=wait_job(result['job_id'],TIMEOUT)
-        if row['status']!='completed':raise RuntimeError('video audit failed: '+json.dumps(row.get('result'),ensure_ascii=False)[:1000])
+        case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case)
+        result=submit_seed_video(case,run_id)
+        recorded_handoff(case);row=wait_seed_job(case,result['job_id'])
+        if row['status']!='completed':raise RuntimeError('Original video audit terminal status: '+str(row['status']))
         # video_read always schedules a director receipt. Wait for that receipt
         # before deleting the owned test conversation and its queue projection.
         wait_conversation(case)
         report=row['result'] or {};errors=report.get('engine_errors') or []
+        if (not isinstance(errors,list) or len(errors)>64 or any(not isinstance(item,str) or len(item)>2048 for item in errors)
+                or not isinstance(report.get('engine'),str) or len(report['engine'])>128):
+            raise RuntimeError('Original review report has invalid bounded engine fields')
         if any('Blocked local' in item or '参考图未附带' in item or "has no attribute 'get'" in item for item in errors):
-            raise RuntimeError('exact reference audit rejected a valid package: '+repr(errors))
+            raise RuntimeError('exact reference audit rejected a valid package; engine_error_count='+str(len(errors)))
         if not str(report.get('engine') or '').endswith(':decision_rubric'):raise RuntimeError('decision rubric did not complete')
-        with db.tx() as cur:
-            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq",(case['cid'],result['job_id']))
-            stages=[(db.decode(item['payload']) or {}).get('stage') for item in cur.fetchall()]
+        stages=review_stages(case,result['job_id'])
         repeated={stage:stages.count(stage) for stage in ('video_preparing','video_analyzing','video_inference','video_reviewing') if stages.count(stage)>1}
         if repeated:raise RuntimeError('video audit repeated a full VLM phase cycle: '+repr(repeated))
         evidence=dict(conversation_id=case['cid'],job_id=result['job_id'],engine=report['engine'],engine_errors=len(errors),stages=stages)
@@ -271,18 +403,12 @@ def exact_reference_video_audit():
 def director_agent_custom_work_continuation():
     case=None
     try:
-        case=create_seed_case();case,run_id=prepare_huaqiang_case(case);finish_seed(case)
-        with db.tx() as cur:
-            request='edit-'+db.ident()[:12]
-            db.enqueue(cur,case['cid'],'user:'+request,'user',{'text':
-                '请让沙箱 Agent 核验自己的 Python 和 FFmpeg 环境并返回文字报告，无需处理文件。你只交代目标，由它自行实现。'})
+        case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case);recorded_handoff(case)
+        enqueue_seed_user(case,'edit','请让沙箱 Agent 核验自己的 Python 和 FFmpeg 环境并返回文字报告，无需处理文件。你只交代目标，由它自行实现。')
         turns,jobs=wait_conversation(case)
         kinds=[row['kind'] for row in jobs]
         if kinds!=['agent_edit'] or jobs[0]['status']!='completed':raise RuntimeError('director did not delegate custom work to the sandbox Agent: '+repr(jobs))
-        with db.tx() as cur:
-            cur.execute("SELECT seq FROM conversation_events WHERE conversation_id=%s AND kind='job.completed' AND ref_type='job' AND ref_id=(SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='agent_edit' AND is_deleted=0 ORDER BY pk_id DESC LIMIT 1) ORDER BY seq DESC LIMIT 1",(case['cid'],case['cid']));completed=cur.fetchone()
-            cur.execute("SELECT e.seq FROM conversation_events e JOIN turns t ON t.id=e.turn_id WHERE e.conversation_id=%s AND e.kind='assistant.message' AND t.source='media' AND e.seq>%s ORDER BY e.seq LIMIT 1",(case['cid'],completed['seq']));summary=cur.fetchone()
-            cur.execute('SELECT checkpoint FROM conversations WHERE id=%s',(case['cid'],));checkpoint=db.decode(cur.fetchone()['checkpoint'])
+        summary,checkpoint,_=callback_receipt(case,jobs[0])
         if not summary or not checkpoint:raise RuntimeError('sandbox Agent did not resume the latest director session')
         evidence=dict(conversation_id=case['cid'],run_id=run_id,job_kind=kinds[0],media_callback=True)
     finally:cleanup_seed_case(case)
@@ -296,10 +422,7 @@ CASES={fn.__name__:fn for fn in (director_native_tool_first,director_extract_qc_
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES),required=True);args=parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':raise RuntimeError('Set XIAOBAI_RUN_REAL_USER_CHAOS=1 for real DSH/VLM cases')
-    if args.case=='director_native_tool_first':
-        from user_case_journal import wall_deadline
-        with wall_deadline(1800):CASES[args.case]()
-    else:CASES[args.case]()
+    with wall_deadline(1800):CASES[args.case]()
 
 
 if __name__=='__main__':main()
