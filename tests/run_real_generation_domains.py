@@ -27,24 +27,55 @@ from tools import Tools
 
 CASES = ('image', 'image_then_video', 'video', 'image_repair', 'video_repair', 'duration_audio',
          'image_parallel_chain', 'native_bgm', 'native_subtitles', 'retimed_video')
+MAX_CANARY_CREDITS = 100000
+
+
+def credit_limit(text):
+    """CLI input only; this bound is not an authorization or a price guarantee."""
+    if (not isinstance(text, str) or not text.isascii() or not text.isdecimal()
+            or len(text) > 6 or not 1 <= int(text) <= MAX_CANARY_CREDITS):
+        raise argparse.ArgumentTypeError('max-credits must be an integer from 1 to 100000')
+    return int(text)
 
 
 class Canary:
-    def __init__(self, name, output):
+    def __init__(self, name, output, *, max_credits=None):
+        if max_credits is not None and (type(max_credits) is not int or not 1 <= max_credits <= MAX_CANARY_CREDITS):
+            raise ValueError('Invalid total canary credit budget')
         self.name, self.output = name, output
         self.report = {'case': 'generation_domain_' + name, 'passed': False, 'jobs': [],
                        'scope': 'real deployed backend and supplier; explicit owned test consent; no director/model simulation'}
+        if max_credits is not None:
+            self.report['credit_budget'] = {'max_credits': max_credits, 'reserved_credits': 0,
+                                            'remaining_credits': max_credits, 'blocked': False,
+                                            'refund_policy': 'never_automatically_release'}
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open('x') as stream:
+            os.fchmod(stream.fileno(), 0o600)
             json.dump(self.report, stream)
             stream.flush()
             os.fsync(stream.fileno())
+        directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
         self.case = None
         self.store = ObjectStore()
+
+    def remaining_credits(self):
+        budget = self.report['credit_budget']
+        if budget['blocked']:
+            raise RuntimeError('Original stage needs reconciliation; budget cannot be reused')
+        remaining = budget['max_credits'] - budget['reserved_credits']
+        if remaining != budget['remaining_credits'] or remaining <= 0:
+            raise RuntimeError('No remaining canary credit budget; no new submission')
+        return remaining
 
     def save(self):
         temporary = self.output.with_suffix('.tmp')
         with temporary.open('w') as stream:
+            os.fchmod(stream.fileno(), 0o600)
             stream.write(json.dumps(self.report, ensure_ascii=False, indent=2) + '\n')
             stream.flush()
             os.fsync(stream.fileno())
@@ -132,6 +163,16 @@ class Canary:
         self.save()
 
     def generate(self, domain, phase, *, selected=None, max_credits=None):
+        budget = self.report.get('credit_budget')
+        if budget is not None:
+            remaining = self.remaining_credits()
+            if type(max_credits) is not int or not 0 < max_credits <= remaining:
+                raise ValueError('Explicit stage budget must fit the remaining total')
+            # Persist the stop fence before even creating a pending approval.
+            # A write failure or interrupted/unknown stage must not permit a
+            # later stage, even when its quote would fit the unused balance.
+            budget['blocked'] = True
+            self.save()
         rid = self.report['run_id']
         with self.workspace() as (root, manifest):
             plan = run_cli(['run-get', '--run-id', rid], root)
@@ -156,10 +197,18 @@ class Canary:
                    'selected': selected, 'quote': approval['quote'], 'state': 'intent_recorded'}
         self.report['jobs'].append(attempt)
         self.save()
-        if approval['quote']['domain'] != domain or approval['quote']['estimated_credits'] <= 0:
+        quoted = approval['quote']['estimated_credits']
+        if approval['quote']['domain'] != domain or type(quoted) is not int or quoted <= 0:
             raise RuntimeError('Wrong domain or missing price in the actual confirmation tool')
-        if max_credits is not None and approval['quote']['estimated_credits'] > max_credits:
+        if max_credits is not None and quoted > max_credits:
             raise RuntimeError('Actual quoted credits exceed this invocation budget; no submission')
+        if budget is not None:
+            attempt['reserved_credits'] = quoted
+            budget['reserved_credits'] += quoted
+            budget['remaining_credits'] -= quoted
+            # The exact approval, targets and original quote are already in
+            # this journal. No SQL approval or submission precedes this fsync.
+            self.save()
         # Explicit paid fixture consent, restricted to this owned session and
         # the just-created pending approval. No historic/user approval is edited.
         with db.tx() as cur:
@@ -184,6 +233,17 @@ class Canary:
         if result['status'] != 'completed':
             raise RuntimeError('Original paid canary did not complete; retained for reconciliation')
         self.verify_original(attempt)
+        if budget is not None:
+            attempt['budget_verified_completed'] = True
+            budget['blocked'] = False
+            try:
+                self.save()
+            except BaseException:
+                # The durable result is unknown: keep the in-memory fence too,
+                # so callers cannot catch an I/O error and spend again.
+                budget['blocked'] = True
+                attempt['budget_verified_completed'] = False
+                raise
 
     def verify_original(self, attempt):
         """Verify only an existing owned job; this path never submits generation."""
@@ -282,25 +342,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--case', choices=CASES, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--max-credits', type=credit_limit, required=True,
+                        help='Total quoted-credit ceiling across all stages; failures never refund it automatically')
     args = parser.parse_args()
     require_enabled()
-    flow = Canary(args.case, args.output)
+    flow = Canary(args.case, args.output, max_credits=args.max_credits)
     try:
         flow.start()
         flow.compile()
         if args.case in {'image', 'image_then_video', 'image_repair', 'image_parallel_chain'}:
-            flow.generate('image', 'design')
+            flow.generate('image', 'design', max_credits=flow.remaining_credits())
         if args.case in {'video', 'image_then_video', 'video_repair', 'duration_audio', 'native_bgm', 'native_subtitles', 'retimed_video'}:
-            flow.generate('video', 'smoke')
+            flow.generate('video', 'smoke', max_credits=flow.remaining_credits())
         if args.case == 'image_repair':
-            flow.generate('image', 'repair')
+            flow.generate('image', 'repair', max_credits=flow.remaining_credits())
         if args.case == 'video_repair':
-            flow.generate('video', 'repair')
+            flow.generate('video', 'repair', max_credits=flow.remaining_credits())
         flow.finish()
     except Exception as error:
         flow.report.update(error_type=type(error).__name__, error=str(error)[:2000],
                            cleanup='retained_for_reconciliation')
-        flow.save()
+        try:
+            flow.save()
+        except Exception as journal_error:
+            error.add_note('Failure journal was not durably saved: ' + type(journal_error).__name__)
         raise
 
 

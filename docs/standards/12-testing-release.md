@@ -69,6 +69,7 @@ Milvus 别名改动运行 `tests/check_milvus_alias_bounds.py`：真实已安装
 - 真实付费生成 Case 统一标记 `exclusive`，避免多个 Case 并发耗尽共享上游额度；单个多镜 Case 内部仍验证并发。上游等待上限用 `XIAOBAI_REAL_PROVIDER_TIMEOUT` 配置，默认 2400 秒。Case 超时时，只要本地 job 仍运行或 provider attempt 仍为 submitting/accepted/unknown/collecting，清理器必须跳过删除并保留权威状态继续对账。
 - 真实阶段测试的人工导演租约不代表导演接续已验收。收尾必须验证本次测试账号、会话和原租约；运行中导演、非媒体排队消息、媒体 cleanup、未决 provider（包括归档）或未退役 sandbox 存在时保留现场。仅本测试人工租约下未消费的 queued 媒体回调可经正常取消协议写入 cancelled、事件、引用及配额投影，再归档；不得直接软删除非终态冒充任务已结束。失败结果和原日志必须保留，取消回调不计为导演成功。单测试最多核对 64 个媒体作业和 64 个活动轮次，越界拒绝清理；并发清理须幂等，删除未完成不得归档账号。
 - 连接正式依赖的测试夹具只能提交准确自有会话的删除并按唯一会话有界观察后台完成，禁止调用无范围的全局删除队列消费者。409、unknown、活动任务或未决请求必须保留账号与原任务身份；清理失败不得覆盖原异常或冒充完成。登录夹具须确认原会话凭证注销成功后才归档账号，禁止按账号批量撤销不明会话，也不得输出 Cookie、token 或其哈希。
+- 人工 seed 租约移交给真实导演的验收夹具，必须先持有准确原账号／会话／seed turn，再持久保存私有移交意图，按原身份 CAS 完成移交；禁止恢复旧租约进行清理。结束只走原 owner 删除及有界等待，未决请求、历史数量超界或删除回执未知均保留原夹具；业务成功 receipt 必须在清理成功后输出，原异常优先。三个 V3 导演扩展夹具最多核对 4 个原媒体任务、第 5 项即拒绝清理；具体 SQL 计划、私有证据和恢复边界见[导演夹具移交清理](../../deploy/V6_DIRECTOR_FIXTURE_HANDOFF.md)。
 - 程序性错误必须清零。非程序性错误若表现为用户不知道哪里错、怎么改、是否已受理、是否可重试，视为发布阻断；错误提示至少包含发生了什么、定位和可执行指导。
 - 真机并不等于访问生产：隔离 MySQL、真实 Chromium、本机进程/TCP/信号、loopback HTTP/S3 和测试 Milvus 均属于真机；不得调用付费模型、生产 BOSS 或破坏托管集群。
 
@@ -210,6 +211,9 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 素材导出新增 `tests/check_material_exports.py`（隔离 MySQL、真实子进程／文件及 HTTP 故障）、`tests/check_material_exports_client.cjs`（真实 Chromium、受控 API）及 `tests/run_real_material_exports.py`（部署后的 API→Worker→对象存储→下载，无 mock）。所选与全库分别登记 Case，真实下载逐项验证全部包的版本、大小与 SHA256，不用抽样或仅检查 ZIP 可打开代替。故障覆盖取消、过期、父进程退出、迟到完成、队列并发、损坏、超限、权限、版本更新和备份恢复。新增素材导出 Case 及验证记录见[发布说明](../../deploy/MATERIAL_EXPORTS.md)。
 
 全库项数配置调整使用 `tests/check_v6_material_export_limit.py` 核对实际素材规模、原字节／版本、真实批间等待、事务释放和上限加一的受理拒绝；保留原字节、时间、集群槽位和队列预算。该数据规模验证不能代替真实用户并发验证。线上导出测试在提交前持久保存自有 request 身份，后台转存未决时保留任务和账号；`tests/check_live_export_contract.py` 使用隔离 SQL／本地 HTTP 验证准确原任务与凭证清理，不冒充真实 BOSS 或 Worker 全过程验收。实际项数保护范围与一致配置发布见[全库导出项数](../../deploy/V6_MATERIAL_EXPORT_LIMIT.md)。
+
+生成域真机入口 `tests/run_real_generation_domains.py` 必须显式提供整次调用的累计 `--max-credits`，覆盖图片、视频和 repair 全部阶段；无效预算在创建夹具前拒绝。实际报价及预留必须在批准和提交前持久化，失败、unknown 或写盘未确认时不得复用额度或启动下一阶段。原请求只对账，不另建调用重试；普通组件验证不能替代真实供应商与过程验收。详见[生成域累计预算](../../deploy/V6_GENERATION_DOMAIN_BUDGET.md)。
+
 沙箱未决释放 Case 使用真实隔离 MySQL、双 Worker 争抢、独立进程退出、真实 SDK 连接本地 HTTP 和总墙钟故障注入；只推进隔离记录的期限，不修改生产时间或等待一小时。覆盖重复 create、迟到回执、清理配置失败、空库存、原资源投影只释放一次和离线重复迁移；不能把这些用例报告为付费云沙箱端到端证明。
 
 模型请求身份/期限变更必须覆盖两个独立网关进程共享 SQL 名额、持续心跳/慢响应头、断流、原生重试阻断、进程退出、归档、迟到结算与重复迁移。短期限注入须标为 real_dependency_with_fault_injection，不冒充云供应商可用性。
