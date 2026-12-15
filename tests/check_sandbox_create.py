@@ -20,18 +20,23 @@ from shared.errors import OperationError
 
 class SandboxCreate(fixtures.SandboxReconciliation):
     # Only new methods are selected by the manifest; SQL fixture helpers reused.
-    def server(self, slow=False, token='owned-envd-token'):
+    def server(self, slow=False, token='owned-envd-token', status=201, version='0.2.5', before_reply=None,
+               error_identity=False):
         calls = []; entered = Event(); disconnected = Event()
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_): pass
             def do_POST(self):
                 calls.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
                 entered.set()
+                if before_reply: before_reply()
                 body = json.dumps({'clientID': 'owned', 'sandboxID': 'owned-original',
-                    'templateID': 'owned-template', 'envdVersion': '0.2.5',
+                    'templateID': 'owned-template', 'envdVersion': version,
                     'domain': 'owned.invalid', 'envdAccessToken': token,
                     'trafficAccessToken': 'owned-traffic-token'}).encode()
-                self.send_response(201); self.send_header('Content-Length', str(len(body)))
+                if status != 201:
+                    body=json.dumps({'code':status,'message':'controlled refusal',
+                                     **({'sandboxID':'contradictory-resource'} if error_identity else {})}).encode()
+                self.send_response(status); self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 try:
                     if slow:
@@ -40,6 +45,10 @@ class SandboxCreate(fixtures.SandboxReconciliation):
                     else:
                         self.wfile.write(body); self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError): disconnected.set()
+            def do_DELETE(self):
+                calls.append(('DELETE '+self.path,{}))
+                body=b'{"code":401,"message":"controlled cleanup authorization failure"}'
+                self.send_response(401);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         thread = Thread(target=server.serve_forever, daemon=True); thread.start()
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
@@ -47,6 +56,97 @@ class SandboxCreate(fixtures.SandboxReconciliation):
             api_key='owned-key', validate_api_key=False,
             api_url=f'http://127.0.0.1:{server.server_port}', domain='owned.invalid', request_timeout=2)
         return options, calls, entered, disconnected
+
+    def test_explicit_create_refusals_close_original_and_never_auto_recreate(self):
+        for status in (400,401,429):
+            opts,calls,_,_=self.server(status=status);job=self.job(allocated=False)
+            with self.assertRaises(sandbox_create.CreationRejected) as caught:
+                fixtures.aliyun.create_sandbox(job,**opts)
+            failure=caught.exception.failure
+            self.assertEqual(failure.side_effect_state,'none');self.assertFalse(failure.retryable)
+            self.assertIn('未受理',failure.message)
+            if status==429:self.assertIn('并发已满',failure.message)
+            self.assertFalse(fixtures.aliyun.recover_failed_preparation(job,failure))
+            with self.assertRaises(sandbox_create.CreationRejected):fixtures.aliyun.create_sandbox(job,**opts)
+            self.assertEqual(len(calls),1)
+            row=fixtures.aliyun.allocation(job);self.assertEqual(row['state'],'retired')
+            self.assertEqual(fixtures.db.decode(row['cleanup_receipt'])['remote_outcome'],'rejected')
+            self.assertTrue(fixtures.aliyun.retire(job,require_confirmed=True));self.assertEqual(len(calls),1)
+
+    def test_unknown_create_server_error_retains_original_without_replay(self):
+        opts,calls,_,_=self.server(status=500);job=self.job(allocated=False)
+        for _ in range(2):
+            with self.assertRaises(OperationError) as caught:fixtures.aliyun.create_sandbox(job,**opts)
+            self.assertEqual(caught.exception.failure.side_effect_state,'unknown')
+        self.assertEqual(len(calls),1);self.assertEqual(fixtures.aliyun.allocation(job)['state'],'active')
+
+    def test_post_create_cleanup_auth_error_is_not_creation_rejection(self):
+        opts,calls,_,_=self.server(version='0.0.1');job=self.job(allocated=False)
+        with patch.dict(os.environ,{'E2B_API_URL':opts['api_url'],'E2B_API_KEY':'owned-key','E2B_VALIDATE_API_KEY':'false'}):
+            with self.assertRaises(OperationError) as caught:fixtures.aliyun.create_sandbox(job,**opts)
+        self.assertEqual(caught.exception.failure.side_effect_state,'unknown')
+        self.assertEqual([x[0] for x in calls],['/sandboxes','DELETE /sandboxes/owned-original'])
+        self.assertEqual(fixtures.aliyun.allocation(job)['state'],'active')
+
+    def test_late_refusal_after_parent_lease_change_only_closes_original(self):
+        job=self.job(allocated=False)
+        def change_parent():
+            with fixtures.db.tx() as cur:
+                cur.execute('UPDATE media_jobs SET lease=%s,cancel_requested=NOW(6) WHERE id=%s',('replacement',job['id']))
+        opts,calls,_,_=self.server(status=429,before_reply=change_parent)
+        with self.assertRaises(sandbox_create.CreationRejected):fixtures.aliyun.create_sandbox(job,**opts)
+        self.assertEqual(fixtures.aliyun.allocation(job)['state'],'retired');self.assertEqual(len(calls),1)
+        with fixtures.db.tx() as cur:
+            cur.execute('SELECT status,lease FROM media_jobs WHERE id=%s',(job['id'],))
+            self.assertEqual(cur.fetchone(),{'status':'running','lease':'replacement'})
+
+    def test_late_refusal_after_expiry_preserves_release_and_identity(self):
+        job=self.job(allocated=False)
+        def expire():
+            with fixtures.db.tx() as cur:
+                cur.execute("UPDATE sandbox_allocation_attempts SET state='expired_unknown',review_at=NOW(6) WHERE job_id=%s",(job['id'],))
+        opts,_,_,_=self.server(status=429,before_reply=expire)
+        with self.assertRaises(sandbox_create.CreationRejected):fixtures.aliyun.create_sandbox(job,**opts)
+        row=fixtures.aliyun.allocation(job);self.assertEqual(row['state'],'expired_unknown')
+        self.assertEqual(fixtures.db.decode(row['cleanup_receipt'])['late_submission_rejection']['http_status'],429)
+
+    def test_conflicting_error_resource_identity_remains_unknown(self):
+        opts,calls,_,_=self.server(status=429,error_identity=True);job=self.job(allocated=False)
+        with self.assertRaises(OperationError) as caught:fixtures.aliyun.create_sandbox(job,**opts)
+        self.assertEqual(caught.exception.failure.side_effect_state,'unknown')
+        self.assertEqual(fixtures.aliyun.allocation(job)['state'],'active');self.assertEqual(len(calls),1)
+
+    def test_restart_after_persisted_refusal_preserves_reason_and_blocks_preparation_retry(self):
+        opts,calls,_,_=self.server(status=429);job=self.job(allocated=False)
+        with self.assertRaises(sandbox_create.CreationRejected):fixtures.aliyun.create_sandbox(job,**opts)
+        with fixtures.db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET allocation_deadline=UNIX_TIMESTAMP()-1 WHERE id=%s',(job['id'],))
+            cur.execute('SELECT * FROM media_jobs WHERE id=%s',(job['id'],));job=cur.fetchone()
+        self.assertFalse(fixtures.aliyun.recover_expired_preparation(job))
+        import agent_job
+        with patch.object(agent_job,'_configuration',return_value=('owned-template',opts)):
+            with self.assertRaises(sandbox_create.CreationRejected):agent_job.allocate(job,None,'127.0.0.1')
+        self.assertEqual(len(calls),1);self.assertEqual(fixtures.aliyun.allocation(job)['state'],'retired')
+
+    def test_rejected_cleanup_preserves_user_reason_and_stale_cleanup_cannot_reopen(self):
+        job=self.job(allocated=False);claims=[]
+        from shared import media, media_queue
+        with fixtures.db.tx() as cur:media_queue.enqueue(cur,job)
+        def claim():claims.append(fixtures.aliyun.claim_cleanup(job))
+        opts,calls,_,_=self.server(status=429,before_reply=claim)
+        with self.assertRaises(sandbox_create.CreationRejected) as caught:fixtures.aliyun.create_sandbox(job,**opts)
+        self.assertEqual(fixtures.aliyun.finish_cleanup(claims[0],{'ok':False}),'retired')
+        failure=caught.exception.failure
+        media.finish(job,result={'error':failure.public(),'message':failure.message},failed=True)
+        fixtures.aliyun.cleanup()
+        with fixtures.db.tx() as cur:
+            cur.execute('SELECT phase,result FROM media_jobs WHERE id=%s',(job['id'],));row=cur.fetchone()
+            self.assertEqual(row['phase'],'done');self.assertIn('并发已满',fixtures.db.decode(row['result'])['error']['message'])
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.cleanup.completed' ORDER BY seq DESC LIMIT 1",(job['conversation_id'],))
+            self.assertEqual(fixtures.db.decode(cur.fetchone()['payload'])['remote_outcome'],'rejected')
+            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox'")
+            self.assertEqual(cur.fetchone()['active_count'],0)
+        self.assertEqual(len(calls),1)
 
     def test_create_trickle_has_total_deadline_and_never_replays(self):
         opts, calls, _, disconnected = self.server(slow=True)

@@ -152,3 +152,5 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 外部提交失败必须同时保留规范化错误码、原 CLI／供应商码、HTTP 状态及判定证据。UpDream 固定保存 submission_error 的 cli_code/backend_code/http_status，不保存任意 details、提示词或凭证。导演上游拒绝诊断沿用私有 director-failures.jsonl（0600、4 MiB×3、有界锁），保存原请求号、HTTP 状态、capture_state、截取字节数与哈希及脱敏原因；哈希仅代表实际截取片段，不能冒充完整响应。INFO 不含原错误正文。诊断写入失败不改变拒绝／未知结算，也不能恢复历史已经丢弃的错误内容。
 
 后台 `provider.reconciliation` 在查询未确认时同时记录受控的 lookup_error_code、lookup_http_status、lookup_backend_code 和 lookup_reason（固定错误字段、脱敏且最多 280 字符）；本地 CLI 配置错误不能只剩 INVALID_ARGUMENT。日志不能含原命令、密钥、任意 details 或请求正文，不增加成功路径事件或远程查询。查询错误与原生成请求的拒绝严格分开。
+
+sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.creation.rejected 记录原 allocation 身份、归一化 code 及 allocation_closed。这不等于媒体资源投影已释放：投影仍由原 cleanup 事务只释放一次，job.cleanup.completed 的 remote_outcome 必须区分 rejected/deleted/unknown，不能将拒绝解释为删除成功。固定 SDK 的回执观察适配器只存在于短命创建子进程，不能全局修改父 Worker 的 SDK。

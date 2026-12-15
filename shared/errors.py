@@ -39,6 +39,15 @@ OPERATIONS = {
     "image_search": "图片检索", "reference_discover": "参考检索", "reference_analyze": "参考分析", "extract_style_frame": "参考帧提取",
 }
 
+SANDBOX_CREATION = {
+    400: Failure('sandbox_create_invalid', '处理环境创建参数被拒绝，本次创建未受理',
+                 'sandbox_allocation', '使用排查编号检查处理环境配置'),
+    401: Failure('sandbox_create_unauthorized', '处理环境服务认证失败，本次创建未受理',
+                 'sandbox_allocation', '联系管理员检查处理环境服务凭证'),
+    429: Failure('sandbox_create_rate_limited', '处理环境服务请求过多或并发已满，本次创建未受理',
+                 'sandbox_allocation', '等待已有处理任务结束后，再决定是否重新提交'),
+}
+
 PROVIDER = {
     "INSUFFICIENT_CREDIT": Failure("insufficient_credit", "生成积分不足", "submission", "补充积分后重新提交"),
     "AUTH_INVALID": Failure("provider_auth_invalid", "生成服务认证失败", "authorization", "检查生成服务凭证"),

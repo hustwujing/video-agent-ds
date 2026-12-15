@@ -104,6 +104,10 @@ def _preparation_retry_allowed(cur, row, failure):
         state = cur.fetchone()
         if state is None or state["execution_id"] is not None:
             return False
+        cur.execute('SELECT cleanup_receipt FROM sandbox_allocation_attempts '
+                    'WHERE job_id=%s AND attempt_no=%s FOR UPDATE',(row['id'],row['sandbox_retries']))
+        if creation_rejection(cur.fetchone() or {}):
+            return False
     else:
         return False
     return True
@@ -182,6 +186,37 @@ def allocation(job):
     return row
 
 
+def creation_rejection(attempt):
+    receipt=record(db.decode(attempt.get('cleanup_receipt')))
+    rejection=record(receipt.get('submission_rejection')) or record(receipt.get('late_submission_rejection'))
+    status=rejection.get('http_status')
+    return sandbox_create.CreationRejected(status) if status in sandbox_create.SANDBOX_CREATION else None
+
+
+def record_creation_rejection(attempt, error):
+    """Close the exact unallocated identity even after its parent lease changed."""
+    evidence={'http_status':error.http_status,'code':error.failure.code}
+    with db.tx() as cur:
+        cur.execute('SELECT state,sandbox_id,cleanup_receipt FROM sandbox_allocation_attempts '
+                    'WHERE allocation_token=%s FOR UPDATE',(attempt['allocation_token'],))
+        row=cur.fetchone()
+        if not row:raise db.LeaseLost()
+        if row['sandbox_id']:
+            raise sandbox_create.pending()
+        receipt=record(db.decode(row['cleanup_receipt']))
+        if row['state']=='expired_unknown':
+            receipt['late_submission_rejection']=evidence
+        elif row['state'] in {'active','retiring','retired'}:
+            receipt.update(remote_outcome='rejected',submission_rejection=evidence)
+        else:
+            raise db.LeaseLost()
+        cur.execute("UPDATE sandbox_allocation_attempts SET state=IF(state='expired_unknown',state,'retired'),"
+                    'cleanup_receipt=%s,cleanup_token=NULL WHERE allocation_token=%s',
+                    (db.encode(receipt),attempt['allocation_token']))
+    obs.event('sandbox.creation.rejected',job_id=attempt['job_id'],allocation_id=attempt['id'],
+              http_status=error.http_status,error_code=error.failure.code,allocation_closed=True)
+
+
 def create_sandbox(job, **kwargs):
     """Persist a unique provider identity before create; record late receipts too."""
     new_token = db.ident()
@@ -194,12 +229,17 @@ def create_sandbox(job, **kwargs):
                      max(configured('SANDBOX_UNKNOWN_RELEASE_SECONDS'),kwargs['timeout']+configured('SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS'))))
         cur.execute('SELECT * FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0 FOR UPDATE',(job['id'],job['sandbox_retries']))
         attempt=cur.fetchone()
+        if rejection:=creation_rejection(attempt):raise rejection
         if attempt['state']!='active':raise db.LeaseLost()
         if attempt['allocation_token'] != new_token:
             raise OperationError(Failure('sandbox_allocation_pending','正在核对沙箱创建结果',
                                          'sandbox_allocation','只查询原创建身份，不重复创建',True,'unknown'))
     kwargs['metadata']={'app':APP,'job_id':job['id'],'allocation_token':attempt['allocation_token']}
-    sandbox=sandbox_create.create(kwargs, deadline=max(0, current['allocation_deadline']-time.time()))
+    try:
+        sandbox=sandbox_create.create(kwargs, deadline=max(0, current['allocation_deadline']-time.time()))
+    except sandbox_create.CreationRejected as error:
+        record_creation_rejection(attempt,error)
+        raise
     # This receipt belongs to the original attempt even if the job has moved on.
     with db.tx() as cur:
         cur.execute('UPDATE sandbox_allocation_attempts SET sandbox_id=COALESCE(sandbox_id,%s),expires_at=GREATEST(expires_at,%s),next_cleanup_at=IF(cleanup_token IS NULL,NOW(6),next_cleanup_at) WHERE allocation_token=%s',
@@ -216,8 +256,9 @@ def allocation_metadata(attempt):
     return {"app": APP, "job_id": attempt['job_id'], "allocation_token": attempt['allocation_token']}
 
 
-def inventory(job, opts):
-    attempt = allocation(job)
+def inventory(job, opts, *, attempt=None):
+    attempt = attempt or allocation(job)
+    if rejection:=creation_rejection(attempt):raise rejection
     try:
         reply = sandbox_control.control('list', allocation_metadata(attempt), options=opts)
     except Exception as error:
@@ -404,8 +445,10 @@ def cleanup():
                             ("done" if retired else "cleanup", 0 if retired else configured("SANDBOX_CLEANUP_RETRY_SECONDS"), job["id"]))
                 if retired:
                     media_queue.cleanup_done(cur,row)
-                    cur.execute('SELECT state FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s',
+                    cur.execute('SELECT state,cleanup_receipt FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s',
                                 (row['id'],row['sandbox_retries']))
                     attempt=cur.fetchone()
+                    remote_outcome=('unknown' if attempt['state']=='expired_unknown' else
+                                    record(db.decode(attempt['cleanup_receipt'])).get('remote_outcome','deleted')) if attempt else 'none'
                     db.event(cur,row['conversation_id'],'job.cleanup.completed',
-                             {'job_id':row['id'],'remote_outcome':('unknown' if attempt['state']=='expired_unknown' else 'deleted') if attempt else 'none'},row['turn_id'])
+                             {'job_id':row['id'],'remote_outcome':remote_outcome},row['turn_id'])

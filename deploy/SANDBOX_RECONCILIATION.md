@@ -46,3 +46,13 @@
 隔离慢响应基线：真实 SDK 的 0.3 秒读超时仍在响应开始 1.2 秒后运行，测试监督器终止它；修复用真实子进程总期限拦截。新增 SDK 导入成本发生在已准入创建，需记录同负载成功路径耗时；小规模隔离测试只证明边界与原身份安全，不证明十万用户容量达标。API/导演/Indexer/模型网关不增加调用、线程或队列，后续沙箱文件/命令等 SDK 调用仍须分别审查总时限。
 
 同一 loopback 成功响应各 3 次：直接 SDK 1.21～16.31 ms，创建子进程 305.64～324.90 ms，每次均仅一次 POST。约 0.3 秒的固定隔离成本计入原总时限，不新增准入名额；该开销有意用于 SDK 卡住/Worker 退出时可回收，不能据此推断云端延迟或十万用户吞吐。
+
+## 创建明确拒绝增量
+
+固定安装 SDK 的 Sandbox.create 可能在成功 POST 后继续初始化或清理；AuthenticationException/RateLimitException 不能直接表示创建未受理。短命创建子进程临时适配该 SDK 的 post_sandboxes.sync_detailed，记录唯一实际创建回执，结束前恢复函数；不改变宿主 SDK，不新增 HTTP 请求，不重试 POST。只认创建操作的 400/401/429 且无实例身份；201 后异常、500、断流、丢失/超大回执和矛盾实例身份仍为 unknown。此规则不泛化到其他供应商的任意 4xx。
+
+拒绝将原 allocation 的 active/retiring 关闭为既有 retired，cleanup_receipt 保存 remote_outcome=rejected 和固定 http_status/code；无新状态列、DDL 或迁移。UPDATE 按唯一 allocation_token 锁单行，不锁父 media，不覆盖已有 sandbox_id；失租/取消仍只结算原创建。expired_unknown 只补 late_submission_rejection，不能复活。清理旧 token 不能重开 retired，确认拒绝无需远端 list/kill。原媒体 finish→cleanup_done 负责资源计数和事件原子释放，公开事件区分 rejected/deleted/unknown。
+
+拒绝返回具体用户提示且 retryable=false。恢复 allocate 复用原单行读取并在期限判断前恢复拒绝；准备恢复门增加原 job/attempt 单行锁，拒绝入库后即使进程退出也不能进入新 attempt。锁顺序仍 media→allocation；迟到拒绝只有 allocation 锁，不反向锁父任务。普通新建成功不增加 SQL/Redis；准备异常最多增加两次唯一键单行检查，网络仍在事务外。执行池、子进程数量/字节/时限和同角色配置不变，不新增服务，不构成十万并发认证。
+
+新增 8 条 Case，连同原创建 6 条、清理/准备恢复和资源投影回归。安装 SDK 通过 loopback HTTP，未创建付费云实例。发布仅同步代码并滚动重启两个 Media；先新 Case 再既有回归及全量。备份代码/配置并验证 Nginx、实际服务和原任务身份；无前端或配置改动。旧版缺少拒绝恢复保护，回退需保留并处理仍活跃父任务的拒绝账本，不能简单恢复旧版后让它自动重建；必要时停 Media、保留账本并向前修复，禁止回滚历史业务数据。

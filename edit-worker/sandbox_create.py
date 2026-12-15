@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryFile
 
 from shared import process, telemetry as obs
-from shared.errors import Failure, OperationError
+from shared.errors import Failure, OperationError, SANDBOX_CREATION
 from shared.runtime_config import value
 from shared.settings import DATA
 
@@ -15,6 +15,12 @@ from shared.settings import DATA
 def pending():
     return OperationError(Failure('sandbox_allocation_pending', '正在核对沙箱创建结果',
         'sandbox_allocation', '保留原创建身份继续核对，不重复创建', True, 'unknown'))
+
+
+class CreationRejected(OperationError):
+    def __init__(self, status):
+        super().__init__(SANDBOX_CREATION[status])
+        self.http_status = status
 
 
 def create(options, *, deadline):
@@ -37,7 +43,10 @@ def create(options, *, deadline):
         if receipt.get('ok') is not True:
             obs.event('sandbox.create.failed', error_type=receipt.get('error_type'),
                       reason=receipt.get('reason'), frames=receipt.get('frames'),
+                      http_status=receipt.get('http_status'), outcome=receipt.get('outcome', 'unknown'),
                       **options.get('metadata', {}))
+            if receipt.get('outcome') == 'rejected' and receipt.get('http_status') in SANDBOX_CREATION:
+                raise CreationRejected(receipt['http_status'])
             raise pending()
         return restore(receipt, options)
     except OperationError:
@@ -71,6 +80,56 @@ def restore(receipt, options):
         traffic_access_token=receipt['traffic_access_token'], connection_config=config)
 
 
+def create_once(options):
+    """Capture only the pinned SDK's create operation, inside its isolated child.
+
+    Sandbox.create can fail after successful allocation (initialization/cleanup).
+    Exception class alone therefore cannot prove that creation was rejected.
+    The adapter is restored before returning and never changes the host SDK.
+    """
+    from e2b import Sandbox
+    from e2b.api.client.api.sandboxes import post_sandboxes
+    from shared.errors import safe_reason, exception_site
+    original = post_sandboxes.sync_detailed
+    observed = {}; calls = 0
+
+    def capture(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls != 1:
+            raise RuntimeError('Sandbox create cannot be submitted twice')
+        response = original(**kwargs)
+        observed['http_status'] = int(response.status_code)
+        # Even contradictory error replies carrying a resource identity must
+        # remain unknown. Never inspect arbitrary reason text for classification.
+        observed['has_resource'] = bool(getattr(response.parsed, 'sandbox_id', None))
+        if len(response.content) <= 65536:
+            try:
+                body = json.loads(response.content)
+                if isinstance(body, dict):
+                    observed['has_resource'] |= bool(body.get('sandboxID') or body.get('sandbox_id'))
+            except (ValueError, RecursionError):
+                pass
+        else:
+            observed['has_resource'] = True
+        return response
+
+    post_sandboxes.sync_detailed = capture
+    try:
+        sandbox = Sandbox.create(**options)
+        return dict(ok=True, sandbox_id=sandbox.sandbox_id, sandbox_domain=sandbox.sandbox_domain,
+            envd_version=str(sandbox._envd_version), envd_access_token=sandbox._envd_access_token,
+            traffic_access_token=sandbox.traffic_access_token)
+    except Exception as error:
+        status = observed.get('http_status')
+        rejected = calls == 1 and status in SANDBOX_CREATION and not observed.get('has_resource')
+        return dict(ok=False, error_type=type(error).__name__[:120],
+                    reason=safe_reason(str(error)), frames=exception_site(error),
+                    http_status=status, outcome='rejected' if rejected else 'unknown')
+    finally:
+        post_sandboxes.sync_detailed = original
+
+
 def main():
     # Linux PR_SET_PDEATHSIG closes the socket even if the Worker is SIGKILLed.
     # Checking ppid after arming covers death between exec and prctl.
@@ -86,16 +145,7 @@ def main():
     raw = sys.stdin.buffer.read(16385)
     if len(raw) > 16384:
         raise ValueError('Sandbox creation input exceeds bound')
-    from e2b import Sandbox
-    from shared.errors import safe_reason, exception_site
-    try:
-        sandbox = Sandbox.create(**json.loads(raw))
-        receipt = dict(ok=True, sandbox_id=sandbox.sandbox_id, sandbox_domain=sandbox.sandbox_domain,
-            envd_version=str(sandbox._envd_version), envd_access_token=sandbox._envd_access_token,
-            traffic_access_token=sandbox.traffic_access_token)
-    except Exception as error:
-        receipt = dict(ok=False, error_type=type(error).__name__[:120],
-                       reason=safe_reason(str(error)), frames=exception_site(error))
+    receipt = create_once(json.loads(raw))
     print(json.dumps(receipt), flush=True)
 
 

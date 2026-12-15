@@ -182,3 +182,5 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 SQL／子进程和受控 HTTP multipart：本地先可用、全量校验、损坏不切换、未知 complete 对账、原 multipart 回收、父进程退出、租约/截止/回滚、多实例限额、独立命名空间、下载清理竞态、302、签名与撤销。浏览器集合验证直接链接及过期刷新。原 selected/all 无 mock Case 同时验证真实 BOSS 全量下载 SHA、旧入口 302、新链接直达与宿主副本删除。
 
 外部拒绝分类使用 tests/check_provider_outcomes.py：真实 MySQL、已安装 UpDream CLI 与 loopback HTTP 验证结构化拒绝、跨图片／视频的已知拒绝、未知新码、冲突回执、迟到拒绝、对账 token 失效及强制释放后证据补充；断言原请求只提交一次、拒绝释放在途、提交速率仍保留。导演 tests/check_director_model_relay.py 新增错误体／原生 SDK 验证，覆盖原错误含义保留、脱敏、慢流／超大／畸形／深层 JSON、日志失败及未知禁止自动付费重放。故障均仅注入隔离夹具，不重放生产失败请求。
+
+沙箱明确拒绝覆盖实际安装 SDK、真实 POST/DELETE 与隔离 SQL：400/401/429、不重建/不误清理、500 未知、创建成功后的清理认证失败、实例身份冲突、失租/取消、过期释放、旧 cleanup token、具体用户错误和资源投影，以及拒绝入库后进程退出的恢复等价场景。测试不得把模拟供应商故障冒充真实云可用性。

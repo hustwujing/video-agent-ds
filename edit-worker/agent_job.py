@@ -17,7 +17,8 @@ from e2b import Sandbox
 from e2b.exceptions import FileNotFoundException, RateLimitException, SandboxException, TimeoutException
 
 from aliyun import (APP, SANDBOX_USER, WORK_DIR, _configuration, collect, inventory, owned,
-                    preparation_expired, preparation_timeout, sandbox_step, stage_runner, create_sandbox)
+                    preparation_expired, preparation_timeout, sandbox_step, stage_runner, create_sandbox,
+                    allocation, creation_rejection)
 from shared import db, media, sandbox_agents, sandbox_issues, telemetry as obs
 from shared.errors import Failure, OperationError
 from shared.objects import ObjectStore, digest
@@ -184,11 +185,13 @@ def allocate(job, release, gateway_host):
                     raise allocation_pending(error) from error
         return sandbox, row
     row = owned(jid, lease)
+    attempt=allocation(row) if not row['sandbox_id'] else None
+    if attempt and (rejection:=creation_rejection(attempt)):raise rejection
     if preparation_expired(row):
         raise preparation_timeout()
     if not row["sandbox_id"]:
         try:
-            ids = inventory(row, opts)
+            ids = inventory(row, opts, attempt=attempt)
         except (httpx.TransportError, SandboxException) as error:
             raise allocation_pending(error) from error
         if ids:
