@@ -139,6 +139,7 @@
 
 ## 部署顺序
 
+- 固定顺序为验证通过 → 提交 → 推送并核对远端 commit → 部署该 commit → 线上复核。推送失败或远端版本未核实不得发布；禁止先同步未提交候选再补提交。线上新增 Case、恢复检查及后续全量回归仍在部署后执行，不替代发布前验证。
 - 有 DB 协议变更：停所有写者 → 获取维护锁 → 备份 → 迁移/验证 → 启动权威依赖/Indexer → 等 readiness → 启动 API/Worker。
 - 无 DB 变更：只重启实际受影响服务，但线上目录仍同步到同一提交。
 - 本机 Git worktree 同步到部署目录使用 `scripts/sync_local_deployment.py`；它保护 `.data/.venv/.w/.git` 并在同步前后核对正式配置和 Python 运行时 hash。不得手写未匹配符号链接的 rsync 排除规则。
