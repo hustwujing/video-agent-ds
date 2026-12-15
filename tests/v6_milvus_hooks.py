@@ -3,8 +3,12 @@ from contextlib import ExitStack
 from functools import wraps
 import hashlib
 import logging
+import os
+from pathlib import Path
 import sys
 from unittest.mock import patch
+
+from owned_milvus_resources import OwnedMilvusResources, append_failure, cleanup_client
 
 from pymilvus import decorators
 from pymilvus.exceptions import MilvusException
@@ -16,7 +20,7 @@ EXPECTED_ERRORS = {
     'test_two_indexers_and_real_milvus_candidate_publish': [{
         'code':'milvus_alias_absent','phase':'milvus_lookup',
         'injection_point':'test_two_indexers_and_real_milvus_candidate_publish',
-        'min_count':2,'max_count':2,'expected_data':{'result_count':0,'matched_count':1}}],
+        'min_count':3,'max_count':3,'expected_data':{'result_count':0,'matched_count':1}}],
 }
 
 
@@ -24,7 +28,7 @@ def owned_milvus_evidence(method):
     @wraps(method)
     def run(case):
         selector=case._testMethodName
-        owned={};acquisitions=[];sdk_errors=[];calls=[]
+        owned={};acquisitions=[];sdk_errors=[];calls=[];journal=None
         logger=decorators.LOGGER
         handlers,propagate,level=logger.handlers[:],logger.propagate,logger.level
         with ExitStack() as stack:
@@ -63,11 +67,23 @@ def owned_milvus_evidence(method):
             for name in names:
                 original=getattr(material_search,name)
                 def observed(*args,_name=name,_original=original,**kwargs):
+                    nonlocal journal
                     if _name=='create_collection':
                         case.assertNotIn('collection',owned)
                         owned.update(collection=args[0],alias=material_search.alias_name())
                         case.assertTrue(owned['collection'].startswith('xiaobai_case_'))
                         case.assertTrue(owned['alias'].startswith('xiaobai_case_alias_'))
+                        case.assertEqual(os.environ.get('XIAOBAI_MILVUS_URI'),'http://127.0.0.1:19530')
+                        case.assertEqual(os.environ.get('XIAOBAI_MILVUS_DATABASE'),'default')
+                        journal=OwnedMilvusResources(Path(os.environ['XIAOBAI_DATA'])/'milvus-owned',
+                            owned['collection'],owned['alias'])
+                        instance=material_search.client()
+                        evidence.call('milvus.preflight',lambda:journal.preflight(
+                            lambda name:instance.has_collection(collection_name=name,timeout=5),
+                            lambda name:instance.describe_alias(alias=name,timeout=5),exact_absent),
+                            lambda _: {'result_category':'original_names_absent','result_count':0},
+                            injection_point=selector)
+                    if _name=='switch_alias':journal.alias_intent()
                     case.assertEqual(args[0],owned['collection']);calls.append(_name)
                     def summary(result):
                         count=len(result) if _name=='get_documents' else int(result) if _name=='collection_count' else 1
@@ -75,26 +91,65 @@ def owned_milvus_evidence(method):
                     return evidence.call('material_search.'+_name,lambda:_original(*args,**kwargs),summary,
                                          injection_point=selector)
                 stack.enter_context(patch.object(material_search,name,observed))
-            method(case)
-            # The original finally has finished. Verify the exact owned objects,
-            # without listing the database or touching unrelated aliases.
-            instance=material_search.client()
+            def exact_absent(error, alias):
+                return isinstance(error,MilvusException) and error.code==1600 and f'[alias={alias}]' in str(error)
+            original_error=None;cleanup_errors=[];exists=None;code=None;cleanup_instance=None
             try:
-                exists=evidence.call('milvus.has_collection',
-                    lambda:instance.has_collection(collection_name=owned['collection'],timeout=5),
-                    lambda value:{'result_category':'collection_presence','result_count':int(value)})
-                case.assertFalse(exists)
-                def alias_absent():
-                    try:instance.describe_alias(alias=owned['alias'],timeout=5)
-                    except MilvusException as error:
-                        case.assertEqual(error.code,1600)
-                        case.assertIn(f'[alias={owned["alias"]}]',str(error))
-                        return error.code
-                    raise AssertionError('Owned Milvus alias remains after cleanup')
-                code=evidence.call('milvus.describe_alias',alias_absent,
-                    lambda value:{'result_category':'exact_alias_absence','result_count':0,'result_revision':value},
-                    injection_point=selector)
-            finally:material_search.reset_client()
+                method(case)
+            except BaseException as error:
+                original_error=error
+            finally:
+                try:
+                    # Original identities remain available even if create/load/switch
+                    # failed. Queries and cleanup never enumerate unrelated objects.
+                    if journal is not None:
+                        instance=None
+                        try:
+                            instance=cleanup_client();cleanup_instance=instance
+                            # Original drop_collection uses this exact independent client too.
+                            stack.enter_context(patch.object(material_search,'client',lambda instance=instance:instance))
+                            evidence.call('milvus.owned_cleanup',lambda:journal.cleanup(
+                                lambda name:instance.has_collection(collection_name=name,timeout=5),
+                                lambda name:instance.describe_alias(alias=name,timeout=5),
+                                lambda name:instance.drop_alias(alias=name,timeout=5),
+                                material_search.drop_collection,exact_absent),
+                                lambda _: {'result_category':'owned_cleanup_returned','result_count':1},
+                                injection_point=selector)
+                        except BaseException as error:
+                            cleanup_errors.append(error)
+                        try:
+                            if journal.authorized:
+                                if instance is None:raise RuntimeError('Original Milvus client unavailable for absence check')
+                                exists=evidence.call('milvus.has_collection',
+                                    lambda:instance.has_collection(collection_name=owned['collection'],timeout=5),
+                                    lambda value:{'result_category':'collection_presence','result_count':int(value)})
+                                case.assertIs(type(exists),bool)
+                                case.assertFalse(exists)
+                                def alias_absent():
+                                    try:instance.describe_alias(alias=owned['alias'],timeout=5)
+                                    except MilvusException as error:
+                                        case.assertTrue(exact_absent(error,owned['alias']))
+                                        return error.code
+                                    raise AssertionError('Owned Milvus alias remains after cleanup')
+                                code=evidence.call('milvus.describe_alias',alias_absent,
+                                    lambda value:{'result_category':'exact_alias_absence','result_count':0,'result_revision':value},
+                                    injection_point=selector)
+                                journal.record('absence_verified',collection_exists=exists,alias_absent_code=code)
+                        except BaseException as error:
+                            append_failure(cleanup_errors,error,lambda:journal.record('absence_unverified',exception_class=type(error).__name__))
+                finally:
+                    if cleanup_instance is not None:
+                        try:cleanup_instance.close()
+                        except BaseException as error:cleanup_errors.append(error)
+                    if journal is not None:
+                        try:journal.close()
+                        except BaseException as error:cleanup_errors.append(error)
+                    try:material_search.reset_client()
+                    except BaseException as error:cleanup_errors.append(error)
+            if original_error or cleanup_errors:
+                failures=([original_error] if original_error is not None else [])+cleanup_errors
+                if len(failures)==1:raise failures[0]
+                raise BaseExceptionGroup('Original fixture and exact resource cleanup failures',failures)
             def routes():
                 case.assertEqual(calls,list(names))
                 case.assertEqual([result for _,result in acquisitions],[True,False])
@@ -102,7 +157,7 @@ def owned_milvus_evidence(method):
             evidence.assertion('dedicated_tools_first',routes)
             def duplicates():
                 case.assertEqual(calls.count('insert'),1);case.assertEqual(calls.count('switch_alias'),1)
-                case.assertEqual(len(sdk_errors),2);case.assertTrue(all(exact for exact,_ in sdk_errors))
+                case.assertEqual(len(sdk_errors),3);case.assertTrue(all(exact for exact,_ in sdk_errors))
                 case.assertFalse(exists);case.assertEqual(code,1600)
                 return {'submit_count':calls.count('insert'),'resource_count':int(exists),'expected_count':1}
             evidence.assertion('no_duplicate_side_effects',duplicates)
@@ -115,6 +170,6 @@ def owned_milvus_evidence(method):
                     row=cur.fetchone()
                 case.assertIsNone(row['lease_token'])
                 for _,raw in sdk_errors:case.assertIn(f'[alias={owned["alias"]}]',raw)
-                return {'matched_count':len(sdk_errors),'expected_count':2}
+                return {'matched_count':len(sdk_errors),'expected_count':3}
             evidence.assertion('original_identity_preserved',identity)
     return run

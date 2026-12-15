@@ -380,12 +380,10 @@ class MaterialVersionCases(RealMySQL):
                 self.assertEqual(len(material_search.get_documents(collection,[documents[0]['doc_key']])),1)
                 material_search.switch_alias(collection)
         finally:
-            try:material_search.client().drop_alias(alias=alias,timeout=5)
-            except Exception:pass
-            try:
-                if material_search.has_collection(collection):material_search.drop_collection(collection)
-            except Exception:pass
-            material_search.reset_client();first.close();second.close()
+            # The exact resource owner hook always cleans and verifies Milvus,
+            # including failures; never swallow a cleanup error here.
+            try:first.close()
+            finally:second.close()
 
     def test_cache_state_corruption_is_quarantined_and_rebuilt(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder,patch('shared.material_cache.cache_root',return_value=Path(folder)):

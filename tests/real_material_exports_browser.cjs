@@ -1,15 +1,46 @@
-/* Live Nginx, API, worker and object store; no route interception or fixtures. */
+/* Live Nginx, API, worker and object store; no mocked response or replacement submission. */
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const crypto=require('node:crypto');
+const path=require('node:path');
+function privateRead(file){
+ const stat=fs.lstatSync(file);assert(stat.isFile()&&!stat.isSymbolicLink()&&stat.size<=131072&&(stat.mode&0o077)===0);
+ return JSON.parse(fs.readFileSync(file,'utf8'));
+}
+function original(file,value){
+ const raw=JSON.stringify(value)+'\n';assert(Buffer.byteLength(raw)<=131072);
+ const fd=fs.openSync(file,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
+ try{fs.writeFileSync(fd,raw);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+ const parent=fs.openSync(path.dirname(file),fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+ try{fs.fsyncSync(parent)}finally{fs.closeSync(parent)}
+}
 (async()=>{
  const base=process.env.XIAOBAI_REAL_FRONTEND||'http://127.0.0.1/updream-video-agent-ds';
- const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+ const owned=process.env.EXPORT_TEST_PRIVATE_DIR;assert(owned&&path.isAbsolute(owned));
+ const directory=fs.lstatSync(owned);assert(directory.isDirectory()&&!directory.isSymbolicLink()&&(directory.mode&0o077)===0);
+ const session=privateRead(path.join(owned,'session.json'));
+ assert(/^[a-f0-9]{32}$/.test(session.owner_id)&&session.cookies.length===1&&session.cookies[0].name==='xiaobai_session');
+ const maxBytes=Number(process.env.EXPORT_TEST_MAX_BYTES);assert(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=2**40+512*1024**2);
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox'],downloadsPath:owned});
  try{
   const context=await browser.newContext({viewport:{width:320,height:568},hasTouch:true,isMobile:true,acceptDownloads:true});
-  await context.addCookies(JSON.parse(process.env.EXPORT_TEST_COOKIES).map(cookie=>({...cookie,url:base+'/'})));
+  await context.addCookies(session.cookies.map(cookie=>({...cookie,url:base+'/'})));
   const page=await context.newPage(),errors=[],polls=[];let interval=null;
+  let exportPosts=0,intent=null,intentFailure=false;
+  // Request-only journal barrier. Continue the exact browser request unchanged;
+  // no response mocking, request-ID rewriting, retry or alternate submission.
+  await page.route('**/api/library/exports',async route=>{
+   const request=route.request();if(request.method()!=='POST')return route.continue();
+   try{
+    assert(++exportPosts===1,'unexpected extra export submission');
+    const raw=request.postData();assert(raw&&Buffer.byteLength(raw)<=65536);
+    intent=JSON.parse(raw);assert(/^[A-Za-z0-9_-]{8,80}$/.test(intent.request_id));
+    assert(intent.scope==='selected'&&Array.isArray(intent.item_ids)&&intent.item_ids.length===1&&/^[a-f0-9]{32}$/.test(intent.item_ids[0]));
+    original(path.join(owned,'browser-intent.json'),{owner_id:session.owner_id,body:intent});
+    await route.continue();
+   }catch(error){intentFailure=true;await route.abort('aborted')}
+  });
   page.on('response',async response=>{if(response.request().method()==='GET'&&new URL(response.url()).pathname.endsWith('/api/library/exports')){const body=await response.json().catch(()=>null);if(body){interval=body.poll_seconds;polls.push(Date.now())}}});
   page.on('pageerror',error=>errors.push(String(error)));
   await page.goto(base+'/library.html#exports');
@@ -27,6 +58,8 @@ const crypto=require('node:crypto');
   await page.screenshot({path:process.env.EXPORT_TEST_SCREENSHOT.replace(/\.png$/, '-confirm.png')});
   const accepted=page.waitForResponse(response=>response.url().endsWith('/api/library/exports')&&response.request().method()==='POST'&&response.status()===202);
   await page.locator('#export-confirm-submit').tap();const job=await (await accepted).json();
+  assert(!intentFailure&&intent&&/^[a-f0-9]{32}$/.test(job.id));
+  original(path.join(owned,'browser-receipt.json'),{owner_id:session.owner_id,request_id:intent.request_id,job_id:job.id});
   const row=page.locator('[data-job-id="'+job.id+'"]');
   await row.locator('[data-download]:visible').waitFor({timeout:180000});
   assert.equal(interval,1,'live API did not advertise one-second progress');
@@ -38,10 +71,11 @@ const crypto=require('node:crypto');
   const downloaded=page.waitForEvent('download',{timeout:120000});await row.locator('[data-download]').click();
   const download=await downloaded;assert.equal(await download.failure(),null);
   const file=await download.path(),sha=crypto.createHash('sha256');let size=0;
-  for await(const block of fs.createReadStream(file)){sha.update(block);size+=block.length}
+  for await(const block of fs.createReadStream(file)){sha.update(block);size+=block.length;assert(size<=maxBytes,'browser download exceeds configured archive bound')}
   const digest=sha.digest('hex');await download.delete();
   await page.screenshot({path:process.env.EXPORT_TEST_SCREENSHOT,fullPage:true});
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({job_id:job.id,sha256:digest,size,history_restored:true,download_scratch_removed:true,ordinary_http:ordinaryHttp,mobile_confirmation:mobileGeometry,poll_seconds:interval,automatic_poll_intervals_ms:automaticPolls}));
+  assert.equal(exportPosts,1);
+  console.log(JSON.stringify({job_id:job.id,request_id:intent.request_id,submit_count:exportPosts,sha256:digest,size,history_restored:true,download_scratch_removed:true,ordinary_http:ordinaryHttp,mobile_confirmation:mobileGeometry,poll_seconds:interval,automatic_poll_intervals_ms:automaticPolls.slice(0,300)}));
  }finally{await browser.close()}
-})().catch(error=>{console.error(error);process.exitCode=1});
+})().catch(error=>{console.error(JSON.stringify({event:'export.browser.failed',error_type:error.name,reason:'owned_browser_verification_failed'}));process.exitCode=1});

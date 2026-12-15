@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 966,
-  "total_cases": 1027,
+  "new_cases": 968,
+  "total_cases": 1029,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -3474,8 +3474,8 @@
             "code": "milvus_alias_absent",
             "phase": "milvus_lookup",
             "injection_point": "test_two_indexers_and_real_milvus_candidate_publish",
-            "min_count": 2,
-            "max_count": 2,
+            "min_count": 3,
+            "max_count": 3,
             "expected_data": {
               "result_count": 0,
               "matched_count": 1
@@ -45104,6 +45104,190 @@
             "expected_data": {
               "failed_attempt": 1,
               "retry_limit": 2
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-MATERIAL-EXPORT-LIMIT-001",
+      "title": "3175 export exact batches and 5001 admission rejection",
+      "origin": "new",
+      "source": "owned MySQL and actual local archive; 3175 items, bounded batches and 5001 item admission refusal",
+      "selector": "test_3175_export_exact_batches_and_5001_admission_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_material_export_limit.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence",
+        "materials",
+        "mysql",
+        "storage",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialExportLimit"
+      ],
+      "evidence_scope": "owned MySQL and actual local archive; 3175 items, bounded batches and 5001 item admission refusal; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "historical_limit_2000",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 2000,
+              "matched_count": 3175
+            }
+          },
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "limit_plus_one_5001",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 5000,
+              "matched_count": 5001
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-EXPORT-CONTRACT-001",
+      "title": "original exports are bounded durable and cleanup exact",
+      "origin": "new",
+      "source": "owned MySQL and loopback HTTP; durable original export identities and exact terminal cleanup",
+      "selector": "test_original_exports_are_bounded_durable_and_cleanup_exact",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_live_export_contract.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence",
+        "materials",
+        "mysql",
+        "storage",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "LiveExportContract"
+      ],
+      "evidence_scope": "owned MySQL and loopback HTTP; durable original export identities and exact terminal cleanup; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "fixture_export_http_503",
+            "phase": "acceptance",
+            "injection_point": "logout503",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_revision": 503,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "fixture_export_http_503",
+            "phase": "acceptance",
+            "injection_point": "export_http_503",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_revision": 503,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "fixture_export_transport_unknown",
+            "phase": "acceptance",
+            "injection_point": "lost_logout_response",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "fixture_export_transport_unknown",
+            "phase": "acceptance",
+            "injection_point": "export_response_lost",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "fixture_export_journal_failure",
+            "phase": "acceptance",
+            "injection_point": "journal_failure",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "submit_count": 0
+            }
+          },
+          {
+            "code": "fixture_export_journal_failure",
+            "phase": "acceptance",
+            "injection_point": "committed_archive_before_journal",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1,
+              "submit_count": 1
             }
           }
         ],

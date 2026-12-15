@@ -1,14 +1,56 @@
 // Actual Chromium, deterministic HTTP transport; no paid provider requests.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
+const http=require('node:http');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const selector='image_video_post_exact_scope_double_submit_and_stale_confirmation';
+async function ownedStatic(){
+  const root=await fs.realpath(path.join(__dirname,'../frontend')),sockets=new Set();
+  const server=http.createServer({maxHeaderSize:4096},async(req,res)=>{
+    try {
+      if(req.method!=='GET'||req.url.length>2048){res.writeHead(400).end();return;}
+      const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);
+      const target=await fs.realpath(path.join(root,pathname==='/'?'index.html':pathname));
+      if(!target.startsWith(root+path.sep)){res.writeHead(403).end();return;}
+      const stat=await fs.stat(target);
+      if(!stat.isFile()||stat.size>4*1024*1024){res.writeHead(413).end();return;}
+      const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'}[path.extname(target)]||'application/octet-stream';
+      res.writeHead(200,{'Content-Type':mime,'Content-Length':stat.size});res.end(await fs.readFile(target));
+    } catch {if(!res.headersSent)res.writeHead(404);res.end();}
+  });
+  server.requestTimeout=5000;server.headersTimeout=5000;server.keepAliveTimeout=1000;
+  server.on('connection',socket=>{
+    if(sockets.size>=16){socket.destroy();return;}
+    sockets.add(socket);socket.setTimeout(5000,()=>socket.destroy());
+    socket.once('close',()=>sockets.delete(socket));
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  return {base:'http://127.0.0.1:'+server.address().port+'/',async close(){
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('owned static server close deadline')),5000);
+      server.close(error=>{clearTimeout(timer);error?reject(error):resolve();});
+      server.closeAllConnections();
+    });
+    assert.equal(server.listening,false);assert.equal(sockets.size,0);
+  }};
+}
 (async()=>{
-  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+  const owned=await ownedStatic();let browser,completed=false;
   try {
-    const page=await browser.newPage(), errors=[], received=[];
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--no-proxy-server']});
+    const page=await browser.newPage({serviceWorkers:'block'}), errors=[], received=[];
+    let external=0;
+    await page.route('**/*',route=>{
+      if(new URL(route.request().url()).origin!==new URL(owned.base).origin){external++;return route.abort();}
+      return route.continue();
+    });
     page.on('pageerror',error=>errors.push(error.message));
     const cid='a'.repeat(32);let fail=false;
     await page.route('**/api/**',async route=>{
-      const path=new URL(route.request().url()).pathname;let json={};
+      const url=new URL(route.request().url());
+      if(url.origin!==new URL(owned.base).origin){external++;return route.abort();}
+      const path=url.pathname;let json={};
       if(path.endsWith('/limits'))json={browser:{idle_poll_ms:60000,queue_poll_ms:15000,request_timeout_ms:10000},sandbox_harnesses:[]};
       else if(path.endsWith('/conversations'))json=[{id:cid,title:'分域确认'}];
       else if(path.endsWith('/history'))json={events:[],more:false,cursor:0};
@@ -22,7 +64,7 @@ const assert=require('node:assert/strict');
       }
       await route.fulfill({json});
     });
-    await page.goto(process.env.TEST_BASE || 'http://127.0.0.1:3460/');
+    await page.goto(owned.base);
     await page.waitForFunction(()=>typeof activeTab==='function' && activeTab()?.lastSyncedAt);
     let seq=0;
     async function card(domain,phase,id){
@@ -50,7 +92,10 @@ const assert=require('node:assert/strict');
     await page.getByText('当前生成内容已变化，请确认最新范围',{exact:true}).waitFor();
     const post=await card('post','post','3'.repeat(32));
     assert.match(await post.innerText(),/后期合片确认/);assert.match(await post.innerText(),/1 部成片/);
-    assert.deepEqual(errors,[]);
+    assert.deepEqual(errors,[]);assert.equal(external,0,'unexpected external request');
+    completed=true;
     console.log('PASS: exact server scope, separate image/video/post cards, escaped content, single concurrent submit, stale confirmation visible');
-  } finally {await browser.close();}
+  } finally {try {if(browser)await browser.close();}finally{await owned.close();}}
+  assert(completed);
+  console.log(JSON.stringify({case:selector,passed:true,fidelity:'browser_contract',owned_server_closed:true,sql_calls:0,model_calls:0}));
 })().catch(error=>{console.error(error);process.exitCode=1;});

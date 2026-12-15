@@ -1,0 +1,179 @@
+"""Owned MySQL/local object export at production batch/byte/slot budgets.
+
+No cloud calls; wrapper observations delegate to the original implementation.
+This is a data-size and admission contract, not 100,000-user certification.
+"""
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+import resource
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from check_material_exports import ExportFixture
+from scripts.real_machine_hooks import DirectToolEvidence
+from shared import db, material_exports as exports, material_export_worker as worker
+from shared.runtime_config import value
+
+SELECTOR = 'test_3175_export_exact_batches_and_5001_admission_rejection'
+POLICY = {'agent_required': False, 'expected_errors': [
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'historical_limit_2000', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 2000, 'matched_count': 3175}},
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'limit_plus_one_5001', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 5000, 'matched_count': 5001}},
+]}
+
+
+class MaterialExportLimit(ExportFixture):
+    def test_3175_export_exact_batches_and_5001_admission_rejection(self):
+        previous_umask = os.umask(0o077)
+        self.addCleanup(os.umask, previous_umask)
+        settings = {'XIAOBAI_LIBRARY_MAX_ITEMS': '5000',
+                    'XIAOBAI_LIBRARY_EXPORT_MAX_BYTES': str(20*1024**3),
+                    'XIAOBAI_LIBRARY_EXPORT_BATCH_SIZE': '64',
+                    'XIAOBAI_LIBRARY_EXPORT_BATCH_PAUSE_MS': '500',
+                    'XIAOBAI_LIBRARY_EXPORT_TIMEOUT_SECONDS': '3600',
+                    'XIAOBAI_LIBRARY_EXPORT_QUEUE_LIMIT': '32',
+                    'XIAOBAI_CLUSTER_LIBRARY_EXPORT_SLOTS': '2',
+                    'XIAOBAI_CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS': '2',
+                    'XIAOBAI_MEDIA_WORKER_COUNT': '2'}
+        with patch.dict(os.environ, settings), DirectToolEvidence(
+                SELECTOR, {'execution_id': db.ident()}) as evidence:
+            originals = {item['id']: item for item in self.items}
+            def populate(target):
+                # Many distinct material versions may legitimately reference
+                # the same immutable package. Reuse five actual fixture
+                # objects; this tests item scale without 5000 redundant PUTs.
+                for number in range(len(originals), target):
+                    source = self.items[number % len(self.items)]
+                    key, slug = db.ident(), 'limit-'+str(number)
+                    descriptor = {**source['descriptor'], 'id': key, 'kind': 'character', 'slug': slug}
+                    with db.tx() as cur:
+                        cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,revision) "
+                                    "VALUES(%s,'character',%s,%s,'Owned limit fixture','','[]','ready','{}',%s,'[]',6,%s,1)",
+                                    (key, slug, slug, db.encode(source['ref']), len(source['content'])))
+                        ident = cur.lastrowid
+                        cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256) VALUES(%s,1,1,%s,%s)',
+                                    (ident, db.encode(descriptor), source['ref']['sha256']))
+                        cur.execute("INSERT INTO material_release_changes(revision,change_seq,item_id,item_version,action) VALUES(1,%s,%s,1,'upsert')", (ident, ident))
+                        cur.execute("UPDATE material_release_state SET item_count=item_count+1 WHERE scope_key='global'")
+                    item = {**source, 'id': key, 'row_id': ident, 'descriptor': descriptor}
+                    originals[item['id']] = item
+                return len(originals)
+            evidence.call('fixture.materials', lambda: populate(3175),
+                          lambda count: {'result_category': 'owned_materials', 'result_count': count})
+
+            def reject(limit, total, injection):
+                key = db.ident()
+                def failure(error):
+                    self.assertIsInstance(error, exports.ExportError)
+                    self.assertEqual((error.code, error.status), ('export_too_large', 413))
+                    return {'error_code': error.code, 'error_phase': 'material_export',
+                            'side_effect_state': 'none', 'reason': 'material_count_exceeds_configured_limit',
+                            'data': {'result_count': 0, 'expected_count': limit, 'matched_count': total}}
+                with patch.dict(os.environ, {'XIAOBAI_LIBRARY_MAX_ITEMS': str(limit)}):
+                    with self.assertRaises(exports.ExportError):
+                        evidence.call('material_export.submit',
+                                      lambda: exports.submit_row(self.other, key, 'all', []),
+                                      lambda _: {}, failure=failure, injection_point=injection)
+                with db.tx() as cur:
+                    cur.execute('SELECT job_key FROM material_export_jobs WHERE owner_id=%s AND request_key=%s LIMIT 1',
+                                (self.other, key))
+                    self.assertIsNone(cur.fetchone(), 'rejection persisted a job')
+
+            reject(2000, 3175, 'historical_limit_2000')
+            submitted = evidence.call('material_export.submit', lambda: self.submit(),
+                                      lambda row: {'result_category': 'queued', 'result_count': row['total']})
+            job = evidence.call('material_export.claim', exports.claim,
+                                lambda row: {'result_category': 'running', 'result_count': row['total']})
+            self.assertEqual(job['job_key'], submitted['id'])
+            sizes, pauses = [], []
+            connections = 0
+            original_tx, original_page, original_sleep = db.tx, exports.source_page, time.sleep
+            @contextmanager
+            def observed_tx(*args, **kwargs):
+                nonlocal connections
+                with original_tx(*args, **kwargs) as cur:
+                    connections += 1
+                    try:
+                        yield cur
+                    finally:
+                        connections -= 1
+            def page(*args):
+                rows, cursor = original_page(*args)
+                sizes.append(len(rows))
+                return rows, cursor
+            def pause(seconds):
+                self.assertEqual(connections, 0)
+                self.assertEqual(seconds, .5)
+                started = time.monotonic()
+                original_sleep(seconds)
+                pauses.append(time.monotonic()-started)
+            def build_and_verify():
+                # Exercise the real cross-process disk reservation, unchanged
+                # 20 GiB source budget and 5000-item directory allowance.
+                with worker.workspace() as (folder, _):
+                    reservation = int((folder/'.lease').read_text())
+                    self.assertEqual(reservation, 3*(20*1024**3+5000*2048+1024**2))
+                    with patch.object(db, 'tx', observed_tx), patch.object(exports, 'source_page', page), \
+                            patch.object(worker.time, 'sleep', pause):
+                        worker.build(job, folder)
+                    ref = json.loads((folder/'result.json').read_text())['ref']
+                    seen = set()
+                    with zipfile.ZipFile(folder/'materials.zip') as archive:
+                        lines = archive.read('manifest.jsonl').splitlines()
+                        self.assertEqual(json.loads(lines[0])['total'], 3175)
+                        self.assertEqual(len(archive.namelist()), 3176)
+                        for line in lines[1:]:
+                            entry = json.loads(line)
+                            self.assertNotIn(entry['id'], seen)
+                            seen.add(entry['id'])
+                            original = originals[entry['id']]
+                            content = archive.read(entry['path'])
+                            self.assertEqual(content, original['content'])
+                            self.assertEqual(hashlib.sha256(content).hexdigest(), entry['sha256'])
+                            self.assertEqual(entry['version'], 1)
+                        self.assertEqual(seen, set(originals))
+                    self.assertTrue(exports.finish(job, ref))
+                return ref
+            ref = evidence.call('material_export.build', build_and_verify,
+                                lambda result: {'result_category': 'verified_archive',
+                                                'result_count': 3175, 'actual_bytes': result['size']})
+            evidence.call('fixture.materials', lambda: populate(5001),
+                          lambda count: {'result_category': 'owned_materials', 'result_count': count})
+            reject(5000, 5001, 'limit_plus_one_5001')
+            def batches():
+                self.assertEqual(sizes, [64]*49+[39, 0])
+                self.assertEqual(len(pauses), 50)
+                self.assertTrue(all(elapsed >= .5 for elapsed in pauses))
+                self.assertEqual(connections, 0)
+                return {'result_count': len(sizes), 'expected_count': 51}
+            def no_duplicates():
+                with db.tx() as cur:
+                    cur.execute('SELECT job_key FROM material_export_jobs WHERE owner_id=%s ORDER BY id LIMIT 2', (self.uid,))
+                    rows = cur.fetchall()
+                self.assertEqual([row['job_key'] for row in rows], [submitted['id']])
+                self.assertEqual(list(worker.ROOT.glob('export-*')), [])
+                return {'submit_count': len(rows), 'resource_count': 0}
+            def identity():
+                row = exports.get(self.uid, submitted['id'])
+                self.assertEqual((row['status'], row['processed'], row['total']), ('completed', 3175, 3175))
+                self.assertEqual(db.decode(row['result_ref']), ref)
+                self.assertEqual(value('CLUSTER_LIBRARY_EXPORT_SLOTS'), 2)
+                self.assertEqual(value('CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS'), 2)
+                return {'result_count': row['processed'], 'result_revision': row['revision']}
+            evidence.assertion('dedicated_tools_first', batches)
+            evidence.assertion('no_duplicate_side_effects', no_duplicates)
+            evidence.assertion('original_identity_preserved', identity)
+            print(json.dumps({'export_limit_measurement': {'items': 3175, 'batch_size': 64,
+                'pause_count': len(pauses), 'pause_seconds': sum(pauses),
+                'archive_bytes': ref['size'], 'peak_rss_kib_including_fixture': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}}))
+
+
+if __name__ == '__main__':
+    unittest.main()

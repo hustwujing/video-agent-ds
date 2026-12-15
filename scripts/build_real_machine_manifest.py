@@ -39,6 +39,8 @@ SANDBOX_SUBMISSION_POLICY=literal_policy('tests/check_sandbox_submission_contrac
 QUEUE_DEFAULT_POLICY=literal_policy('tests/queue_process_hooks.py','DEFAULT_POLICY')
 QUEUE_POLICIES=literal_policy('tests/queue_process_hooks.py','POLICIES')
 PROVIDER_DELETION_POLICIES=literal_policy('tests/v6_provider_deletion_hooks.py','POLICIES')
+EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','POLICY')
+LIVE_EXPORT_CONTRACT_POLICY=literal_policy('tests/check_live_export_contract.py','POLICY')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
 
@@ -860,7 +862,11 @@ def build():
         ('OWNED-CLEANUP','tests/check_owned_case_cleanup.py','OwnedCaseCleanup',
          'owned MySQL and loopback HTTP; exact deletion identity, refusal, unknown and background completion'),
         ('SANDBOX-SUBMISSION','tests/check_sandbox_submission_contract.py','SandboxSubmissionContract',
-         'owned MySQL and Redis; actual director tool validation, media submission, partial update and queued cancellation')):
+         'owned MySQL and Redis; actual director tool validation, media submission, partial update and queued cancellation'),
+        ('V6-MATERIAL-EXPORT-LIMIT','tests/check_v6_material_export_limit.py','MaterialExportLimit',
+         'owned MySQL and actual local archive; 3175 items, bounded batches and 5001 item admission refusal'),
+        ('V6-LIVE-EXPORT-CONTRACT','tests/check_live_export_contract.py','LiveExportContract',
+         'owned MySQL and loopback HTTP; durable original export identities and exact terminal cleanup')):
         names=methods(file,klass)
         add(cases,'RM-'+prefix,names,file,scope,
             ['v6','observability','distributed_contract','acceptance_evidence'],'new')
@@ -904,6 +910,12 @@ def build():
             case['acceptance_policy'].update(QUEUE_POLICIES.get(case['selector'],QUEUE_DEFAULT_POLICY))
         if case['suite_command']=='tests/check_provider_deletion.py':
             case['acceptance_policy'].update(PROVIDER_DELETION_POLICIES[case['selector']])
+        if case['suite_command']=='tests/check_v6_material_export_limit.py':
+            case['acceptance_policy'].update(EXPORT_LIMIT_POLICY)
+            case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','capacity']))
+        if case['suite_command']=='tests/check_live_export_contract.py':
+            case['acceptance_policy'].update(LIVE_EXPORT_CONTRACT_POLICY)
+            case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','deletion']))
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')
