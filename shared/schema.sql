@@ -222,11 +222,17 @@ CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
 
 CREATE TABLE IF NOT EXISTS sandbox_allocation_attempts (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义主键',job_id CHAR(32) NOT NULL COMMENT '原媒体任务',attempt_no INT NOT NULL COMMENT '不可复用的准备重试代次',
- allocation_token CHAR(32) NOT NULL COMMENT '远端创建身份',sandbox_id VARCHAR(128) COMMENT '原分配返回的实例',state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/retiring/retired',
- expires_at BIGINT NOT NULL COMMENT '持续对账截止秒',next_cleanup_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '清理退避时间',
+ allocation_token CHAR(32) NOT NULL COMMENT '远端创建身份',sandbox_id VARCHAR(128) COMMENT '原分配返回的实例',state VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/retiring/retired/expired_unknown',
+ cleanup_receipt JSON DEFAULT NULL COMMENT '原身份有界清理回执，仅含实例标识与结果',
+ cleanup_token CHAR(32) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '独立清理领取围栏',
+ unconfirmed_until DATETIME(6) DEFAULT NULL COMMENT '未确认本地占位释放期限',
+ review_at DATETIME(6) DEFAULT NULL COMMENT '未知释放异常队列时间',
+ review_reason VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '未确认释放原因',
+ expires_at BIGINT NOT NULL COMMENT '原远端预期最长存活秒',next_cleanup_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '清理退避时间',
  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '审计软删除标记，运行期不删除分配身份',
  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
  PRIMARY KEY(id),UNIQUE KEY uk_allocation_attempt(job_id,attempt_no),UNIQUE KEY uk_allocation_token(allocation_token),
+ KEY ix_allocation_review(review_at,id),
  KEY ix_allocation_cleanup(state,next_cleanup_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='沙箱分配身份和迟到回执清理';
 

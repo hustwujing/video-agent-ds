@@ -213,7 +213,7 @@
 | `DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS` | 1800 | 60～604800 | 单任务／单进程调度 | 素材发现模型原请求未确认占位期限，默认 1800 秒；释放执行占位，保留原请求和账单未知证据。 |
 | `CLUSTER_EXTERNAL_RECONCILE_SLOTS` | 2 | 0～64 | 集群配置／按部署数计算 | 集群外部请求后台对账线程总数，默认 2，按 Media Worker 部署数向下均分，余数保留；0 或本地份额为 0 时不启动对账请求。 |
 | `EXTERNAL_RECONCILE_POLL_SECONDS` | 5 | 1～120 | 单任务／单进程调度 | 外部对账调度间隔，默认 5 秒；前次尚未退出且池满时不排队更多工作。 |
-| `EXTERNAL_RECONCILE_REQUEST_SECONDS` | 20 | 1～60 | 单任务／单进程调度 | 单个原请求只读查询的总墙钟秒数，默认 20；超时回收整个 CLI 进程组。 |
+| `EXTERNAL_RECONCILE_REQUEST_SECONDS` | 20 | 1～60 | 单任务／单进程调度 | 单个原请求查询或沙箱原身份清理的总墙钟秒数，默认 20；超时回收整个子进程组。 |
 | `EXTERNAL_RECONCILE_BACKOFF_SECONDS` | 300 | 30～3600 | 单任务／单进程调度 | 同一原请求对账指数退避的最大秒数，默认 300；初始 30 秒，查询失败不发生成请求。 |
 | `MEDIA_OWNER_CONCURRENCY` | 1 | 1～128 | 跨实例账号额度 | 同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。 |
 | `MEDIA_CLAIM_SCAN_LIMIT` | 8 | 1～64 | 单任务／单进程调度 | 一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。 |
@@ -234,6 +234,7 @@
 | `MEDIA_COLLECTION_RETRY_SECONDS` | 5 | 1～300 | 单任务／单进程调度 | 结果回收失败后的重试间隔秒数。 |
 | `MEDIA_COLLECTION_RETRIES` | 3 | 0～30 | 单任务／单进程调度 | 单个媒体任务结果回收允许的重试次数；不会重新生成一个新上游任务。 |
 | `SANDBOX_CLEANUP_POLL_SECONDS` | 5 | 1～120 | 单任务／单进程调度 | 剪辑 Worker 检查待删除远端沙箱的 MySQL 兜底间隔秒数，默认 5；任务进入清理阶段时由媒体 Redis 通知立即唤醒。独立清理线程，不占媒体任务执行线程；Redis 不可用时最多额外等待此间隔。 |
+| `SANDBOX_UNKNOWN_RELEASE_SECONDS` | 3600 | 60～86400 | 单任务／单进程调度 | 沙箱原分配无法核实时释放本地占位的期限，默认 3600 秒；提交时取该值与请求的 TTL 加供应商请求时限的较大者。到期仍未知记 expired_unknown，不等于远端已删除或退款，不自动重建。 |
 | `SANDBOX_CLEANUP_RETRY_SECONDS` | 30 | 1～600 | 单任务／单进程调度 | 删除或回收沙箱失败后的重试间隔秒数。 |
 
 ## API 速率与旧入口兼容项

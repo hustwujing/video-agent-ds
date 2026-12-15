@@ -139,3 +139,4 @@ MCP 工具失败在普通 mcp.end 日志保留归一化公开错误 message 经 
 SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection_reason`：owner、conversation、local、cluster、database。不得为诊断额外查询配额或逐请求新增日志。入口速率拒绝沿用聚合 `http.admission.rejected`，不能把 429 一概解释为全局流量高。提前本地拒绝尚未路由匹配，不额外解析用户标识。
 
 素材导出权威记录保留 queued/running/终态、packing/publishing 阶段、冻结素材总数、已校验数量和原包字节数。前端以「排队中／打包中／正在保存／已完成／导出失败／取消中／已取消」表达；上传前完成全部原包打包不代表已可下载。SQL 进度写至多每 5 秒一次（阶段结束另写一次），不得按块或素材逐条查库。任务中心恢复持久状态，后台错误类型日志与公开失败原因分离。
+沙箱分配/准备/清理异常在 INFO 保留原 job/allocation 身份、异常类型、安全原因最多 280 字符和最多 8 个栈位置；控制子进程仅传回这些字段，不输出凭证、命令参数或 SDK 原始正文。未知释放必须保留 remote_outcome=unknown、local_occupancy_released 和原期限，并进入 SQL review 队列；清理事件区分远端已删除与仅本地释放，不能把本地 cleanup 完成当成远端取消证明。

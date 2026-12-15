@@ -200,7 +200,7 @@ PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS|UpDream 文本原请求未确认占位期�
 DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS|素材发现模型原请求未确认占位期限，默认 1800 秒；释放执行占位，保留原请求和账单未知证据。
 CLUSTER_EXTERNAL_RECONCILE_SLOTS|集群外部请求后台对账线程总数，默认 2，按 Media Worker 部署数向下均分，余数保留；0 或本地份额为 0 时不启动对账请求。
 EXTERNAL_RECONCILE_POLL_SECONDS|外部对账调度间隔，默认 5 秒；前次尚未退出且池满时不排队更多工作。
-EXTERNAL_RECONCILE_REQUEST_SECONDS|单个原请求只读查询的总墙钟秒数，默认 20；超时回收整个 CLI 进程组。
+EXTERNAL_RECONCILE_REQUEST_SECONDS|单个原请求查询或沙箱原身份清理的总墙钟秒数，默认 20；超时回收整个子进程组。
 EXTERNAL_RECONCILE_BACKOFF_SECONDS|同一原请求对账指数退避的最大秒数，默认 300；初始 30 秒，查询失败不发生成请求。
 MEDIA_OWNER_CONCURRENCY|同账号同时运行的媒体任务数，生成和剪辑合计；不是每个进程各一份。
 MEDIA_CLAIM_SCAN_LIMIT|一次媒体领取事务最多检查的调度队首候选数，默认 8；用于在候选被其他连接锁住时继续 SKIP LOCKED，不随十万级队列长度增长。
@@ -220,6 +220,7 @@ MEDIA_RETRY_SECONDS|媒体任务异常核对或恢复时延后再次处理的秒
 MEDIA_COLLECTION_RETRY_SECONDS|结果回收失败后的重试间隔秒数。
 MEDIA_COLLECTION_RETRIES|单个媒体任务结果回收允许的重试次数；不会重新生成一个新上游任务。
 SANDBOX_CLEANUP_POLL_SECONDS|剪辑 Worker 检查待删除远端沙箱的 MySQL 兜底间隔秒数，默认 5；任务进入清理阶段时由媒体 Redis 通知立即唤醒。独立清理线程，不占媒体任务执行线程；Redis 不可用时最多额外等待此间隔。
+SANDBOX_UNKNOWN_RELEASE_SECONDS|沙箱原分配无法核实时释放本地占位的期限，默认 3600 秒；提交时取该值与请求的 TTL 加供应商请求时限的较大者。到期仍未知记 expired_unknown，不等于远端已删除或退款，不自动重建。
 SANDBOX_CLEANUP_RETRY_SECONDS|删除或回收沙箱失败后的重试间隔秒数。
 CLUSTER_ENTRY_RPS|兼容旧配置保留；首页 Nginx 限流已回退，不再生效；首页与静态文件不占 API 业务额度。
 CLUSTER_LOGIN_RPS|集群登录每秒请求预算；API 按进程数向下均分，在鉴权前用本地内存计数。

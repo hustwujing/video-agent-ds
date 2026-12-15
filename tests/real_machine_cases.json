@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 524,
-  "total_cases": 585,
+  "new_cases": 541,
+  "total_cases": 602,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -13995,6 +13995,448 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-001",
+      "title": "cleanup failure retains before deadline and releases unknown after",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_cleanup_failure_retains_before_deadline_and_releases_unknown_after",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-002",
+      "title": "configuration failure cannot hold local capacity forever",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_configuration_failure_cannot_hold_local_capacity_forever",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-003",
+      "title": "confirmed deletion allows safe recovery and queries only original",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_confirmed_deletion_allows_safe_recovery_and_queries_only_original",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-004",
+      "title": "control process total deadline and output are bounded",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_control_process_total_deadline_and_output_are_bounded",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-005",
+      "title": "crashed cleanup claim is recovered by another process",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_crashed_cleanup_claim_is_recovered_by_another_process",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-006",
+      "title": "duplicate create never calls provider twice",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_duplicate_create_never_calls_provider_twice",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-007",
+      "title": "empty inventory never authorizes preparation replay",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_empty_inventory_never_authorizes_preparation_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-008",
+      "title": "exit before durable identity does not leave cleanup stuck",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_exit_before_durable_identity_does_not_leave_cleanup_stuck",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-009",
+      "title": "known cleanup runs before broken inventory and inventory is one page",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_known_cleanup_runs_before_broken_inventory_and_inventory_is_one_page",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-010",
+      "title": "late create receipt preserves expired identity and never reopens",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_late_create_receipt_preserves_expired_identity_and_never_reopens",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-011",
+      "title": "migration is repeatable and old columns are preserved",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_migration_is_repeatable_and_old_columns_are_preserved",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-012",
+      "title": "review queue has bounded snapshot and preserves original identity",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_review_queue_has_bounded_snapshot_and_preserves_original_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-013",
+      "title": "two workers claim once and stale result is fenced",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_two_workers_claim_once_and_stale_result_is_fenced",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-014",
+      "title": "cleanup releases resource projection exactly once without changing failure",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_cleanup_releases_resource_projection_exactly_once_without_changing_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-015",
+      "title": "real sdk control process uses get delete only and original metadata",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_real_sdk_control_process_uses_get_delete_only_and_original_metadata",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-016",
+      "title": "cleanup backoff cannot be bypassed by another entrypoint",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_cleanup_backoff_cannot_be_bypassed_by_another_entrypoint",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
+    },
+    {
+      "id": "RM-SANDBOX-RECONCILIATION-017",
+      "title": "inventory process timeout stays original request observation",
+      "origin": "new",
+      "source": "isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection",
+      "selector": "test_inventory_process_timeout_stays_original_request_observation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "unknown_release_no_replay",
+        "cleanup_fencing",
+        "bounded_control_process",
+        "preserve_history"
+      ],
+      "evidence_scope": "isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion"
     }
   ]
 }

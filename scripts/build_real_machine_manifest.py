@@ -130,6 +130,14 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
             asserts=['total_deadline','no_automatic_replay','original_request_id','unknown_outcome','successful_response_preserved'],
             evidence_scope='real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation')
+    names=methods('tests/check_sandbox_reconciliation.py','SandboxReconciliation')
+    add(cases,'RM-SANDBOX-RECONCILIATION',names,'tests/check_sandbox_reconciliation.py',
+        'isolated MySQL, concurrent workers and real deadline-killed processes with sandbox response injection',
+        ['mysql','sandbox','reconciliation','lease','bounded_resources','schema'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            asserts=['original_allocation_identity','no_duplicate_create','unknown_release_no_replay','cleanup_fencing','bounded_control_process','preserve_history'],
+            evidence_scope='isolated SQL deadline injection; no paid sandbox creation, no remote billing conclusion')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')

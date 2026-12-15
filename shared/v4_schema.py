@@ -15,6 +15,7 @@ TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'upda
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
 TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
+    'sandbox_allocation_attempts': {'cleanup_receipt','cleanup_token','unconfirmed_until','review_at','review_reason'},
     'approvals': {'id','conversation_id','run_id','scope','status','consumed_job_id'},
     'generation_plans': {'id','conversation_id','run_id','plan_version','targets','creative_hash','is_deleted','ctime','mtime'},
     'media_jobs': {'generation_domain', 'admission_category'},
@@ -32,6 +33,8 @@ TABLE_COLUMNS = {
                                'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime','unconfirmed_until'},
 }
 TABLE_INDEXES = {
+    'sandbox_allocation_attempts': {'ix_allocation_review': ('review_at','id'),
+                                    'ix_allocation_cleanup': ('state','next_cleanup_at','id')},
     'approvals': {},
     'generation_plans': {'uk_generation_plan': ('conversation_id','run_id'),
                          'idx_generation_plan_page': ('conversation_id','is_deleted','id')},

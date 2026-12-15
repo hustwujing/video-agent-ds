@@ -21,12 +21,12 @@ INDEXES={
 }
 
 
-def apply():
+def install_columns(columns_by_table, indexes_by_table):
     maintenance.require_offline()
     schema=(ROOT/'shared/schema.sql').read_text()
     with db.connect(autocommit=True) as connection,connection.cursor() as cur:
         cur.execute('SET SESSION lock_wait_timeout=5')
-        for table,columns in COLUMNS.items():
+        for table,columns in columns_by_table.items():
             definition=next(sql for sql in schema.split(';') if 'CREATE TABLE IF NOT EXISTS '+table+' (' in sql)
             missing=[]
             for name,kind in columns.items():
@@ -41,7 +41,7 @@ def apply():
                     match=re.search(r'^\s*'+name+r'\s+(.+?),?$',definition,re.M)
                     if not match:raise RuntimeError('Missing committed reconciliation schema')
                     missing.append('ADD COLUMN '+name+' '+match[1].rstrip(','))
-            for name,fields in INDEXES[table].items():
+            for name,fields in indexes_by_table[table].items():
                 cur.execute('SELECT COLUMN_NAME,NON_UNIQUE,SUB_PART,IS_VISIBLE,INDEX_TYPE FROM information_schema.STATISTICS '
                             'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND INDEX_NAME=%s ORDER BY SEQ_IN_INDEX LIMIT 8',(table,name))
                 rows=cur.fetchall()
@@ -51,6 +51,10 @@ def apply():
                         raise RuntimeError('Reconciliation index drift: '+name)
                 else:missing.append('ADD KEY '+name+' ('+','.join(fields)+')')
             if missing:cur.execute('ALTER TABLE '+table+' '+','.join(missing))
+
+
+def apply():
+    install_columns(COLUMNS, INDEXES)
     # Offline bounded batches; only new fields change, including on re-entry.
     for table,pk,states,clock in (
             ('provider_attempts','pk_id',('submitting','accepted','unknown'),'created_at'),

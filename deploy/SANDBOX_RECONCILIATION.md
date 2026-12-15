@@ -1,0 +1,37 @@
+# 沙箱原身份清理与本地未知释放
+
+故障证据：原清理先查询库存，查询或配置持续失败即无法到达期限判断；原创建 INSERT IGNORE 等价分支在已有 active 身份时仍可再次调用 create。修复保持统一 Media Worker 和 SQL 权威，不新增服务。
+
+## 协议
+
+- 首次插入原 job/attempt/token 的调用才可创建。重复调用返回核对中；失去回执不重发。准备自动恢复只在原分配已确认清理、无 execution 且原有限次数允许时进行。仅 expired_unknown 不允许准备重试。
+- 原分配创建前保存 unconfirmed_until = 当前时间 + max(SANDBOX_UNKNOWN_RELEASE_SECONDS, 请求 TTL + SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS)，默认未知期限 3600 秒。历史记录从原 ctime/预期 expires_at 计算，迁移不移动旧时间或修改原身份。
+- 清理按原 job/attempt 唯一键领取 cleanup_token，保护窗为外部总墙钟加 10 秒。远程操作在事务外；迟到返回必须匹配 token，已释放终态不重开。
+- 控制子进程只暴露 list/retire，不含 create/execute。凭证经匿名临时文件输入，最多 16 KiB；输出最多 64 KiB，默认 20 秒总墙钟，超时回收进程组。先 kill 已知原 ID，再以原 app/job/allocation metadata 查询一页最多 16 项并清理；仍有下一页明确未确认，不无限分页。
+- 未确认且未到期保留占位；到期记 expired_unknown、review_at/review_reason 并允许原 cleanup 释放本地资源投影一次。无实例的空列表不能证明原创建未受理，不授权重建。原业务失败/取消/完成状态不被清理改写。
+- 本地释放不是远端终止或账单退款，远端残留仍可能存在。已释放后不高频自动查询；`scripts/observe_external_reviews.py --resource sandbox --limit 50` 用固定截止时间/游标读取审计记录。迟到 create 只补原 sandbox_id 和预期 TTL，不推进父任务。
+- 如果尚未创建持久分配记录，协议能证明未调用远端；此时清理无需发网络请求。准备恢复后的新 attempt 仍须原 lease/revision/execution 校验。
+
+## SQL 与容量审查
+
+| 操作 | 上界和索引 | 锁/资源 |
+| --- | --- | --- |
+| create 意图 | uk_allocation_attempt 单行 | 原 media 锁后分配锁；无网络 |
+| 清理领取/状态回读 | 原 job/attempt 唯一键、PK 单行 | 短事务；令牌阻止重复领取；SQL 连接超时仍生效 |
+| 后台候选 | ix_allocation_cleanup(state,next_cleanup_at,id)，LIMIT 1 | 只选一行再独立领取，竞争者不追加远端请求 |
+| 清理结果 | PK + cleanup_token 单行 | 不改父任务或计费；旧令牌无效 |
+| 本地资源释放 | 原会话→media→resource，单行 | phase 从 cleanup 到 done 与减计数/事件原子提交 |
+| 异常页 | ix_allocation_review(review_at,id)，LIMIT size+1≤101 | 只读快照截止、键集、3 秒查询上限 |
+| 离线回填 | PK 键集每批≤500 | 只改新列，保持旧列摘要 |
+
+不增加 API 查询、Redis 键或轮询频率。子进程数量受原剪辑执行/续办和每实例一个清理池限制，均沿集群预算向下均分；没有每请求新常驻线程或无界队列。SDK 导入增加单次控制开销，需要分别报告测试耗时与真实云耗时；这不是十万用户并发认证。新执行完成及取消清理均使用同一释放协议，不能只测后台路径。
+
+## 部署与恢复
+
+1. 新增用例先跑：真实隔离 SQL 的期限注入、并发、退出/迟到、重复创建、配置失败、资源投影一次释放；真实 SDK 对本地 HTTP 的 GET/DELETE；子进程超时/字节上限；重复迁移保留旧列。随后准备恢复和供应商对账回归。
+2. 有界检查活动任务和外部未决，备份代码/配置，Nginx 检查。停止全部数据库写服务后取得维护锁与数据库屏障。
+3. 用 `scripts/migrate_sandbox_reconciliation.py --backup-dir <私有路径>` 完整备份并安装新列/索引。备份恢复到空隔离库演练；迁移前后全部旧列摘要相等，重复执行仍校验字段/索引漂移。
+4. 发布候选，先恢复 Indexer readiness 再其他服务，核对同类配置、视频仍为 3600、沙箱新值实际生效。按本次用户指示，先线上新 Case/恢复检查，通过后才提交推送；保存候选树与所有文件哈希，提交树必须完全一致。
+5. 回退必须停写；保留新列和审计证据，禁止将 expired_unknown 改回允许自动创建的状态。旧代码不理解释放状态，必须补齐状态保护再恢复，不能仅 Git 回退。历史数据、模板和原沙箱身份不删除。
+
+模型网关、原生 Agent 模型调用的未知重试和其他外部系统仍单独跟进，不能把沙箱控制面完成等同于全外部调用机制完成。

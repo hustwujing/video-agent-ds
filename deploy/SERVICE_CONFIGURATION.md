@@ -142,3 +142,4 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 项目 Python／pip／npm／模型缓存由 configure.sh 定向 XIAOBAI_DATA/cache，不改写用户 HOME。独立运行导入脚本、浏览器测试和下载器也应先加载 configure.sh，临时根目录使用数据盘。
 
 素材库导出任务由现有统一媒体服务的独立线程／子进程处理，无需新增服务或凭证。API／媒体启动前必须完成 `scripts/migrate_material_exports.py` 加表迁移。两个实例使用相同 `CLUSTER_LIBRARY_EXPORT_SLOTS` 等配置并均分；导出不占剪辑、生成的业务名额。完整任务、资源、发布与回退说明见 [MATERIAL_EXPORTS.md](MATERIAL_EXPORTS.md)。
+沙箱本地未知占位由 XIAOBAI_SANDBOX_UNKNOWN_RELEASE_SECONDS 控制（默认 3600）；所有 Media 实例使用相同值，实际原期限在 create 前持久化，至少覆盖请求 TTL 加供应商请求时限。外部查询/原环境清理复用 XIAOBAI_EXTERNAL_RECONCILE_REQUEST_SECONDS（默认 20）的总墙钟。新字段必须先停写迁移并通过启动门禁，详见 [沙箱未决恢复](SANDBOX_RECONCILIATION.md)。

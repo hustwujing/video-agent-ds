@@ -28,3 +28,5 @@
 
 - 素材发现只执行 image_search/reference_discover；独立队列、执行与模型在途预算，搜索等待不能占剪辑线程。准备和 CLI 共用原 started_at 的期限，失租/取消回收子进程组；未决模型账本只接受原请求回执，不自动重放。用户授权的未决期限释放只改本地占位为 expired_unknown，保留未知账单和原身份，不退款、不重新执行父任务。
 - 外部对账使用独立线程池，按 CLUSTER_EXTERNAL_RECONCILE_SLOTS / MEDIA_WORKER_COUNT 向下均分；份额为零不运行。查询和清理不占生成／剪辑执行池；每次单行领取、原身份回执和审计，不成为第二套媒体任务调度器。
+
+- 沙箱同一分配身份仅首次创建；未知重入只查询。清理有独立 SQL token、总墙钟、单页上限与持久释放期限；expired_unknown 仅释放本地占位，禁止自动准备恢复。所有迟到结果保留原身份，不重开终态。见 [专项部署说明](../deploy/SANDBOX_RECONCILIATION.md)。

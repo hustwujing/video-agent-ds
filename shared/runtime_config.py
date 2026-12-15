@@ -217,6 +217,7 @@ GROUPS = {
         ("MEDIA_COLLECTION_RETRY_SECONDS", 5, 1, 300, "Result retrieval retry interval"),
         ("MEDIA_COLLECTION_RETRIES", 3, 0, 30, "Result retrieval retries"),
         ("SANDBOX_CLEANUP_POLL_SECONDS", 5, 1, 120, "Sandbox cleanup fallback poll interval; media notifications wake workers sooner"),
+        ("SANDBOX_UNKNOWN_RELEASE_SECONDS", 3600, 60, 86400, "Unknown sandbox allocation local occupancy deadline; at least requested TTL plus request timeout"),
         ("SANDBOX_CLEANUP_RETRY_SECONDS", 30, 1, 600, "Sandbox deletion retry interval"),
     ),
     "API rates and legacy ingress": (

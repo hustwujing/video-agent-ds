@@ -173,3 +173,4 @@ V4 新增隔离 MySQL／对象存储／真实子进程验证 82 条，以及 1 �
 沙箱解释器工具变更使用 `check_code_tool_diagnostics.py` 验证真实 MCP/子进程，`check_sandbox_tools_native.py` 验证安装的原生 Harness、工具 schema、错误回传和修正后每次仅执行一次（本地受控模型，不冒充云模型）。`run_real_upload_edit.py --require-clean-script` 对真实云图片／视频交付增加零执行问题门槛；最终完成但留有脚本错误或超时必须判失败，保留原任务，不自动重放。
 
 素材导出新增 `tests/check_material_exports.py`（隔离 MySQL、真实子进程／文件及 HTTP 故障）、`tests/check_material_exports_client.cjs`（真实 Chromium、受控 API）及 `tests/run_real_material_exports.py`（部署后的 API→Worker→对象存储→下载，无 mock）。所选与全库分别登记 Case，真实下载逐项验证全部包的版本、大小与 SHA256，不用抽样或仅检查 ZIP 可打开代替。故障覆盖取消、过期、父进程退出、迟到完成、队列并发、损坏、超限、权限、版本更新和备份恢复。新增素材导出 Case 及验证记录见[发布说明](../../deploy/MATERIAL_EXPORTS.md)。
+沙箱未决释放 Case 使用真实隔离 MySQL、双 Worker 争抢、独立进程退出、真实 SDK 连接本地 HTTP 和总墙钟故障注入；只推进隔离记录的期限，不修改生产时间或等待一小时。覆盖重复 create、迟到回执、清理配置失败、空库存、原资源投影只释放一次和离线重复迁移；不能把这些用例报告为付费云沙箱端到端证明。
