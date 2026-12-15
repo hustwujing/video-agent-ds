@@ -679,6 +679,13 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',
                         evidence_scope='owned SQL/files and injected faults; no production or cloud throughput claim')
+    names=methods('tests/check_milvus_bounds.py','MilvusBounds')
+    add(cases,'RM-MILVUS-BOUNDS',names,'tests/check_milvus_bounds.py',
+        'installed Milvus SDK, owned gRPC and real subprocess lifecycle',
+        ['milvus','materials','indexer','resource_bounds','recovery'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            evidence_scope='owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification')
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

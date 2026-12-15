@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
+import sys
 from threading import local,Lock
 import time
 
-from . import db,materials
+from . import db,materials,process,telemetry as obs
+from .errors import record
 from .runtime_config import value
 from .settings import DATA
 
@@ -39,7 +42,7 @@ def client():
     if instance is not None:return instance
     from pymilvus import MilvusClient
     options={'uri':os.getenv('XIAOBAI_MILVUS_URI','http://127.0.0.1:19530'),
-             'db_name':os.getenv('XIAOBAI_MILVUS_DATABASE','default')}
+             'db_name':os.getenv('XIAOBAI_MILVUS_DATABASE','default'),'timeout':timeout()}
     credential=token()
     if credential:options['token']=credential
     ca=os.getenv('XIAOBAI_MILVUS_CA_CERT')
@@ -60,7 +63,7 @@ def timeout():return value('LIBRARY_SEARCH_TIMEOUT_SECONDS')
 
 
 def health(*, raise_errors=False):
-    try:client().list_collections(timeout=timeout());return True
+    try:client().get_server_version(timeout=timeout());return True
     except Exception:
         reset_client()
         if raise_errors:raise
@@ -118,9 +121,6 @@ def has_collection(name):return client().has_collection(collection_name=name,tim
 def drop_collection(name):client().drop_collection(collection_name=name,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
 
 
-def list_collections():return client().list_collections(timeout=timeout())
-
-
 def switch_alias(collection):
     aliases=client().list_aliases(timeout=timeout())
     existing=alias_name() in (aliases if isinstance(aliases,list) else aliases.get('aliases',[]))
@@ -143,14 +143,24 @@ def get_documents(collection,keys,fields=None):
 
 
 def collection_checksum(collection):
-    checksum=0;count=0
-    iterator=client().query_iterator(collection_name=collection,batch_size=value('LIBRARY_INDEX_AUDIT_BATCH_SIZE'),
-                                     filter='',output_fields=['doc_hash'],consistency_level='Strong')
-    try:
-        while rows:=iterator.next():
-            for row in rows:checksum^=int(row['doc_hash'][:16],16);count+=1
-    finally:iterator.close()
-    return count,f'{checksum:016x}'
+    if not isinstance(collection,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,254}',collection):
+        raise ValueError('Invalid Milvus collection identity')
+    # The pinned iterator SDK omits timeout on an internal DescribeCollection.
+    # A process deadline bounds construction, every page and local cleanup.
+    result=process.run([sys.executable,'-m','shared.material_audit',str(os.getpid()),collection],
+                       timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'),output_limit=65536,on_stderr=lambda _:None,
+                       env={**os.environ,'PYTHONPATH':str(Path(__file__).resolve().parents[1]),
+                            'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1'})
+    if result.returncode:raise RuntimeError('Milvus checksum process exited without a result')
+    reply=record(json.loads(result.stdout))
+    if reply.get('ok') is not True:
+        details=record(reply.get('error'))
+        obs.event('material.audit.failed',collection=collection,**details)
+        raise RuntimeError('Milvus checksum query failed')
+    count,checksum=reply.get('count'),reply.get('checksum')
+    if type(count) is not int or count<0 or not isinstance(checksum,str) or not re.fullmatch('[0-9a-f]{16}',checksum):
+        raise RuntimeError('Invalid Milvus checksum result')
+    return count,checksum
 
 
 def _text(document,descriptor):

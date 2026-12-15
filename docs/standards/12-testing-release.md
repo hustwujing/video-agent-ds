@@ -96,6 +96,7 @@
 
 ## 并发与分布式测试
 
+- Milvus 校验边界使用 `tests/check_milvus_bounds.py` 验证安装 SDK、真实 gRPC、分页/空集合/损坏摘要、内部漏传时限、父进程 SIGKILL 与固定大小健康请求；真实隔离 collection 验证成功路径。受控服务故障不能冒充托管 Milvus 可用性或容量认证。
 沙箱创建使用 `tests/check_sandbox_create.py` 验证真实 SDK、隔离 MySQL 和本地 HTTP：慢响应总时限、父 Worker SIGKILL、双 Worker 同身份仅一次提交、超大回执、准备到期及成功客户端本地恢复。短期限只注入隔离夹具；这些结果不是付费云沙箱可用性或十万用户容量认证。
 
 - 使用多个真实数据库连接和 barrier 制造竞争，不用单连接顺序调用冒充并发。

@@ -52,7 +52,7 @@ class MaterialSyncDiagnostics(unittest.TestCase):
 
     def test_search_health_can_preserve_original_exception_without_changing_boolean_callers(self):
         class Client:
-            def list_collections(self, **kwargs):raise TimeoutError('rpc deadline')
+            def get_server_version(self, **kwargs):raise TimeoutError('rpc deadline')
         with patch.object(material_search, 'client', return_value=Client()), patch.object(material_search, 'reset_client') as reset:
             self.assertFalse(material_search.health())
             with self.assertRaisesRegex(TimeoutError, 'rpc deadline'): material_search.health(raise_errors=True)

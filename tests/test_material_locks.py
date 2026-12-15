@@ -19,7 +19,7 @@ class MaterialLocks(unittest.TestCase):
         sync_paths=patch.multiple('shared.material_sync',cache_root=lambda:self.root,cache_base=lambda:self.base);sync_paths.start();self.addCleanup(sync_paths.stop)
         material_cache.initialize()
         @contextmanager
-        def transaction():yield MagicMock()
+        def transaction():yield MagicMock(rowcount=0)
         self.tx=patch('shared.db.tx',transaction);self.tx.start();self.addCleanup(self.tx.stop)
 
     def package(self,item=1,version=1):

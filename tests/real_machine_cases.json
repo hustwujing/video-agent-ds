@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 700,
-  "total_cases": 761,
+  "new_cases": 706,
+  "total_cases": 767,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -18310,6 +18310,144 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim"
+    },
+    {
+      "id": "RM-MILVUS-BOUNDS-001",
+      "title": "health uses constant response without enumerating collections",
+      "origin": "new",
+      "source": "installed Milvus SDK, owned gRPC and real subprocess lifecycle",
+      "selector": "test_health_uses_constant_response_without_enumerating_collections",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
+    },
+    {
+      "id": "RM-MILVUS-BOUNDS-002",
+      "title": "malformed hash preserves failure evidence without false checksum",
+      "origin": "new",
+      "source": "installed Milvus SDK, owned gRPC and real subprocess lifecycle",
+      "selector": "test_malformed_hash_preserves_failure_evidence_without_false_checksum",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
+    },
+    {
+      "id": "RM-MILVUS-BOUNDS-003",
+      "title": "omitted sdk internal timeout is bounded by parent deadline",
+      "origin": "new",
+      "source": "installed Milvus SDK, owned gRPC and real subprocess lifecycle",
+      "selector": "test_omitted_sdk_internal_timeout_is_bounded_by_parent_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
+    },
+    {
+      "id": "RM-MILVUS-BOUNDS-004",
+      "title": "parent sigkill closes unbounded iterator rpc",
+      "origin": "new",
+      "source": "installed Milvus SDK, owned gRPC and real subprocess lifecycle",
+      "selector": "test_parent_sigkill_closes_unbounded_iterator_rpc",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
+    },
+    {
+      "id": "RM-MILVUS-BOUNDS-005",
+      "title": "real sdk checksum reads pages and closes connection",
+      "origin": "new",
+      "source": "installed Milvus SDK, owned gRPC and real subprocess lifecycle",
+      "selector": "test_real_sdk_checksum_reads_pages_and_closes_connection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
+    },
+    {
+      "id": "RM-MILVUS-BOUNDS-006",
+      "title": "real sdk empty collection is not a missing result",
+      "origin": "new",
+      "source": "installed Milvus SDK, owned gRPC and real subprocess lifecycle",
+      "selector": "test_real_sdk_empty_collection_is_not_a_missing_result",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_milvus_bounds.py",
+      "impacts": [
+        "milvus",
+        "materials",
+        "indexer",
+        "resource_bounds",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "owned gRPC, actual SDK/processes/parent SIGKILL; no production collection mutation or capacity certification"
     }
   ]
 }
