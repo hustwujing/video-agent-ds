@@ -60,6 +60,9 @@ def build():
         'tests/check_admission_audit.py','isolated MySQL report-only audit, snapshots and process faults',
         ['mysql','admission','multiprocess','materials','maintenance','capacity'],'new')
     for case in cases:case['fidelity']='real_dependency_with_fault_injection'
+    add(cases,'RM-AUTH-REASON',methods('tests/check_auth_reasons.py','AuthReasons'),
+        'tests/check_auth_reasons.py','owned MySQL/Redis auth diagnostics with controlled dependency faults',
+        ['mysql','redis','api','permissions','user_visible','capacity'],'new')
     queue=[]
     for file,klass in (('tests/check_director_claim.py','DirectorClaim'),('tests/check_media_claim.py','MediaClaim'),('tests/check_turn_admission.py','TurnAdmission')):
         queue.extend((file,klass,name) for name in methods(file,klass))
@@ -75,7 +78,7 @@ def build():
     add(cases,'RM-FAULT',methods('tests/check_distributed_faults.py','DistributedFaults'),'tests/check_distributed_faults.py',
         'multiprocess TCP/signal/HTTP fault lab',['mysql','multiprocess','provider','redis','storage','maintenance'],'existing')
     browsers=['check_pagination_client.cjs','check_material_ui_info.cjs','check_media_refresh.cjs','check_waiting_client.cjs',
-              'check_live_client.cjs','check_activity_wait_client.cjs','check_sse_focus.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
+              'check_live_client.cjs','check_auth_notice_client.cjs','check_activity_wait_client.cjs','check_sse_focus.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
     add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','isolated Chromium frontend contracts with stubbed API',
         ['browser','api','pagination','sse','user_visible'],'existing')
     add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',

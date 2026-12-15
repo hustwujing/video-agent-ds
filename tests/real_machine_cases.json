@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 769,
-  "total_cases": 830,
+  "new_cases": 782,
+  "total_cases": 843,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -19945,6 +19945,308 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned SQL/locks; cancellation, competing claim, renewal and rollback injection; no paid cloud throughput claim"
+    },
+    {
+      "id": "RM-AUTH-REASON-001",
+      "title": "cleanup of expired row reports only known evidence",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_cleanup_of_expired_row_reports_only_known_evidence",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-002",
+      "title": "database failure is not a login redirect",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_database_failure_is_not_a_login_redirect",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-003",
+      "title": "expired session is explicit and cannot fill cache",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_expired_session_is_explicit_and_cannot_fill_cache",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-004",
+      "title": "indexed read matches baseline work and latency",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_indexed_read_matches_baseline_work_and_latency",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-005",
+      "title": "logout invalidates original session without new identity",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_logout_invalidates_original_session_without_new_identity",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-006",
+      "title": "missing and invalid credentials do not query any dependency",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_missing_and_invalid_credentials_do_not_query_any_dependency",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-007",
+      "title": "redis failure is retryable 503 not session expiration",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_redis_failure_is_retryable_503_not_session_expiration",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-008",
+      "title": "revoked row is not authorized or hidden as missing",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_revoked_row_is_not_authorized_or_hidden_as_missing",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-009",
+      "title": "successful sql auth survives cache fill failure",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_successful_sql_auth_survives_cache_fill_failure",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-010",
+      "title": "unknown session is not claimed expired",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_unknown_session_is_not_claimed_expired",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-011",
+      "title": "valid lookup uses unique index and one transaction",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_valid_lookup_uses_unique_index_and_one_transaction",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-AUTH-REASON-012",
+      "title": "warm auth across clients needs no sql",
+      "origin": "new",
+      "source": "owned MySQL/Redis auth diagnostics with controlled dependency faults",
+      "selector": "test_warm_auth_across_clients_needs_no_sql",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_auth_reasons.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "permissions",
+        "user_visible",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-BROWSER-011",
+      "title": "check auth notice client.cjs",
+      "origin": "new",
+      "source": "isolated Chromium frontend contracts with stubbed API",
+      "selector": "check_auth_notice_client.cjs",
+      "fidelity": "browser_contract",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
+      ]
     }
   ]
 }

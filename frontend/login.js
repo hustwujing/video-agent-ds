@@ -3,6 +3,7 @@ const submit = document.querySelector("#auth-submit");
 const toggle = document.querySelector("#auth-toggle");
 const error = form.querySelector(".error");
 let registering = false;
+error.textContent = AuthNotice.message();
 
 toggle.onclick = () => {
   registering = !registering;

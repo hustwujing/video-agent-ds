@@ -14,7 +14,11 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
 async function api(path,options={},attempt=0){
  const r=await fetch('./api/library/'+path,{cache:'no-store',...options});
- if(r.status===401){location.href='./login.html';throw Error('请先登录')}
+ if(r.status===401){
+  let v;try{v=await r.json()}catch{}
+  AuthNotice.redirect({code:v?.error?.code,reference:v?.error?.reference||r.headers.get('X-Trace-Id')});
+  throw Error(v?.error?.message||'需要登录后继续操作');
+ }
  if(r.status===503&&path.startsWith('items?')&&attempt<2){const retry=Math.max(1,Number(r.headers.get('Retry-After'))||1);await sleep(retry*1000+Math.random()*250);return api(path,options,attempt+1)}
  if(!r.ok){let v;try{v=await r.json()}catch{}throw Error(v?.detail||'请求未完成，请稍后重试')}
  return r.json();

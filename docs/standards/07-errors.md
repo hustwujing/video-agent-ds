@@ -112,3 +112,7 @@ model_outcome_unknown 对用户明确结果尚未确认、停止自动重试；r
 activity 的 lock_busy 是短期协调等待，返回 202 refreshing；不得转成依赖故障、伪造 idle 或清空已有状态。cursor_behind 仍为 state_cursor_behind/503；Redis 超时、连接、认证和其他读取异常分别为 state_cache_timeout、state_cache_unavailable、state_cache_auth_failed、state_cache_read_failed，登录状态使用 session_state 前缀及 authorization 阶段。统一由 api/state_errors.py 归一化，保留 retryable、side_effect_state=none、reference 和 Retry-After。不能将依赖认证失败说成用户登录过期。
 
 前端必须展示具体 message/guidance/reference，不能覆盖为笼统“同步异常”；后台保留有界脱敏原因、异常类型和调用位置。SSE 已建连后的结构化读取错误通过 state_unavailable 控制帧返回并关闭释放租约；浏览器保留内容、按同一错误退避，不能继续假装已同步。详见[刷新等待发布说明](../../deploy/ACTIVITY_REFRESH_WAIT.md)。
+
+## 登录拒绝必须保留原因
+
+鉴权 401 按已知证据区分 session_missing/session_invalid/session_expired/session_revoked/session_not_found，返回具体原因、authorization 阶段和 reference。未携带 Cookie 不等于从未登录，记录不存在不等于已过期；不得推测。登录状态数据库或缓存故障为 503，不能误报用户登录过期。用户名不存在与密码错误仍保持统一提示。前端跳转登录页必须保留固定原因码和排查编号，不能丢弃为笼统“请先登录”。详见[鉴权原因发布说明](../../deploy/AUTH_REJECTION_REASONS.md)。

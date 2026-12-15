@@ -9,6 +9,7 @@ from pymysql.err import OperationalError
 from shared import telemetry as obs
 from shared.errors import Failure, from_exception, exception_site
 from shared.runtime_config import value
+from .auth import AUTH_DIAGNOSTICS
 
 
 class TraceMiddleware:
@@ -84,6 +85,9 @@ class TraceMiddleware:
                 if isinstance(error, OperationalError) and error.args and error.args[0] in (1040, 2002, 2003, 2006, 2013):
                     failure = Failure("database_unavailable", "系统暂时无法查询任务或文件状态", "infrastructure",
                                       "稍后刷新查看原任务状态，再决定是否重试", True)
+                    if scope.get("xiaobai_auth_failure") == "session_database_read_failed":
+                        failure = Failure("session_database_unavailable", "暂时无法读取登录状态", "authorization",
+                                          "请稍后重试，无需重新登录", True)
                 else:
                     failure = from_exception(error, "internal")
                 obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__,
@@ -91,7 +95,7 @@ class TraceMiddleware:
                 obs.capture("http.server.error", "output", {"error": str(error)})
                 if response_started:
                     raise
-                status = {"state_service_unavailable": 503, "database_busy": 503, "storage_capacity": 503, "database_unavailable": 503, "bos_unconfigured": 503, "uploaded_object_mismatch": 422,
+                status = {"state_service_unavailable": 503, "database_busy": 503, "storage_capacity": 503, "database_unavailable": 503, "session_database_unavailable": 503, "bos_unconfigured": 503, "uploaded_object_mismatch": 422,
                           "stored_file_missing": 404, "storage_access_denied": 503, "storage_read_failed": 503,
                           "storage_write_failed": 503, "stored_file_corrupt": 502,
                           "invalid_transfer_url": 400, "transfer_address_denied": 400,
@@ -108,6 +112,10 @@ class TraceMiddleware:
                                     fields={"status": status, "route": route})
                     params=scope.get('path_params') or {}
                     identifiers={name:str(params[key])[:128] for name,key in (('conversation_id','cid'),('turn_id','tid'),('job_id','jid'),('run_id','rid'),('asset_id','asset_id'),('upload_asset_id','aid'),('material_id','ident')) if params.get(key) is not None}
+                    auth_reason = scope.get('xiaobai_auth_failure')
+                    if auth_reason in AUTH_DIAGNOSTICS:
+                        identifiers['auth_rejection_reason'] = auth_reason
+                        identifiers['error_phase'] = 'authorization'
                     sse_reason = scope.get('xiaobai_sse_rejection')
                     if isinstance(sse_reason, str) and sse_reason in ('owner','conversation','local','cluster','database'):
                         identifiers['sse_rejection_reason'] = sse_reason

@@ -17,6 +17,6 @@ export CHROME_PATH=${CHROME_PATH:-/data3/wujing02/sandbox-harness-platform-paral
 sample_source=${XIAOBAI_TEST_SAMPLE_MP4:-/data3/wujing02/updream-video-agent-ds/.data/sample.mp4}
 sample_target="$root/.data/sample.mp4"
 if [[ "$sample_source" != "$sample_target" ]]; then ln -sfn "$sample_source" "$sample_target"; fi
-for test in check_pagination_client.cjs check_material_ui_info.cjs check_media_refresh.cjs check_waiting_client.cjs check_live_client.cjs check_activity_wait_client.cjs check_sse_focus.cjs check_bootstrap_wait.cjs check_overload_client.cjs check_frontend_unavailable.cjs; do
+for test in check_pagination_client.cjs check_material_ui_info.cjs check_media_refresh.cjs check_waiting_client.cjs check_live_client.cjs check_activity_wait_client.cjs check_auth_notice_client.cjs check_sse_focus.cjs check_bootstrap_wait.cjs check_overload_client.cjs check_frontend_unavailable.cjs; do
   node "$root/tests/$test"
 done

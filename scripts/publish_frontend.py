@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 from shared.storage_budget import require_data_path
 
-ASSETS=('index.html','studio.css','studio.js','backend.js','interactions.js','login.html','login.css','login.js',
+ASSETS=('auth-notice.js','index.html','studio.css','studio.js','backend.js','interactions.js','login.html','login.css','login.js',
         'library.html','library.css','library.js','library-exports.css','library-exports.js',
         'vendor/markdown-it.min.js','vendor/markdown-it.LICENSE')
 

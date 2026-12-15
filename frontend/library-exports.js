@@ -26,8 +26,11 @@
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
   try{
    const response=await fetch('./api/library/exports'+path,{cache:'no-store',...options,signal:controller.signal});
-   if(response.status===401){location.href='./login.html';throw Error('请先登录')}
    let body;try{body=await response.json()}catch{}
+   if(response.status===401){
+    AuthNotice.redirect({code:body?.error?.code,reference:body?.error?.reference||response.headers.get('X-Trace-Id')});
+    throw Error(body?.error?.message||'需要登录后继续操作');
+   }
    if(!response.ok){const error=Error(typeof body?.detail==='string'?body.detail:body?.error?.message||'导出请求暂未完成，请稍后重试');error.status=response.status;error.retry=Math.max(5,Number(response.headers.get('Retry-After'))||15);throw error}
    return body;
   }finally{clearTimeout(timeout)}

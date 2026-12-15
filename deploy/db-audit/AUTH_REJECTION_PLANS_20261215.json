@@ -1,0 +1,49 @@
+{
+  "plans": {
+    "baseline": {
+      "id": 1,
+      "select_type": "SIMPLE",
+      "table": "login_sessions",
+      "partitions": null,
+      "type": "const",
+      "possible_keys": "uk_login_token,ix_login_expiry",
+      "key": "uk_login_token",
+      "key_len": "256",
+      "ref": "const",
+      "rows": 1,
+      "filtered": 100.0,
+      "Extra": null
+    },
+    "candidate": {
+      "id": 1,
+      "select_type": "SIMPLE",
+      "table": "login_sessions",
+      "partitions": null,
+      "type": "const",
+      "possible_keys": "uk_login_token",
+      "key": "uk_login_token",
+      "key_len": "256",
+      "ref": "const",
+      "rows": 1,
+      "filtered": 100.0,
+      "Extra": null
+    }
+  },
+  "latency": {
+    "baseline": {
+      "samples": 500,
+      "median_ms": 0.1074858009815216,
+      "p95_ms": 0.1218356192111969
+    },
+    "candidate": {
+      "samples": 500,
+      "median_ms": 0.12007355690002441,
+      "p95_ms": 0.1431647688150406
+    }
+  },
+  "scope": "same connection, alternating 500 reads per version, owned isolated MySQL; not 100k users",
+  "review_scope": {
+    "owner": "Changed WHERE filters into one-row result classification. Revoked/expired rows always reject before cache fill; no join, no extra round trip; database time governs expiry.",
+    "conversation": "Enclosing function, statement, parameters and schema/config dependency hashes unchanged. Existing owner/id/soft-delete fence and optional FOR UPDATE retained."
+  }
+}

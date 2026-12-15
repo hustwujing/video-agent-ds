@@ -1,8 +1,5 @@
-function loginPage() {
-  const url = new URL("./login.html", location.href);
-  const id = new URLSearchParams(location.search).get("conversation");
-  if (id) url.searchParams.set("conversation", id);
-  location.replace(url);
+function loginPage(failure) {
+  AuthNotice.redirect(failure);
 }
 
 const BackendAdapter = {
@@ -263,7 +260,6 @@ async function request(url, options) {
 }
 
 async function responseError(res, {redirectUnauthorized = true} = {}) {
-  if (res.status === 401 && redirectUnauthorized) loginPage();
   const statusMessages = {
     401: "请先登录", 403: "没有权限执行此操作", 404: "请求的文件或页面不存在",
     413: "请求超过服务大小限制", 416: "无法读取所请求的文件范围",
@@ -272,6 +268,9 @@ async function responseError(res, {redirectUnauthorized = true} = {}) {
   };
   let data;
   try { data = await res.json(); } catch { /* HEAD and proxy failures may have no JSON body. */ }
+  if (res.status === 401 && redirectUnauthorized) {
+    loginPage({code: data?.error?.code || res.headers.get("X-Auth-Reason"), reference: data?.error?.reference || res.headers.get("X-Trace-Id")});
+  }
   const fallback = typeof data?.detail === "string" ? data.detail :
     (statusMessages[res.status] || "请求失败") + "（HTTP " + res.status + "）";
   return Object.assign(new Error(describeFailure(data?.error || {reference: res.headers.get("X-Trace-Id")}, fallback)),

@@ -16,7 +16,7 @@ from scripts.render_ingress import render
 
 def main():
     with TestClient(app) as client, patch.object(request_gate,'inflight',1000000):
-        for asset in ('','studio.css','studio.js','backend.js','login.html','login.js','vendor/markdown-it.min.js'):
+        for asset in ('','studio.css','studio.js','backend.js','auth-notice.js','login.html','login.js','vendor/markdown-it.min.js'):
             assert client.get('/'+asset).status_code==200,asset
         assert client.get('/api/conversations').status_code==503
         assert client.get('/healthz').status_code==503
@@ -50,7 +50,7 @@ def main():
                     time.sleep(.05)
                 else: raise AssertionError('Nginx frontend did not start')
                 for path,mime in (('','text/html'),('studio.css','text/css'),('studio.js','javascript'),
-                                  ('backend.js','javascript'),('login.html','text/html'),('vendor/markdown-it.min.js','javascript')):
+                                  ('backend.js','javascript'),('auth-notice.js','javascript'),('login.html','text/html'),('vendor/markdown-it.min.js','javascript')):
                     response=client.get(base+path).raise_for_status()
                     assert mime in response.headers['content-type'],(path,response.headers['content-type'])
                     assert response.headers['content-security-policy']
