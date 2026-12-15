@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 643,
-  "total_cases": 704,
+  "new_cases": 647,
+  "total_cases": 708,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -16921,6 +16921,114 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-014",
+      "title": "concurrent query process homes are private and removed",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_concurrent_query_process_homes_are_private_and_removed",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-015",
+      "title": "installed cli systemd environment without home reconciles original task",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_installed_cli_systemd_environment_without_home_reconciles_original_task",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-016",
+      "title": "query ignores inherited operator cli configuration",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_query_ignores_inherited_operator_cli_configuration",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-017",
+      "title": "query refusal is diagnostic not original submission rejection",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_query_refusal_is_diagnostic_not_original_submission_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
     }
   ]
 }

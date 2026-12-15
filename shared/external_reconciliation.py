@@ -6,11 +6,13 @@ or billing settlement and never authorizes another submission of the same work.
 import json
 import os
 import re
+import tempfile
 import uuid
 
 from . import db, process, telemetry as obs
 from .errors import record, exception_site
 from .runtime_config import value
+from .settings import DATA
 
 PENDING = ('submitting', 'accepted', 'unknown')
 RELEASED_UNKNOWN = ('closed_unknown', 'expired_unknown')
@@ -60,8 +62,12 @@ def lookup_command(row):
 
 
 def query(command):
-    result = process.run(command, timeout=value('EXTERNAL_RECONCILE_REQUEST_SECONDS'),
-                         output_limit=256 * 1024,on_stderr=lambda _:None)
+    # systemd need not define HOME. The installed CLI resolves its config path
+    # even with explicit credentials; never inherit an operator's CLI account.
+    with tempfile.TemporaryDirectory(prefix='provider-query-', dir=DATA / 'tmp') as directory:
+        environment = {**os.environ, 'HOME': directory, 'UPDREAM_NO_TELEMETRY': '1'}
+        result = process.run(command, timeout=value('EXTERNAL_RECONCILE_REQUEST_SECONDS'),
+                             output_limit=256 * 1024, on_stderr=lambda _: None, env=environment)
     reply = json.loads(result.stdout)
     if not isinstance(reply, dict):
         raise ValueError('Invalid provider lookup response')
@@ -83,7 +89,7 @@ def claim_provider():
 
 
 def finish_provider(row, reply=None, *, lookup_error=None):
-    from .provider import SUCCESS, TERMINAL_ERROR, task_data, receipt_fields, error_code
+    from .provider import SUCCESS, TERMINAL_ERROR, task_data, receipt_fields, error_code, response_reason
     reply = record(reply)
     data, returned_id = task_data(reply)
     task = record(data.get('task')) or data
@@ -97,6 +103,17 @@ def finish_provider(row, reply=None, *, lookup_error=None):
                  and status in SUCCESS | TERMINAL_ERROR | {'pending', 'processing', 'running', 'queued', 'creating'})
     reason = lookup_error or ('provider_lookup_identity_mismatch' if reply.get('ok') is True and not confirmed
                               else error_code(reply.get('error')) or 'provider_lookup_unavailable')
+    error_details = record(reply.get('error'))
+    diagnostics = {}
+    if not confirmed:
+        code = error_code(error_details)
+        backend = error_code({'code': record(error_details.get('details')).get('backend_code')})
+        http_status = error_details.get('http_status')
+        if code: diagnostics['lookup_error_code'] = code
+        if backend: diagnostics['lookup_backend_code'] = backend
+        if type(http_status) is int and 100 <= http_status <= 599:
+            diagnostics['lookup_http_status'] = http_status
+        diagnostics['lookup_reason'] = response_reason(reply)
     with db.tx() as cur:
         cur.execute('SELECT *,unconfirmed_until<=NOW(6) AS expired FROM provider_attempts '
                     'WHERE pk_id=%s FOR UPDATE', (row['pk_id'],))
@@ -146,7 +163,7 @@ def finish_provider(row, reply=None, *, lookup_error=None):
     obs.event('provider.reconciliation', job_id=row['job_id'], request_key=row['request_key'],
               provider_job_id=task_id, media_kind=row['media_kind'], status=state,
               outcome='confirmed' if confirmed else 'unconfirmed', reason=None if confirmed else reason,
-              local_occupancy_released=state == 'expired_unknown', attempt=count)
+              local_occupancy_released=state == 'expired_unknown', attempt=count, **diagnostics)
     return True
 
 

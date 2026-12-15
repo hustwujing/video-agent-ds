@@ -5,7 +5,10 @@ import json
 import subprocess
 import sys
 import time
-from threading import Barrier
+import tempfile
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Barrier, Thread
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +37,71 @@ class ExternalReconciliation(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT * FROM provider_attempts WHERE job_id=%s LIMIT 1',(job['id'],))
             return cur.fetchone()
+
+    def installed_query_server(self, task):
+        binary=fixtures.ROOT/'.data/bin/updream'
+        self.assertTrue(binary.is_file(),'Installed UpDream CLI required')
+        calls=[]
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_GET(self):
+                calls.append(self.path)
+                body=json.dumps({'task_id':task,'status':'failed','error':{'code':'SERVICE_UNAVAILABLE'}}).encode()
+                self.send_response(200);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
+        environment={'PATH':str(binary.parent)+os.pathsep+os.environ.get('PATH',''),
+                     'UPDREAM_API_KEY':'sk-owned-test-only','UPDREAM_PROJECT':'1',
+                     'UPDREAM_BASE_URL':f'http://127.0.0.1:{server.server_port}/api','UPDREAM_NO_TELEMETRY':'1'}
+        return environment,calls
+
+    def test_installed_cli_systemd_environment_without_home_reconciles_original_task(self):
+        job,_,task=self.pending();environment,calls=self.installed_query_server(task)
+        with patch.dict(os.environ,environment):
+            os.environ.pop('HOME',None)
+            command=recovery.lookup_command(self.read(job))
+            before=subprocess.run(command,capture_output=True,timeout=8)
+            self.assertEqual(json.loads(before.stdout)['error']['code'],'INVALID_ARGUMENT')
+            self.assertEqual(calls,[])
+            self.assertTrue(recovery.reconcile_provider())
+            self.assertNotIn('HOME',os.environ)
+        row=self.read(job)
+        self.assertEqual((row['state'],row['task_id']),('failed',task))
+        self.assertEqual(len(calls),1);self.assertIn(task,calls[0])
+
+    def test_query_ignores_inherited_operator_cli_configuration(self):
+        job,_,task=self.pending();environment,calls=self.installed_query_server(task)
+        with tempfile.TemporaryDirectory(dir=recovery.DATA/'tmp') as directory:
+            config=Path(directory)/'.updream';config.mkdir();(config/'cli.json').write_text('invalid operator config')
+            with patch.dict(os.environ,{**environment,'HOME':directory}):
+                self.assertTrue(recovery.reconcile_provider())
+                self.assertEqual(os.environ['HOME'],directory)
+        self.assertEqual(self.read(job)['state'],'failed');self.assertEqual(len(calls),1)
+
+    def test_query_refusal_is_diagnostic_not_original_submission_rejection(self):
+        job,_,_=self.pending()
+        reply={'ok':False,'error':{'code':'UPSTREAM_ERROR','http_status':429,
+              'details':{'backend_code':'VIDEO_QUEUE_FULL'},
+              'message':'queue full token="owned secret" prompt: private input'}}
+        with patch.object(recovery.obs,'event') as event:
+            recovery.reconcile_provider(lambda _:reply)
+        self.assertEqual(self.read(job)['state'],'unknown')
+        fields=event.call_args.kwargs
+        self.assertEqual(fields['lookup_http_status'],429)
+        self.assertEqual(fields['lookup_backend_code'],'VIDEO_QUEUE_FULL')
+        self.assertIn('queue full',fields['lookup_reason'])
+        self.assertNotIn('owned secret',str(fields));self.assertNotIn('private input',str(fields))
+
+    def test_concurrent_query_process_homes_are_private_and_removed(self):
+        command=[sys.executable,'-c','import json,os;print(json.dumps({"home":os.environ["HOME"]}))']
+        original=os.environ.get('HOME')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies=list(pool.map(recovery.query,[command,command]))
+        directories=[row['home'] for row in replies]
+        self.assertEqual(len(set(directories)),2)
+        self.assertTrue(all(not Path(path).exists() for path in directories))
+        self.assertEqual(os.environ.get('HOME'),original)
 
     def test_lost_submission_receipt_queries_original_identity_and_releases_terminal(self):
         job,key,task=self.pending(archived=True)
