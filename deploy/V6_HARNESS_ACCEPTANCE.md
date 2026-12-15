@@ -98,3 +98,7 @@ PY
 两项 `EditProcessSQL` 另用统一 `DirectToolEvidence` 接入，外层真实 `run_unit` 独立执行与采集，`.data/source-migration/real-edit-isolated-process-gate.json` 为 **2/2 passed、release_ready=true**，原工具事件分别 4 与 2 条，错误观察均为 0。host `execute_python` 的真实终结日志提供 `result_category=sandbox_tool_result` 与原 exit_code／sequence；hook 引用原事件和原调用 ID，没有重新制造终结或把本地 MCP 直调称作自主 Agent。
 
 这两个目录 Case 的 `suite_command` 为 `tests/test_real_edit_acceptance.py`，共享 `suite_args=["EditProcessSQL"]`；selectors 为 `EditProcessSQL.test_actual_mcp_journal_committed_sql_and_host_evidence` 与 `EditProcessSQL.test_exact_read_queries_explain_and_foreign_conversation_isolation`。其专属 policy 为 schema 1、agent_required=false、log_phases=[execution]、expected_errors=[]。其他 24 个采集合同测试保持普通单元测试，不全部登记为真机 Case；27 的总数另含一个既有真实 loopback 下载鉴权回归。
+
+## 新一轮针对性复验前的修复
+
+已合入另一窗口 `cc9dda5` 的原始 stdout 和连续轮转保全，统一 runner 默认保存私有证据；记录预算现为 16384，原 4096 的失败报告仍保持原结论。新合成视频通过三段不同频率核验裁切／拼接音频，完整检查音频时长、顺序和静音，详见[新音频夹具](V6_EDIT_AUDIO_FIXTURE.md)。下载成片先按原完成事件绑定、保存原字节和 SHA，再做内容断言；保存失败保留原会话，详见[原始产物保全](V6_ORIGINAL_ACCEPTANCE_EVIDENCE.md)。新三种云 Harness 结果待本批部署后逐一记录，不用本地 FFmpeg 通过替代。

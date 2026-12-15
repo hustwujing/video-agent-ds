@@ -18,6 +18,7 @@ from shared import db
 from shared.storage_budget import require_data_path
 from real_edit_acceptance import EditCapture, log_argument, runner_claim, sql_snapshot
 from run_real_user_chaos_matrix import BASE, Client
+from owned_edit_artifacts import ArtifactArchive, needs_original_artifact_recovery
 
 
 def samples():
@@ -105,7 +106,30 @@ def editing_job(jobs, specs, scenario):
     return edits[0], inspections
 
 
-def verify(client, expected, scenario, expected_harness, expected_template):
+def original_outputs(assets, event_rows, job_id, names):
+    completed = [db.decode(row['payload']) for row in event_rows if row['kind'] == 'job.completed']
+    if len(completed) != 1:
+        raise RuntimeError('Expected one original completion asset mapping')
+    receipt = completed[0]
+    published = receipt.get('assets')
+    if (receipt.get('job_id') != job_id or receipt.get('kind') != 'agent_edit'
+            or receipt.get('status') != 'completed' or not isinstance(published, list)
+            or len(published) != len(names) or len({row['id'] for row in published}) != len(names)):
+        raise RuntimeError('Original completion asset identity mismatch')
+    authoritative = {row['id']: row for row in assets}
+    outputs = {}
+    for name in names:
+        matching = [row for row in published if row.get('name', '').endswith('-' + name)]
+        if len(matching) != 1:
+            raise RuntimeError('Missing or ambiguous original completion artifact')
+        item = authoritative.get(matching[0]['id'])
+        if item is None or item['name'] != matching[0]['name']:
+            raise RuntimeError('Published asset does not match the original stored asset')
+        outputs[name] = item
+    return outputs
+
+
+def verify(client, expected, scenario, expected_harness, expected_template, artifact_archive=None):
     turns, jobs, provider = rows(client.cid)
     if provider or any(row['status'] != 'completed' for row in turns+jobs):
         raise RuntimeError('Acceptance contains failed, pending or generation work')
@@ -124,23 +148,35 @@ def verify(client, expected, scenario, expected_harness, expected_template):
                     ",".join(["%s"] * len(jobs)) + ") ORDER BY id LIMIT 41",
                     tuple(row["id"] for row in jobs))
         allocations = cur.fetchall()
-        cur.execute("SELECT kind FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind IN ('job.completed','job.failed','job.cleanup.completed') AND is_deleted=0 ORDER BY seq LIMIT 9", (client.cid, jid))
-        events = [row['kind'] for row in cur.fetchall()]
+        cur.execute("SELECT kind,payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind IN ('job.completed','job.failed','job.cleanup.completed') AND is_deleted=0 LIMIT 9", (client.cid, jid))
+        event_rows = list(cur.fetchall())
+        events = [row['kind'] for row in event_rows]
         cur.execute('SELECT job_id,last_issue FROM sandbox_agent_jobs WHERE job_id IN (' +
                     ','.join(['%s'] * len(jobs)) + ') LIMIT 9', tuple(row['id'] for row in jobs))
         script_issues = {row['job_id']: int((db.decode(row['last_issue']) or {}).get('issue_count', 0))
                          for row in cur.fetchall()}
         connection.rollback()
-    if len(assets) == 17 or len(allocations) == 41: raise RuntimeError('Acceptance exceeded artifact/allocation bounds')
-    outputs = {name: next((row for row in assets if row['name'].endswith('-'+name)), None)
-               for name in (('result.mp4',) if scenario=='video' else ('checked-inputs.zip', 'cutout.png'))}
-    if not all(outputs.values()): raise RuntimeError('Missing downloadable acceptance artifact')
+    if len(assets) == 17 or len(allocations) == 41 or len(event_rows) == 9:
+        raise RuntimeError('Acceptance exceeded artifact/allocation/event bounds')
+    outputs = original_outputs(assets, event_rows, jid,
+                               ('result.mp4',) if scenario=='video' else ('checked-inputs.zip', 'cutout.png'))
+    delivered = {}
+    for name, item in outputs.items():
+        raw = download(client, item['id'])
+        if artifact_archive is not None:
+            artifact_archive.save('output', name, raw, conversation_id=client.cid,
+                                  asset_id=item['id'], job_id=jid)
+        reference = db.decode(item['object_ref'])
+        if reference.get('size') != len(raw) or reference.get('sha256') != hashlib.sha256(raw).hexdigest():
+            raise RuntimeError('Downloaded bytes do not match the original output object')
+        delivered[name] = raw
+    if artifact_archive is not None:
+        artifact_archive.confirm_outputs(tuple(outputs))
     if scenario=='video':
         from real_video_edit import verify as verify_video
-        video_checks = verify_video(download(client, outputs['result.mp4']['id']))
+        video_checks = verify_video(delivered['result.mp4'])
     else:
-        verify_files(expected, download(client, outputs['checked-inputs.zip']['id']),
-                     download(client, outputs['cutout.png']['id']))
+        verify_files(expected, delivered['checked-inputs.zip'], delivered['cutout.png'])
     if not allocations or any(row['state'] != 'retired' for row in allocations):
         raise RuntimeError('Acceptance sandbox cleanup remains pending')
     if events.count('job.completed') != 1 or 'job.failed' in events:
@@ -172,12 +208,17 @@ def main():
         raise RuntimeError('Targeted real upload/sandbox/model acceptance must be authorized')
     if not 30 <= args.timeout <= 900: raise ValueError('timeout must be 30..900 seconds')
     target = args.output.resolve(); require_data_path(target); target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists(): raise ValueError('Use a new output path; original acceptance evidence is immutable')
     report = {'case':'real_upload_edit_delivery'+('' if args.harness=='deepseek' else '_'+args.harness), 'passed':False, 'cleanup':'pending', 'harness':args.harness}
     client = Client()
     if args.scenario=='video':
         from real_video_edit import samples as video_samples
         expected = video_samples(); report['case']='real_video_edit_'+args.harness
     else: expected = samples()
+    artifact_archive = ArtifactArchive(target.with_suffix('.artifacts'))
+    for name, raw in expected.items():
+        artifact_archive.save('input', name, raw)
+    report['artifact_evidence'] = artifact_archive.summary()
     capture = EditCapture(args.process_log, target.with_suffix('.process'), report['case'])
     try:
         capture.preflight()
@@ -194,7 +235,10 @@ def main():
         report['conversation_id'] = client.cid; save()
         asset_ids = []
         for name, raw in expected.items():
-            asset_ids.append(client.upload(name, raw)); time.sleep(1)
+            asset_id = client.upload(name, raw)
+            asset_ids.append(asset_id)
+            artifact_archive.bind_input(name, client.cid, asset_id)
+            time.sleep(1)
         with db.connect() as connection, connection.cursor() as cur:
             cur.execute('SELECT object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 7', (client.cid,))
             refs = [db.decode(row['object_ref']) for row in cur.fetchall()]
@@ -226,7 +270,7 @@ def main():
             if any(row['status'] in {'failed','cancelled'} for row in turns+jobs):
                 raise RuntimeError('Real upload/edit workflow reached an unexpected failure')
             if turns and jobs and all(row['status']=='completed' for row in turns+jobs) and all(row['phase']!='cleanup' for row in jobs):
-                report.update(verify(client, expected, args.scenario, args.harness, args.expected_template))
+                report.update(verify(client, expected, args.scenario, args.harness, args.expected_template, artifact_archive))
                 if args.require_clean_script and (not report['script_issue_counts'] or any(report['script_issue_counts'].values())):
                     raise RuntimeError('Completed acceptance retained execution issues; original work will not be replayed')
                 report['business_passed'] = True; break
@@ -245,6 +289,8 @@ def main():
                 turns, jobs, provider = rows(client.cid)
                 if provider or any(row['status'] in {'queued','running'} for row in turns+jobs) or any(row['phase']=='cleanup' for row in jobs):
                     report['cleanup'] = 'deferred_original_work_retained'
+                elif needs_original_artifact_recovery(jobs, artifact_archive):
+                    report['cleanup'] = 'deferred_original_artifact_evidence_incomplete'
                 else:
                     status, _ = client.call('DELETE', f'/api/conversations/{client.cid}', expected=(200,404,409))
                     if status in (200,404):
@@ -260,6 +306,7 @@ def main():
                 report['business_passed'] = False
                 raise
         finally:
+            report['artifact_evidence'] = artifact_archive.summary()
             try:
                 review, claim = capture.finish(receipt, report, snapshot_error=receipt_error)
                 report['process_evidence'] = review

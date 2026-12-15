@@ -70,6 +70,22 @@ def _forward_child_line(raw,operation,job=None):
             obs.event('reference.detail_unavailable', level=logging.ERROR, status=status,
                       error_code='reference_detail_http_error', error_phase='reference_metadata',
                       side_effect_state='none', reason='bilibili_detail_http_non200', retry_limit=0)
+    elif entry.get('event') == 'reference.search_outcome':
+        from .discovery_diagnostics import ReferenceSourceError
+        if operation not in {'reference-discover', 'reference-analyze', 'image-search'}:
+            return
+        try:
+            error = ReferenceSourceError(entry.get('stage'), entry.get('reason'),
+                                         status=entry.get('http_status'), api_code=entry.get('api_code'))
+        except (ValueError, TypeError):
+            return
+        if (entry.get('outcome') != 'unavailable'
+                or error.reason == 'http_non200' and error.status is None
+                or error.reason == 'api_rejected' and error.api_code is None):
+            return
+        obs.event('reference.search_outcome', level=logging.ERROR, stage=error.stage,
+                  reason=error.reason, outcome='unavailable', error_code='reference_source_unavailable',
+                  error_phase='reference_metadata', side_effect_state='none', retry_limit=0, **error.data)
     elif entry.get('event') in {'updream.generate.invoked', 'updream.generate.evidence_unavailable'}:
         if not job or entry.get('job_id') != job.get('id') or operation != 'run-generation':
             return

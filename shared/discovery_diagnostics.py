@@ -21,6 +21,31 @@ _MESSAGES = {
 }
 
 
+class ReferenceSourceError(RuntimeError):
+    """Fixed, public read-only source failure; never carries upstream text."""
+    STAGES = frozenset({'bootstrap', 'nav', 'video_search', 'article_search', 'detail'})
+    REASONS = frozenset({'http_non200', 'api_rejected', 'invalid_response', 'transport_error', 'missing_keys'})
+
+    def __init__(self, stage, reason, *, status=None, api_code=None):
+        if stage not in self.STAGES or reason not in self.REASONS:
+            raise ValueError('Invalid reference source failure')
+        if status is not None and (type(status) is not int or not 100 <= status <= 599 or status == 200):
+            raise ValueError('Invalid reference HTTP status')
+        if api_code is not None and (type(api_code) is not int or not -(2**31) <= api_code < 2**31 or api_code == 0):
+            raise ValueError('Invalid reference API code')
+        self.stage, self.reason, self.status, self.api_code = stage, reason, status, api_code
+        self.data = {key: value for key, value in (('http_status', status), ('api_code', api_code)) if value is not None}
+        if status == 429:
+            self.public_message = '参考网站暂时限制了访问频率'
+        elif status in (401, 403, 412) or reason == 'api_rejected':
+            self.public_message = '参考网站暂时拒绝了访问请求'
+        elif status is not None and status >= 500:
+            self.public_message = '参考网站暂时无法提供服务'
+        else:
+            self.public_message = '暂时无法读取部分参考来源'
+        super().__init__(f'{stage}:{reason};status={status};api_code={api_code}')
+
+
 class _Diagnostics:
     def __init__(self):
         self.lock = Lock()
@@ -37,6 +62,9 @@ class _Diagnostics:
             self.count += 1
             if key not in self.records and len(self.records) < MAX_WARNINGS:
                 self.records[key] = {'count': 0, 'error_type': type(error).__name__[:64] if error else ''}
+                if isinstance(error, ReferenceSourceError):
+                    self.records[key].update(message=error.public_message, data=error.data,
+                                             reason=error.reason, stage=error.stage)
                 first = True
             if key in self.records:
                 self.records[key]['count'] += 1
@@ -86,15 +114,22 @@ def observe(fn):
             result['partial_result'] = bool(count)
             result['warning_count'] = count
             result['warnings'] = [dict(
-                Failure(code, _MESSAGES[code], 'reference_research',
+                Failure(code, detail.get('message') or _MESSAGES[code], 'reference_research',
                         '可继续选择已返回的候选；需要补充时由用户决定新的检索或上传').public(),
                 reference=detail.get('reference') or telemetry.context.get().get('trace_id'),
-                source=source, count=detail['count']) for code, source, detail in records]
+                source=source, count=detail['count'], **({'data': detail['data'], 'reason': detail['reason'],
+                    'stage': detail['stage']} if 'data' in detail else {})) for code, source, detail in records]
             if count:
-                if result.get('status') == 'no_image_found':
+                if result.get('status') in {'no_image_found', 'no_reliable_result'}:
                     result['status'] = 'search_incomplete'
+                reason = next((detail['message'] for _, _, detail in records if detail.get('message')), '')
+                result['user_message'] = (
+                    reason + '。部分参考来源暂时无法访问，不能据此判断没有匹配结果。' if reason else
+                    '部分检索或素材处理未完成，现有结果可能不完整。') + (
+                    '你可以提供参考链接、上传素材，或补充作品名和版本。')
                 result['next_action_rule'] = (
-                    '部分检索或筛选未完成，请明确说明缺项；不能断言不存在相关素材，也不要自动重复模型请求。'
+                    '先向用户说明 user_message 中未完成的部分和原因；不能断言不存在相关素材，也不要自动重复模型请求。'
+                    '没有可用候选时使用文字澄清，允许补充信息或上传素材；不要伪造参考或自动推进创作。'
                     + result.get('next_action_rule', ''))
             return result
         finally:

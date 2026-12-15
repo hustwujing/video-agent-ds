@@ -31,6 +31,8 @@ REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
 V6_WORKFLOW_POLICY=literal_policy('tests/v6_workflow_acceptance.py','POLICY')
 V6_VIDEO_POLICY=literal_policy('tests/v6_video_acceptance.py','POLICY')
 MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
+V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES')
+V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
 
@@ -830,6 +832,22 @@ def build():
     for case in cases[-len(names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
             evidence_scope='real local processes/files/locks; bounded stdout and evicted rotation injection; no cloud or Agent availability claim')
+    for prefix,selector in (
+        ('STORYBOARD-BROWSER','v6_storyboard_browser_contract'),
+        ('REFERENCE-NOTICE-BROWSER','v6_reference_source_notice_browser_contract')):
+        add(cases,'RM-V6-'+prefix,[selector],'tests/run_v6_browser_contracts.py',
+            'actual desktop/mobile Chromium with bounded intercepted API fixtures',
+            ['v6','browser','storyboard','discovery','user_visible','observability'],'new')
+        cases[-1].update(fidelity='browser_contract',suite_args=[selector],
+            evidence_scope='real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim')
+    selector='test_original_completion_persists_notice_and_history_preserves_it'
+    add(cases,'RM-V6-SEARCH-ERROR-PUBLICATION',[selector],
+        'tests/test_v6_search_error_publication.py',
+        'owned HTTP source, actual isolated SQL publication and history decoding',
+        ['v6','discovery','mysql','user_visible','observability'],'new')
+    cases[-1].update(fidelity='real_dependency_with_fault_injection',
+        suite_args=['SearchErrorPublication.'+selector],
+        evidence_scope='four original jobs, two exact HTTP 412 faults and two valid empty responses; no public source or cloud availability claim')
     # Apply the same acceptance contract to every historical and new identity.
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
@@ -853,6 +871,10 @@ def build():
             case['acceptance_policy'].update(REAL_EDIT_POLICY)
             if 'video' in case.get('suite_args',[]):
                 case['impacts']=list(dict.fromkeys([*case['impacts'],'v6','tool_routing','observability']))
+        if case['suite_command']=='tests/run_v6_browser_contracts.py':
+            case['acceptance_policy'].update(V6_BROWSER_POLICIES[case['selector']])
+        if case['suite_command']=='tests/test_v6_search_error_publication.py':
+            case['acceptance_policy']['expected_errors']=V6_SEARCH_ERRORS[case['selector']]
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

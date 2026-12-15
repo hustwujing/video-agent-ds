@@ -3021,10 +3021,13 @@ function applyStudioEvent(tab, event, batch = null) {
       if (items.length || failure || row.result?.execution_report || !(row.kind === "video_read" && row.result?.verdict)) {
         const trial = row.kind === "run_generation" && row.result?.phase === "smoke";
         const status = failure ? "任务失败" : event.kind === "job.cancelled" ? "已取消" : "已完成";
+        const discoveryNotice = event.kind === "job.completed" && ['reference_discover','image_search'].includes(row.kind)
+          && row.result?.partial_result === true && typeof row.result.user_message === 'string'
+          ? row.result.user_message.slice(0,1200) : null;
         tab.history.push({kind: "media", id, jobId: row.job_id,
                           jobStatus:status,queueWaitMs:row.queue_wait_ms,processingElapsedMs:row.processing_elapsed_ms,rootTurnId:row.root_turn_id,
                           title: trial ? "试拍结果" : row.result?.title || liveJob?.phase || mediaLabel(row.kind), items,
-                          text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure, note: event.kind === "job.cancelled" ? row.result?.message : null,
+                          text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure, note: event.kind === "job.cancelled" ? row.result?.message : discoveryNotice,
                           report: row.result?.execution_report, execution: row.result?.execution});
         if (trial && items.some((item) => item.type === "video")) tab.latestTrialResult = id;
       }

@@ -47,7 +47,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
-from shared.discovery_diagnostics import observe, record
+from shared.discovery_diagnostics import ReferenceSourceError, observe, record
 from shared.discovery_contract import (MAX_IMAGE_BYTES, MAX_CANDIDATES, MAX_RESULTS, validate_image_dimensions,
                                        IMAGE_INDEX_MAX_BYTES, IMAGE_INDEX_MAX_RECORDS)
 from shared.http_read import decode_body, read_body
@@ -199,15 +199,14 @@ class _BilibiliNotFoundError(RuntimeError):
     """Raised when Bilibili view/detail returns an invalid/deleted/private video code."""
 
 
-class _BilibiliDetailHTTPError(RuntimeError):
+class _BilibiliDetailHTTPError(ReferenceSourceError):
     """A completed read-only metadata GET returned a known non-200 status.
 
     This is not a model outcome or permission to retry the request. Only
     optional candidate enrichment may reuse already obtained WBI metadata.
     """
     def __init__(self, status: int):
-        self.status = status
-        super().__init__(f"B站详情接口 HTTP {status}")
+        super().__init__('detail', 'http_non200', status=status)
 
 
 def extract_aid(text: str) -> str | None:

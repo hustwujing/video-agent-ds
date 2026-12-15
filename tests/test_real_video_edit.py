@@ -1,9 +1,8 @@
 """The cloud acceptance must reject defects between its former sample times."""
 import unittest
 from pathlib import Path
-import tempfile
 
-from real_video_edit import command, verify
+from real_video_edit import command, temporary_directory, verify
 
 
 class VideoAcceptanceFrames(unittest.TestCase):
@@ -17,11 +16,14 @@ class VideoAcceptanceFrames(unittest.TestCase):
                 offset = (y * 320 + 8) * 3
                 frame[offset:offset + 24 * 3] = bytes((255, 255, 255)) * 24
             frames.append(frame)
-        with tempfile.TemporaryDirectory() as directory:
+        with temporary_directory() as directory:
             target = Path(directory) / 'fixture.mp4'
             command(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                         '-s', '320x180', '-r', '12', '-i', 'pipe:0', '-f', 'lavfi',
-                        '-i', 'sine=frequency=440:sample_rate=16000:duration=4',
+                        '-i', 'sine=frequency=880:sample_rate=48000:duration=2', '-f', 'lavfi',
+                        '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
+                        '-filter_complex_threads', '1', '-filter_complex', '[1:a][2:a]concat=n=2:v=0:a=1[a]',
+                        '-map', '0:v', '-map', '[a]',
                         '-c:v', 'libx264', '-threads', '1', '-bf', '0', '-pix_fmt', 'yuv420p',
                         '-c:a', 'aac', '-movflags', '+faststart', str(target)], b''.join(frames))
             return target.read_bytes()

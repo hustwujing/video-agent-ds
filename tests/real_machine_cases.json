@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 952,
-  "total_cases": 1013,
+  "new_cases": 955,
+  "total_cases": 1016,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -43996,6 +43996,163 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-STORYBOARD-BROWSER-001",
+      "title": "v6 storyboard browser contract",
+      "origin": "new",
+      "source": "actual desktop/mobile Chromium with bounded intercepted API fixtures",
+      "selector": "v6_storyboard_browser_contract",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "v6",
+        "browser",
+        "storyboard",
+        "discovery",
+        "user_visible",
+        "observability"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "v6_storyboard_browser_contract"
+      ],
+      "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "fixture_reply_transport_aborted",
+            "phase": "browser_transport",
+            "injection_point": "original_clarification_reply",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-REFERENCE-NOTICE-BROWSER-001",
+      "title": "v6 reference source notice browser contract",
+      "origin": "new",
+      "source": "actual desktop/mobile Chromium with bounded intercepted API fixtures",
+      "selector": "v6_reference_source_notice_browser_contract",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "v6",
+        "browser",
+        "storyboard",
+        "discovery",
+        "user_visible",
+        "observability"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "v6_reference_source_notice_browser_contract"
+      ],
+      "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-SEARCH-ERROR-PUBLICATION-001",
+      "title": "original completion persists notice and history preserves it",
+      "origin": "new",
+      "source": "owned HTTP source, actual isolated SQL publication and history decoding",
+      "selector": "test_original_completion_persists_notice_and_history_preserves_it",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_v6_search_error_publication.py",
+      "impacts": [
+        "v6",
+        "discovery",
+        "mysql",
+        "user_visible",
+        "observability"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SearchErrorPublication.test_original_completion_persists_notice_and_history_preserves_it"
+      ],
+      "evidence_scope": "four original jobs, two exact HTTP 412 faults and two valid empty responses; no public source or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "reference_source_unavailable",
+            "phase": "reference_metadata",
+            "injection_point": "owned_bilibili_search_http_412",
+            "reason": "http_non200",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "reference.search_outcome": {
+                "http_status": 412,
+                "retry_limit": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

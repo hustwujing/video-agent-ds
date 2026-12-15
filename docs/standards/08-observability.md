@@ -15,6 +15,8 @@
 
 素材发现的部分失败必须保留可查原因：每次检索最多 16 组来源失败，首次异常写入私有 `discovery-failures.jsonl`，包含脱敏原因链与栈位置；公开警告只提供业务码、数量和排查编号。私有单条 16 KiB、4 MiB×3 轮换、50 ms 锁等待，写入失败明确 `evidence_saved=false`，不得改变已有结果或授权重试。该约束随 V4 素材发现协议启用。
 
+B 站只读检索的 `reference.search_outcome` 失败记录只允许固定 stage/reason/outcome/error_code/error_phase/side_effect_state 和有界 http_status/api_code，`retry_limit=0` 不构成重试授权。宿主在 INFO 配置下保留 ERROR 事件，重新绑定自身任务上下文，不接受 CLI 传来的 job/turn 身份、query、Cookie、URL 或响应正文。公开 warning 可附上述有限数字和固定分类，不能从未留存的旧引导／搜索错误推断其 HTTP 状态；详情 412 仅证明原详情端点拒绝，不证明其他端点也返回 412。该诊断不增加 SQL、模型请求或远程重试。
+
 ## 结构化日志
 
 使用 `shared.telemetry.event()` 输出单行 JSON。事件至少包含时间、service、pid、event；按场景绑定：

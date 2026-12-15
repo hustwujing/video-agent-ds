@@ -1,0 +1,196 @@
+"""Real Chromium, controlled loopback API; no Agent, SQL or cloud calls.
+
+Each invocation owns one static server and one bounded Node process. Raw merged
+stdout/stderr is preserved before parsing and forwarded unchanged to the outer
+collector. Checkpoints are emitted by actual executed JS assertions, not inferred
+from the final business summary. No automatic retry is performed.
+"""
+import argparse
+from contextlib import contextmanager
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.real_machine_acceptance import REQUIRED_CHECKS
+from scripts.real_machine_hooks import DirectToolEvidence
+from scripts.run_real_machine_cases import capture
+from scripts.process_evidence_files import RawEvidence
+
+OUTPUT_LIMIT = 256 * 1024
+TIMEOUT = 120
+SPECS = {
+    'v6_storyboard_browser_contract': ('check_v6_storyboard_client.cjs', 3, 80),
+    'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
+}
+POLICIES = {
+    'v6_storyboard_browser_contract': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'],
+        'expected_errors': [{'code': 'fixture_reply_transport_aborted', 'phase': 'browser_transport',
+            'injection_point': 'original_clarification_reply', 'min_count': 1, 'max_count': 1,
+            'expected_data': {'submit_count': 1}}]},
+    'v6_reference_source_notice_browser_contract': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
+}
+
+
+class QuietStatic(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class BoundedServer(ThreadingHTTPServer):
+    """At most sixteen localhost static requests; API/SSE stay in Playwright."""
+    daemon_threads = False
+    block_on_close = True
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(16)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        request.settimeout(5)
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+
+@contextmanager
+def static_server():
+    server = BoundedServer(('127.0.0.1', 0), partial(QuietStatic, directory=str(ROOT / 'frontend')))
+    thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .1}, daemon=True)
+    thread.start()
+    try:
+        yield f'http://127.0.0.1:{server.server_port}/'
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(6)
+        if thread.is_alive():
+            raise RuntimeError('Owned static server did not stop')
+
+
+def read_transcript(raw, selector, execution_id):
+    """Require exact original execution/check identity; duplicates fail closed."""
+    if len(raw) > OUTPUT_LIMIT:
+        raise ValueError('Browser transcript exceeds budget')
+    checks = {}
+    summaries = []
+    for line in raw.decode('utf-8', errors='strict').splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # Unstructured failures remain in the complete outer capture.
+        if not isinstance(row, dict):
+            continue
+        if row.get('event') == 'browser.contract.assertion':
+            name = row.get('operation')
+            if (row.get('execution_id') != execution_id or row.get('case') != selector
+                    or row.get('outcome') != 'passed' or name not in REQUIRED_CHECKS or name in checks):
+                raise ValueError('Conflicting browser assertion identity')
+            checks[name] = row
+        if row.get('case') == selector and 'passed' in row:
+            summaries.append(row)
+    if set(checks) != set(REQUIRED_CHECKS) or len(summaries) != 1 or summaries[0].get('passed') is not True:
+        raise ValueError('Missing or unsuccessful original browser assertions')
+    return checks, summaries[0]
+
+
+def verify_check(name, checks, summary, selector):
+    """Execute independent checks of the actual child's numeric observations."""
+    row = checks[name]
+    _, writes, max_reads = SPECS[selector]
+    assert summary['fidelity'] == 'browser_contract'
+    for key in ('model_calls', 'sql_calls', 'blocked_external_requests'):
+        assert type(summary[key]) is int and summary[key] == 0, key
+    assert type(summary['writes']) is int and summary['writes'] == writes
+    assert type(summary['reads']) is int and 0 < summary['reads'] < max_reads
+    if name == 'dedicated_tools_first':
+        assert row['submit_count'] == 0 and row['result_count'] == summary['reads']
+        return {'submit_count': 0, 'result_count': row['result_count']}
+    if name == 'no_duplicate_side_effects':
+        assert row['submit_count'] == writes and row['result_count'] == 1
+        return {'submit_count': writes, 'result_count': 1}
+    assert row['matched_count'] == 1
+    if selector == 'v6_storyboard_browser_contract':
+        assert row['gate_id'] == 'd' * 32 and row['result_revision'] == 1
+        assert len(row['request_id']) == 32 and all(c in '0123456789abcdef' for c in row['request_id'])
+    else:
+        assert row['job_id'] == 'partial-video' and row['turn_id'] == 'original-turn'
+    return {'matched_count': 1}
+
+
+def invoke_browser(argv, env, output, evidence, *, timeout=TIMEOUT):
+    sink = RawEvidence(output, OUTPUT_LIMIT)
+    result = None
+    try:
+        result = capture(argv, env, timeout=timeout, output_limit=OUTPUT_LIMIT, raw_sink=sink)
+    finally:
+        metadata = sink.finish(stream_complete=result is not None and not result['timed_out'])
+        (output.parent / 'capture.json').write_text(json.dumps(metadata, indent=2))
+    raw = output.read_bytes()  # Capture enforces OUTPUT_LIMIT before persistence.
+    sys.stdout.flush()
+    sys.stdout.buffer.write(raw)
+    if raw and not raw.endswith(b'\n'):
+        sys.stdout.buffer.write(b'\n')  # Separator is outside the saved original bytes.
+    sys.stdout.buffer.flush()
+    evidence.collector.feed('process_output', raw + (b'\n' if raw and not raw.endswith(b'\n') else b''))
+    print(json.dumps({'event': 'browser.subprocess.end', 'case': evidence.selector,
+        **evidence.identities, 'exit_code': result['returncode'], 'actual_bytes': len(raw),
+        'sha256': hashlib.sha256(raw).hexdigest(), 'complete': metadata['complete'],
+        'timed_out': result['timed_out']}), flush=True)
+    if not result['output_complete'] or not metadata['complete']:
+        raise RuntimeError('Browser subprocess transcript incomplete or timed out')
+    if (len(raw) != metadata['bytes'] or len(raw) != metadata['saved_bytes']
+            or hashlib.sha256(raw).hexdigest() != metadata['sha256']
+            or metadata['sha256'] != metadata['saved_sha256']):
+        raise RuntimeError('Browser subprocess original byte binding mismatch')
+    if result['returncode'] != 0:
+        raise RuntimeError('Browser subprocess failed; original output preserved')
+    return raw
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('selector', choices=sorted(SPECS))
+    args = parser.parse_args()
+    execution_id = uuid.uuid4().hex
+    private = ROOT / '.data' / 'source-migration' / 'v6-browser-contract-process'
+    private.mkdir(parents=True, exist_ok=True)
+    output = private / execution_id
+    output.mkdir(mode=0o700)
+    filename = SPECS[args.selector][0]
+    # Do not inherit production credentials, proxy settings or operator HOME.
+    env = {key: os.environ[key] for key in ('PATH', 'NODE_PATH', 'CHROME_PATH', 'LANG') if key in os.environ}
+    with tempfile.TemporaryDirectory(prefix='browser-', dir=output) as temporary, static_server() as base:
+        env.update(HOME=temporary, TMPDIR=temporary, TEST_BASE=base, V6_BROWSER_EXECUTION_ID=execution_id)
+        with DirectToolEvidence(args.selector, {'execution_id': execution_id}) as evidence:
+            raw = evidence.call('chromium_contract',
+                lambda: invoke_browser(['node', str(ROOT / 'tests' / filename)], env, output / 'node.stdout', evidence),
+                lambda data: {'result_category': 'browser_process_completed', 'actual_bytes': len(data), 'result_count': 1})
+            checks, summary = read_transcript(raw, args.selector, execution_id)
+            for name in REQUIRED_CHECKS:
+                evidence.assertion(name, lambda name=name: verify_check(name, checks, summary, args.selector))
+
+
+if __name__ == '__main__':
+    main()

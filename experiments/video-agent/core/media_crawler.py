@@ -44,7 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from shared.discovery_diagnostics import record
+from shared.discovery_diagnostics import ReferenceSourceError, record
 from shared.http_read import decode_body, read_body
 from functools import lru_cache
 from pathlib import Path
@@ -518,6 +518,42 @@ def sign_bilibili_wbi(params: dict[str, Any], img_key: str, sub_key: str, *, wts
     return urllib.parse.urlencode(signed)
 
 
+def _bilibili_source_failure(stage, reason, *, status=None, api_code=None):
+    """Preserve a bounded source failure, without URLs, queries or response text."""
+    import logging
+    from shared import telemetry
+    error = ReferenceSourceError(stage, reason, status=status, api_code=api_code)
+    record('discovery_source_unavailable', 'bilibili_' + stage, error)
+    telemetry.event('reference.search_outcome', level=logging.ERROR, stage=stage,
+                    reason=reason, outcome='unavailable', error_code='reference_source_unavailable',
+                    error_phase='reference_metadata', side_effect_state='none', retry_limit=0,
+                    **error.data)
+
+
+def _bilibili_search_json(fetch, url, headers, stage):
+    try:
+        status, _headers, raw, _url = fetch(url, headers, 6, 2 * 1024 * 1024)
+        if status != 200:
+            _bilibili_source_failure(stage, 'http_non200', status=status)
+            return []
+        data = json.loads(_maybe_gunzip(raw).decode('utf-8'))
+        code = data.get('code')
+        if type(code) is not int:
+            raise ValueError('Invalid API result code')
+        if code != 0:
+            _bilibili_source_failure(stage, 'api_rejected', api_code=code)
+            return []
+        items = data['data']['result']
+        if not isinstance(items, list):
+            raise ValueError('Invalid API result list')
+        return items
+    except OSError:
+        _bilibili_source_failure(stage, 'transport_error')
+    except (ValueError, KeyError, TypeError, AttributeError):
+        _bilibili_source_failure(stage, 'invalid_response')
+    return []
+
+
 def _get_bilibili_wbi_context(
     http_fetcher: HttpFetcher | None = None,
     *,
@@ -559,8 +595,15 @@ def _get_bilibili_wbi_context(
         if st == 200 and raw:
             j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
             buvid3 = str(((j.get("data") or {}).get("b_3")) or "").strip()
-    except Exception:
-        buvid3 = ""
+            if not buvid3:
+                _bilibili_source_failure('bootstrap', 'invalid_response')
+        else:
+            _bilibili_source_failure('bootstrap', 'http_non200' if st != 200 else 'invalid_response',
+                                     status=st if st != 200 else None)
+    except OSError:
+        _bilibili_source_failure('bootstrap', 'transport_error')
+    except (ValueError, KeyError, TypeError, AttributeError):
+        _bilibili_source_failure('bootstrap', 'invalid_response')
     if not buvid3:
         buvid3 = f"{uuid.uuid4().hex}infoc"
 
@@ -583,7 +626,20 @@ def _get_bilibili_wbi_context(
             if img_u and sub_u:
                 img_key = img_u.rsplit("/", 1)[-1].split(".", 1)[0]
                 sub_key = sub_u.rsplit("/", 1)[-1].split(".", 1)[0]
-    except Exception:
+            if not img_key or not sub_key:
+                code = j.get('code')
+                if type(code) is int and code != 0:
+                    _bilibili_source_failure('nav', 'api_rejected', api_code=code)
+                else:
+                    _bilibili_source_failure('nav', 'missing_keys')
+        else:
+            _bilibili_source_failure('nav', 'http_non200' if st != 200 else 'invalid_response',
+                                     status=st if st != 200 else None)
+    except OSError:
+        _bilibili_source_failure('nav', 'transport_error')
+        img_key, sub_key = "", ""
+    except (ValueError, KeyError, TypeError, AttributeError):
+        _bilibili_source_failure('nav', 'invalid_response')
         img_key, sub_key = "", ""
 
     if use_cache and http_fetcher is None and img_key and sub_key:
@@ -625,25 +681,10 @@ def search_bilibili_videos(
         sub_key,
     )
     api_url = f"https://api.bilibili.com/x/web-interface/wbi/search/type?{qs}"
-    try:
-        st, _h, raw, _u = fetch(
-            api_url,
-            {
-                "Referer": "https://search.bilibili.com/",
-                "Origin": "https://search.bilibili.com",
-                "Cookie": _bilibili_cookie_header(buvid3),
-            },
-            6,
-            2 * 1024 * 1024,
-        )
-        if st != 200 or not raw:
-            return []
-        j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
-        if j.get("code") != 0:
-            return []
-        items = (j.get("data") or {}).get("result") or []
-    except Exception:
-        return []
+    items = _bilibili_search_json(fetch, api_url, {
+        "Referer": "https://search.bilibili.com/", "Origin": "https://search.bilibili.com",
+        "Cookie": _bilibili_cookie_header(buvid3),
+    }, 'video_search')
 
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -708,25 +749,10 @@ def search_bilibili_articles(
         sub_key,
     )
     api_url = f"https://api.bilibili.com/x/web-interface/wbi/search/type?{qs}"
-    try:
-        st, _h, raw, _u = fetch(
-            api_url,
-            {
-                "Referer": "https://search.bilibili.com/",
-                "Origin": "https://search.bilibili.com",
-                "Cookie": _bilibili_cookie_header(buvid3),
-            },
-            6,
-            2 * 1024 * 1024,
-        )
-        if st != 200 or not raw:
-            return []
-        j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
-        if j.get("code") != 0:
-            return []
-        items = (j.get("data") or {}).get("result") or []
-    except Exception:
-        return []
+    items = _bilibili_search_json(fetch, api_url, {
+        "Referer": "https://search.bilibili.com/", "Origin": "https://search.bilibili.com",
+        "Cookie": _bilibili_cookie_header(buvid3),
+    }, 'article_search')
 
     out: list[dict[str, Any]] = []
     for it in items:
