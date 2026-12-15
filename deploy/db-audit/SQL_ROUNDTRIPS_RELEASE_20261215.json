@@ -1,0 +1,218 @@
+{
+  "code_commit": "1f6f93180cda7fe834d1ae8a2b1f44a86e8aa09f",
+  "previous_commit": "aa7bcf49df01f64d7e2758a4349c1e8f691d12d2",
+  "workflow": "Merged other-window commits through aa7bcf4, validated, committed and pushed before deploying exact 1f6f931; live parent hashes and remote main rechecked before stop/copy. Main workspace fast-forwarded.",
+  "backup": "Private .data/releases/sql-roundtrips-1f6f93180cda/before; tracked code archive, environment files and Nginx configuration",
+  "ddl": false,
+  "database_global_settings_changed": false,
+  "configuration_changed": false,
+  "frontend_republished": false,
+  "nginx_test": "passed; existing duplicate text/html MIME warning in unrelated updream-lab.conf",
+  "tracked_files_verified": 656,
+  "services": {
+    "updream-video-ds-api.service": {
+      "state": "active",
+      "role": "api"
+    },
+    "updream-video-ds-dsh-worker.service": {
+      "state": "active",
+      "role": "dsh-worker"
+    },
+    "updream-video-ds-dsh-worker@2.service": {
+      "state": "active",
+      "role": "dsh-worker"
+    },
+    "updream-video-ds-dsh-worker@3.service": {
+      "state": "active",
+      "role": "dsh-worker"
+    },
+    "updream-video-ds-media-worker.service": {
+      "state": "active",
+      "role": "media-worker"
+    },
+    "updream-video-ds-media-worker@2.service": {
+      "state": "active",
+      "role": "media-worker"
+    },
+    "updream-video-ds-material-indexer@1.service": {
+      "state": "active",
+      "role": "material-indexer"
+    },
+    "updream-video-ds-material-indexer@2.service": {
+      "state": "active",
+      "role": "material-indexer"
+    },
+    "updream-video-ds-model-gateway.service": {
+      "state": "active",
+      "role": "model-gateway"
+    }
+  },
+  "same_role_configuration_equal": true,
+  "indexer": {
+    "ready": true,
+    "current_revision": 1443,
+    "applied_revision": 1443,
+    "state": "ready"
+  },
+  "http_checks": {
+    "/healthz": 200,
+    "/api/limits": 200,
+    "/api/admission": 200,
+    "index.html": {
+      "status": 200,
+      "sha256": "44df78e44fc945668a9fc2833172ec1ef0bf25a2fa6ff86fe4366e034f66dc10"
+    },
+    "library.html": {
+      "status": 200,
+      "sha256": "cd0ed0aa90f387e588650e52c4adb4df2a863e4eaaacdd05ac75f2a586a89d2f"
+    },
+    "library.js": {
+      "status": 200,
+      "sha256": "6824175745e26645bf79aed0327aa239e53f3228f9407daa8d6e539c0861e72b"
+    },
+    "library.css": {
+      "status": 200,
+      "sha256": "cc9dcb09cb79fa18cc6117bd40518d351aba9cc85f270d984839969e81fd6b8e"
+    },
+    "library-exports.js": {
+      "status": 200,
+      "sha256": "a6bef48b9bda3d023a06877cce209abc219f47339aca165e3b08824bae3a561d"
+    },
+    "library-exports.css": {
+      "status": 200,
+      "sha256": "753391d7fd4c4582ba66b93d1924e211dd7bb72502c16e667d56c029599a6abd"
+    },
+    "login.html": {
+      "status": 200,
+      "sha256": "f5a2c089ce5b94ef5e6ee510f41ac6eeb62f4fb348c446c0d878b20790590faa"
+    },
+    "studio.js": {
+      "status": 200,
+      "sha256": "217c02434df0a31ea32f9a81b7520ca434900d22b42753e2874b34bc72f037ec"
+    }
+  },
+  "live_export": {
+    "scope": "selected",
+    "passed": true,
+    "fidelity": "end_to_end_no_mock",
+    "phases": [
+      "queued",
+      "completed"
+    ],
+    "total": 5,
+    "processed": 5,
+    "original_bytes": 85845104,
+    "revision": 1443,
+    "initial_download_storage": "host_s3",
+    "archive_size": 85847475,
+    "archive_sha256": "2028d54acb7bd29d15b4e5efa4190821468cfce1b287430fabd6fce2562b3cc9",
+    "verified_packages": 5,
+    "kinds": [
+      "blueprint",
+      "character",
+      "shared",
+      "squad"
+    ],
+    "idempotency": true,
+    "history_restored": true,
+    "download_scratch_removed": true,
+    "delivery": {
+      "boss_full_sha256_verified": true,
+      "host_copy_removed": true,
+      "old_link_status": 302,
+      "head_redirect_verified": true,
+      "new_link_direct": true,
+      "bytes": 85847475
+    },
+    "browser_delivery": {
+      "boss_full_sha256_verified": true,
+      "host_copy_removed": true,
+      "old_link_status": 302,
+      "head_redirect_verified": true,
+      "new_link_direct": true,
+      "bytes": 2382295
+    },
+    "owned_fixture_archived": true
+  },
+  "live_mobile": {
+    "sha256": "0b18df6856979e372d44e89d92a5ad295479a65e7d4389eb951833b7207fc879",
+    "size": 2382295,
+    "history_restored": true,
+    "download_scratch_removed": true,
+    "ordinary_http": false,
+    "mobile_confirmation": {
+      "viewport": 320,
+      "width": 296,
+      "inside": true,
+      "button_visible": true
+    },
+    "poll_seconds": 1,
+    "automatic_poll_intervals_ms": [
+      1023,
+      1031
+    ]
+  },
+  "active_after_acceptance": {
+    "turns": 0,
+    "media": 0,
+    "cleanup": 0,
+    "exports": 0,
+    "transfer": 0,
+    "provider": 0,
+    "sandbox": 0,
+    "director_models": 0,
+    "gateway_models": 0
+  },
+  "bounded_log_check": {
+    "scope": "At most 4 MiB per role log; structured events after service restart; not a claim about unparsed historical text",
+    "roles": {
+      "api": {
+        "structured_events": {
+          "http.server.end": 51,
+          "library.sync.ready": 4
+        },
+        "error_or_failure_events": {},
+        "http_status": {
+          "200": 30,
+          "201": 1,
+          "202": 3,
+          "302": 4,
+          "307": 13
+        }
+      },
+      "dsh-worker": {
+        "structured_events": {
+          "library.sync.ready": 6,
+          "dsh.worker.capacity": 3,
+          "dsh.shared.ready": 12
+        },
+        "error_or_failure_events": {},
+        "http_status": {}
+      },
+      "media-worker": {
+        "structured_events": {
+          "library.sync.ready": 4,
+          "media.worker.ready": 2,
+          "media.category.ready": 8
+        },
+        "error_or_failure_events": {},
+        "http_status": {}
+      },
+      "material-indexer": {
+        "structured_events": {},
+        "error_or_failure_events": {},
+        "http_status": {}
+      },
+      "model-gateway": {
+        "structured_events": {},
+        "error_or_failure_events": {},
+        "http_status": {}
+      }
+    }
+  },
+  "limitations": [
+    "No full-library live re-export in this SQL-only round; selected export covers all four kinds plus two shared packages. Existing isolated full-library tests passed in catalog.",
+    "External paid harness/model calls not replayed; 100k HTTP workload uses controlled executors/provider as recorded in validation evidence.",
+    "No MySQL global tuning or CPU-only claim. Shared-host statement timers include waits; busy export claims cost one extra bounded probe."
+  ]
+}
