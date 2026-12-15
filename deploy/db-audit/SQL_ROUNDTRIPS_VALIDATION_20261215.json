@@ -1,0 +1,4406 @@
+{
+  "scope": "Application SQL round trips and idle probes; no schema/config/global MySQL changes",
+  "runtime_baseline_commit": "cab9897140ea20c261768104e3206f9b9b30c917",
+  "integrated_parent_commit": "aa7bcf49df01f64d7e2758a4349c1e8f691d12d2",
+  "target_tests": {
+    "new_fault_and_plan_cases": 12,
+    "exports_delivery_admission_audit_combined": 68,
+    "existing_queue_regressions": 28,
+    "manifest_unit_tests": 11
+  },
+  "initial_target_fixture_errors": [
+    "Missing required selection column in synthetic history fixture",
+    "Reserved SQL alias delayed in assertion query"
+  ],
+  "catalog": {
+    "initial": {
+      "selected_cases": 813,
+      "passed": 695,
+      "failed": 48,
+      "skipped": 62,
+      "not_run": 8
+    },
+    "initial_failure_cause": "Private worktree test environment missing TMPDIR directory/env, CHROME_PATH and .data/bin/updream symlink. Product code unchanged during retry; original report/log retained privately. Owned browser test process terminated after launch failure left its test HTTP server open.",
+    "retry": {
+      "selected_cases": 56,
+      "passed": 56,
+      "failed": 0,
+      "skipped": 0,
+      "not_run": 0
+    },
+    "unique_final": {
+      "passed": 751,
+      "skipped": 62
+    },
+    "skipped_suites": {
+      "tests/run_real_v3_template_shoots.py": 2,
+      "tests/run_real_upload_reshoot.py": 1,
+      "tests/run_real_paid_matrix.py": 9,
+      "tests/run_real_v3_stage_matrix.py": 10,
+      "tests/run_real_user_chaos_matrix.py": 12,
+      "tests/run_real_v3_director_extensions.py": 4,
+      "tests/run_real_live_browser.py": 1,
+      "tests/run_ultimate_100k.py": 1,
+      "tests/run_real_upload_edit.py": 8,
+      "tests/run_real_v4_workflows.py": 2,
+      "tests/run_real_generation_domains.py": 10,
+      "tests/run_real_material_exports.py": 2
+    },
+    "cases": [
+      {
+        "id": "RM-QUEUE-001",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-002",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-003",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-004",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-005",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-006",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-007",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-008",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-009",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-010",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-011",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-012",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-013",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-014",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-015",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-016",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-017",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-018",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-019",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-020",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-021",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-022",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-023",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-024",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-025",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-QUEUE-026",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-001",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-002",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-003",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-004",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-005",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-006",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FINAL-007",
+        "suite": "tests/check_remaining_db_risks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-HANDOFF-001",
+        "suite": "tests/check_distributed_handoffs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-HANDOFF-002",
+        "suite": "tests/check_distributed_handoffs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-HANDOFF-003",
+        "suite": "tests/check_distributed_handoffs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-HANDOFF-004",
+        "suite": "tests/check_distributed_handoffs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-HANDOFF-005",
+        "suite": "tests/check_distributed_handoffs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-001",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-002",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-003",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-004",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-005",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-006",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-007",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-008",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-009",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-010",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-011",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-012",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-013",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-001",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-002",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-003",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-004",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-005",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-006",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-007",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-008",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PAGE-001",
+        "suite": "tests/run_pagination_check.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-100K-001",
+        "suite": "tests/benchmark_db_standardization.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MEDIA-RECOVERY-001",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-REPAIR-001",
+        "suite": "tests/run_mysql_queue_checks.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-005",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-006",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-007",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NORMAL-008",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MULTI-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MULTI-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MULTI-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MULTI-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MULTI-005",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-005",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-006",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MATERIAL-007",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BOSS-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BOSS-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BOSS-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BOSS-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BOSS-005",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRESSURE-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRESSURE-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRESSURE-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRESSURE-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRESSURE-005",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DEPENDENCY-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DEPENDENCY-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DEPENDENCY-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DEPENDENCY-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-RETRY-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-004",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-005",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-006",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-007",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-008",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-009",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-010",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-011",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-012",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-013",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-014",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-015",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-INVALID-016",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-REFERENCE-001",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-REFERENCE-002",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-REFERENCE-003",
+        "suite": "tests/run_real_machine_expansion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-001",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-002",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-003",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-004",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-005",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-006",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-007",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-DELETION-008",
+        "suite": "tests/check_provider_deletion.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UX-001",
+        "suite": "scripts/run_real_browser_expansion.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UX-002",
+        "suite": "scripts/run_real_browser_expansion.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UX-003",
+        "suite": "scripts/run_real_browser_expansion.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UX-004",
+        "suite": "scripts/run_real_browser_expansion.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UX-005",
+        "suite": "scripts/run_real_browser_expansion.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V3-GESTURE-001",
+        "suite": "tests/run_real_v3_template_shoots.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-V3-SEAWATER-001",
+        "suite": "tests/run_real_v3_template_shoots.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-UPLOAD-RESHOOT-001",
+        "suite": "tests/run_real_upload_reshoot.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-SINGLE-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-BATCH-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-SEQUENTIAL-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-DEDUPE-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-CANCEL-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-RESTART-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-CHANGE-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-EDIT-RESTART-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PAID-EDIT-CHANGE-001",
+        "suite": "tests/run_real_paid_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-CATALOG-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-PLAN-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-PREPROCESS-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-STYLE-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-POST-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-VIEW-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-VIDEO-READ-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-REFERENCE-DISCOVER-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-REFERENCE-ANALYZE-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ADAPTER-AGENT-REPORT-001",
+        "suite": "tests/run_real_v3_stage_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-SIMPLE-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-CONFLICT-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-FLIP-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-DEDUPE-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-ID-CONFLICT-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-BURST-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-MISSING-ASSET-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-CORRUPT-VIDEO-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-WRONG-TYPE-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-CANCEL-RESUME-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-COMPLEX-PLAN-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-DSH-RESTART-001",
+        "suite": "tests/run_real_user_chaos_matrix.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-V3-DIRECTOR-NATIVE-001",
+        "suite": "tests/run_real_v3_director_extensions.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-V3-DIRECTOR-QC-001",
+        "suite": "tests/run_real_v3_director_extensions.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-V3-EXACT-AUDIT-001",
+        "suite": "tests/run_real_v3_director_extensions.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-V3-DIRECTOR-AGENT-001",
+        "suite": "tests/run_real_v3_director_extensions.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-USER-LIVE-BROWSER-001",
+        "suite": "tests/run_real_live_browser.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-ULTIMATE-100K-001",
+        "suite": "tests/run_ultimate_100k.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-PRIORITY-001",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-002",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-003",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-004",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-005",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-006",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-007",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-008",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-009",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-010",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-011",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-012",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-013",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-014",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-015",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-016",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-017",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-018",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-019",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-020",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PRIORITY-021",
+        "suite": "tests/check_priority_dispatch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-INPUT-001",
+        "suite": "tests/check_uploaded_sandbox_inputs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-INPUT-002",
+        "suite": "tests/check_uploaded_sandbox_inputs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-INPUT-003",
+        "suite": "tests/check_uploaded_sandbox_inputs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-INPUT-004",
+        "suite": "tests/check_uploaded_sandbox_inputs.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-EDIT-001",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-OBSERVER-001",
+        "suite": "tests/check_observer_terminals.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-OBSERVER-002",
+        "suite": "tests/check_observer_terminals.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-OBSERVER-003",
+        "suite": "tests/check_observer_terminals.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-OBSERVER-004",
+        "suite": "tests/check_observer_terminals.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-OBSERVER-005",
+        "suite": "tests/check_observer_terminals.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-OBSERVER-006",
+        "suite": "tests/check_observer_terminals.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-001",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-002",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-003",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-004",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-005",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-006",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-007",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-KIT-008",
+        "suite": "tests/check_edit_kit_bundle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FIXTURE-CLEANUP-001",
+        "suite": "tests/check_fixture_cleanup.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FIXTURE-CLEANUP-002",
+        "suite": "tests/check_fixture_cleanup.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FIXTURE-CLEANUP-003",
+        "suite": "tests/check_fixture_cleanup.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FIXTURE-CLEANUP-004",
+        "suite": "tests/check_fixture_cleanup.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-001",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-002",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-003",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-004",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-DIAGNOSTICS-001",
+        "suite": "tests/check_sandbox_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-DIAGNOSTICS-002",
+        "suite": "tests/check_sandbox_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-DIAGNOSTICS-003",
+        "suite": "tests/check_sandbox_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-TASK-SOURCES-001",
+        "suite": "tests/check_task_sources.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-TASK-SOURCES-002",
+        "suite": "tests/check_task_sources.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-TASK-SOURCES-003",
+        "suite": "tests/check_task_sources.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-TASK-SOURCES-004",
+        "suite": "tests/check_task_sources.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-DOWNLOAD-001",
+        "suite": "tests/check_upload_download.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-001",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-002",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-003",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-004",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-005",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-006",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-007",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-008",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-009",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-010",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-011",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CACHE-SIDE-EFFECTS-001",
+        "suite": "tests/check_cache_side_effects.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CACHE-SIDE-EFFECTS-002",
+        "suite": "tests/check_cache_side_effects.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CACHE-SIDE-EFFECTS-003",
+        "suite": "tests/check_cache_side_effects.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CACHE-SIDE-EFFECTS-004",
+        "suite": "tests/check_cache_side_effects.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-001",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-002",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-003",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-004",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AUDIO-EXPECTATION-001",
+        "suite": "experiments/video-agent/tests/test_video_read_takes_and_viewmodel.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-001",
+        "suite": "tests/check_post_audio_expectation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-002",
+        "suite": "tests/check_post_audio_expectation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-TOOLS-001",
+        "suite": "tests/check_post_audio_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-TOOLS-002",
+        "suite": "tests/check_post_audio_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-001",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-002",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-003",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-004",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-005",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-006",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ONLY-007",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ENV-001",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ENV-002",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ENV-003",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ENV-004",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-ENV-005",
+        "suite": "tests/check_agent_only_sandbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-INVENTORY-001",
+        "suite": "tests/check_sandbox_environment.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-INVENTORY-002",
+        "suite": "tests/check_sandbox_environment.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-INVENTORY-003",
+        "suite": "tests/check_sandbox_environment.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-INVENTORY-004",
+        "suite": "tests/check_sandbox_environment.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-INVENTORY-005",
+        "suite": "tests/check_sandbox_environment.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-AVAILABILITY-001",
+        "suite": "tests/check_post_audio_availability.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-AVAILABILITY-002",
+        "suite": "tests/check_post_audio_availability.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-AVAILABILITY-003",
+        "suite": "tests/check_post_audio_availability.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-AVAILABILITY-004",
+        "suite": "tests/check_post_audio_availability.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-AVAILABILITY-005",
+        "suite": "tests/check_post_audio_availability.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-AVAILABILITY-006",
+        "suite": "tests/check_post_audio_availability.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-APPROVAL-001",
+        "suite": "tests/check_post_audio_approval.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-APPROVAL-002",
+        "suite": "tests/check_post_audio_approval.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-POST-AUDIO-APPROVAL-003",
+        "suite": "tests/check_post_audio_approval.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-PROCESS-001",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-PROCESS-002",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-PROCESS-003",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-PROCESS-004",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-HANDOFF-001",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-HANDOFF-002",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-HANDOFF-003",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EDIT-ERROR-HANDOFF-004",
+        "suite": "tests/check_edit_failure_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-001",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-002",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-003",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-004",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-005",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-006",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-007",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-008",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-009",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-010",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-011",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-012",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-013",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-014",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-SQL-015",
+        "suite": "tests/check_director_inbox.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-NATIVE-001",
+        "suite": "tests/check_director_inbox_native.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-NATIVE-002",
+        "suite": "tests/check_director_inbox_native.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-NATIVE-003",
+        "suite": "tests/check_director_inbox_native.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-001",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-002",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-003",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-004",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-005",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-006",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-INBOX-FLOW-007",
+        "suite": "tests/check_director_inbox_flow.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CANCEL-RESULT-001",
+        "suite": "tests/check_cancel_result_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CANCEL-RESULT-002",
+        "suite": "tests/check_cancel_result_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CANCEL-RESULT-003",
+        "suite": "tests/check_cancel_result_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CANCEL-RESULT-004",
+        "suite": "tests/check_cancel_result_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CANCEL-RESULT-005",
+        "suite": "tests/check_cancel_result_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PREVIEW-CSP-001",
+        "suite": "tests/check_preview_csp.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PREVIEW-CSP-002",
+        "suite": "tests/check_preview_csp.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-CONTRACT-001",
+        "suite": "tests/check_cli_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-CONTRACT-002",
+        "suite": "tests/check_cli_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-CONTRACT-003",
+        "suite": "tests/check_cli_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-001",
+        "suite": "tests/test_task_activity.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-002",
+        "suite": "tests/test_task_activity.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-003",
+        "suite": "tests/test_task_activity.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-004",
+        "suite": "tests/test_task_activity.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-RUNTIME-001",
+        "suite": "tests/test_task_contract.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-SQL-001",
+        "suite": "tests/check_task_activity_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-SQL-002",
+        "suite": "tests/check_task_activity_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-SQL-003",
+        "suite": "tests/check_task_activity_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-AGENT-REPORT-SQL-004",
+        "suite": "tests/check_task_activity_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-REVIEW-PROVENANCE-001",
+        "suite": "tests/check_review_provenance.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-REVIEW-PROVENANCE-002",
+        "suite": "tests/check_review_provenance.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-EVIDENCE-001",
+        "suite": "tests/check_cli_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-EVIDENCE-002",
+        "suite": "tests/check_cli_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-EVIDENCE-003",
+        "suite": "tests/check_cli_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-EVIDENCE-004",
+        "suite": "tests/check_cli_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-EVIDENCE-005",
+        "suite": "tests/check_cli_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CLI-EVIDENCE-006",
+        "suite": "tests/check_cli_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-001",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-002",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-003",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-004",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-005",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-006",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SLOT-TYPES-007",
+        "suite": "tests/check_non_character_slots.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SYNC-EVIDENCE-001",
+        "suite": "tests/test_material_sync_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-001",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-002",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-003",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-004",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-005",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-006",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-007",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-QUEUE-008",
+        "suite": "tests/check_v4_discovery_queue.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-001",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-002",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-003",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-004",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-005",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-006",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-007",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-008",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-009",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-001",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-002",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-003",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-004",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-005",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-006",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-007",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-008",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-009",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-010",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-011",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-012",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-013",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-014",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-015",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-016",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-017",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-018",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-INTERACTION-019",
+        "suite": "tests/check_v4_interactions.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-001",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-002",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-003",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-004",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-005",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-006",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-007",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-008",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-009",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-010",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-001",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-002",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-003",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-004",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-005",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-006",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-007",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-008",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-009",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-010",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-TOOLS-011",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-001",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-002",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-003",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-004",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-005",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-006",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-007",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-008",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-PREVIEW-009",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-001",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-002",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-003",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-004",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-005",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-006",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-007",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-008",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-009",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-010",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-011",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-012",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-013",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-014",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-015",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-STAGING-001",
+        "suite": "tests/test_v4_discovery_staging.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-STAGING-002",
+        "suite": "tests/test_v4_discovery_staging.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-STAGING-003",
+        "suite": "tests/test_v4_discovery_staging.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-STAGING-004",
+        "suite": "tests/test_v4_discovery_staging.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-BROWSER-001",
+        "suite": "tests/run_v4_browser_e2e.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-LIVE-DISCOVERY-001",
+        "suite": "tests/run_real_v4_workflows.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-V4-LIVE-SCRIPT-001",
+        "suite": "tests/run_real_v4_workflows.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-FAULT-014",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-FAULT-015",
+        "suite": "tests/check_distributed_faults.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-UNKNOWN-001",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-UNKNOWN-002",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-UNKNOWN-003",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-OPTION-001",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-OPTION-002",
+        "suite": "tests/check_v4_preview_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SUMMARY-001",
+        "suite": "tests/check_v4_script_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-SCRIPT-CONSENT-011",
+        "suite": "tests/check_v4_script_confirmation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-016",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-017",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-MIGRATION-018",
+        "suite": "tests/check_v4_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-001",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-002",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-003",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-004",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-005",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-006",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCOPE-007",
+        "suite": "tests/check_generation_scope.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-QUEUE-001",
+        "suite": "tests/check_generation_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-QUEUE-002",
+        "suite": "tests/check_generation_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-QUEUE-003",
+        "suite": "tests/check_generation_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-QUEUE-004",
+        "suite": "tests/check_generation_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROVIDER-001",
+        "suite": "tests/check_provider_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROVIDER-002",
+        "suite": "tests/check_provider_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROVIDER-003",
+        "suite": "tests/check_provider_domains.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCHEDULER-001",
+        "suite": "tests/check_media_scheduler_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCHEDULER-002",
+        "suite": "tests/check_media_scheduler_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCHEDULER-003",
+        "suite": "tests/check_media_scheduler_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-SCHEDULER-004",
+        "suite": "tests/check_media_scheduler_sql.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-FRAME-001",
+        "suite": "tests/test_selected_take_frame.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-QUOTE-001",
+        "suite": "tests/test_generation_quote.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DURATION-001",
+        "suite": "experiments/video-agent/tests/test_planned_duration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DURATION-002",
+        "suite": "experiments/video-agent/tests/test_planned_duration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DURATION-003",
+        "suite": "experiments/video-agent/tests/test_planned_duration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-AUDIO-001",
+        "suite": "experiments/video-agent/tests/test_submission_audio.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-AUDIO-002",
+        "suite": "experiments/video-agent/tests/test_submission_audio.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-AUDIO-003",
+        "suite": "experiments/video-agent/tests/test_submission_audio.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-AUDIO-004",
+        "suite": "experiments/video-agent/tests/test_submission_audio.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-AUDIO-005",
+        "suite": "experiments/video-agent/tests/test_submission_audio.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-AUDIO-006",
+        "suite": "experiments/video-agent/tests/test_submission_audio.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-BROWSER-001",
+        "suite": "tests/check_media_scope_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PAID-001",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-002",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-003",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-004",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-005",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-006",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-005",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-006",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-007",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-GENERATION-BATCH-008",
+        "suite": "tests/check_generation_batch.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DEPENDENCIES-001",
+        "suite": "tests/check_image_dependencies.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DEPENDENCIES-002",
+        "suite": "tests/check_image_dependencies.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DEPENDENCIES-003",
+        "suite": "tests/check_image_dependencies.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DEPENDENCIES-004",
+        "suite": "tests/check_image_dependencies.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-DEPENDENCIES-005",
+        "suite": "tests/check_image_dependencies.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-RESEARCH-001",
+        "suite": "tests/check_source_research.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-RESEARCH-002",
+        "suite": "tests/check_source_research.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-RESEARCH-003",
+        "suite": "tests/check_source_research.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-RESEARCH-004",
+        "suite": "tests/check_source_research.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PLAN-TOOLS-001",
+        "suite": "tests/check_source_plan_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PLAN-TOOLS-002",
+        "suite": "tests/check_source_plan_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PLAN-TOOLS-003",
+        "suite": "tests/check_source_plan_tools.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-001",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-002",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-003",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-004",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-005",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-006",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-007",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-008",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-009",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-010",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PROMPT-011",
+        "suite": "experiments/video-agent/tests/test_prompt_contracts.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-PAID-007",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-008",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-009",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-PAID-010",
+        "suite": "tests/run_real_generation_domains.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-NEXT-DEPENDENCIES-006",
+        "suite": "tests/check_image_dependencies.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-UPLOAD-EDIT-002",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-UPLOAD-EDIT-003",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-VIDEO-EDIT-001",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-VIDEO-EDIT-002",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-VIDEO-EDIT-003",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-SANDBOX-TOOLS-001",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-SANDBOX-TOOLS-002",
+        "suite": "tests/run_real_upload_edit.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-SANDBOX-TOOLS-NATIVE-001",
+        "suite": "tests/check_sandbox_tools_native.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-005",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-006",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-DIAGNOSTICS-004",
+        "suite": "tests/check_sandbox_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-007",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-VIDEO-VERIFY-001",
+        "suite": "tests/test_real_video_edit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-VIDEO-VERIFY-002",
+        "suite": "tests/test_real_video_edit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-VIDEO-VERIFY-003",
+        "suite": "tests/test_real_video_edit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CODE-DIAGNOSTICS-008",
+        "suite": "tests/check_code_tool_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-DIAGNOSTICS-005",
+        "suite": "tests/check_sandbox_diagnostics.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-009",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-REJECTION-001",
+        "suite": "tests/check_sse_rejections.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-REJECTION-002",
+        "suite": "tests/check_sse_rejections.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SSE-REJECTION-003",
+        "suite": "tests/check_sse_rejections.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SUBMIT-BURST-001",
+        "suite": "tests/check_submission_burst.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SUBMIT-BURST-002",
+        "suite": "tests/check_submission_burst.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SUBMIT-BURST-003",
+        "suite": "tests/check_submission_burst.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SUBMIT-BURST-004",
+        "suite": "tests/check_submission_burst.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-CLOSURE-001",
+        "suite": "tests/check_provider_closure.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-CLOSURE-002",
+        "suite": "tests/check_provider_closure.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-CLOSURE-003",
+        "suite": "tests/check_provider_closure.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-CLOSURE-004",
+        "suite": "tests/check_provider_closure.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-NEXT-QUOTE-002",
+        "suite": "tests/test_generation_quote.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-V4-DISCOVERY-MODEL-010",
+        "suite": "tests/check_v4_discovery_models.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-001",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-002",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-003",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-004",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-005",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-006",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-007",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-008",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-009",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-010",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-011",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-012",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-013",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-HTTP-DEADLINE-001",
+        "suite": "tests/check_external_http_deadlines.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-HTTP-DEADLINE-002",
+        "suite": "tests/check_external_http_deadlines.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-HTTP-DEADLINE-003",
+        "suite": "tests/check_external_http_deadlines.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-HTTP-DEADLINE-004",
+        "suite": "tests/check_external_http_deadlines.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-001",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-002",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-003",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-004",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-005",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-006",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-007",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-008",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-009",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-010",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-011",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-012",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-013",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-014",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-015",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-001",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-002",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-003",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-LIVE-001",
+        "suite": "tests/run_real_material_exports.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-EXPORT-LIVE-002",
+        "suite": "tests/run_real_material_exports.py",
+        "status": "skipped"
+      },
+      {
+        "id": "RM-EXPORT-016",
+        "suite": "tests/check_material_exports.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-001",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-002",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-003",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-004",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-005",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-006",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-007",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-008",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-009",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-010",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-011",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-012",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-013",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-014",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-015",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-016",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-RECONCILIATION-017",
+        "suite": "tests/check_sandbox_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-001",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-002",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-003",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-004",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-005",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-006",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-007",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-008",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-LEDGER-009",
+        "suite": "tests/check_gateway_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-001",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-002",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-003",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-004",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-005",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-001",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-002",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-003",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-004",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-005",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-006",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-007",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-006",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-BRIDGE-008",
+        "suite": "tests/check_model_bridge.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-TRANSPORT-007",
+        "suite": "tests/check_gateway_transport.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MODEL-NATIVE-001",
+        "suite": "tests/check_model_native_retry.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-001",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-002",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-003",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-004",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-005",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-006",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-007",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-008",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-009",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-010",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-011",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-012",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-013",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-014",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-015",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-016",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-017",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-018",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-DELIVERY-019",
+        "suite": "tests/check_material_export_delivery.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-004",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-005",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-006",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXPORT-BROWSER-007",
+        "suite": "tests/check_material_exports_client.cjs",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-001",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-002",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-003",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-004",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-005",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-006",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-007",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-008",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-009",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-010",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-MODEL-011",
+        "suite": "tests/check_director_model_lifecycle.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-001",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-002",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-003",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-004",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-005",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-006",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-007",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-008",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-009",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-010",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-011",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-012",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-013",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-014",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-015",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-016",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-017",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-018",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-019",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-020",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-021",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-EVIDENCE-001",
+        "suite": "tests/check_director_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-EVIDENCE-002",
+        "suite": "tests/check_director_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-EVIDENCE-003",
+        "suite": "tests/check_director_failure_evidence.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-001",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-002",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-003",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-004",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-005",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-006",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-022",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-023",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-024",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-025",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-026",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-DIRECTOR-RELAY-027",
+        "suite": "tests/check_director_model_relay.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-001",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-002",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-003",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-004",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-005",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-006",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-PROVIDER-OUTCOME-007",
+        "suite": "tests/check_provider_outcomes.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-014",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-015",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-016",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-017",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-007",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-008",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-009",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-010",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-011",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-012",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-013",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SANDBOX-CREATE-014",
+        "suite": "tests/check_sandbox_create.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-018",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-019",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-EXTERNAL-RECONCILIATION-020",
+        "suite": "tests/check_external_reconciliation.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-001",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-002",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-003",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-004",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-005",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-006",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-007",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-008",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-009",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-010",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-011",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-012",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-013",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-014",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-BOUNDED-015",
+        "suite": "tests/check_sql_bounded.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SSE-001",
+        "suite": "tests/check_sql_sse.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SSE-002",
+        "suite": "tests/check_sql_sse.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SSE-003",
+        "suite": "tests/check_sql_sse.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SSE-004",
+        "suite": "tests/check_sql_sse.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SSE-005",
+        "suite": "tests/check_sql_sse.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SSE-006",
+        "suite": "tests/check_sql_sse.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-001",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-002",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-003",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-004",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-005",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-006",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-007",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-008",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-009",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-010",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-011",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-SCAN-012",
+        "suite": "tests/check_sql_scan_budget.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-DDL-001",
+        "suite": "tests/check_sql_bounds_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-DDL-002",
+        "suite": "tests/check_sql_bounds_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-DDL-003",
+        "suite": "tests/check_sql_bounds_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-DDL-004",
+        "suite": "tests/check_sql_bounds_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-DDL-005",
+        "suite": "tests/check_sql_bounds_migration.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-CACHE-001",
+        "suite": "tests/test_material_cache_counter.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-CACHE-002",
+        "suite": "tests/test_material_cache_counter.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-CACHE-003",
+        "suite": "tests/test_material_cache_counter.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-CACHE-004",
+        "suite": "tests/test_material_cache_counter.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-BOUNDS-001",
+        "suite": "tests/check_milvus_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-BOUNDS-002",
+        "suite": "tests/check_milvus_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-BOUNDS-003",
+        "suite": "tests/check_milvus_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-BOUNDS-004",
+        "suite": "tests/check_milvus_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-BOUNDS-005",
+        "suite": "tests/check_milvus_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-BOUNDS-006",
+        "suite": "tests/check_milvus_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-ALIAS-001",
+        "suite": "tests/check_milvus_alias_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-ALIAS-002",
+        "suite": "tests/check_milvus_alias_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-ALIAS-003",
+        "suite": "tests/check_milvus_alias_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-MILVUS-ALIAS-004",
+        "suite": "tests/check_milvus_alias_bounds.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-001",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-002",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-003",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-004",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-005",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-006",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-007",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-008",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-009",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-010",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-011",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-012",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-013",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-014",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-015",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-016",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-017",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-018",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-019",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-020",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ADMISSION-AUDIT-021",
+        "suite": "tests/check_admission_audit.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-BROWSER-010",
+        "suite": "scripts/run_real_browser_suites.sh",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-012",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-013",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-014",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-015",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-016",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-017",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-ACTIVITY-SNAPSHOT-018",
+        "suite": "tests/check_activity_refresh.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-CACHE-SIDE-EFFECTS-005",
+        "suite": "tests/check_cache_side_effects.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-001",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-002",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-003",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-004",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-005",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-006",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-007",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-008",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-009",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-010",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-011",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      },
+      {
+        "id": "RM-SQL-ROUNDTRIPS-012",
+        "suite": "tests/check_sql_roundtrips.py",
+        "status": "passed"
+      }
+    ]
+  },
+  "http_arrivals": {
+    "baseline": {
+      "users": 100000,
+      "status": "passed",
+      "scope": "real HTTP users; sampled Chromium; controlled executors/provider; no paid cloud calls",
+      "test_profile": {
+        "api_processes": 2,
+        "director_slots": 3,
+        "admitted_dialogue_limit": 3,
+        "same_role_configuration": "identical",
+        "ingress_workers": 4,
+        "ingress_connections_per_worker": 65536,
+        "external_calls": "controlled HTTP/local subprocess only"
+      },
+      "fixture_seconds": 27.578,
+      "http_status": {
+        "202": 3,
+        "503": 99997
+      },
+      "transport_errors": [],
+      "arrival_window_seconds": 6.993,
+      "browser_pages": 4,
+      "active_task_flags_after_cleanup": 0,
+      "cleanup": {
+        "active_turns": 0,
+        "queue_and_resource_counters": 0,
+        "assets": 3,
+        "scope": "owned test resources only"
+      },
+      "elapsed_seconds": 65.664,
+      "completed": 3,
+      "replacement_completed": 1,
+      "process_telemetry": {
+        "api": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 136691712,
+            "fds": 17
+          },
+          "peak": {
+            "cpu_percent_one_core": 203.89,
+            "rss_bytes": 159072256,
+            "fds": 106
+          },
+          "end": {
+            "cpu_percent_one_core": 10.96,
+            "rss_bytes": 159072256,
+            "fds": 22
+          }
+        },
+        "nginx": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 144629760,
+            "fds": 108
+          },
+          "peak": {
+            "cpu_percent_one_core": 69.64,
+            "rss_bytes": 144629760,
+            "fds": 281
+          },
+          "end": {
+            "cpu_percent_one_core": 1.0,
+            "rss_bytes": 144629760,
+            "fds": 110
+          }
+        },
+        "redis": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 14680064,
+            "fds": 8
+          },
+          "peak": {
+            "cpu_percent_one_core": 1.0,
+            "rss_bytes": 14680064,
+            "fds": 21
+          },
+          "end": {
+            "cpu_percent_one_core": 0.0,
+            "rss_bytes": 14680064,
+            "fds": 21
+          }
+        },
+        "executors": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 126468096,
+            "fds": 9
+          },
+          "peak": {
+            "cpu_percent_one_core": 27.9,
+            "rss_bytes": 192102400,
+            "fds": 19
+          },
+          "end": {
+            "cpu_percent_one_core": 2.99,
+            "rss_bytes": 192102400,
+            "fds": 15
+          }
+        },
+        "browser": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 56336384,
+            "fds": 20
+          },
+          "peak": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 383741952,
+            "fds": 131
+          },
+          "end": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 383741952,
+            "fds": 131
+          }
+        },
+        "clients": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 1412927488,
+            "fds": 192
+          },
+          "peak": {
+            "cpu_percent_one_core": 302.36999999999983,
+            "rss_bytes": 1413996544,
+            "fds": 290
+          },
+          "end": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 0,
+            "fds": 0
+          }
+        }
+      },
+      "telemetry_errors": []
+    },
+    "candidate": {
+      "users": 100000,
+      "status": "passed",
+      "scope": "real HTTP users; sampled Chromium; controlled executors/provider; no paid cloud calls",
+      "test_profile": {
+        "api_processes": 2,
+        "director_slots": 3,
+        "admitted_dialogue_limit": 3,
+        "same_role_configuration": "identical",
+        "ingress_workers": 4,
+        "ingress_connections_per_worker": 65536,
+        "external_calls": "controlled HTTP/local subprocess only"
+      },
+      "fixture_seconds": 26.138,
+      "http_status": {
+        "202": 3,
+        "503": 99997
+      },
+      "transport_errors": [],
+      "arrival_window_seconds": 6.992,
+      "browser_pages": 4,
+      "active_task_flags_after_cleanup": 0,
+      "cleanup": {
+        "active_turns": 0,
+        "queue_and_resource_counters": 0,
+        "assets": 3,
+        "scope": "owned test resources only"
+      },
+      "elapsed_seconds": 66.702,
+      "completed": 3,
+      "replacement_completed": 1,
+      "process_telemetry": {
+        "nginx": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 141475840,
+            "fds": 108
+          },
+          "peak": {
+            "cpu_percent_one_core": 69.53,
+            "rss_bytes": 141475840,
+            "fds": 286
+          },
+          "end": {
+            "cpu_percent_one_core": 0.0,
+            "rss_bytes": 141475840,
+            "fds": 116
+          }
+        },
+        "clients": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 1416097792,
+            "fds": 192
+          },
+          "peak": {
+            "cpu_percent_one_core": 297.2499999999999,
+            "rss_bytes": 1416097792,
+            "fds": 284
+          },
+          "end": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 0,
+            "fds": 0
+          }
+        },
+        "executors": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 126566400,
+            "fds": 9
+          },
+          "peak": {
+            "cpu_percent_one_core": 39.839999999999996,
+            "rss_bytes": 193826816,
+            "fds": 21
+          },
+          "end": {
+            "cpu_percent_one_core": 0.0,
+            "rss_bytes": 193826816,
+            "fds": 15
+          }
+        },
+        "browser": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 98275328,
+            "fds": 20
+          },
+          "peak": {
+            "cpu_percent_one_core": 78.67,
+            "rss_bytes": 571392000,
+            "fds": 176
+          },
+          "end": {
+            "cpu_percent_one_core": 78.67,
+            "rss_bytes": 571392000,
+            "fds": 176
+          }
+        },
+        "api": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 131645440,
+            "fds": 17
+          },
+          "peak": {
+            "cpu_percent_one_core": 202.82999999999998,
+            "rss_bytes": 164904960,
+            "fds": 106
+          },
+          "end": {
+            "cpu_percent_one_core": 28.85,
+            "rss_bytes": 164904960,
+            "fds": 26
+          }
+        },
+        "redis": {
+          "baseline": {
+            "cpu_percent_one_core": 0,
+            "rss_bytes": 14680064,
+            "fds": 8
+          },
+          "peak": {
+            "cpu_percent_one_core": 1.99,
+            "rss_bytes": 14680064,
+            "fds": 21
+          },
+          "end": {
+            "cpu_percent_one_core": 0.0,
+            "rss_bytes": 14680064,
+            "fds": 21
+          }
+        }
+      },
+      "telemetry_errors": []
+    }
+  },
+  "limitations": [
+    "Persistent-session SQL microbenchmark isolates SQL cost; not full HTTP throughput certification.",
+    "Shared-host same-profile HTTP runs are single trials, controlled executors/provider and sampled Chromium; no paid external call certification.",
+    "Catalog opt-in paid/live cases are skipped; 100k HTTP run separately, deployed export acceptance recorded separately.",
+    "Busy export claims add one bounded SELECT; measured separately from idle savings."
+  ],
+  "source_sha256": {
+    "shared/admission.py": "fb4fd4f4bf62c2fbf5cbe514402100ff7176e41bc656c1f42ff01702342a4ec0",
+    "shared/material_exports.py": "b58947c338ed979b2e7200be1137f401252f308d5084699a6b02d1aeef4c08cd",
+    "shared/material_export_delivery.py": "3020ff9efd608c5d3d97ee4f2de70cf4def3ef54345b8a86c30e5079b1722580",
+    "tests/check_sql_roundtrips.py": "b8c89aaa3a6c20577fb4512dc8ebf40a1388970411902b8889eca3d9f73f7391",
+    "tests/benchmark_sql_roundtrips.py": "8bda420270c0c3ba495dee426517cf44d3de38652031ae1bbb6643f6d064a7d6"
+  }
+}

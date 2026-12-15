@@ -176,6 +176,13 @@ def failure(code, message):
 
 def claim():
     with db.tx() as cur:
+        # An empty probe authorizes no writes. A hit still goes through the
+        # original global lock and fresh READ COMMITTED lease/capacity checks.
+        # Include expired executions even when no new exports are queued.
+        cur.execute("(SELECT id FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='queued' AND is_deleted=0 ORDER BY id LIMIT 1) UNION ALL "
+                    "(SELECT id FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)")
+        if not cur.fetchall():
+            return None
         guard(cur)
         # Interrupted read-only exports are not silently resubmitted. Immutable
         # uploaded bytes may remain, but no late child can publish a download.

@@ -56,6 +56,12 @@ def retained(cur):
 
 def claim():
     with db.tx() as cur:
+        # Retry/cleanup deadlines and expired leases are both durable wakeups.
+        # The probe is advisory; never reuse it as a claim or capacity decision.
+        cur.execute('(SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_ready) WHERE ready=1 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1) UNION ALL '
+                    "(SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)")
+        if not cur.fetchall():
+            return None
         exports.guard(cur)
         cur.execute("SELECT id,attempts FROM material_export_transfers FORCE INDEX(idx_export_transfer_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 64")
         expired=cur.fetchall()

@@ -136,3 +136,5 @@ SQL 有界整改：列表 ORDER BY 必须明确物理表主键，不能与展示
 历史消息窗口沿 `ix_event_live` 的 conversation/is_deleted/seq 前缀分页；活跃轮次、确认和卡片分别固定使用 `ix_turn_active`、`ix_approval_conv`、`idx_interaction_active`。不能让优化器退化为仅按会话读取全部终态历史。跨状态排序只作用于原账号准入、确认上限或单活动卡不变量限制的活跃集合，锁顺序和额度不改变。
 
 准入对话核查的 status/source 多 IN 组合不得仅凭 FORCE INDEX 声称有界：已验证优化器会选择全覆盖索引扫描。使用固定十个精确前缀 UNION ALL、整个合并统一 LIMIT 后聚合；规模 EXPLAIN ANALYZE 必须证明叶子不读取 completed 历史。
+
+准入队首探测可把固定五个 source 的精确索引 MIN 端点合为一次 UNION ALL，不得变成 IN 范围全量聚合。必须比较实际扫描、服务端语句时间和原类别锁持有时间。导出空轮询可在原事务内无锁探测 ready／queued 和过期租约各至多 1 行；无结果只返回，有结果必须取得原 global 锁并以 READ COMMITTED 重新检查全部容量和租约，禁止用预探测授权写入或缓存空队列。设计及验证见[SQL 往返优化](../../deploy/SQL_ROUNDTRIPS.md)。

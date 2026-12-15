@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 740,
-  "total_cases": 801,
+  "new_cases": 752,
+  "total_cases": 813,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -19232,6 +19232,294 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-001",
+      "title": "cancel between probe and global lock cannot claim or reserve",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_cancel_between_probe_and_global_lock_cannot_claim_or_reserve",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-002",
+      "title": "claim write failure rolls back reservation and lease",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_claim_write_failure_rolls_back_reservation_and_lease",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-003",
+      "title": "completed export history does not enter probe ranges",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_completed_export_history_does_not_enter_probe_ranges",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-004",
+      "title": "each external source oldest rejects without internal or history scan",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_each_external_source_oldest_rejects_without_internal_or_history_scan",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-005",
+      "title": "empty export probes do not wait for control lock",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_empty_export_probes_do_not_wait_for_control_lock",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-006",
+      "title": "expired pack is recovered without any queued export",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_expired_pack_is_recovered_without_any_queued_export",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-007",
+      "title": "expired upload is recovered without ready transfer",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_expired_upload_is_recovered_without_ready_transfer",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-008",
+      "title": "future queue time keeps zero floor and one statement",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_future_queue_time_keeps_zero_floor_and_one_statement",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-009",
+      "title": "future retry is skipped then due retry and cleanup are claimed",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_future_retry_is_skipped_then_due_retry_and_cleanup_are_claimed",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-010",
+      "title": "new export after empty probe is found on next poll without notification",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_new_export_after_empty_probe_is_found_on_next_poll_without_notification",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-011",
+      "title": "renewal between probe and lock prevents false expiry",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_renewal_between_probe_and_lock_prevents_false_expiry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
+    },
+    {
+      "id": "RM-SQL-ROUNDTRIPS-012",
+      "title": "transfer changed after probe is rechecked under lock",
+      "origin": "new",
+      "source": "owned MySQL connections, original lease/capacity guards and controlled race hooks",
+      "selector": "test_transfer_changed_after_probe_is_rechecked_under_lock",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_roundtrips.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "admission",
+        "material_exports",
+        "export_delivery",
+        "lease"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim"
     }
   ]
 }

@@ -1,0 +1,4174 @@
+{
+  "scope": "Captured from real owned MySQL target/exports/delivery/audit suites; EXPLAIN of write statements does not execute the mutation; historical endpoint analysis separately in pressure artifact",
+  "plans": [
+    {
+      "key": "aba56ffcbfabca03c616",
+      "file": "shared/material_exports.py",
+      "line": 67,
+      "function": "guard",
+      "sql": "SELECT id FROM material_export_control WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_control",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_export_control"
+            ],
+            "key": "uk_export_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "130",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "160"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "5715615510810f25a062",
+      "file": "shared/material_exports.py",
+      "line": 85,
+      "function": "submit_row",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at,request_hash,is_deleted FROM material_export_jobs WHERE owner_id=%s AND request_key=%s",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "no matching row in const table"
+        }
+      }
+    },
+    {
+      "key": "fc53e6386f261b07bb68",
+      "file": "shared/material_exports.py",
+      "line": 93,
+      "function": "submit_row",
+      "sql": "SELECT owner_id FROM material_export_jobs FORCE INDEX(idx_export_active) WHERE active=1 ORDER BY id LIMIT %s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_jobs",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_export_active"
+              ],
+              "key": "idx_export_active",
+              "used_key_parts": [
+                "active"
+              ],
+              "key_length": "2",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "085594e0f9cdec823302",
+      "file": "shared/material_export_delivery.py",
+      "line": 52,
+      "function": "retained",
+      "sql": "SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_retained) WHERE retained=1 ORDER BY id LIMIT %s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_transfers",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_export_transfer_retained"
+              ],
+              "key": "idx_export_transfer_retained",
+              "used_key_parts": [
+                "retained"
+              ],
+              "key_length": "2",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "8K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "d2322ac8e77b43078b21",
+      "file": "shared/material_exports.py",
+      "line": 103,
+      "function": "submit_row",
+      "sql": "SELECT current_revision,item_count FROM material_release_state WHERE scope_key='global' AND is_deleted=0 FOR SHARE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_release_state",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_material_release_scope"
+            ],
+            "key": "uk_material_release_scope",
+            "used_key_parts": [
+              "scope_key",
+              "is_deleted"
+            ],
+            "key_length": "259",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "384"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "30a15f4b9eac627949cb",
+      "file": "shared/material_exports.py",
+      "line": 105,
+      "function": "submit_row",
+      "sql": "SELECT id FROM material_items FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.00"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_items",
+              "access_type": "index",
+              "key": "PRIMARY",
+              "used_key_parts": [
+                "id"
+              ],
+              "key_length": "8",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 5,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "1.50",
+                "eval_cost": "0.50",
+                "prefix_cost": "2.00",
+                "data_read_per_join": "13K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "1910c3bdaae549696415",
+      "file": "shared/material_exports.py",
+      "line": 118,
+      "function": "submit_row",
+      "sql": "SELECT id FROM material_revocations ORDER BY id DESC LIMIT 1",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_revocations",
+              "access_type": "index",
+              "key": "PRIMARY",
+              "used_key_parts": [
+                "id"
+              ],
+              "key_length": "8",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "2K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "f10af587c7f590c1b95d",
+      "file": "shared/material_exports.py",
+      "line": 125,
+      "function": "submit_row",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE job_key=%s",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_export_job"
+            ],
+            "key": "uk_export_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "bbb1a08c554e789585da",
+      "file": "shared/material_exports.py",
+      "line": 182,
+      "function": "claim",
+      "sql": "(SELECT id FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='queued' AND is_deleted=0 ORDER BY id LIMIT 1) UNION ALL (SELECT id FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.35"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_export_jobs",
+                      "access_type": "ref",
+                      "possible_keys": [
+                        "idx_export_queue"
+                      ],
+                      "key": "idx_export_queue",
+                      "used_key_parts": [
+                        "status",
+                        "is_deleted"
+                      ],
+                      "key_length": "67",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.25",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.35",
+                        "data_read_per_join": "1K"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.60"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_export_jobs",
+                      "access_type": "index",
+                      "possible_keys": [
+                        "idx_export_lease"
+                      ],
+                      "key": "idx_export_lease",
+                      "used_key_parts": [
+                        "status",
+                        "is_deleted",
+                        "lease_until",
+                        "id"
+                      ],
+                      "key_length": "84",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.50",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.60",
+                        "data_read_per_join": "1K"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "83911e7610c3794480f4",
+      "file": "shared/material_exports.py",
+      "line": 161,
+      "function": "cancel_row",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE owner_id=%s AND job_key=%s AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_export_job",
+              "uk_export_request",
+              "idx_export_owner"
+            ],
+            "key": "uk_export_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "536570fe3256bcd03b5b",
+      "file": "shared/material_exports.py",
+      "line": 166,
+      "function": "cancel_row",
+      "sql": "UPDATE material_export_jobs SET status='cancelled',phase='cancelled',cancel_requested=1,completed_at=NOW(6) WHERE id=%s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "fba2796c2c1816495452",
+      "file": "shared/material_exports.py",
+      "line": 169,
+      "function": "cancel_row",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE id=%s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "ba1b8ee6de508b894c14",
+      "file": "shared/material_exports.py",
+      "line": 189,
+      "function": "claim",
+      "sql": "SELECT id,job_key FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT %s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.71"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_jobs",
+              "access_type": "range",
+              "possible_keys": [
+                "idx_export_lease"
+              ],
+              "key": "idx_export_lease",
+              "used_key_parts": [
+                "status",
+                "is_deleted",
+                "lease_until"
+              ],
+              "key_length": "76",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "0.61",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.71",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "771177a3fabbc55f6828",
+      "file": "shared/material_exports.py",
+      "line": 200,
+      "function": "claim",
+      "sql": "SELECT id FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='running' AND is_deleted=0 ORDER BY id LIMIT %s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_jobs",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_export_queue"
+              ],
+              "key": "idx_export_queue",
+              "used_key_parts": [
+                "status",
+                "is_deleted"
+              ],
+              "key_length": "67",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "210f2e4c29b7656f8e59",
+      "file": "shared/material_exports.py",
+      "line": 203,
+      "function": "claim",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='queued' AND is_deleted=0 ORDER BY id LIMIT 1 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_jobs",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_export_queue"
+              ],
+              "key": "idx_export_queue",
+              "used_key_parts": [
+                "status",
+                "is_deleted"
+              ],
+              "key_length": "67",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "1caf2e6533852b341cc8",
+      "file": "shared/material_exports.py",
+      "line": 131,
+      "function": "get",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE owner_id=%s AND job_key=%s AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_export_job",
+              "uk_export_request",
+              "idx_export_owner"
+            ],
+            "key": "uk_export_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "ac5e80f038ac39ca533e",
+      "file": "shared/material_exports.py",
+      "line": 210,
+      "function": "claim",
+      "sql": "UPDATE material_export_jobs SET status='running',phase='packing',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,started_at=NOW(6),deadline_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+      "parameter_types": [
+        "str",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "8a7109c9728256c90e9a",
+      "file": "shared/material_exports.py",
+      "line": 212,
+      "function": "claim",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE id=%s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "f8830d291708f7afc044",
+      "file": "shared/material_export_delivery.py",
+      "line": 61,
+      "function": "claim",
+      "sql": "(SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_ready) WHERE ready=1 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1) UNION ALL (SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.46"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_export_transfers",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_export_transfer_ready"
+                      ],
+                      "key": "idx_export_transfer_ready",
+                      "used_key_parts": [
+                        "ready",
+                        "next_at"
+                      ],
+                      "key_length": "10",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.36",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.46",
+                        "data_read_per_join": "8K"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.46"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_export_transfers",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_export_transfer_lease"
+                      ],
+                      "key": "idx_export_transfer_lease",
+                      "used_key_parts": [
+                        "state",
+                        "is_deleted",
+                        "lease_until"
+                      ],
+                      "key_length": "76",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "using_index": true,
+                      "cost_info": {
+                        "read_cost": "0.36",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.46",
+                        "data_read_per_join": "8K"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "a1af05e396ea8959b394",
+      "file": "shared/admission.py",
+      "line": 24,
+      "function": "check",
+      "sql": "SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id='' FOR UPDATE",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "queue_admission_usage",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_queue_admission_scope"
+            ],
+            "key": "uk_queue_admission_scope",
+            "used_key_parts": [
+              "category",
+              "owner_id"
+            ],
+            "key_length": "194",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "296"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "47262402b38ffc81e6fa",
+      "file": "shared/admission.py",
+      "line": 26,
+      "function": "check",
+      "sql": "SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "no matching row in const table"
+        }
+      }
+    },
+    {
+      "key": "4f2f507661f29dcfea1a",
+      "file": "shared/admission.py",
+      "line": 33,
+      "function": "check",
+      "sql": "SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s",
+      "parameter_types": [
+        "str",
+        "str",
+        "str",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "message": "Select tables optimized away"
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "message": "No matching min/max row"
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "message": "No matching min/max row"
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 4,
+                  "message": "No matching min/max row"
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 5,
+                  "message": "No matching min/max row"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "20905224461d0a2f43d1",
+      "file": "shared/material_exports.py",
+      "line": 193,
+      "function": "claim",
+      "sql": "UPDATE material_export_jobs SET status=IF(cancel_requested=1,'cancelled','failed'),phase=IF(cancel_requested=1,'cancelled','failed'),error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id IN (%s) AND status='running' AND lease_until<=NOW(6)",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_queue",
+              "idx_export_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "a1dbd7413ac6ccb59ca9",
+      "file": "shared/material_exports.py",
+      "line": 198,
+      "function": "claim",
+      "sql": "UPDATE material_export_transfers SET state=IF(local_ref IS NULL,'done','queued'),discard=1,next_at=NOW(6)+INTERVAL %s SECOND WHERE job_key IN (%s) AND state='packing'",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_export_transfer_job",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "uk_export_transfer_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "8c7b5e7ebbe0116ebae2",
+      "file": "shared/material_exports.py",
+      "line": 237,
+      "function": "finish",
+      "sql": "SELECT job_key,cancel_requested,deadline_at>NOW(6) AS timely FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND lease_until>NOW(6) FOR UPDATE",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "Impossible WHERE noticed after reading const tables"
+        }
+      }
+    },
+    {
+      "key": "372483a5c547a7a34ab2",
+      "file": "shared/material_export_delivery.py",
+      "line": 66,
+      "function": "claim",
+      "sql": "SELECT id,attempts FROM material_export_transfers FORCE INDEX(idx_export_transfer_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 64",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.71"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_transfers",
+              "access_type": "range",
+              "possible_keys": [
+                "idx_export_transfer_lease"
+              ],
+              "key": "idx_export_transfer_lease",
+              "used_key_parts": [
+                "state",
+                "is_deleted",
+                "lease_until"
+              ],
+              "key_length": "76",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "0.61",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.71",
+                "data_read_per_join": "8K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "85039600d67f199a82fb",
+      "file": "shared/material_export_delivery.py",
+      "line": 71,
+      "function": "claim",
+      "sql": "UPDATE material_export_transfers SET state=IF(attempts>=%s,'failed','retry'),lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND,error=%s WHERE id IN (%s)",
+      "parameter_types": [
+        "int",
+        "int",
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "9a01b15bc4742acf7d07",
+      "file": "shared/material_export_delivery.py",
+      "line": 75,
+      "function": "claim",
+      "sql": "SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_state) WHERE state='running' AND is_deleted=0 ORDER BY id LIMIT %s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_transfers",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_export_transfer_state"
+              ],
+              "key": "idx_export_transfer_state",
+              "used_key_parts": [
+                "state",
+                "is_deleted"
+              ],
+              "key_length": "67",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "8K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "272c28ba8e8639b26ed7",
+      "file": "shared/material_export_delivery.py",
+      "line": 78,
+      "function": "claim",
+      "sql": "SELECT id,job_key,state,local_ref,local_upload_id,local_pending,boss_ref,verified,discard,attempts,upload_id,lease,lease_until,deadline_at,next_at FROM material_export_transfers FORCE INDEX(idx_export_transfer_ready) WHERE ready=1 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.71"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_transfers",
+              "access_type": "range",
+              "possible_keys": [
+                "idx_export_transfer_ready"
+              ],
+              "key": "idx_export_transfer_ready",
+              "used_key_parts": [
+                "ready",
+                "next_at"
+              ],
+              "key_length": "10",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "0.61",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.71",
+                "data_read_per_join": "8K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "52327420f87dd9215d7d",
+      "file": "shared/material_export_delivery.py",
+      "line": 83,
+      "function": "claim",
+      "sql": "UPDATE material_export_transfers SET state='running',attempts=attempts+1,lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,deadline_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+      "parameter_types": [
+        "str",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "48afd5ac7aef7ecde6e0",
+      "file": "shared/material_export_delivery.py",
+      "line": 85,
+      "function": "claim",
+      "sql": "SELECT id,job_key,state,local_ref,local_upload_id,local_pending,boss_ref,verified,discard,attempts,upload_id,lease,lease_until,deadline_at,next_at FROM material_export_transfers WHERE id=%s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_transfers",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "8K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "9c03223f552643184467",
+      "file": "shared/material_exports.py",
+      "line": 218,
+      "function": "heartbeat",
+      "sql": "UPDATE material_export_jobs SET lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+      "parameter_types": [
+        "int",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_queue",
+              "idx_export_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "59b435f9a4a945f37ce2",
+      "file": "shared/material_exports.py",
+      "line": 244,
+      "function": "finish",
+      "sql": "UPDATE material_export_jobs SET status=%s,phase=%s,result_ref=%s,error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id=%s AND lease=%s",
+      "parameter_types": [
+        "str",
+        "str",
+        "str",
+        "NoneType",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "7025fafecddc76a56d2c",
+      "file": "shared/material_export_delivery.py",
+      "line": 46,
+      "function": "packed",
+      "sql": "UPDATE material_export_transfers SET state=IF(local_ref IS NULL,'done','queued'),discard=%s,next_at=IF(%s OR local_pending=1,NOW(6)+INTERVAL %s SECOND,NOW(6)) WHERE job_key=%s AND state='packing'",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_export_transfer_job",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "uk_export_transfer_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "7505556e48aeba6dbc8f",
+      "file": "shared/material_exports.py",
+      "line": 254,
+      "function": "check_revocations",
+      "sql": "SELECT id FROM material_revocations FORCE INDEX(idx_material_revocation_active) WHERE id>%s AND is_deleted=0 ORDER BY id LIMIT 1",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.60"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_revocations",
+              "access_type": "index",
+              "possible_keys": [
+                "idx_material_revocation_active"
+              ],
+              "key": "idx_material_revocation_active",
+              "used_key_parts": [
+                "is_deleted",
+                "id"
+              ],
+              "key_length": "9",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.50",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.60",
+                "data_read_per_join": "2K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "05a28e0ce5f68f795929",
+      "file": "shared/material_exports.py",
+      "line": 168,
+      "function": "cancel_row",
+      "sql": "UPDATE material_export_jobs SET cancel_requested=1 WHERE id=%s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "9e07f50b60a68938abf7",
+      "file": "shared/material_exports.py",
+      "line": 141,
+      "function": "listing",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs FORCE INDEX(idx_export_owner) WHERE owner_id=%s AND is_deleted=0 ORDER BY id DESC LIMIT %s",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_jobs",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_export_owner"
+              ],
+              "key": "idx_export_owner",
+              "used_key_parts": [
+                "owner_id",
+                "is_deleted"
+              ],
+              "key_length": "129",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "e1ac3401ba7646e28887",
+      "file": "shared/material_exports.py",
+      "line": 61,
+      "function": "latest_revocation",
+      "sql": "SELECT id FROM material_revocations FORCE INDEX(idx_material_revocation_active) WHERE is_deleted=0 ORDER BY id DESC LIMIT 1",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.35"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_revocations",
+              "access_type": "ref",
+              "possible_keys": [
+                "idx_material_revocation_active"
+              ],
+              "key": "idx_material_revocation_active",
+              "used_key_parts": [
+                "is_deleted"
+              ],
+              "key_length": "1",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.25",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.35",
+                "data_read_per_join": "2K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "9033997bf08f55b76804",
+      "file": "shared/material_exports.py",
+      "line": 278,
+      "function": "source_page",
+      "sql": "SELECT id FROM material_items FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+      "parameter_types": [
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.46"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_items",
+              "access_type": "range",
+              "possible_keys": [
+                "PRIMARY"
+              ],
+              "key": "PRIMARY",
+              "used_key_parts": [
+                "id"
+              ],
+              "key_length": "8",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "using_index": true,
+              "cost_info": {
+                "read_cost": "0.36",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.46",
+                "data_read_per_join": "2K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "25eb4f61efcccd4bb733",
+      "file": "shared/material_exports.py",
+      "line": 283,
+      "function": "source_page",
+      "sql": "(SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1)",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 4,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 5,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 6,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 7,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 8,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 9,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 10,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 11,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 12,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 13,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 14,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 15,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 16,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "30de112cb05e4110ecf5",
+      "file": "shared/material_exports.py",
+      "line": 259,
+      "function": "check_revocations",
+      "sql": "SELECT item_id,item_version FROM material_revocations FORCE INDEX(idx_material_revocation_export) WHERE item_id IN (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) AND is_deleted=0 LIMIT %s",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.60"
+          },
+          "table": {
+            "table_name": "material_revocations",
+            "access_type": "index",
+            "possible_keys": [
+              "idx_material_revocation_export"
+            ],
+            "key": "idx_material_revocation_export",
+            "used_key_parts": [
+              "item_id",
+              "is_deleted",
+              "id",
+              "item_version"
+            ],
+            "key_length": "22",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.60",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "a4399438256c8d69d621",
+      "file": "shared/material_exports.py",
+      "line": 293,
+      "function": "source_page",
+      "sql": "SELECT item_id,item_version,JSON_EXTRACT(descriptor,'$.package_ref') AS package_ref,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.kind')) AS kind,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.slug')) AS slug,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.title')) AS title,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.id')) AS item_key FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN ((%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s)) AND is_deleted=0",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "11.21"
+          },
+          "table": {
+            "table_name": "material_item_versions",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_material_item_version"
+            ],
+            "key": "uk_material_item_version",
+            "used_key_parts": [
+              "item_id",
+              "item_version"
+            ],
+            "key_length": "12",
+            "rows_examined_per_scan": 16,
+            "rows_produced_per_join": 1,
+            "filtered": "10.00",
+            "cost_info": {
+              "read_cost": "11.05",
+              "eval_cost": "0.16",
+              "prefix_cost": "11.21",
+              "data_read_per_join": "729"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "5ae92081be93e08e1b53",
+      "file": "shared/material_exports.py",
+      "line": 225,
+      "function": "progress",
+      "sql": "UPDATE material_export_jobs SET processed=%s,byte_count=%s,phase=%s WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+      "parameter_types": [
+        "int",
+        "int",
+        "str",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_queue",
+              "idx_export_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "42aea2ef0f9add32930f",
+      "file": "shared/material_exports.py",
+      "line": 229,
+      "function": "progress",
+      "sql": "SELECT id FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_queue",
+              "idx_export_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "25eb4f61efcccd4bb733",
+      "file": "shared/material_exports.py",
+      "line": 283,
+      "function": "source_page",
+      "sql": "(SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1)",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 4,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 5,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 6,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "30de112cb05e4110ecf5",
+      "file": "shared/material_exports.py",
+      "line": 259,
+      "function": "check_revocations",
+      "sql": "SELECT item_id,item_version FROM material_revocations FORCE INDEX(idx_material_revocation_export) WHERE item_id IN (%s,%s,%s,%s,%s,%s) AND is_deleted=0 LIMIT %s",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.60"
+          },
+          "table": {
+            "table_name": "material_revocations",
+            "access_type": "index",
+            "possible_keys": [
+              "idx_material_revocation_export"
+            ],
+            "key": "idx_material_revocation_export",
+            "used_key_parts": [
+              "item_id",
+              "is_deleted",
+              "id",
+              "item_version"
+            ],
+            "key_length": "22",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.60",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "a4399438256c8d69d621",
+      "file": "shared/material_exports.py",
+      "line": 293,
+      "function": "source_page",
+      "sql": "SELECT item_id,item_version,JSON_EXTRACT(descriptor,'$.package_ref') AS package_ref,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.kind')) AS kind,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.slug')) AS slug,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.title')) AS title,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.id')) AS item_key FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN ((%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s)) AND is_deleted=0",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "4.21"
+          },
+          "table": {
+            "table_name": "material_item_versions",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_material_item_version"
+            ],
+            "key": "uk_material_item_version",
+            "used_key_parts": [
+              "item_id",
+              "item_version"
+            ],
+            "key_length": "12",
+            "rows_examined_per_scan": 6,
+            "rows_produced_per_join": 0,
+            "filtered": "10.00",
+            "cost_info": {
+              "read_cost": "4.15",
+              "eval_cost": "0.06",
+              "prefix_cost": "4.21",
+              "data_read_per_join": "273"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "ca724e1ea24b211de563",
+      "file": "shared/material_export_delivery.py",
+      "line": 30,
+      "function": "stage_local",
+      "sql": "SELECT id FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) FOR UPDATE",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_queue",
+              "idx_export_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "6556ebf9eb0aa12b6169",
+      "file": "shared/material_export_delivery.py",
+      "line": 33,
+      "function": "stage_local",
+      "sql": "UPDATE material_export_transfers SET local_ref=%s WHERE job_key=%s AND state='packing'",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_export_transfer_job",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "uk_export_transfer_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "46025c62b59cd2a8d426",
+      "file": "shared/material_exports.py",
+      "line": 109,
+      "function": "submit_row",
+      "sql": "SELECT id FROM material_items FORCE INDEX(uk_material_item_key) WHERE item_key IN (%s) AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_items",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_material_item_key"
+            ],
+            "key": "uk_material_item_key",
+            "used_key_parts": [
+              "item_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "8c4da68887f7788bf9dc",
+      "file": "shared/material_exports.py",
+      "line": 356,
+      "function": "require_ready",
+      "sql": "SELECT COLUMN_NAME,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='material_export_jobs' AND COLUMN_NAME IN ('active','active_owner')",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "14.75"
+          },
+          "nested_loop": [
+            {
+              "table": {
+                "table_name": "cat",
+                "access_type": "index",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "name",
+                "used_key_parts": [
+                  "name"
+                ],
+                "key_length": "194",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "1.00",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.10",
+                  "data_read_per_join": "224"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "sch",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "catalog_id"
+                ],
+                "key": "catalog_id",
+                "used_key_parts": [
+                  "catalog_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.45",
+                  "data_read_per_join": "256"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "tbl",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "schema_id"
+                ],
+                "key": "schema_id",
+                "used_key_parts": [
+                  "schema_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.80",
+                  "data_read_per_join": "31K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "col",
+                "access_type": "ref",
+                "possible_keys": [
+                  "table_id",
+                  "table_id_2",
+                  "collation_id"
+                ],
+                "key": "table_id_2",
+                "used_key_parts": [
+                  "table_id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 12,
+                "rows_produced_per_join": 12,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "3.08",
+                  "eval_cost": "1.23",
+                  "prefix_cost": "6.12",
+                  "data_read_per_join": "79K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "coll",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "character_set_id"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 12,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "3.08",
+                  "eval_cost": "1.23",
+                  "prefix_cost": "10.43",
+                  "data_read_per_join": "2K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "cs",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 12,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "3.08",
+                  "eval_cost": "1.23",
+                  "prefix_cost": "14.75",
+                  "data_read_per_join": "76K"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "ef3a3aa131910241edb4",
+      "file": "shared/material_exports.py",
+      "line": 369,
+      "function": "require_ready",
+      "sql": "SELECT COLUMN_NAME,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='material_export_transfers' AND COLUMN_NAME IN ('ready','retained')",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "14.75"
+          },
+          "nested_loop": [
+            {
+              "table": {
+                "table_name": "cat",
+                "access_type": "index",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "name",
+                "used_key_parts": [
+                  "name"
+                ],
+                "key_length": "194",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "1.00",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.10",
+                  "data_read_per_join": "224"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "sch",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "catalog_id"
+                ],
+                "key": "catalog_id",
+                "used_key_parts": [
+                  "catalog_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.45",
+                  "data_read_per_join": "256"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "tbl",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "schema_id"
+                ],
+                "key": "schema_id",
+                "used_key_parts": [
+                  "schema_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.80",
+                  "data_read_per_join": "31K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "col",
+                "access_type": "ref",
+                "possible_keys": [
+                  "table_id",
+                  "table_id_2",
+                  "collation_id"
+                ],
+                "key": "table_id_2",
+                "used_key_parts": [
+                  "table_id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 12,
+                "rows_produced_per_join": 12,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "3.08",
+                  "eval_cost": "1.23",
+                  "prefix_cost": "6.12",
+                  "data_read_per_join": "79K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "coll",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "character_set_id"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 12,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "3.08",
+                  "eval_cost": "1.23",
+                  "prefix_cost": "10.43",
+                  "data_read_per_join": "2K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "cs",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 12,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "3.08",
+                  "eval_cost": "1.23",
+                  "prefix_cost": "14.75",
+                  "data_read_per_join": "76K"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "7027a060e5067828b50d",
+      "file": "shared/material_exports.py",
+      "line": 379,
+      "function": "require_ready",
+      "sql": "SELECT id FROM material_export_control WHERE scope_key='global' AND is_deleted=0",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_control",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_export_control"
+            ],
+            "key": "uk_export_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "130",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "160"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "9e07f50b60a68938abf7",
+      "file": "shared/material_exports.py",
+      "line": 141,
+      "function": "listing",
+      "sql": "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs FORCE INDEX(idx_export_owner) WHERE owner_id=%s AND is_deleted=0 AND id<%s ORDER BY id DESC LIMIT %s",
+      "parameter_types": [
+        "str",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.71"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "material_export_jobs",
+              "access_type": "range",
+              "possible_keys": [
+                "idx_export_owner"
+              ],
+              "key": "idx_export_owner",
+              "used_key_parts": [
+                "owner_id",
+                "is_deleted",
+                "id"
+              ],
+              "key_length": "137",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 1,
+              "filtered": "100.00",
+              "backward_index_scan": true,
+              "cost_info": {
+                "read_cost": "0.61",
+                "eval_cost": "0.10",
+                "prefix_cost": "0.71",
+                "data_read_per_join": "1K"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "25eb4f61efcccd4bb733",
+      "file": "shared/material_exports.py",
+      "line": 283,
+      "function": "source_page",
+      "sql": "(SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1)",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "union_result": {
+            "using_temporary_table": false,
+            "query_specifications": [
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 1,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 3,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 4,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 5,
+                  "cost_info": {
+                    "query_cost": "0.71"
+                  },
+                  "ordering_operation": {
+                    "using_filesort": false,
+                    "table": {
+                      "table_name": "material_release_changes",
+                      "access_type": "range",
+                      "possible_keys": [
+                        "idx_material_change_snapshot"
+                      ],
+                      "key": "idx_material_change_snapshot",
+                      "used_key_parts": [
+                        "item_id",
+                        "is_deleted",
+                        "revision"
+                      ],
+                      "key_length": "17",
+                      "rows_examined_per_scan": 1,
+                      "rows_produced_per_join": 1,
+                      "filtered": "100.00",
+                      "backward_index_scan": true,
+                      "cost_info": {
+                        "read_cost": "0.61",
+                        "eval_cost": "0.10",
+                        "prefix_cost": "0.71",
+                        "data_read_per_join": "120"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "30de112cb05e4110ecf5",
+      "file": "shared/material_exports.py",
+      "line": 259,
+      "function": "check_revocations",
+      "sql": "SELECT item_id,item_version FROM material_revocations FORCE INDEX(idx_material_revocation_export) WHERE item_id IN (%s,%s,%s,%s,%s) AND is_deleted=0 LIMIT %s",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.60"
+          },
+          "table": {
+            "table_name": "material_revocations",
+            "access_type": "index",
+            "possible_keys": [
+              "idx_material_revocation_export"
+            ],
+            "key": "idx_material_revocation_export",
+            "used_key_parts": [
+              "item_id",
+              "is_deleted",
+              "id",
+              "item_version"
+            ],
+            "key_length": "22",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.60",
+              "data_read_per_join": "2K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "a4399438256c8d69d621",
+      "file": "shared/material_exports.py",
+      "line": 293,
+      "function": "source_page",
+      "sql": "SELECT item_id,item_version,JSON_EXTRACT(descriptor,'$.package_ref') AS package_ref,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.kind')) AS kind,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.slug')) AS slug,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.title')) AS title,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.id')) AS item_key FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN ((%s,%s),(%s,%s),(%s,%s),(%s,%s),(%s,%s)) AND is_deleted=0",
+      "parameter_types": [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "3.51"
+          },
+          "table": {
+            "table_name": "material_item_versions",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_material_item_version"
+            ],
+            "key": "uk_material_item_version",
+            "used_key_parts": [
+              "item_id",
+              "item_version"
+            ],
+            "key_length": "12",
+            "rows_examined_per_scan": 5,
+            "rows_produced_per_join": 1,
+            "filtered": "20.00",
+            "cost_info": {
+              "read_cost": "3.41",
+              "eval_cost": "0.10",
+              "prefix_cost": "3.51",
+              "data_read_per_join": "456"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "46025c62b59cd2a8d426",
+      "file": "shared/material_exports.py",
+      "line": 109,
+      "function": "submit_row",
+      "sql": "SELECT id FROM material_items FORCE INDEX(uk_material_item_key) WHERE item_key IN (%s,%s) AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.41"
+          },
+          "table": {
+            "table_name": "material_items",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_material_item_key"
+            ],
+            "key": "uk_material_item_key",
+            "used_key_parts": [
+              "item_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 1,
+            "filtered": "80.00",
+            "cost_info": {
+              "read_cost": "1.25",
+              "eval_cost": "0.16",
+              "prefix_cost": "1.41",
+              "data_read_per_join": "4K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "377ab62ab677b5866b48",
+      "file": "shared/material_export_delivery.py",
+      "line": 91,
+      "function": "heartbeat",
+      "sql": "UPDATE material_export_transfers SET lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+      "parameter_types": [
+        "int",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "1c26da51181133784877",
+      "file": "shared/material_export_delivery.py",
+      "line": 171,
+      "function": "finished",
+      "sql": "UPDATE material_export_transfers SET state='done',lease=NULL,lease_until=NULL,error=NULL WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) AND (verified=1 OR discard=1)",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "fb08d71614576dd155b5",
+      "file": "shared/material_export_delivery.py",
+      "line": 124,
+      "function": "verified",
+      "sql": "SELECT id,status,result_ref FROM material_export_jobs WHERE job_key=%s FOR UPDATE",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_export_job"
+            ],
+            "key": "uk_export_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "205542d39ee2cb74df84",
+      "file": "shared/material_export_delivery.py",
+      "line": 126,
+      "function": "verified",
+      "sql": "SELECT local_ref,boss_ref FROM material_export_transfers WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) FOR UPDATE",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_transfers",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "8K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "2d71e2f1107970428b8a",
+      "file": "shared/material_export_delivery.py",
+      "line": 132,
+      "function": "verified",
+      "sql": "UPDATE material_export_jobs SET result_ref=%s WHERE id=%s",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_jobs",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "9c2acca4a77c3ffa9c22",
+      "file": "shared/material_export_delivery.py",
+      "line": 133,
+      "function": "verified",
+      "sql": "UPDATE material_export_transfers SET verified=1,state='queued',attempts=0,next_at=NOW(6),lease=NULL,lease_until=NULL,error=NULL WHERE id=%s",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "0caf89015f8758f0e411",
+      "file": "shared/material_export_delivery.py",
+      "line": 183,
+      "function": "failed",
+      "sql": "UPDATE material_export_transfers SET state=IF(attempts>=%s,'failed','retry'),next_at=NOW(6)+INTERVAL %s SECOND,error=%s,lease=NULL,lease_until=NULL WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+      "parameter_types": [
+        "int",
+        "int",
+        "str",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "57b23157b9f0f7a8a405",
+      "file": "shared/material_export_delivery.py",
+      "line": 38,
+      "function": "local_upload",
+      "sql": "SELECT id FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND lease_until>NOW(6) AND deadline_at>NOW(6) AND cancel_requested=0 FOR UPDATE",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_jobs",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_queue",
+              "idx_export_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "fe291560a765f4cb3443",
+      "file": "shared/material_export_delivery.py",
+      "line": 40,
+      "function": "local_upload",
+      "sql": "UPDATE material_export_transfers SET local_pending=%s,local_upload_id=COALESCE(%s,local_upload_id) WHERE job_key=%s AND state='packing'",
+      "parameter_types": [
+        "int",
+        "NoneType",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_export_transfer_job",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "uk_export_transfer_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "8ada41ca7bded68cec60",
+      "file": "shared/material_export_delivery.py",
+      "line": 191,
+      "function": "retry",
+      "sql": "UPDATE material_export_transfers SET state='retry',attempts=0,next_at=NOW(6),error=NULL WHERE job_key=%s AND state='failed' AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_export_transfer_job",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "uk_export_transfer_job",
+            "used_key_parts": [
+              "job_key"
+            ],
+            "key_length": "128",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "5214f2946ef21f7ef779",
+      "file": "shared/material_export_delivery.py",
+      "line": 101,
+      "function": "target",
+      "sql": "SELECT boss_ref FROM material_export_transfers WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) FOR UPDATE",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "material_export_transfers",
+            "access_type": "const",
+            "possible_keys": [
+              "PRIMARY",
+              "idx_export_transfer_state",
+              "idx_export_transfer_lease"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "8K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "aef3c1e9db2a887b3a5d",
+      "file": "shared/material_export_delivery.py",
+      "line": 107,
+      "function": "target",
+      "sql": "UPDATE material_export_transfers SET boss_ref=%s WHERE id=%s",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "material_export_transfers",
+            "access_type": "range",
+            "possible_keys": [
+              "PRIMARY"
+            ],
+            "key": "PRIMARY",
+            "used_key_parts": [
+              "id"
+            ],
+            "key_length": "8",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "11d3cdf5c4f7cc02d9e0",
+      "file": "shared/admission.py",
+      "line": 36,
+      "function": "check",
+      "sql": "SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND is_deleted=0 AND status='queued'",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "Select tables optimized away"
+        }
+      }
+    }
+  ]
+}

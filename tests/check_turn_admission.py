@@ -62,10 +62,11 @@ class TurnAdmission(unittest.TestCase):
             cur.execute("SELECT owner_id,active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id IN ('',%s)",(uid,))
             counts={r['owner_id']:r['active_count'] for r in cur.fetchall()}
             self.assertEqual(counts[''],expected['total']);self.assertEqual(counts[uid],expected['personal'])
-            ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),5)
+            ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),1)
             for sql,args in ages:
-                cur.execute('EXPLAIN '+sql,args);plan=cur.fetchone()
-                self.assertTrue(plan['key']=='ix_turn_queue' or 'optimized away' in (plan['Extra'] or ''))
+                cur.execute('EXPLAIN '+sql,args);plans=cur.fetchall()
+                self.assertEqual(len(plans),5)
+                self.assertTrue(all(plan['key']=='ix_turn_queue' or 'optimized away' in (plan['Extra'] or '') for plan in plans))
 
     def test_expired_queue_rejects_but_old_running_does_not(self):
         uid=self.owner();cid=self.conversation(uid);writer=self.owner()

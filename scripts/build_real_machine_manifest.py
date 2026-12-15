@@ -697,6 +697,13 @@ def build():
     for case in cases[-len(names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
             evidence_scope='owned exact-alias gRPC, original SDK error codes and deadline; no production alias mutation')
+    names=methods('tests/check_sql_roundtrips.py','SQLRoundTrips')
+    add(cases,'RM-SQL-ROUNDTRIPS',names,'tests/check_sql_roundtrips.py',
+        'owned MySQL connections, original lease/capacity guards and controlled race hooks',
+        ['mysql','bounded_sql','admission','material_exports','export_delivery','lease'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            evidence_scope='real SQL/locks with cancellation, renewal, rollback and absent notification; no cloud throughput claim')
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

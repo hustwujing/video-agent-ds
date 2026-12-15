@@ -194,3 +194,5 @@ BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 
 状态刷新变更回归必须包含真实 Redis 锁竞争／TTL 恢复、多 API 鉴权和游标、SSE 未准入竞争不占名额及已准入故障释放；Chromium 验证有界短重试、监听器重启、后台／离线、具体错误与恢复。素材 pending 用隔离 MySQL 验证持久状态与启动 readiness，不把注入健康结果说成真实 Milvus 健康验收。新增 case 登记进统一真机清单，先针对性验证再全量回归。
 
 全量回归中的 RM-DEPENDENCY-002 保留原 case 身份，更新为历史 queue_corrupt 标记不阻断准入、不删除原证据；同时在隔离事务注入负数计数，必须明确拒绝，回滚后正常恢复。旧“只要历史标记存在就拒绝”的断言已随报告式契约替换，未放宽实际负数保护。
+
+准入／空轮询 SQL 改动使用 `tests/check_sql_roundtrips.py` 覆盖索引边界、空轮询不竞争 control 锁、丢通知后的下一轮发现、预探测与取消／续租／ready 状态变更交错以及回滚。`tests/benchmark_sql_roundtrips.py` 在隔离 MySQL 上三轮交替对照原查询；服务端语句时间含等待，不等于 CPU，持久连接微基准不能冒充十万 HTTP 用户验收。真实导出仍核对原字节、BOSS 校验和下载交接。

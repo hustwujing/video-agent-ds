@@ -26,10 +26,12 @@ def check(cur, category, owner):
     cur.execute('SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s',(category,owner))
     personal=cur.fetchone()
     if category=='dialogue':
-        oldest=0
-        for source in ('user','studio','copy','approval','interaction'):
-            cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s",(source,))
-            oldest=max(oldest,cur.fetchone()['oldest'])
+        # Five exact index endpoints in one round trip while the category is
+        # locked. Do not replace with a multi-source IN + aggregate/history scan.
+        sources=('user','studio','copy','approval','interaction')
+        probe="SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s"
+        cur.execute(' UNION ALL '.join([probe]*len(sources)),sources)
+        oldest=max(0,*(row['oldest'] for row in cur.fetchall()))
     else:
         cur.execute("SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND is_deleted=0 AND status='queued'",(category,))
         oldest=cur.fetchone()['oldest']
