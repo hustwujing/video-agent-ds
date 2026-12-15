@@ -122,6 +122,14 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
             asserts=['original_request_identity','bounded_query_and_claim','deadline_release_only','no_paid_replay','late_receipt_fence','audit_evidence'],
             evidence_scope='owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim')
+    names=methods('tests/check_external_http_deadlines.py','ExternalHTTPDeadlines')
+    add(cases,'RM-EXTERNAL-HTTP-DEADLINE',names,'tests/check_external_http_deadlines.py',
+        'real loopback HTTP trickled headers and JSON, short injected call deadline',
+        ['external_deadline','vision','discovery','provider','bounded_resources'],'new')
+    for case in cases[-len(names):]:
+        case.update(fidelity='real_dependency_with_fault_injection',
+            asserts=['total_deadline','no_automatic_replay','original_request_id','unknown_outcome','successful_response_preserved'],
+            evidence_scope='real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation')
     browser_expansion=['complex_background_return','invalid_material_guidance','mixed_media_preview','combined_cursor_exhaustion','dependency_recovery_banner']
     add(cases,'RM-UX',browser_expansion,'scripts/run_real_browser_expansion.sh',
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')

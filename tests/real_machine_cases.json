@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 499,
-  "total_cases": 560,
+  "new_cases": 503,
+  "total_cases": 564,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -13353,6 +13353,102 @@
         "audit_evidence"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim"
+    },
+    {
+      "id": "RM-EXTERNAL-HTTP-DEADLINE-001",
+      "title": "chat nonstream trickle cannot extend total deadline",
+      "origin": "new",
+      "source": "real loopback HTTP trickled headers and JSON, short injected call deadline",
+      "selector": "test_chat_nonstream_trickle_cannot_extend_total_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_http_deadlines.py",
+      "impacts": [
+        "external_deadline",
+        "vision",
+        "discovery",
+        "provider",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "total_deadline",
+        "no_automatic_replay",
+        "original_request_id",
+        "unknown_outcome",
+        "successful_response_preserved"
+      ],
+      "evidence_scope": "real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation"
+    },
+    {
+      "id": "RM-EXTERNAL-HTTP-DEADLINE-002",
+      "title": "complete responses and chat preserve original result",
+      "origin": "new",
+      "source": "real loopback HTTP trickled headers and JSON, short injected call deadline",
+      "selector": "test_complete_responses_and_chat_preserve_original_result",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_http_deadlines.py",
+      "impacts": [
+        "external_deadline",
+        "vision",
+        "discovery",
+        "provider",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "total_deadline",
+        "no_automatic_replay",
+        "original_request_id",
+        "unknown_outcome",
+        "successful_response_preserved"
+      ],
+      "evidence_scope": "real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation"
+    },
+    {
+      "id": "RM-EXTERNAL-HTTP-DEADLINE-003",
+      "title": "responses trickled body cannot extend total deadline",
+      "origin": "new",
+      "source": "real loopback HTTP trickled headers and JSON, short injected call deadline",
+      "selector": "test_responses_trickled_body_cannot_extend_total_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_http_deadlines.py",
+      "impacts": [
+        "external_deadline",
+        "vision",
+        "discovery",
+        "provider",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "total_deadline",
+        "no_automatic_replay",
+        "original_request_id",
+        "unknown_outcome",
+        "successful_response_preserved"
+      ],
+      "evidence_scope": "real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation"
+    },
+    {
+      "id": "RM-EXTERNAL-HTTP-DEADLINE-004",
+      "title": "trickled headers are interrupted without resubmission",
+      "origin": "new",
+      "source": "real loopback HTTP trickled headers and JSON, short injected call deadline",
+      "selector": "test_trickled_headers_are_interrupted_without_resubmission",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_http_deadlines.py",
+      "impacts": [
+        "external_deadline",
+        "vision",
+        "discovery",
+        "provider",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "total_deadline",
+        "no_automatic_replay",
+        "original_request_id",
+        "unknown_outcome",
+        "successful_response_preserved"
+      ],
+      "evidence_scope": "real sockets and shutdown; local HTTP replaces cloud TLS endpoint, no paid model invocation"
     }
   ]
 }

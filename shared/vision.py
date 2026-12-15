@@ -1,11 +1,13 @@
 """Stream vision phase evidence without storing prompts, images or reasoning text."""
 import base64
-from contextlib import closing
+from contextlib import closing,contextmanager
 from http.client import HTTPSConnection, HTTPException
 import json
 import os
 import re
 import tempfile
+import socket
+from threading import Event,Timer
 from time import monotonic,time
 import uuid
 from urllib.parse import urlsplit
@@ -90,6 +92,40 @@ def _remaining(client,deadline,response=None):
     if sock is not None:sock.settimeout(remaining)
 
 
+@contextmanager
+def _connection_deadline(client,deadline):
+    """Interrupt trickled headers/body too; socket read timeouts alone reset."""
+    expired=Event();response=[None]
+    def interrupt():
+        expired.set()
+        sock=client.sock
+        if sock is None and response[0] is not None:
+            sock=getattr(getattr(getattr(response[0],'fp',None),'raw',None),'_sock',None)
+        if sock is not None:
+            try:sock.shutdown(socket.SHUT_RDWR)
+            except OSError:pass
+    timer=Timer(max(0,deadline-monotonic()),interrupt);timer.daemon=True;timer.start()
+    try:
+        try:
+            yield response
+        except Exception:
+            if expired.is_set():raise TimeoutError('Vision total deadline exceeded') from None
+            raise
+        if expired.is_set():raise TimeoutError('Vision total deadline exceeded')
+    finally:
+        timer.cancel();timer.join(timeout=1)
+
+
+def _read_bounded(response,client,deadline):
+    body=bytearray();limit=value('VISION_MAX_RESPONSE_BYTES')
+    while True:
+        _remaining(client,deadline,response)
+        block=response.read1(min(16384,limit-len(body)+1))
+        if not block:return bytes(body)
+        body.extend(block)
+        if len(body)>limit:raise ValueError('Vision response byte budget exceeded')
+
+
 def _frames(response,client,deadline,progress):
     pending=bytearray();data=[];event='';event_bytes=0
     limit=value('VISION_MAX_RESPONSE_BYTES');maximum=value('VISION_MAX_EVENT_BYTES')
@@ -172,25 +208,30 @@ def responses(body,*,timeout=None,request_id=None):
     if len(raw)>value('GATEWAY_MAX_REQUEST_BYTES'):raise ValueError('Responses request exceeds byte budget')
     key=os.getenv('BILIBILI_LLM_GATEWAY_API_KEY');host=os.getenv('XIAOBAI_VISION_HOST',HOST)
     if not key:raise OperationError(Failure('vision_unavailable','当前服务未配置参考检索模型','reference_research'))
-    ident=request_id or uuid.uuid4().hex;started=monotonic();client=HTTPSConnection(host,timeout=timeout or value('VISION_TIMEOUT_SECONDS'))
+    ident=request_id or uuid.uuid4().hex;started=monotonic();duration=timeout or value('VISION_TIMEOUT_SECONDS')
+    deadline=started+duration;client=HTTPSConnection(host,timeout=duration)
     with obs.bind(vision_request_id=ident,vision_model=model,job_id=obs.context.get().get('job_id') or os.getenv('XIAOBAI_MEDIA_JOB_ID')):
         obs.event('vision.responses.start',host=host,request_bytes=len(raw))
         try:
-            client.request('POST','/v1/responses',body=raw,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json',
-                           'Content-Length':str(len(raw)),'X-Client-Request-Id':ident})
-            with client.getresponse() as response:
-                result=response.read(value('VISION_MAX_RESPONSE_BYTES')+1)
-                if len(result)>value('VISION_MAX_RESPONSE_BYTES'):raise ValueError('Responses reply exceeds byte budget')
-                if response.status!=200:
-                    raise OperationError(Failure('vision_busy' if response.status==429 else 'vision_request_failed',
-                        '参考检索模型暂时无法返回结果','reference_research','请稍后重试',response.status==429 or response.status>=500,
-                        'unknown'))
+            with _connection_deadline(client,deadline) as observed:
+                _remaining(client,deadline);client.connect();_remaining(client,deadline)
+                client.request('POST','/v1/responses',body=raw,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json',
+                               'Content-Length':str(len(raw)),'X-Client-Request-Id':ident})
+                _remaining(client,deadline)
+                with client.getresponse() as response:
+                    observed[0]=response
+                    result=_read_bounded(response,client,deadline)
+                    if response.status!=200:
+                        raise OperationError(Failure('vision_busy' if response.status==429 else 'vision_request_failed',
+                            '参考检索模型暂时无法返回结果','reference_research','请稍后重试',response.status==429 or response.status>=500,
+                            'unknown'))
             decoded=json.loads(result)
             if not isinstance(decoded,dict):raise ValueError('Invalid responses reply')
             obs.event('vision.responses.end',outcome='completed',duration_ms=round((monotonic()-started)*1000),response_bytes=len(result))
             return decoded
         except OperationError:raise
         except TimeoutError:
+            obs.event('vision.responses.end',outcome='failed',error_code='vision_timeout',side_effect_state='unknown',duration_ms=round((monotonic()-started)*1000))
             raise OperationError(Failure('vision_timeout','参考检索模型等待超时','reference_research','请稍后重试',True,'unknown')) from None
         except (OSError,HTTPException,ValueError,json.JSONDecodeError) as error:
             obs.event('vision.responses.end',outcome='failed',error_type=type(error).__name__,duration_ms=round((monotonic()-started)*1000))
@@ -241,13 +282,15 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                         if connect_attempt>=value('VISION_CONNECT_RETRIES'):raise
                         obs.event('vision.connect_retry',attempt=connect_attempt+1,retry_limit=value('VISION_CONNECT_RETRIES'),
                                   error_type=type(error).__name__)
-                with closing(client):
+                with closing(client),_connection_deadline(client,deadline) as observed:
                     tracker.change('uploading');_remaining(client,deadline)
+                    tracker.sent=monotonic()
                     client.request('POST',path,body=request,headers={'Authorization':'Bearer '+key,
                                    'Content-Type':'application/json','Content-Length':str(size),'X-Client-Request-Id':tracker.request_id})
                     tracker.sent=monotonic();tracker.change('waiting_response',evidence='request_sent')
                     _remaining(client,deadline)
                     with client.getresponse() as response:
+                        observed[0]=response
                         tracker.meta.update(gateway_request_id=_identifier(response.getheader('X-Request-Id')),
                             gateway_trace_id=_identifier(response.getheader('X-Bili-Trace-Id')),
                             gateway_client_request_id=_identifier(response.getheader('X-Client-Request-Id')),
@@ -266,7 +309,7 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                         if media=='text/event-stream':
                             answer=_stream(response,client,deadline,tracker)
                         else:
-                            _remaining(client,deadline,response);raw=response.read(value('VISION_MAX_RESPONSE_BYTES')+1)
+                            raw=_read_bounded(response,client,deadline)
                             tracker.response_bytes=len(raw)
                             if len(raw)>value('VISION_MAX_RESPONSE_BYTES'):raise ValueError('vision response byte budget exceeded')
                             result=json.loads(raw);choice=result['choices'][0]
