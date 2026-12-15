@@ -15,6 +15,51 @@ COMMENTS = (('原素材发现任务', '原素材发现、参考分析或视频�
             ('responses/image_filter/reference_analysis', 'responses/image_filter/reference_analysis/video_review'))
 
 
+def _v5_discovery_layout(canonical):
+    """The one known offline ADD COLUMN layout, never arbitrary column sorting.
+
+    V5 appended unconfirmed_until after mtime. Runtime reads named columns and
+    verifies column names/indexes, so moving physical data is unnecessary.
+    All definitions, indexes and table options still compare byte for byte.
+    """
+    lines = canonical.splitlines(keepends=True)
+    columns = [re.match(r'  `([^`]+)` ', line) for line in lines]
+    names = tuple(match[1] for match in columns if match)
+    if names != ('id', 'conversation_id', 'job_id', 'call_key', 'request_key',
+                 'kind', 'state', 'output_budget', 'response', 'error',
+                 'unconfirmed_until', 'is_deleted', 'ctime', 'mtime'):
+        raise RuntimeError('Unexpected canonical discovery ledger layout')
+    deadline = next(line for line in lines if line.startswith('  `unconfirmed_until` '))
+    lines.remove(deadline)
+    position = next(index for index, line in enumerate(lines) if line.startswith('  `mtime` '))
+    lines.insert(position + 1, deadline)
+    return ''.join(lines)
+
+
+def _drift_reason(actual, canonical, *, legacy=None):
+    """Bounded metadata-only diagnostics; never include DDL or business values."""
+    def columns(sql):
+        return [(match[1], line) for line in sql.splitlines()
+                if (match := re.match(r'  `([A-Za-z0-9_]{1,64})` ', line))]
+    actual_columns, expected_columns = columns(actual), columns(canonical)
+    actual_names = [name for name, _ in actual_columns]
+    expected_names = [name for name, _ in expected_columns]
+    legacy_names = [name for name, _ in columns(legacy)] if legacy else expected_names
+    if actual_names not in (expected_names, legacy_names):
+        for position, name in enumerate(expected_names, 1):
+            actual_position = actual_names.index(name) + 1 if name in actual_names else 0
+            legacy_position = legacy_names.index(name) + 1
+            if actual_position not in (position, legacy_position):
+                return (f'reason=column_order_or_missing column={name} expected_position={position} '
+                        f'allowed_v5_position={legacy_position} actual_position={actual_position}')
+        return f'reason=column_set_or_order expected_columns={len(expected_names)} actual_columns={len(actual_names)}'
+    actual_definitions = dict(actual_columns)
+    for name, definition in expected_columns:
+        if actual_definitions.get(name) != definition:
+            return 'reason=column_definition column=' + name
+    return 'reason=index_or_table_definition'
+
+
 def apply():
     maintenance.require_offline()
     statements = (ROOT / 'shared/schema.sql').read_text().split(';')
@@ -45,8 +90,15 @@ def apply():
                             for old, new in COMMENTS:
                                 sql = sql.replace("COMMENT '" + old + "'", "COMMENT '" + new + "'")
                         return re.sub(r' AUTO_INCREMENT=\d+', '', sql)
-                    if normalize(actual) != normalize(canonical):
-                        raise RuntimeError('V6 storyboard schema drift; no persistent DDL applied: ' + table)
+                    normalized_canonical = normalize(canonical)
+                    normalized_actual = normalize(actual)
+                    legacy = normalize(_v5_discovery_layout(canonical)) if table == DISCOVERY else None
+                    allowed = {normalized_canonical}
+                    if table == DISCOVERY:
+                        allowed.add(legacy)
+                    if normalized_actual not in allowed:
+                        raise RuntimeError('V6 storyboard schema drift; no persistent DDL applied: table=' + table +
+                                           ' ' + _drift_reason(normalized_actual, normalized_canonical, legacy=legacy))
                     if table == DISCOVERY:
                         update_comments = any("COMMENT '" + old + "'" in actual for old, _ in COMMENTS)
                 elif table == DISCOVERY:

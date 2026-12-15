@@ -1255,7 +1255,7 @@ def _continuation_inputs(run_id, run_dir, shot, state, project_id, dry_run):
         raw = folder / (token + '-raw.png')
         tail = folder / (token + '.png')
         extract_tail_frame(path, raw, tail_offset_sec=.08)
-        ensure_min_image_side(raw, tail, min_side=320)
+        tail = Path(ensure_min_image_side(raw, tail, min_side=320)['dst'])
         binding = {'version': 1, 'media_job_id': job_id, 'source_shot_id': source_id,
                    'source_take': identity, 'source_sha256': source_sha, 'tail_sha256': sha256_file(tail),
                    'tail_path': tail.relative_to(run_dir).as_posix(), 'tail_offset_sec': .08}

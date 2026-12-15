@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 938,
-  "total_cases": 999,
+  "new_cases": 943,
+  "total_cases": 1004,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -43172,6 +43172,222 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-STORYBOARD-MIGRATION-004",
+      "title": "exact v5 appended deadline preserves receipts times and runtime contract",
+      "origin": "new",
+      "source": "isolated MySQL maintenance, schema drift and empty-database restore",
+      "selector": "test_exact_v5_appended_deadline_preserves_receipts_times_and_runtime_contract",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_storyboard_migration.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "isolated MySQL maintenance, schema drift and empty-database restore; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-STORYBOARD-MIGRATION-005",
+      "title": "v5 layout rejects unknown order type index and comment before ddl",
+      "origin": "new",
+      "source": "isolated MySQL maintenance, schema drift and empty-database restore",
+      "selector": "test_v5_layout_rejects_unknown_order_type_index_and_comment_before_ddl",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_storyboard_migration.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "isolated MySQL maintenance, schema drift and empty-database restore; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "schema_drift",
+            "phase": "schema_validation",
+            "injection_point": "test_v5_layout_rejects_unknown_order_type_index_and_comment_before_ddl",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data": {
+              "resource_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-CONTINUATION-007",
+      "title": "full size tail cancel before dependent submit prevents upload",
+      "origin": "new",
+      "source": "real SQL, FFmpeg and dependency waves; injected paid provider",
+      "selector": "test_full_size_tail_cancel_before_dependent_submit_prevents_upload",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_continuation_execution.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL, FFmpeg and dependency waves; injected paid provider; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-CONTINUATION-008",
+      "title": "full size tail keeps exact file binding and replay never resubmits",
+      "origin": "new",
+      "source": "real SQL, FFmpeg and dependency waves; injected paid provider",
+      "selector": "test_full_size_tail_keeps_exact_file_binding_and_replay_never_resubmits",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_continuation_execution.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL, FFmpeg and dependency waves; injected paid provider; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-CONTINUATION-009",
+      "title": "full size tail recovery keeps original source receipt",
+      "origin": "new",
+      "source": "real SQL, FFmpeg and dependency waves; injected paid provider",
+      "selector": "test_full_size_tail_recovery_keeps_original_source_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_continuation_execution.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL, FFmpeg and dependency waves; injected paid provider; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

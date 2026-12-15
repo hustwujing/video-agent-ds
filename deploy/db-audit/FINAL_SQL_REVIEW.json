@@ -25403,222 +25403,212 @@
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 28,
+    "line": 73,
     "function": "apply",
     "call": "execute",
     "query_expression": "'SET SESSION lock_wait_timeout=5'",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "6d177a7d5809542bd5e8",
     "id": "SQL-0299",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key 6d177a7d5809542bd5e8"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "DDL/SHOW/SET do not have meaningful EXPLAIN; actual owned execution and before/after schema/digest tests are the evidence.",
     "findings": [],
-    "actual_execution_count": 8,
+    "actual_execution_count": 10,
     "actual_plan_count": 0,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 32,
+    "line": 77,
     "function": "apply",
     "call": "execute",
     "query_expression": "statement.replace('CREATE TABLE IF NOT EXISTS ' + table,\n                                          'CREATE TEMPORARY TABLE ' + expected, 1)",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "331107a4897ca6f245a2",
     "id": "SQL-0300",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key 331107a4897ca6f245a2"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "DDL/SHOW/SET do not have meaningful EXPLAIN; actual owned execution and before/after schema/digest tests are the evidence.",
     "findings": [],
-    "actual_execution_count": 23,
+    "actual_execution_count": 29,
     "actual_plan_count": 0,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 35,
+    "line": 80,
     "function": "apply",
     "call": "execute",
     "query_expression": "'SHOW CREATE TABLE ' + expected",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "8c3307a4952f081f277a",
     "id": "SQL-0301",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key 8c3307a4952f081f277a"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "DDL/SHOW/SET do not have meaningful EXPLAIN; actual owned execution and before/after schema/digest tests are the evidence.",
     "findings": [],
-    "actual_execution_count": 23,
+    "actual_execution_count": 29,
     "actual_plan_count": 0,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 37,
+    "line": 82,
     "function": "apply",
     "call": "execute",
     "query_expression": "'SELECT TABLE_NAME FROM information_schema.TABLES '\n                            'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s'",
     "parameters_expression": "(table,)",
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "6ce7e99ebd5f8d09894e",
     "id": "SQL-0302",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "information_schema dictionary exact schema/table",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key 6ce7e99ebd5f8d09894e"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "verified",
     "exception": null,
     "findings": [],
-    "actual_execution_count": 23,
+    "actual_execution_count": 29,
     "actual_plan_count": 3,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 40,
+    "line": 85,
     "function": "apply",
     "call": "execute",
     "query_expression": "'SHOW CREATE TABLE ' + table",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "ba0eacc01d322388278f",
     "id": "SQL-0303",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key ba0eacc01d322388278f"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
@@ -25629,144 +25619,146 @@
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 55,
+    "line": 107,
     "function": "apply",
     "call": "execute",
     "query_expression": "'DROP TEMPORARY TABLE ' + expected",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "c54dd7239f0da7cb77e6",
     "id": "SQL-0304",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key c54dd7239f0da7cb77e6"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "DDL/SHOW/SET do not have meaningful EXPLAIN; actual owned execution and before/after schema/digest tests are the evidence.",
     "findings": [],
-    "actual_execution_count": 23,
+    "actual_execution_count": 29,
     "actual_plan_count": 0,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 57,
+    "line": 109,
     "function": "apply",
     "call": "execute",
     "query_expression": "statement",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "4e3ae847c03da064eb21",
     "id": "SQL-0305",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key 4e3ae847c03da064eb21"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "DDL/SHOW/SET do not have meaningful EXPLAIN; actual owned execution and before/after schema/digest tests are the evidence.",
     "findings": [],
-    "actual_execution_count": 12,
+    "actual_execution_count": 10,
     "actual_plan_count": 0,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {
     "file": "scripts/migrate_storyboards.py",
-    "line": 59,
+    "line": 111,
     "function": "apply",
     "call": "execute",
     "query_expression": "\"ALTER TABLE discovery_model_attempts \"\n                        \"MODIFY job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL \"\n                        \"COMMENT '原素材发现、参考分析或视频审片任务', \"\n                        \"MODIFY kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL \"\n                        \"COMMENT 'responses/image_filter/reference_analysis/video_review'\"",
     "parameters_expression": null,
-    "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+    "file_sha256": "34cf02ef035259f61ce3d519eb4b0ef5acd8999ebc6807bc07e09fb1ad49fa7a",
     "key": "ff10202f51478e51b535",
     "id": "SQL-0306",
     "review_status": "reviewed",
     "review_format": 2,
-    "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+    "function_sha256": "1be38087bb1772472363942aa16b83c86c22434f9e1f8edcc814415ed1f3ea20",
     "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b",
-    "reviewer": "v6_templates / explicit final video-review ledger and offline migration review",
+    "reviewer": "v6_templates / exact V5 appended deadline layout review",
     "expected_index": "not applicable: offline DDL/SHOW/session control",
     "worst_case_rows": "离线固定3张协议表，每表一次准确字典/SHOW/DDL；不是用户表全量运行查询。",
     "concurrency_and_locks": "全部写者停止+maintenance.offline原屏障；DDL隐式提交，先检查所有准确结构/允许注释再DDL，不把事务rollback当DDL恢复。",
     "distributed_contract": "只接受准确V5/前一V6/最终注释，其他漂移拒绝；最终新增kind语义但不增加列/表/索引或运行时兼容。",
-    "business_and_soft_delete": "保留所有历史、原request_key、paid身份及软删除语义；expired_unknown COALESCE仅补原文，不复活状态；started/unknown receipt CAS不覆盖已知终态。无删除或重新授权。",
-    "review_conclusion": "Whole function and nearby ContextVar/invoke/remaining deadline/receipt paths reviewed. Two query texts changed to exact bounded index access with new keys and measured plans; unchanged queries explicitly re-reviewed for new video_review kind, admission and local-only bounded receipt retry. Global SQL dependency changed only exact ledger comments; runtime timeout description only, value/range unchanged.",
-    "review_basis": "explicit current source/caller/dependency review plus newly observed actual callpoints; not hash-only carry-forward",
+    "business_and_soft_delete": "保留全部原字段、ctime/mtime、软删除状态和原请求身份；仅沿既有迁移创建两张缺失分镜表并更新准确列注释。本次识别唯一已知物理列序，不重排数据，不退款、重授权或重发外部请求。",
+    "review_conclusion": "All three tables validated before persistent CREATE/comment ALTER. Original maintenance barrier, lock_wait_timeout=5 and temporary table finally cleanup unchanged. Unknown position/type/index/comment faults fail before any persistent DDL. Existing exact V5 comments update and post-update old-layout rerun both succeed. No generic sorting, execution compatibility or paid replay.",
+    "review_basis": "Explicit review of apply and new _v5_discovery_layout/_drift_reason: only one canonical permutation admitted; full normalized SHOW comparison remains; no changed SQL text, no added DDL. Both helpers operate bounded schema metadata without SQL. Runtime v4_schema.verify was actually executed against the retained V5 physical order. All row fields, times and identities preserved by full fingerprints.",
     "evidence_records": [
       {
-        "path": "deploy/db-audit/V6_VIDEO_REVIEW_SQL_PLANS.json",
-        "sha256": "33af811a6e84ad6a31bcc3db49ddb0c360817b66f7a2593116604bf114951964",
-        "kind": "actual_isolated_execution_plan_projection",
-        "scope": "Owned isolated MySQL: 22 explicit reviews, 21 executed SQL callpoints; exact before/after scans. Before-fix plans are retained as failures, not current approvals. No production or cloud capacity claim. Exact inventory key ff10202f51478e51b535"
-      },
-      {
-        "path": "deploy/db-audit/V6_REVIEW_DEPENDENCY_DELTA.json",
-        "sha256": "19e2532894c55e77e2130ecdb04dbea635d22f0f6bca5b36cc012afafd0f8ae1",
-        "kind": "explicit_dependency_delta_review",
-        "scope": "Independent source/config/index/trigger delta review from pushed baseline; no blind dependency-hash carry-forward."
+        "path": "deploy/db-audit/V6_STORYBOARD_LAYOUT_SQL.json",
+        "sha256": "b848618301eb2c14198aa6652606f47a19f1816efbe432a6d26f4f530d3ee364",
+        "kind": "actual_isolated_layout_migration_and_sql_review",
+        "scope": "Exact offline V5 appended deadline layout only; unchanged 8 SQL texts. Original complete metadata remains strictly compared; unknown drift refuses before persistent DDL. No online compatibility or production migration proof."
       }
     ],
     "plan_status": "not_applicable",
     "exception": "DDL/SHOW/SET do not have meaningful EXPLAIN; actual owned execution and before/after schema/digest tests are the evidence.",
     "findings": [],
-    "actual_execution_count": 3,
+    "actual_execution_count": 2,
     "actual_plan_count": 0,
     "dependency_delta_review": {
       "baseline_commit": "aa1e2ae1f521241b9032d289f4a5e984726e963b",
       "scope": "Exact schema comments and configuration description reviewed independently; original SQL/function plans retained only when identical. Changed functions use explicit new review."
+    },
+    "previous_binding": {
+      "file_sha256": "8de56d216664d9df818ade6dcc23186e3f272678ade0ece8969cb48fb3aab0be",
+      "function_sha256": "0852d1d69a7a631709bb4fde9c2192fa65c8d5eb1b0e9c16f5fb4969339f1c20",
+      "dependency_sha256": "17ce5b2998359e3f1ee43f8a9d476e30cb7bf45afd9807a4d065af03445e1f0b"
     }
   },
   {

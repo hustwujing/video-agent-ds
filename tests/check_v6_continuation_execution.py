@@ -1,6 +1,7 @@
 """Real SQL, executor, files and FFmpeg; paid provider/upload/download are injected."""
 from collections import Counter
 from contextlib import ExitStack, redirect_stderr
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,14 +26,14 @@ class ContinuationExecution(unittest.TestCase):
     close_database = check_provider_deletion.ProviderDeletion.close_database
     fixture = check_provider_deletion.ProviderDeletion.fixture
 
-    def exercise(self, *, pending=False, recover=False, cancel_after_first=False, cancel_during_first=False, takeover=False):
+    def exercise(self, *, pending=False, recover=False, cancel_after_first=False, cancel_during_first=False, takeover=False, source_size="320x240"):
         job, _ = self.fixture(state=None, running=True)
         with ExitStack() as stack:
             directory = stack.enter_context(tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']))
             root = Path(directory)
             fixture = root / 'source.mp4'
             subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
-                            'testsrc2=size=320x240:rate=12:duration=4', '-threads', '1',
+                            f'testsrc2=size={source_size}:rate=12:duration=4', '-threads', '1',
                             '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(fixture)], check=True, timeout=20)
             stack.enter_context(patch.object(orchestrator, 'RUNS_ROOT', root / 'runs'))
             stack.enter_context(patch.object(executor, 'preprocess_run_media', return_value={}))
@@ -75,6 +76,15 @@ class ContinuationExecution(unittest.TestCase):
                         self.assertEqual(evidence['source_take']['task_id'], 'original-' + previous)
                         self.assertEqual(evidence['source_take']['media_job_id'], job['id'])
                         self.assertEqual(len(evidence['tail_sha256']), 64)
+                        persisted = executor.load_run_state('relay')
+                        child = next(shot for shot in persisted['video_shots'] if shot['shot_id'] == name)
+                        binding = child['continuation_binding']
+                        tail_path = root / 'runs' / 'relay' / binding['tail_path']
+                        self.assertEqual(hashlib.sha256(tail_path.read_bytes()).hexdigest(), evidence['tail_sha256'])
+                        self.assertEqual(binding['source_take']['task_id'], evidence['source_take']['task_id'])
+                        self.assertEqual(binding['source_sha256'], hashlib.sha256(fixture.read_bytes()).hexdigest())
+                        self.assertEqual(tail_path.name.endswith('-raw.png'), source_size == '640x360')
+                        self.assertIn(str(tail_path), uploads)
                     return {'ok': True, 'data': {'task_id': 'original-' + name}}
                 name = command[-1].removeprefix('original-')
                 if cancel_during_first and name == 'first':
@@ -188,6 +198,18 @@ class ContinuationExecution(unittest.TestCase):
     @generation_evidence(submissions=4, calls=2, states=['completed', 'completed', 'completed', 'completed'])
     def test_chain_uses_original_task_takes_and_replay_never_resubmits(self):
         self.exercise()
+
+    @generation_evidence(submissions=4, calls=2, states=['completed', 'completed', 'completed', 'completed'])
+    def test_full_size_tail_keeps_exact_file_binding_and_replay_never_resubmits(self):
+        self.exercise(source_size='640x360')
+
+    @generation_evidence(submissions=3, calls=2, states=['completed', 'completed', 'completed'])
+    def test_full_size_tail_recovery_keeps_original_source_receipt(self):
+        self.exercise(source_size='640x360', pending=True, recover=True)
+
+    @generation_evidence(submissions=2, calls=1, states=['completed', 'completed'])
+    def test_full_size_tail_cancel_before_dependent_submit_prevents_upload(self):
+        self.exercise(source_size='640x360', cancel_after_first=True)
 
     @generation_evidence(submissions=2, calls=1, states=['accepted', 'completed'])
     def test_pending_source_blocks_dependents_but_independent_shot_completes(self):

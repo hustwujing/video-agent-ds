@@ -93,6 +93,9 @@ for _selector,(_code,_bytes,_phase) in _STORAGE_FAULTS.items():
 EXPECTED_ERRORS['test_schema_drift_rejects_before_creating_missing_table']=[{
  'code':'schema_drift','phase':'schema_validation','injection_point':'test_schema_drift_rejects_before_creating_missing_table',
  'min_count':1,'max_count':1,'expected_data':{'resource_count':1}}]
+EXPECTED_ERRORS['test_v5_layout_rejects_unknown_order_type_index_and_comment_before_ddl']=[{
+ 'code':'schema_drift','phase':'schema_validation','injection_point':'test_v5_layout_rejects_unknown_order_type_index_and_comment_before_ddl',
+ 'min_count':4,'max_count':4,'expected_data':{'resource_count':1}}]
 EXPECTED_ERRORS['test_cancel_interrupts_real_blocked_response_headers_without_another_post']=[{
  'code':'turn_cancelled','phase':'cancellation','injection_point':'test_cancel_interrupts_real_blocked_response_headers_without_another_post',
  'min_count':1,'max_count':1,'expected_data':{'submit_count':1,'request_sent':True}}]
