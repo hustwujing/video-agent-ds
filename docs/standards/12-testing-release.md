@@ -188,3 +188,5 @@ BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 
 外部拒绝分类使用 tests/check_provider_outcomes.py：真实 MySQL、已安装 UpDream CLI 与 loopback HTTP 验证结构化拒绝、跨图片／视频的已知拒绝、未知新码、冲突回执、迟到拒绝、对账 token 失效及强制释放后证据补充；断言原请求只提交一次、拒绝释放在途、提交速率仍保留。导演 tests/check_director_model_relay.py 新增错误体／原生 SDK 验证，覆盖原错误含义保留、脱敏、慢流／超大／畸形／深层 JSON、日志失败及未知禁止自动付费重放。故障均仅注入隔离夹具，不重放生产失败请求。
 
 沙箱明确拒绝覆盖实际安装 SDK、真实 POST/DELETE 与隔离 SQL：400/401/429、不重建/不误清理、500 未知、创建成功后的清理认证失败、实例身份冲突、失租/取消、过期释放、旧 cleanup token、具体用户错误和资源投影，以及拒绝入库后进程退出的恢复等价场景。测试不得把模拟供应商故障冒充真实云可用性。
+
+独立准入对账使用 tests/check_admission_audit.py 验证真实隔离 MySQL：并发变更的一致快照、触发器回滚和 owner/category/source 变化、两个执行者、真实进程退出、过期和迟到结果、真实 SELECT 超时、详细 ERROR 与脱敏、只报告不阻断、原额度限制、退避、与素材巡检隔离、可重入迁移和漂移前置拒绝。故障均注入自有夹具，不改变线上计数。

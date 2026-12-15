@@ -36,7 +36,7 @@
 | `discovery_models.reserve`：原 job、父会话、attempt、期限、预算与 INSERT | job／会话唯一键；`idx_discovery_job` 最多 4 行；pending 最多配置上限 4、rate 最多配置上限 12 | 会话→job→原 attempts→模型全局互斥行；新请求在持久 reserve 后才出网；重复键直接取排他锁，避免 INSERT IGNORE 升级死锁 |
 | `discovery_models.receipt`：原回执结算 | `uk_discovery_request(job_id,request_key)`，1 行 | 仅 started/unknown 可结算，迟到只结算原请求容量；不修改父任务／租约／产物。unknown 不自动释放或重发 |
 | `unresolved_for_conversation`：删除前未决检查 | 强制 `idx_discovery_conversation(conversation_id,state,id)`，最多 1 行 | 包含已归档未决请求；阻止删除完成，已失败父任务不等于供应商已结束 |
-| `admission.audit`：权威类别与非零投影 | 每类别最多 100001 行；强制 `idx_queue_admission_nonzero`，最多 400005 行；每条 SELECT 2 秒 | 定时对账，不由每次请求触发；不扫描历史零行，超界／超时 fail closed，不在线清零 |
+| 准入审计（已由后续独立调度替代） | 每类最多 100001 条活动权威、100002 条非零投影；类别生成索引，每条 SELECT 默认 2 秒 | [报告式对账](ADMISSION_AUDIT.md)：独立调度，只报 ERROR、不阻断、不修复；同类比较保持一个快照 |
 | `media_queue`／`media.submit`／`db.enqueue`／六个 admission 触发器 | 沿用按类别、账号和原任务索引；新增 discovery 类别和 interaction 来源 | 原 owner 总额度不变；三类别各自运行预算；领取／完成／取消／回滚保持权威和投影一致 |
 | `conversation_deletion`／`storage_inventory` | 新表删除沿用会话主键分页；离线引用盘点按 id 每批 64 | 业务软删除；盘点包含归档卡片和回执引用，始终 report_only；不删除用户对象 |
 | `v4_schema` 启动检查 | 固定表名／索引／六个触发器，有界 information_schema 查询 | 任一结构或 protocol ready 状态不匹配拒绝启动，禁止混用 V3/V4 写协议 |

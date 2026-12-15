@@ -56,6 +56,10 @@ def add(cases,prefix,names,command,source,impacts,origin):
 
 def build():
     cases=[]
+    add(cases,'RM-ADMISSION-AUDIT',methods('tests/check_admission_audit.py','AdmissionAudit'),
+        'tests/check_admission_audit.py','isolated MySQL report-only audit, snapshots and process faults',
+        ['mysql','admission','multiprocess','materials','maintenance','capacity'],'new')
+    for case in cases:case['fidelity']='real_dependency_with_fault_injection'
     queue=[]
     for file,klass in (('tests/check_director_claim.py','DirectorClaim'),('tests/check_media_claim.py','MediaClaim'),('tests/check_turn_admission.py','TurnAdmission')):
         queue.extend((file,klass,name) for name in methods(file,klass))

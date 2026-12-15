@@ -8,6 +8,18 @@
 
 配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。
 
+## 准入独立对账
+
+| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |
+| --- | ---: | --- | --- | --- |
+| `ADMISSION_AUDIT_INTERVAL_SECONDS` | 86400 | 60～604800 | 集群单份后台核查 | 每个类别完整核查成功后的间隔，默认一天；只报告，不阻断或修复业务。 |
+| `ADMISSION_AUDIT_GAP_SECONDS` | 5 | 1～300 | 集群单份后台核查 | 整个集群两次类别核查之间至少暂停的秒数，默认 5；等待时释放事务和连接。 |
+| `ADMISSION_AUDIT_POLL_SECONDS` | 30 | 1～300 | 集群单份后台核查 | 同配置 Indexer 独立对账线程调度轮询间隔，默认 30 秒；与素材巡检和 Milvus 无关。 |
+| `ADMISSION_AUDIT_RETRY_SECONDS` | 60 | 1～3600 | 集群单份后台核查 | 类别失败或未完成核查后的初始退避秒数，默认 60；连续失败指数增长。 |
+| `ADMISSION_AUDIT_RETRY_MAX_SECONDS` | 3600 | 1～86400 | 集群单份后台核查 | 对账失败退避上限，默认 3600 秒；不得小于初始退避。 |
+| `ADMISSION_AUDIT_QUERY_MS` | 2000 | 100～5000 | 集群单份后台核查 | 每条只读对账 SELECT 执行时限，默认 2000 毫秒；超时报告未完成，不能当作账不平。 |
+| `ADMISSION_AUDIT_LEASE_SECONDS` | 60 | 30～600 | 集群单份后台核查 | 每次对账结果提交租约，默认 60 秒；必须覆盖两条查询与提交余量，同连接会话锁防止过期执行重叠。 |
+
 ## 维护边界
 
 | 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |

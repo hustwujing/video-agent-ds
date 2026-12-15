@@ -1,0 +1,1509 @@
+{
+  "scope": "Owned isolated MySQL fixtures; parameter values and condition bodies omitted. New dialogue UNION ALL exact-prefix lookup replaces old full covering index scan; EXPLAIN ANALYZE verifies 100k history excluded. Derived bounded_active scans only globally limited materialization. No cross-business-table JOIN.",
+  "plans": [
+    {
+      "key": "bf866194c5a89296ffd5",
+      "file": "shared/admission_audit.py",
+      "line": 43,
+      "function": "read_category",
+      "sql": "SELECT /*+ MAX_EXECUTION_TIME(2000) */ owner_id,COUNT(*) AS n FROM (SELECT owner_id FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE is_deleted=0 AND status IN ('queued','running') AND admission_category=%s LIMIT %s) AS bounded_active GROUP BY owner_id",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.84"
+          },
+          "grouping_operation": {
+            "using_temporary_table": true,
+            "using_filesort": false,
+            "table": {
+              "table_name": "bounded_active",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 3,
+              "rows_produced_per_join": 3,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "2.54",
+                "eval_cost": "0.30",
+                "prefix_cost": "2.84",
+                "data_read_per_join": "408"
+              },
+              "materialized_from_subquery": {
+                "using_temporary_table": true,
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "select_id": 2,
+                  "cost_info": {
+                    "query_cost": "1.86"
+                  },
+                  "table": {
+                    "table_name": "media_jobs",
+                    "access_type": "range",
+                    "possible_keys": [
+                      "ix_media_admission_age"
+                    ],
+                    "key": "ix_media_admission_age",
+                    "used_key_parts": [
+                      "admission_category",
+                      "status",
+                      "is_deleted"
+                    ],
+                    "key_length": "150",
+                    "rows_examined_per_scan": 3,
+                    "rows_produced_per_join": 3,
+                    "filtered": "100.00",
+                    "cost_info": {
+                      "read_cost": "1.56",
+                      "eval_cost": "0.30",
+                      "prefix_cost": "1.86",
+                      "data_read_per_join": "7K"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "8489f218750cab7aedbf",
+      "file": "shared/admission_audit.py",
+      "line": 49,
+      "function": "read_category",
+      "sql": "SELECT /*+ MAX_EXECUTION_TIME(2000) */ category,owner_id,active_count FROM queue_admission_usage FORCE INDEX(idx_queue_admission_audit) WHERE audit_category=%s AND active_count<>0 LIMIT %s",
+      "parameter_types": [
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.67"
+          },
+          "table": {
+            "table_name": "queue_admission_usage",
+            "access_type": "range",
+            "possible_keys": [
+              "idx_queue_admission_audit"
+            ],
+            "key": "idx_queue_admission_audit",
+            "used_key_parts": [
+              "audit_category",
+              "active_count"
+            ],
+            "key_length": "75",
+            "rows_examined_per_scan": 2,
+            "rows_produced_per_join": 2,
+            "filtered": "100.00",
+            "using_index": true,
+            "cost_info": {
+              "read_cost": "0.47",
+              "eval_cost": "0.20",
+              "prefix_cost": "0.67",
+              "data_read_per_join": "592"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "bf866194c5a89296ffd5",
+      "file": "shared/admission_audit.py",
+      "line": 43,
+      "function": "read_category",
+      "sql": "SELECT /*+ MAX_EXECUTION_TIME(2000) */ owner_id,COUNT(*) AS n FROM (SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='user' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='studio' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='copy' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='approval' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='interaction' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='user' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='studio' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='copy' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='approval' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='interaction' LIMIT %s) AS bounded_active GROUP BY owner_id",
+      "parameter_types": [
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "4.75"
+          },
+          "grouping_operation": {
+            "using_temporary_table": true,
+            "using_filesort": false,
+            "table": {
+              "table_name": "bounded_active",
+              "access_type": "ALL",
+              "rows_examined_per_scan": 20,
+              "rows_produced_per_join": 20,
+              "filtered": "100.00",
+              "cost_info": {
+                "read_cost": "2.75",
+                "eval_cost": "2.00",
+                "prefix_cost": "4.75",
+                "data_read_per_join": "2K"
+              },
+              "materialized_from_subquery": {
+                "using_temporary_table": true,
+                "dependent": false,
+                "cacheable": true,
+                "query_block": {
+                  "union_result": {
+                    "using_temporary_table": false,
+                    "query_specifications": [
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 2,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 3,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 4,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 5,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 6,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 7,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 8,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 9,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 10,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "dependent": false,
+                        "cacheable": true,
+                        "query_block": {
+                          "select_id": 11,
+                          "cost_info": {
+                            "query_cost": "0.35"
+                          },
+                          "table": {
+                            "table_name": "turns",
+                            "access_type": "ref",
+                            "possible_keys": [
+                              "ix_turn_queue"
+                            ],
+                            "key": "ix_turn_queue",
+                            "used_key_parts": [
+                              "status",
+                              "source",
+                              "is_deleted"
+                            ],
+                            "key_length": "181",
+                            "rows_examined_per_scan": 1,
+                            "rows_produced_per_join": 1,
+                            "filtered": "100.00",
+                            "using_index": true,
+                            "cost_info": {
+                              "read_cost": "0.25",
+                              "eval_cost": "0.10",
+                              "prefix_cost": "0.35",
+                              "data_read_per_join": "1K"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "7f0325a4346454b36c7a",
+      "file": "shared/admission_audit.py",
+      "line": 214,
+      "function": "tick",
+      "sql": "SELECT GET_LOCK(CONCAT('admission-audit:',LEFT(SHA2(DATABASE(),256),40)),0) AS acquired",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "No tables used"
+        }
+      }
+    },
+    {
+      "key": "b3283df2fb6566b9b77c",
+      "file": "shared/admission_audit.py",
+      "line": 136,
+      "function": "claim",
+      "sql": "SELECT category,lease_token,lease_until,next_at,(lease_until>NOW(6)) AS leased,(next_at>NOW(6)) AS audit_delayed FROM admission_audit_control WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "admission_audit_control",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_admission_audit_control"
+            ],
+            "key": "uk_admission_audit_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "304"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "cc65d69ea05b04ce2354",
+      "file": "shared/admission_audit.py",
+      "line": 153,
+      "function": "claim",
+      "sql": "SELECT category,failure_count FROM admission_audit_results FORCE INDEX(idx_admission_audit_due) WHERE is_deleted=0 AND next_at<=NOW(6) AND category IN (%s,%s,%s,%s,%s,%s) ORDER BY next_at,id LIMIT 1 FOR UPDATE",
+      "parameter_types": [
+        "str",
+        "str",
+        "str",
+        "str",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "0.71"
+          },
+          "ordering_operation": {
+            "using_filesort": false,
+            "table": {
+              "table_name": "admission_audit_results",
+              "access_type": "range",
+              "possible_keys": [
+                "idx_admission_audit_due"
+              ],
+              "key": "idx_admission_audit_due",
+              "used_key_parts": [
+                "is_deleted",
+                "next_at"
+              ],
+              "key_length": "9",
+              "rows_examined_per_scan": 1,
+              "rows_produced_per_join": 0,
+              "filtered": "50.00",
+              "cost_info": {
+                "read_cost": "0.66",
+                "eval_cost": "0.05",
+                "prefix_cost": "0.71",
+                "data_read_per_join": "104"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "ef1bf5e6164fde936838",
+      "file": "shared/admission_audit.py",
+      "line": 167,
+      "function": "claim",
+      "sql": "UPDATE admission_audit_control SET category=%s,lease_token=%s,lease_until=NOW(6)+INTERVAL %s SECOND WHERE scope_key='global' AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "str",
+        "int"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "admission_audit_control",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_admission_audit_control"
+            ],
+            "key": "uk_admission_audit_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "c1392c68a0891444303f",
+      "file": "shared/admission_audit.py",
+      "line": 170,
+      "function": "claim",
+      "sql": "UPDATE admission_audit_results SET status='running',last_started_at=NOW(6) WHERE category=%s AND is_deleted=0",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "admission_audit_results",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_admission_audit_category",
+              "idx_admission_audit_due"
+            ],
+            "key": "uk_admission_audit_category",
+            "used_key_parts": [
+              "category"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "38a33e12c3b6213a351d",
+      "file": "shared/admission_audit.py",
+      "line": 181,
+      "function": "finish",
+      "sql": "SELECT lease_token FROM admission_audit_control WHERE scope_key='global' AND is_deleted=0 AND category=%s AND lease_token=%s AND lease_until>NOW(6) FOR UPDATE",
+      "parameter_types": [
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "admission_audit_control",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_admission_audit_control"
+            ],
+            "key": "uk_admission_audit_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "304"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "12ade15d9f9736d0cc94",
+      "file": "shared/admission_audit.py",
+      "line": 191,
+      "function": "finish",
+      "sql": "UPDATE admission_audit_results SET status=%s,last_checked_at=NOW(6),last_success_at=IF(%s,NOW(6),last_success_at),failure_count=%s,report=%s,next_at=NOW(6)+INTERVAL %s SECOND WHERE category=%s AND is_deleted=0",
+      "parameter_types": [
+        "str",
+        "bool",
+        "int",
+        "str",
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "admission_audit_results",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_admission_audit_category",
+              "idx_admission_audit_due"
+            ],
+            "key": "uk_admission_audit_category",
+            "used_key_parts": [
+              "category"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "51a30b47351d2013e823",
+      "file": "shared/admission_audit.py",
+      "line": 197,
+      "function": "finish",
+      "sql": "UPDATE admission_audit_control SET category=NULL,lease_token=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND WHERE scope_key='global' AND lease_token=%s AND is_deleted=0",
+      "parameter_types": [
+        "int",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "admission_audit_control",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_admission_audit_control"
+            ],
+            "key": "uk_admission_audit_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "9a587234c7e374ca5349",
+      "file": "shared/admission_audit.py",
+      "line": 237,
+      "function": "tick",
+      "sql": "SELECT RELEASE_LOCK(CONCAT('admission-audit:',LEFT(SHA2(DATABASE(),256),40)))",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "message": "No tables used"
+        }
+      }
+    },
+    {
+      "key": "ab3fb8e2fa71589eb0db",
+      "file": "shared/admission_audit_schema.py",
+      "line": 27,
+      "function": "projection",
+      "sql": "SELECT COLUMN_TYPE,EXTRA,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='queue_admission_usage' AND COLUMN_NAME='audit_category'",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.85"
+          },
+          "nested_loop": [
+            {
+              "table": {
+                "table_name": "cat",
+                "access_type": "index",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "name",
+                "used_key_parts": [
+                  "name"
+                ],
+                "key_length": "194",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "1.00",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.10",
+                  "data_read_per_join": "224"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "sch",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "catalog_id"
+                ],
+                "key": "catalog_id",
+                "used_key_parts": [
+                  "catalog_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.45",
+                  "data_read_per_join": "256"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "tbl",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "schema_id"
+                ],
+                "key": "schema_id",
+                "used_key_parts": [
+                  "schema_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.80",
+                  "data_read_per_join": "31K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "col",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "table_id",
+                  "table_id_2",
+                  "collation_id"
+                ],
+                "key": "table_id",
+                "used_key_parts": [
+                  "table_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "2.15",
+                  "data_read_per_join": "6K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "coll",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "character_set_id"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "2.50",
+                  "data_read_per_join": "232"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "cs",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "2.85",
+                  "data_read_per_join": "6K"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "622936e5b31df32fc471",
+      "file": "scripts/migrate_admission_audit.py",
+      "line": 26,
+      "function": "apply",
+      "sql": "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "2.85"
+          },
+          "nested_loop": [
+            {
+              "table": {
+                "table_name": "cat",
+                "access_type": "index",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "name",
+                "used_key_parts": [
+                  "name"
+                ],
+                "key_length": "194",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "1.00",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.10",
+                  "data_read_per_join": "224"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "sch",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY",
+                  "catalog_id"
+                ],
+                "key": "catalog_id",
+                "used_key_parts": [
+                  "catalog_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.45",
+                  "data_read_per_join": "256"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "tbl",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "schema_id"
+                ],
+                "key": "schema_id",
+                "used_key_parts": [
+                  "schema_id",
+                  "name"
+                ],
+                "key_length": "202",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "1.80",
+                  "data_read_per_join": "31K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "col",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "2.15",
+                  "data_read_per_join": "232"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "ts",
+                "access_type": "eq_ref",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "id"
+                ],
+                "key_length": "8",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "2.50",
+                  "data_read_per_join": "7K"
+                }
+              }
+            },
+            {
+              "table": {
+                "table_name": "stat",
+                "access_type": "const",
+                "possible_keys": [
+                  "PRIMARY"
+                ],
+                "key": "PRIMARY",
+                "used_key_parts": [
+                  "schema_name",
+                  "table_name"
+                ],
+                "key_length": "388",
+                "rows_examined_per_scan": 1,
+                "rows_produced_per_join": 1,
+                "filtered": "100.00",
+                "using_index": true,
+                "cost_info": {
+                  "read_cost": "0.25",
+                  "eval_cost": "0.10",
+                  "prefix_cost": "2.85",
+                  "data_read_per_join": "472"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "71fe220adda6eb2fdcf6",
+      "file": "shared/admission_audit_schema.py",
+      "line": 49,
+      "function": "verify",
+      "sql": "SELECT COLUMN_NAME,COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 32",
+      "parameter_types": [
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "26.67"
+          },
+          "ordering_operation": {
+            "using_temporary_table": true,
+            "using_filesort": true,
+            "cost_info": {
+              "sort_cost": "12.13"
+            },
+            "nested_loop": [
+              {
+                "table": {
+                  "table_name": "cat",
+                  "access_type": "index",
+                  "possible_keys": [
+                    "PRIMARY"
+                  ],
+                  "key": "name",
+                  "used_key_parts": [
+                    "name"
+                  ],
+                  "key_length": "194",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "1.00",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "1.10",
+                    "data_read_per_join": "224"
+                  }
+                }
+              },
+              {
+                "table": {
+                  "table_name": "sch",
+                  "access_type": "eq_ref",
+                  "possible_keys": [
+                    "PRIMARY",
+                    "catalog_id"
+                  ],
+                  "key": "catalog_id",
+                  "used_key_parts": [
+                    "catalog_id",
+                    "name"
+                  ],
+                  "key_length": "202",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "0.25",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "1.45",
+                    "data_read_per_join": "256"
+                  }
+                }
+              },
+              {
+                "table": {
+                  "table_name": "tbl",
+                  "access_type": "eq_ref",
+                  "possible_keys": [
+                    "PRIMARY",
+                    "schema_id"
+                  ],
+                  "key": "schema_id",
+                  "used_key_parts": [
+                    "schema_id",
+                    "name"
+                  ],
+                  "key_length": "202",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 1,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "0.25",
+                    "eval_cost": "0.10",
+                    "prefix_cost": "1.80",
+                    "data_read_per_join": "31K"
+                  }
+                }
+              },
+              {
+                "table": {
+                  "table_name": "col",
+                  "access_type": "ref",
+                  "possible_keys": [
+                    "table_id",
+                    "table_id_2",
+                    "collation_id"
+                  ],
+                  "key": "table_id_2",
+                  "used_key_parts": [
+                    "table_id"
+                  ],
+                  "key_length": "8",
+                  "rows_examined_per_scan": 12,
+                  "rows_produced_per_join": 12,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "3.03",
+                    "eval_cost": "1.21",
+                    "prefix_cost": "6.05",
+                    "data_read_per_join": "78K"
+                  }
+                }
+              },
+              {
+                "table": {
+                  "table_name": "coll",
+                  "access_type": "eq_ref",
+                  "possible_keys": [
+                    "PRIMARY",
+                    "character_set_id"
+                  ],
+                  "key": "PRIMARY",
+                  "used_key_parts": [
+                    "id"
+                  ],
+                  "key_length": "8",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 12,
+                  "filtered": "100.00",
+                  "cost_info": {
+                    "read_cost": "3.03",
+                    "eval_cost": "1.21",
+                    "prefix_cost": "10.29",
+                    "data_read_per_join": "2K"
+                  }
+                }
+              },
+              {
+                "table": {
+                  "table_name": "cs",
+                  "access_type": "eq_ref",
+                  "possible_keys": [
+                    "PRIMARY"
+                  ],
+                  "key": "PRIMARY",
+                  "used_key_parts": [
+                    "id"
+                  ],
+                  "key_length": "8",
+                  "rows_examined_per_scan": 1,
+                  "rows_produced_per_join": 12,
+                  "filtered": "100.00",
+                  "using_index": true,
+                  "cost_info": {
+                    "read_cost": "3.03",
+                    "eval_cost": "1.21",
+                    "prefix_cost": "14.54",
+                    "data_read_per_join": "75K"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "96a4144665fb78f719b3",
+      "file": "shared/admission_audit_schema.py",
+      "line": 61,
+      "function": "verify",
+      "sql": "SELECT id FROM admission_audit_control WHERE scope_key='global' AND is_deleted=0",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.00"
+          },
+          "table": {
+            "table_name": "admission_audit_control",
+            "access_type": "const",
+            "possible_keys": [
+              "uk_admission_audit_control"
+            ],
+            "key": "uk_admission_audit_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "rows_produced_per_join": 1,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.00",
+              "eval_cost": "0.10",
+              "prefix_cost": "0.00",
+              "data_read_per_join": "304"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "fa9192419007cbc3a3ee",
+      "file": "shared/admission_audit_schema.py",
+      "line": 64,
+      "function": "verify",
+      "sql": "SELECT category FROM admission_audit_results WHERE category IN ('dialogue','generation','image_generation','editing','discovery','invalid') AND is_deleted=0 LIMIT 7",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "cost_info": {
+            "query_cost": "1.10"
+          },
+          "table": {
+            "table_name": "admission_audit_results",
+            "access_type": "ref",
+            "possible_keys": [
+              "uk_admission_audit_category",
+              "idx_admission_audit_due"
+            ],
+            "key": "idx_admission_audit_due",
+            "used_key_parts": [
+              "is_deleted"
+            ],
+            "key_length": "1",
+            "rows_examined_per_scan": 6,
+            "rows_produced_per_join": 6,
+            "filtered": "100.00",
+            "cost_info": {
+              "read_cost": "0.50",
+              "eval_cost": "0.60",
+              "prefix_cost": "1.10",
+              "data_read_per_join": "1K"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "bbe45ce4eaef993856ed",
+      "file": "shared/admission_audit.py",
+      "line": 147,
+      "function": "claim",
+      "sql": "UPDATE admission_audit_results SET status='incomplete',failure_count=LEAST(failure_count+1,1000000),last_checked_at=NOW(6),next_at=NOW(6)+INTERVAL %s SECOND,report=%s WHERE category=%s AND is_deleted=0",
+      "parameter_types": [
+        "int",
+        "str",
+        "str"
+      ],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "admission_audit_results",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_admission_audit_category",
+              "idx_admission_audit_due"
+            ],
+            "key": "uk_admission_audit_category",
+            "used_key_parts": [
+              "category"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    },
+    {
+      "key": "ecb29f5720c90ab6e198",
+      "file": "shared/admission_audit.py",
+      "line": 158,
+      "function": "claim",
+      "sql": "UPDATE admission_audit_control SET category=NULL,lease_token=NULL,lease_until=NULL WHERE scope_key='global' AND is_deleted=0",
+      "parameter_types": [],
+      "status": "explained",
+      "plan": {
+        "query_block": {
+          "select_id": 1,
+          "table": {
+            "update": true,
+            "table_name": "admission_audit_control",
+            "access_type": "range",
+            "possible_keys": [
+              "uk_admission_audit_control"
+            ],
+            "key": "uk_admission_audit_control",
+            "used_key_parts": [
+              "scope_key"
+            ],
+            "key_length": "66",
+            "rows_examined_per_scan": 1,
+            "filtered": "100.00"
+          }
+        }
+      }
+    }
+  ],
+  "history_scale": {
+    "historical_completed_tasks": 100000,
+    "zero_counters": 100000,
+    "active_tasks": 1,
+    "nonzero_counters": 2,
+    "duration_seconds": 0.0021803434938192368,
+    "plans": [
+      "-> Limit: 100002 row(s)  (cost=1.32 rows=2) (actual time=0.0234..0.0257 rows=2 loops=1)\n    -> Filter: ((queue_admission_usage.audit_category = 'discovery') and (queue_admission_usage.active_count <> 0))  (cost=1.32 rows=2) (actual time=0.0228..0.025 rows=2 loops=1)\n        -> Covering index range scan on queue_admission_usage using idx_queue_admission_audit over (audit_category = 'discovery' AND active_count < 0) OR (audit_category = 'discovery' AND 0 < active_count)  (cost=1.32 rows=2) (actual time=0.0216..0.0236 rows=2 loops=1)\n",
+      "-> Limit: 100001 row(s)  (cost=212091 rows=100001) (actual time=0.0306..0.035 rows=1 loops=1)\n    -> Index range scan on media_jobs using ix_media_admission_age over (admission_category = 'discovery' AND status = 'queued' AND is_deleted = 0) OR (admission_category = 'discovery' AND status = 'running' AND is_deleted = 0), with index condition: ((media_jobs.admission_category = 'discovery') and (media_jobs.is_deleted = 0) and (media_jobs.`status` in ('queued','running')))  (cost=212091 rows=195056) (actual time=0.0304..0.0347 rows=1 loops=1)\n"
+    ],
+    "result": {
+      "category": "discovery",
+      "status": "ok",
+      "reason_code": "consistent",
+      "reason": "同一快照核查一致",
+      "task_count": 1,
+      "recorded_total": 1,
+      "total_delta": 0,
+      "checked_counter_rows": 2,
+      "mismatch_count": 0,
+      "differences": [],
+      "samples_truncated": false,
+      "phase": "comparison",
+      "duration_ms": 2,
+      "active_limit": 100000,
+      "counter_limit": 100001,
+      "totals_complete": true
+    }
+  },
+  "dialogue_history_scale": {
+    "historical_completed_tasks": 100000,
+    "zero_counters": 100000,
+    "active_tasks": 1,
+    "nonzero_counters": 2,
+    "duration_seconds": 0.0050516147166490555,
+    "plans": [
+      "-> Limit: 100002 row(s)  (cost=1.18 rows=2) (actual time=0.0185..0.02 rows=2 loops=1)\n    -> Filter: ((queue_admission_usage.audit_category = 'dialogue') and (queue_admission_usage.active_count <> 0))  (cost=1.18 rows=2) (actual time=0.018..0.0193 rows=2 loops=1)\n        -> Covering index range scan on queue_admission_usage using idx_queue_admission_audit over (audit_category = 'dialogue' AND active_count < 0) OR (audit_category = 'dialogue' AND 0 < active_count)  (cost=1.18 rows=2) (actual time=0.0168..0.0179 rows=2 loops=1)\n",
+      "-> Table scan on <temporary>  (actual time=0.0568..0.0569 rows=1 loops=1)\n    -> Aggregate using temporary table  (actual time=0.0565..0.0565 rows=1 loops=1)\n        -> Table scan on bounded_active  (cost=8.94..11.3 rows=10) (actual time=0.0505..0.0507 rows=1 loops=1)\n            -> Union all materialize  (cost=8.68..8.68 rows=10) (actual time=0.0496..0.0496 rows=1 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='queued', source='user', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00832..0.00982 rows=1 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='queued', source='studio', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00396..0.00396 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='queued', source='copy', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.0036..0.0036 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='queued', source='approval', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00366..0.00366 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='queued', source='interaction', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00364..0.00364 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='running', source='user', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00393..0.00393 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='running', source='studio', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00386..0.00386 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='running', source='copy', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00329..0.00329 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='running', source='approval', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00329..0.00329 rows=0 loops=1)\n                -> Limit table size: 100001 row(s)\n                    -> Covering index lookup on turns using ix_turn_queue (status='running', source='interaction', is_deleted=0)  (cost=0.768 rows=1) (actual time=0.00359..0.00359 rows=0 loops=1)\n"
+    ],
+    "result": {
+      "category": "dialogue",
+      "status": "ok",
+      "reason_code": "consistent",
+      "reason": "同一快照核查一致",
+      "task_count": 1,
+      "recorded_total": 1,
+      "total_delta": 0,
+      "checked_counter_rows": 2,
+      "mismatch_count": 0,
+      "differences": [],
+      "samples_truncated": false,
+      "phase": "comparison",
+      "duration_ms": 5,
+      "active_limit": 100000,
+      "counter_limit": 100001,
+      "totals_complete": true
+    }
+  }
+}

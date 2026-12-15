@@ -113,3 +113,5 @@ BOSS 导出转存新增 CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS（默认 2，按媒�
 
 导演模型新增 DSH_PROXY_ENTRY_LIMIT 的集群 Harness 向下均分入口和 DSH_MODEL_INFLIGHT_LIMIT 的 SQL 全局未决门；DSH_MODEL_UNKNOWN_RELEASE_SECONDS 必须大于 DSH_PROXY_TOTAL_SECONDS 加结算余量。归档不提前释放，进程退出也由原账本到期收敛。请求、响应、接收与绝对期限的边界见[导演模型生命周期](../../deploy/DIRECTOR_MODEL_LIFECYCLE.md)。
 每个 Harness 的 HTTP 入口份额还必须覆盖其分配的原生会话并发；配置校验拒绝合法执行槽位被更小转发入口永久节流的组合。
+
+准入对账新增 ADMISSION_AUDIT_* 七项统一配置；每个 Indexer 至多一个独立诊断线程、每线程一个短期 SQL 连接。默认两实例每 30 秒竞争一次，集群实际核查最多一份；每类成功后一天、失败 60 秒指数退避至一小时、类别间至少 5 秒，持久 schedule 与会话锁不按副本放大核查频率。默认 SQL SELECT 2 秒、结果租约 60 秒；实际启动间隔还受调度轮询影响。没有新增 Redis 操作、执行额度或外部请求。

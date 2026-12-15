@@ -40,7 +40,7 @@ class DiscoveryQueue(unittest.TestCase):
         self.assertFalse(admission.audit())
         with db.tx() as cur:
             cur.execute("SELECT resource FROM media_admission WHERE resource='queue_corrupt:discovery'")
-            self.assertIsNotNone(cur.fetchone())
+            self.assertIsNone(cur.fetchone())
 
     def test_audit_bound_exceeded_is_not_reported_as_reconciled(self):
         from shared import admission

@@ -6,6 +6,15 @@ import os
 
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
+    "Admission audit": (
+        ("ADMISSION_AUDIT_INTERVAL_SECONDS", 86400, 60, 604800, "Successful category audit interval; report only"),
+        ("ADMISSION_AUDIT_GAP_SECONDS", 5, 1, 300, "Cluster pause between category audits outside transactions"),
+        ("ADMISSION_AUDIT_POLL_SECONDS", 30, 1, 300, "Identical indexer audit scheduler poll interval"),
+        ("ADMISSION_AUDIT_RETRY_SECONDS", 60, 1, 3600, "Initial category failure retry delay"),
+        ("ADMISSION_AUDIT_RETRY_MAX_SECONDS", 3600, 1, 86400, "Maximum exponential category retry delay"),
+        ("ADMISSION_AUDIT_QUERY_MS", 2000, 100, 5000, "Maximum execution time per read-only audit SELECT"),
+        ("ADMISSION_AUDIT_LEASE_SECONDS", 60, 30, 600, "Audit result publication lease; SQL session lock also excludes overlap"),
+    ),
     "Maintenance bounds": (
         ("CONVERSATION_COPY_MAX_ASSETS", 10000, 1, 100000, "Maximum attachments copied atomically, in bounded SQL pages"),
         ("CONVERSATION_WORKSPACE_MAX_FILES", 10000, 1, 100000, "Maximum files in one authoritative conversation workspace"),
@@ -383,6 +392,10 @@ def api_capacity():
 
 
 def validate():
+    if value('ADMISSION_AUDIT_RETRY_MAX_SECONDS') < value('ADMISSION_AUDIT_RETRY_SECONDS'):
+        raise ValueError('Admission audit retry maximum must cover initial delay')
+    if value('ADMISSION_AUDIT_LEASE_SECONDS') <= 2*value('ADMISSION_AUDIT_QUERY_MS')/1000 + 10:
+        raise ValueError('Admission audit lease must cover two SELECTs and publication margin')
     if value('MEDIA_WORKER_COUNT') and value('CLUSTER_LIBRARY_EXPORT_SLOTS') < value('MEDIA_WORKER_COUNT'):
         raise ValueError('Export slots must provide at least one slot per media worker')
     if value('MEDIA_WORKER_COUNT') and value('CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS') < value('MEDIA_WORKER_COUNT'):

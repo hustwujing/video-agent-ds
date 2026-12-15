@@ -23,8 +23,6 @@ def check(cur, category, owner):
     cur.execute("INSERT INTO queue_admission_usage(category,owner_id) VALUES(%s,'') ON DUPLICATE KEY UPDATE id=id",(category,))
     cur.execute("SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id='' FOR UPDATE",(category,))
     total=cur.fetchone()['active_count']
-    cur.execute('SELECT resource FROM media_admission WHERE resource=%s AND is_deleted=0',('queue_corrupt:'+category,))
-    if cur.fetchone():raise RuntimeError('Queue admission projection failed reconciliation; offline repair required')
     cur.execute('SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s',(category,owner))
     personal=cur.fetchone()
     if category=='dialogue':
@@ -55,45 +53,11 @@ def check(cur, category, owner):
 
 
 def audit():
-    """Low-frequency consistent-snapshot comparison; mark drift, never repair online."""
-    from . import db
-    from collections import Counter
-    expected=Counter();bad=set()
-    with db.connect() as connection,connection.cursor() as cur:
-        cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-        cur.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
-        from .media_queue import CATEGORIES
-        categories = ('dialogue', *CATEGORIES)
-        for category,table,index,condition in (
-            ('dialogue','turns','ix_turn_queue',"source IN ('user','studio','copy','approval','interaction')"),
-            ('generation','media_jobs','ix_media_admission_age',"admission_category='generation'"),
-            ('image_generation','media_jobs','ix_media_admission_age',"admission_category='image_generation'"),
-            ('editing','media_jobs','ix_media_admission_age',"admission_category='editing'"),
-            ('discovery','media_jobs','ix_media_admission_age',"admission_category='discovery'")):
-            cur.execute('SELECT /*+ MAX_EXECUTION_TIME(2000) */ owner_id,COUNT(*) AS n FROM '
-                        '(SELECT owner_id FROM ' + table + ' FORCE INDEX(' + index + ') '
-                        "WHERE is_deleted=0 AND status IN ('queued','running') AND " + condition +
-                        ' LIMIT %s) AS bounded_active GROUP BY owner_id', (AUDIT_MAX_ACTIVE + 1,))
-            for row in cur.fetchall():
-                expected[(category,row['owner_id'])] = row['n']
-                expected[(category,'')] += row['n']
-            if expected[(category,'')] > AUDIT_MAX_ACTIVE:
-                bad.add(category)
-        maximum = len(categories) * (AUDIT_MAX_ACTIVE + 1)
-        cur.execute('SELECT /*+ MAX_EXECUTION_TIME(2000) */ category,owner_id,active_count '
-                    'FROM queue_admission_usage FORCE INDEX(idx_queue_admission_nonzero) '
-                    'WHERE active_count<>0 LIMIT %s', (maximum + 1,))
-        rows = cur.fetchall()
-        if len(rows) > maximum:
-            bad.update(categories)
-        for row in rows:
-            key=(row['category'],row['owner_id'])
-            if row['active_count'] != expected.pop(key,0):
-                bad.update((row['category'],) if row['category'] in categories else categories)
-        bad.update(category for (category,_),count in expected.items() if count)
-        connection.rollback()
-    if bad:
-        with db.tx() as cur:
-            for category in sorted(bad):cur.execute('INSERT IGNORE INTO media_admission(resource) VALUES(%s)',('queue_corrupt:'+category,))
-        obs.event('admission.reconciliation_failed',categories=sorted(bad))
-    return not bad
+    """Explicit diagnostic entry point; each category uses its own snapshot."""
+    from .admission_audit import CATEGORIES, audit_category, emit
+    healthy = True
+    for category in CATEGORIES:
+        result = audit_category(category)
+        emit(result)
+        healthy = result['status'] == 'ok' and healthy
+    return healthy

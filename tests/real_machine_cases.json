@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 710,
-  "total_cases": 771,
+  "new_cases": 731,
+  "total_cases": 792,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -18540,6 +18540,489 @@
         "diagnostic_trace"
       ],
       "evidence_scope": "owned exact-alias gRPC, original SDK error codes and deadline; no production alias mutation"
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-001",
+      "title": "concurrent insert complete cancel share original snapshot",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_concurrent_insert_complete_cancel_share_original_snapshot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-002",
+      "title": "diagnostic log redacts credentials and bounds text",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_diagnostic_log_redacts_credentials_and_bounds_text",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-003",
+      "title": "drift logs exact data without blocking or repair",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_drift_logs_exact_data_without_blocking_or_repair",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-004",
+      "title": "failure backoff grows and success resets",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_failure_backoff_grows_and_success_resets",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-005",
+      "title": "independent schedule is not called by usage batches",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_independent_schedule_is_not_called_by_usage_batches",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-006",
+      "title": "late receipt cannot overwrite new token",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_late_receipt_cannot_overwrite_new_token",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-007",
+      "title": "migration is reentrant preserves old data and markers",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_migration_is_reentrant_preserves_old_data_and_markers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-008",
+      "title": "migration rejects unknown shape before any ddl",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_migration_rejects_unknown_shape_before_any_ddl",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-009",
+      "title": "missing counter reports actual recorded and delta",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_missing_counter_reports_actual_recorded_and_delta",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-010",
+      "title": "missing extra negative and invalid counters have bounded samples",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_missing_extra_negative_and_invalid_counters_have_bounded_samples",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-011",
+      "title": "normal account and cluster limits still reject",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_normal_account_and_cluster_limits_still_reject",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-012",
+      "title": "owner category and source changes are atomic",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_owner_category_and_source_changes_are_atomic",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-013",
+      "title": "process exit releases session lock and other instance recovers",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_process_exit_releases_session_lock_and_other_instance_recovers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-014",
+      "title": "projection overflow is incomplete",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_projection_overflow_is_incomplete",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-015",
+      "title": "real mysql statement timeout rolls back snapshot",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_real_mysql_statement_timeout_rolls_back_snapshot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-016",
+      "title": "rollback preserves task and global account counters",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_rollback_preserves_task_and_global_account_counters",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-017",
+      "title": "scan overflow is incomplete never pass or drift",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_scan_overflow_is_incomplete_never_pass_or_drift",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-018",
+      "title": "schema gate rejects wrong generated expression",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_schema_gate_rejects_wrong_generated_expression",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-019",
+      "title": "timeout is logged persisted and retried without index failure",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_timeout_is_logged_persisted_and_retried_without_index_failure",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-020",
+      "title": "two instances only one snapshot even after lease expiry",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_two_instances_only_one_snapshot_even_after_lease_expiry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
+    },
+    {
+      "id": "RM-ADMISSION-AUDIT-021",
+      "title": "dialogue history excluded and all active sources bounded",
+      "origin": "new",
+      "source": "isolated MySQL report-only audit, snapshots and process faults",
+      "selector": "test_dialogue_history_excluded_and_all_active_sources_bounded",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_admission_audit.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "multiprocess",
+        "materials",
+        "maintenance",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ]
     }
   ]
 }

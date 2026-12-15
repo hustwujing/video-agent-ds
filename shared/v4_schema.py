@@ -190,8 +190,10 @@ def verify(cur, definitions: dict[str, str]) -> None:
 
 def require_ready() -> None:
     from .sql_bounds_schema import verify as verify_sql_bounds
+    from .admission_audit_schema import verify as verify_admission_audit
     definitions = trigger_definitions()
     with db.tx() as cur:
+        verify_admission_audit(cur)
         verify_sql_bounds(cur)
         verify(cur, definitions)
         cur.execute("SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1")

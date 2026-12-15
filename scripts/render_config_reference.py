@@ -2,6 +2,13 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+ADMISSION_AUDIT_INTERVAL_SECONDS|每个类别完整核查成功后的间隔，默认一天；只报告，不阻断或修复业务。
+ADMISSION_AUDIT_GAP_SECONDS|整个集群两次类别核查之间至少暂停的秒数，默认 5；等待时释放事务和连接。
+ADMISSION_AUDIT_POLL_SECONDS|同配置 Indexer 独立对账线程调度轮询间隔，默认 30 秒；与素材巡检和 Milvus 无关。
+ADMISSION_AUDIT_RETRY_SECONDS|类别失败或未完成核查后的初始退避秒数，默认 60；连续失败指数增长。
+ADMISSION_AUDIT_RETRY_MAX_SECONDS|对账失败退避上限，默认 3600 秒；不得小于初始退避。
+ADMISSION_AUDIT_QUERY_MS|每条只读对账 SELECT 执行时限，默认 2000 毫秒；超时报告未完成，不能当作账不平。
+ADMISSION_AUDIT_LEASE_SECONDS|每次对账结果提交租约，默认 60 秒；必须覆盖两条查询与提交余量，同连接会话锁防止过期执行重叠。
 CLUSTER_LIBRARY_EXPORT_SLOTS|素材导出独立集群执行名额，默认 2；每个媒体服务按部署数向下均分，本地线程与 SQL 集群检查同时生效，不占用剪辑或生成线程。
 CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS|BOSS 后台上传及清理的独立集群名额，默认 2；各媒体实例向下均分，SQL 全局限制，不占打包、剪辑或生成线程。
 LIBRARY_EXPORT_UPLOAD_TIMEOUT_SECONDS|一次后台上传及全量远程校验的总墙钟，默认 3600 秒；父子双重截止，失败保留本地可下载包。
@@ -358,6 +365,7 @@ def scope(name, group):
     if name.startswith('DSH_') and 'PROXY' not in name: return '导演 Worker／原生进程／轮次'
     if name.startswith('QUEUE_'): return '队列等待与重试'
     if group=='Ingress': return 'Nginx 入口'
+    if group=='Admission audit': return '集群单份后台核查'
     if group=='Database and storage': return '单连接／单次传输或解析'
     if group=='Sandbox and model gateway': return '单沙箱任务／单网关请求'
     return '单任务／单进程调度'
@@ -371,7 +379,7 @@ def render():
          '', '同类型服务发布完全相同的配置。计数以集群进程或入口实例为单位；本地份额向下取整，余数不分配。新增参数必须同时补充本表解释，生成器会检查遗漏。',
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
-    titles={'Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
+    titles={'Admission audit':'准入独立对账','Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
             'API rates and legacy ingress':'API 速率与旧入口兼容项','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
         out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']

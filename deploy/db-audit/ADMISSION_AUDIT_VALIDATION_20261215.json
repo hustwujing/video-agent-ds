@@ -1,0 +1,565 @@
+{
+  "date": "2026-12-15",
+  "baseline_commit": "1781a32b1378ae4e9cd636b80de6289fb5593323",
+  "scope": "Real isolated MySQL/Redis/Nginx/API/browser with controlled executors/provider; no paid external-service availability claim. Shared host, one sequential baseline/candidate trial.",
+  "targeted_mysql": {
+    "tests": 21,
+    "passed": 21,
+    "seconds": 24.845
+  },
+  "scheduler_migration_regressions": {
+    "tests": 30,
+    "passed": 30,
+    "seconds": 51.222
+  },
+  "unit_checks": {
+    "capacity_config": 11,
+    "indexer_housekeeping": 3,
+    "catalog": 4
+  },
+  "affected_catalog": {
+    "selected": 213,
+    "passed": 212,
+    "skipped": [
+      {
+        "id": "RM-USER-BURST-001",
+        "title": "rapid messages receive bounded per-account admission",
+        "execution": {
+          "suite_started_at": null,
+          "suite_finished_at": null,
+          "suite_duration_seconds": null,
+          "selector_evidence": [],
+          "execution_class": "parallel",
+          "overlapped": false,
+          "assertion_surfaces": [
+            "user_visible",
+            "mysql_authority",
+            "projection_or_external_state",
+            "diagnostic_trace"
+          ],
+          "note": "等待显式授权，未冒充通过"
+        }
+      }
+    ],
+    "initial_run": {
+      "passed": 191,
+      "failed": 20,
+      "skipped": 1
+    },
+    "retry": {
+      "selected": 63,
+      "passed": 63
+    },
+    "initial_failure_reason": "Private harness/model/storage fixture values and installed CLI symlink were missing; supplied controlled test configuration, reran affected five suites. Initial failure retained in private logs.",
+    "added_case": "dialogue history exclusion / 10 active sources / global overflow probe; final 21-case audit suite rerun after SQL correction"
+  },
+  "capacity": {
+    "baseline": {
+      "users": 100000,
+      "status": "passed",
+      "test_profile": {
+        "api_processes": 2,
+        "director_slots": 3,
+        "admitted_dialogue_limit": 3,
+        "same_role_configuration": "identical",
+        "ingress_workers": 4,
+        "ingress_connections_per_worker": 65536,
+        "external_calls": "controlled HTTP/local subprocess only"
+      },
+      "elapsed_seconds": 61.293,
+      "http_status": {
+        "202": 3,
+        "503": 99997
+      },
+      "transport_errors": [],
+      "arrival_window_seconds": 6.993,
+      "ingress_arrival_window_seconds": 6.992,
+      "saturated_directors": 3,
+      "active_task_flags_after_cleanup": 0,
+      "admission_diagnostics": {
+        "events": 4,
+        "rejection_counts": {
+          "submit.rate": 32416
+        },
+        "max_labels": 72,
+        "max_read_bytes_per_api": 2097152
+      },
+      "telemetry": {
+        "samples": 36,
+        "errors": [],
+        "process_groups": {
+          "nginx": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 143630336,
+              "fds": 108
+            },
+            "peak": {
+              "cpu_percent_one_core": 64.64999999999999,
+              "rss_bytes": 144678912,
+              "fds": 309
+            },
+            "end": {
+              "cpu_percent_one_core": 0.0,
+              "rss_bytes": 144678912,
+              "fds": 113
+            }
+          },
+          "executors": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 126464000,
+              "fds": 9
+            },
+            "peak": {
+              "cpu_percent_one_core": 25.9,
+              "rss_bytes": 194973696,
+              "fds": 17
+            },
+            "end": {
+              "cpu_percent_one_core": 2.0,
+              "rss_bytes": 194973696,
+              "fds": 15
+            }
+          },
+          "api": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 135696384,
+              "fds": 17
+            },
+            "peak": {
+              "cpu_percent_one_core": 202.91,
+              "rss_bytes": 147230720,
+              "fds": 127
+            },
+            "end": {
+              "cpu_percent_one_core": 2.99,
+              "rss_bytes": 147230720,
+              "fds": 22
+            }
+          },
+          "browser": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 76251136,
+              "fds": 20
+            },
+            "peak": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 528973824,
+              "fds": 183
+            },
+            "end": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 528973824,
+              "fds": 183
+            }
+          },
+          "redis": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 14680064,
+              "fds": 8
+            },
+            "peak": {
+              "cpu_percent_one_core": 1.99,
+              "rss_bytes": 14680064,
+              "fds": 21
+            },
+            "end": {
+              "cpu_percent_one_core": 0.0,
+              "rss_bytes": 14680064,
+              "fds": 21
+            }
+          },
+          "clients": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 1416130560,
+              "fds": 192
+            },
+            "peak": {
+              "cpu_percent_one_core": 265.41999999999985,
+              "rss_bytes": 1416130560,
+              "fds": 294
+            },
+            "end": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 0,
+              "fds": 0
+            }
+          }
+        },
+        "host_shared": true,
+        "mysql_global_shared": true,
+        "host_cpu_peak_percent": 56.51,
+        "host_available_memory_min_bytes": 656363372544,
+        "mysql_probe_peak_ms": 1.685,
+        "mysql_test_connections_peak": 1,
+        "mysql_global": {
+          "baseline": {
+            "Aborted_connects": 4,
+            "Connections": 22273079,
+            "Innodb_buffer_pool_bytes_data": 120307712,
+            "Innodb_buffer_pool_bytes_dirty": 105758720,
+            "Innodb_row_lock_current_waits": 0,
+            "Innodb_row_lock_time": 216897,
+            "Innodb_row_lock_waits": 41655,
+            "Max_used_connections": 38,
+            "Questions": 230811624,
+            "Slow_queries": 0,
+            "Threads_connected": 2,
+            "Threads_running": 2
+          },
+          "end": {
+            "Aborted_connects": 4,
+            "Connections": 22277130,
+            "Innodb_buffer_pool_bytes_data": 117227520,
+            "Innodb_buffer_pool_bytes_dirty": 966656,
+            "Innodb_row_lock_current_waits": 0,
+            "Innodb_row_lock_time": 217297,
+            "Innodb_row_lock_waits": 41691,
+            "Max_used_connections": 38,
+            "Questions": 230848478,
+            "Slow_queries": 0,
+            "Threads_connected": 2,
+            "Threads_running": 2
+          },
+          "peak": {
+            "Aborted_connects": 4,
+            "Connections": 22277130,
+            "Innodb_buffer_pool_bytes_data": 120307712,
+            "Innodb_buffer_pool_bytes_dirty": 105758720,
+            "Innodb_row_lock_current_waits": 0,
+            "Innodb_row_lock_time": 217297,
+            "Innodb_row_lock_waits": 41691,
+            "Max_used_connections": 38,
+            "Questions": 230848478,
+            "Slow_queries": 0,
+            "Threads_connected": 5,
+            "Threads_running": 3
+          }
+        },
+        "redis": {
+          "baseline": {
+            "used_memory": 941768,
+            "connected_clients": 1,
+            "total_commands_processed": 1,
+            "evicted_keys": 0,
+            "rejected_connections": 0,
+            "instantaneous_ops_per_sec": 0,
+            "keyspace_hits": 0,
+            "keyspace_misses": 0,
+            "ping_ms": 0.111
+          },
+          "end": {
+            "used_memory": 1480928,
+            "connected_clients": 14,
+            "total_commands_processed": 1259,
+            "evicted_keys": 0,
+            "rejected_connections": 0,
+            "instantaneous_ops_per_sec": 30,
+            "keyspace_hits": 34,
+            "keyspace_misses": 369,
+            "ping_ms": 0.053
+          },
+          "peak": {
+            "used_memory": 1557848,
+            "connected_clients": 14,
+            "total_commands_processed": 1259,
+            "evicted_keys": 0,
+            "rejected_connections": 0,
+            "instantaneous_ops_per_sec": 187,
+            "keyspace_hits": 34,
+            "keyspace_misses": 369,
+            "ping_ms": 0.111
+          }
+        }
+      },
+      "completed_tasks": 3,
+      "replacement_tasks": 1,
+      "browser_pages": 4,
+      "audit_threads": 1,
+      "audit_results": []
+    },
+    "candidate": {
+      "users": 100000,
+      "status": "passed",
+      "test_profile": {
+        "api_processes": 2,
+        "director_slots": 3,
+        "admitted_dialogue_limit": 3,
+        "same_role_configuration": "identical",
+        "ingress_workers": 4,
+        "ingress_connections_per_worker": 65536,
+        "external_calls": "controlled HTTP/local subprocess only"
+      },
+      "elapsed_seconds": 62.452,
+      "http_status": {
+        "202": 3,
+        "503": 99997
+      },
+      "transport_errors": [],
+      "arrival_window_seconds": 6.993,
+      "ingress_arrival_window_seconds": 6.993,
+      "saturated_directors": 3,
+      "active_task_flags_after_cleanup": 0,
+      "admission_diagnostics": {
+        "events": 4,
+        "rejection_counts": {
+          "submit.rate": 31934
+        },
+        "max_labels": 72,
+        "max_read_bytes_per_api": 2097152
+      },
+      "telemetry": {
+        "samples": 35,
+        "errors": [],
+        "process_groups": {
+          "nginx": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 141475840,
+              "fds": 108
+            },
+            "peak": {
+              "cpu_percent_one_core": 65.64,
+              "rss_bytes": 141475840,
+              "fds": 276
+            },
+            "end": {
+              "cpu_percent_one_core": 0.0,
+              "rss_bytes": 141475840,
+              "fds": 113
+            }
+          },
+          "browser": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 97280000,
+              "fds": 20
+            },
+            "peak": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 511016960,
+              "fds": 170
+            },
+            "end": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 511016960,
+              "fds": 170
+            }
+          },
+          "redis": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 14680064,
+              "fds": 8
+            },
+            "peak": {
+              "cpu_percent_one_core": 1.0,
+              "rss_bytes": 14680064,
+              "fds": 20
+            },
+            "end": {
+              "cpu_percent_one_core": 1.0,
+              "rss_bytes": 14680064,
+              "fds": 20
+            }
+          },
+          "api": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 132628480,
+              "fds": 17
+            },
+            "peak": {
+              "cpu_percent_one_core": 203.82,
+              "rss_bytes": 142065664,
+              "fds": 122
+            },
+            "end": {
+              "cpu_percent_one_core": 2.99,
+              "rss_bytes": 142065664,
+              "fds": 21
+            }
+          },
+          "executors": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 124329984,
+              "fds": 9
+            },
+            "peak": {
+              "cpu_percent_one_core": 37.849999999999994,
+              "rss_bytes": 192737280,
+              "fds": 18
+            },
+            "end": {
+              "cpu_percent_one_core": 3.99,
+              "rss_bytes": 192737280,
+              "fds": 15
+            }
+          },
+          "clients": {
+            "baseline": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 1410797568,
+              "fds": 192
+            },
+            "peak": {
+              "cpu_percent_one_core": 277.49999999999994,
+              "rss_bytes": 1410797568,
+              "fds": 287
+            },
+            "end": {
+              "cpu_percent_one_core": 0,
+              "rss_bytes": 0,
+              "fds": 0
+            }
+          }
+        },
+        "host_shared": true,
+        "mysql_global_shared": true,
+        "host_cpu_peak_percent": 9.87,
+        "host_available_memory_min_bytes": 656679350272,
+        "mysql_probe_peak_ms": 1.588,
+        "mysql_test_connections_peak": 0,
+        "mysql_global": {
+          "baseline": {
+            "Aborted_connects": 4,
+            "Connections": 22290991,
+            "Innodb_buffer_pool_bytes_data": 117178368,
+            "Innodb_buffer_pool_bytes_dirty": 93667328,
+            "Innodb_row_lock_current_waits": 0,
+            "Innodb_row_lock_time": 217701,
+            "Innodb_row_lock_waits": 41856,
+            "Max_used_connections": 38,
+            "Questions": 231997020,
+            "Slow_queries": 0,
+            "Threads_connected": 2,
+            "Threads_running": 2
+          },
+          "end": {
+            "Aborted_connects": 4,
+            "Connections": 22292701,
+            "Innodb_buffer_pool_bytes_data": 117374976,
+            "Innodb_buffer_pool_bytes_dirty": 17367040,
+            "Innodb_row_lock_current_waits": 0,
+            "Innodb_row_lock_time": 218100,
+            "Innodb_row_lock_waits": 41894,
+            "Max_used_connections": 38,
+            "Questions": 232015728,
+            "Slow_queries": 0,
+            "Threads_connected": 3,
+            "Threads_running": 2
+          },
+          "peak": {
+            "Aborted_connects": 4,
+            "Connections": 22292701,
+            "Innodb_buffer_pool_bytes_data": 123437056,
+            "Innodb_buffer_pool_bytes_dirty": 93667328,
+            "Innodb_row_lock_current_waits": 0,
+            "Innodb_row_lock_time": 218100,
+            "Innodb_row_lock_waits": 41894,
+            "Max_used_connections": 38,
+            "Questions": 232015728,
+            "Slow_queries": 0,
+            "Threads_connected": 4,
+            "Threads_running": 3
+          }
+        },
+        "redis": {
+          "baseline": {
+            "used_memory": 941800,
+            "connected_clients": 1,
+            "total_commands_processed": 1,
+            "evicted_keys": 0,
+            "rejected_connections": 0,
+            "instantaneous_ops_per_sec": 0,
+            "keyspace_hits": 0,
+            "keyspace_misses": 0,
+            "ping_ms": 0.124
+          },
+          "end": {
+            "used_memory": 1478936,
+            "connected_clients": 13,
+            "total_commands_processed": 1266,
+            "evicted_keys": 0,
+            "rejected_connections": 0,
+            "instantaneous_ops_per_sec": 26,
+            "keyspace_hits": 34,
+            "keyspace_misses": 373,
+            "ping_ms": 0.05
+          },
+          "peak": {
+            "used_memory": 1566352,
+            "connected_clients": 13,
+            "total_commands_processed": 1266,
+            "evicted_keys": 0,
+            "rejected_connections": 0,
+            "instantaneous_ops_per_sec": 180,
+            "keyspace_hits": 34,
+            "keyspace_misses": 373,
+            "ping_ms": 0.306
+          }
+        }
+      },
+      "completed_tasks": 3,
+      "replacement_tasks": 1,
+      "browser_pages": 4,
+      "audit_threads": 2,
+      "audit_results": [
+        {
+          "category": "dialogue",
+          "status": "ok",
+          "task_count": 0,
+          "recorded_total": 0,
+          "duration_ms": 4
+        },
+        {
+          "category": "generation",
+          "status": "ok",
+          "task_count": 0,
+          "recorded_total": 0,
+          "duration_ms": 2
+        },
+        {
+          "category": "image_generation",
+          "status": "ok",
+          "task_count": 0,
+          "recorded_total": 0,
+          "duration_ms": 1
+        },
+        {
+          "category": "editing",
+          "status": "ok",
+          "task_count": 0,
+          "recorded_total": 0,
+          "duration_ms": 2
+        },
+        {
+          "category": "discovery",
+          "status": "ok",
+          "task_count": 0,
+          "recorded_total": 0,
+          "duration_ms": 1
+        },
+        {
+          "category": "invalid",
+          "status": "ok",
+          "task_count": 0,
+          "recorded_total": null,
+          "duration_ms": 0
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "100k completed rows and zero counters prove indexed history exclusion, not 100k active task auditing.",
+    "100000 arrivals use an owned reduced-capacity profile (3 initial admissions), prove bounded rejection and completion/refill, not 100000 simultaneous executing tasks or cloud harness throughput.",
+    "Candidate diagnostic poll/gap accelerated to 1 second, success interval60; production defaults30/5/86400. SQL row-scale and arrival tests ran separately.",
+    "Default INFO logging suppressed baseline successful audit events; its process started from old audit entry point. Candidate six scopes logged complete."
+  ]
+}

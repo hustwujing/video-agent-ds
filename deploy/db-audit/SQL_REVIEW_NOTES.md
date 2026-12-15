@@ -43,7 +43,7 @@
 
 `edit-worker/aliyun.py` 的沙箱分配／清理按 job+attempt_no 唯一键和不可变 allocation_token；清理批次受既有限额限制。`shared/sandbox_agents.py`、`shared/sandbox_authority.py` 与 `model-gateway/main.py` 仍以原 job/execution/revision/capability 授权，不因回执或索引查询恢复旧权限。`shared/lease.py` 保持权威及投影同事务续租。`shared/conversation_deletion.py` 每批原会话主键游标推进，引用先释放，原 provider 未决保护保留；跨会话按 next_at/id 轮转不改变每会话清理顺序。
 
-`shared/admission.py` 在线对账是既有受控例外：每类最多 100001 条活动权威、最多 500006 条非零投影、每 SELECT 2 秒；超限或不一致 fail closed，不在线清零。它是低频准入检查，不能声称每次只访问 O(1)，也不能作为十万到达认证。
+`shared/admission.py.check` 保留原容量和请求内负数保护，不再读 queue_corrupt。独立 `shared/admission_audit.py` 的每类一致快照仍是受控活动范围完整读取：最多 100001 条活动任务和 100002 条非零投影，默认每 SELECT 2 秒，沿新增类别索引排除历史零计数；只报 ERROR、不阻断或修复。调度／结果分别沿 singleton 与类别唯一键，固定六类 due 索引候选，同连接会话锁＋租约 fence 防重叠和迟到发布。详细逐函数边界见 [准入对账](../ADMISSION_AUDIT.md)。不是 O(1) 或十万到达认证。
 
 ## 确认、SSE 与轻量辅助
 

@@ -453,8 +453,42 @@ CREATE TABLE IF NOT EXISTS queue_admission_usage (
  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '审计软删除标记，计数行保留复用',
  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
  PRIMARY KEY(id),UNIQUE KEY uk_queue_admission_scope(category,owner_id),
+ audit_category VARCHAR(16) GENERATED ALWAYS AS (IF(category IN ('dialogue','generation','image_generation','editing','discovery'),category,'invalid')) STORED COMMENT '已知类别或非法类别审计分组',
+ KEY idx_queue_admission_audit(audit_category,active_count,category,owner_id),
  KEY idx_queue_admission_nonzero(active_count,category,owner_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='队列准入计数派生投影';
+
+CREATE TABLE IF NOT EXISTS admission_audit_control (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+ scope_key VARCHAR(16) NOT NULL COMMENT '唯一 global 调度权威',
+ category VARCHAR(16) DEFAULT NULL COMMENT '当前核查类别，含 invalid',
+ lease_token CHAR(32) DEFAULT NULL COMMENT '每次领取随机身份',
+ lease_until DATETIME(6) DEFAULT NULL COMMENT '结果提交截止',
+ next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '跨类别最早执行时间',
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '调度权威归档标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+ PRIMARY KEY(id), UNIQUE KEY uk_admission_audit_control(scope_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='仅准入诊断调度，不控制业务准入';
+INSERT IGNORE INTO admission_audit_control(scope_key) VALUES('global');
+
+CREATE TABLE IF NOT EXISTS admission_audit_results (
+ id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+ category VARCHAR(16) NOT NULL COMMENT '五类业务和 invalid 诊断分组',
+ status VARCHAR(16) NOT NULL DEFAULT 'pending' COMMENT 'pending/running/ok/drift/incomplete',
+ next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '该类别下次核查时间',
+ last_started_at DATETIME(6) DEFAULT NULL COMMENT '最近开始时间',
+ last_checked_at DATETIME(6) DEFAULT NULL COMMENT '最近核查结束时间',
+ last_success_at DATETIME(6) DEFAULT NULL COMMENT '最近完整一致时间',
+ failure_count INT NOT NULL DEFAULT 0 COMMENT '连续失败次数，最多一百万',
+ report JSON DEFAULT NULL COMMENT '有界原因和数字，最多十条差异样本',
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '诊断行归档标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+ PRIMARY KEY(id), UNIQUE KEY uk_admission_audit_category(category),
+ KEY idx_admission_audit_due(is_deleted,next_at,id) COMMENT '固定六类按到期时间领取'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='准入只读核查结果，绝不自动改业务计数';
+INSERT IGNORE INTO admission_audit_results(category) VALUES('dialogue'),('generation'),('image_generation'),('editing'),('discovery'),('invalid');
 
 CREATE TABLE IF NOT EXISTS database_maintenance (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',scope_key VARCHAR(32) NOT NULL COMMENT '维护作用域',state VARCHAR(16) NOT NULL DEFAULT 'open' COMMENT 'open/blocked',

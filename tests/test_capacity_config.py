@@ -6,6 +6,14 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_admission_audit_configuration_is_bounded(self):
+        with patch.dict('os.environ', {'XIAOBAI_ADMISSION_AUDIT_RETRY_SECONDS':'60',
+                                       'XIAOBAI_ADMISSION_AUDIT_RETRY_MAX_SECONDS':'30'}):
+            with self.assertRaisesRegex(ValueError,'retry maximum'):validate()
+        for name, bad in (('GAP_SECONDS','0'),('QUERY_MS','10000'),('POLL_SECONDS','0')):
+            with patch.dict('os.environ', {'XIAOBAI_ADMISSION_AUDIT_'+name:bad}):
+                with self.assertRaises(ValueError):validate()
+
     def test_provider_domains_cannot_overbook_global_capacity(self):
         for suffix in ('INFLIGHT_LIMIT','REQUESTS_PER_MINUTE'):
             with patch.dict('os.environ', {'XIAOBAI_PROVIDER_'+suffix:'3',

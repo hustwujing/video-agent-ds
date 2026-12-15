@@ -258,8 +258,6 @@ class Indexer:
             with db.tx() as cur:cur.execute("UPDATE material_search_index_builds SET is_deleted=1,mtime=NOW(6) WHERE collection_name=%s AND state='retired'",(row['collection_name'],))
 
     def reconcile_usage(self):
-        from .admission import audit
-        audit()
         budget=min(128,value('LIBRARY_USAGE_REPAIR_BATCH_SIZE'))
         state=self.renew();cursor=state.get('usage_reconcile_cursor') or 0
         # Online checks are read-only and bounded. Exact totals and repairs need

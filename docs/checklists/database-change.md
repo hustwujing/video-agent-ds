@@ -27,7 +27,7 @@
 - [ ] 权威状态、事件、配额投影和引用计数原子更新。
 - [ ] Redis/Worker 唤醒只在 commit 后。
 - [ ] 触发器覆盖 insert/update/delete/owner-category 变化和 rollback。
-- [ ] 投影有只读审计、离线重建和漂移 fail-closed 策略。
+- [ ] 投影有只读审计、离线重建和明确的异常策略；准入后台对账按用户要求仅 ERROR 报告，不新增阻断或自动修复，其他协议保护不放宽。
 - [ ] Redis 键／值／TTL／Lua／失效／回源／连接池变更遵守既有权威和 Cluster 规范；冷启动、丢通知与 Redis 故障不会触发无界 SQL 回源或放行。
 
 ## 迁移
