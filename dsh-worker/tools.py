@@ -59,7 +59,9 @@ SHOT_INPUT = {"type": "object", "properties": {
     'present_slots': {**IDS, 'maxItems': 100, 'description': '本镜出镜的 slots 名称；空数组为空镜，省略则使用全部绑定角色。画外音说话人单独填写。'},
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
-PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING, "resolution": STRING,
+PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING,
+        "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
+                       "description": "视频分辨率仅支持 480p、720p、1080p；省略使用计划默认值，不转换其他写法。"},
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
         "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
         "script_shots": {"type":"array", "maxItems":100, "items":SHOT_INPUT}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING,
@@ -134,7 +136,10 @@ SCHEMAS = [
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
            {**GEN, "approval_id": STRING, "dry_run": BOOLEAN}, ["run_id", "phase"]),
     schema("post_assemble", "异步按计划合片及混音，返回任务号。",
-           {**RUN, "editing_preset": STRING, "resolution": STRING, "hook_title": STRING,
+           {**RUN, "editing_preset": STRING,
+            "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
+                           "description": "合片分辨率仅支持 480p、720p、1080p；省略沿用原合片配置，不转换其他写法。"},
+            "hook_title": STRING,
             "fallback_source": BOOLEAN,"approval_id":STRING}, ["run_id"]),
     schema("extract_qc", "异步抽取计划镜头的代表帧和联系表。用户说‘抽几帧、看看画面、做联系表’时优先使用；无需为普通抽帧启动通用沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
@@ -169,7 +174,8 @@ def validate(name, args):
         if expected and (type(value) not in types[expected] if isinstance(types[expected],tuple) else type(value) is not types[expected]):
             raise ValueError(f"{key} 类型无效")
         if "enum" in definition and value not in definition["enum"]:
-            raise ValueError(f"{key} 选项无效")
+            allowed = "、".join(json.dumps(option, ensure_ascii=False) for option in definition["enum"])
+            raise ValueError(f"{key} 选项无效；可选值：{allowed}")
         if expected == "array" and "items" in definition and any(type(item) is not types[definition["items"].get("type","string")] for item in value):
             raise ValueError(f"{key} 元素类型无效")
 

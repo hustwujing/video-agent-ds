@@ -1,12 +1,14 @@
 """Actual director tools, compiler processes, owned SQL/object storage; no cloud calls."""
 import json
 import unittest
+from unittest.mock import patch
 
 import check_real_machine_expansion as lab
 import check_post_audio_tools as fixture
 from shared import db, generation_scope, library_paths
 from shared.errors import OperationError
-from tools import BY_NAME
+from tools import BY_NAME, validate
+from shared.workspace import read_state
 
 
 class SourcePlanTools(lab.RealMySQL):
@@ -16,6 +18,48 @@ class SourcePlanTools(lab.RealMySQL):
         (self.folder / 'templates/platform/model_adapter_policy.json').write_text(json.dumps(load_adapter_policy()))
     tool = fixture.PostAudioTools.tool
     workspace = fixture.PostAudioTools.workspace
+
+    def test_resolution_choices_compile_with_actual_cli_and_preserve_plan_value(self):
+        with library_paths.bound(self.folder / 'templates'):
+            for resolution in ('480p', '720p', '1080p'):
+                with self.subTest(resolution=resolution):
+                    tool = self.tool('resolution-' + resolution)
+                    result = tool.call('plan_init', {'blueprint': 'free_create',
+                        'topic': '原创教室', 'resolution': resolution})
+                    rid = result.get('run_id') or result['view']['run_id']
+                    self.assertEqual(read_state(tool.root, rid)['resolution'], resolution)
+                    validate('post_assemble', {'run_id': rid, 'resolution': resolution})
+            validate('post_assemble', {'run_id': rid})
+            validate('plan_init', {'blueprint': 'free_create'})
+
+    def test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters(self):
+        before = self.workspace()
+        for name in ('plan_init', 'post_assemble'):
+            for value in ('1920x1080', '1080P', '4k', '', 'private-value'):
+                with self.subTest(tool=name, value=value):
+                    tool = self.tool(name + '-' + value)
+                    args = {'resolution': value, **({'run_id': self.run} if name == 'post_assemble' else {})}
+                    with patch.object(tool, 'cli', side_effect=AssertionError('CLI must not start')), \
+                         patch.object(db, 'connect', side_effect=AssertionError('SQL must not start')):
+                        with self.assertRaises(ValueError) as caught:
+                            tool.call(name, args)
+                        message = str(caught.exception)
+                        for expected in ('resolution', '480p', '720p', '1080p'):
+                            self.assertIn(expected, message)
+                        if value:
+                            self.assertNotIn(value, message)
+                        self.assertTrue(tool.suppress_assistant)
+                        with self.assertRaises(OperationError) as repeated:
+                            tool.call(name, args)
+                        self.assertEqual(repeated.exception.failure.code, 'tool_same_input_rejected')
+        self.assertEqual(self.workspace(), before)
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('corrected-resolution')
+            with self.assertRaisesRegex(ValueError, 'resolution'):
+                tool.call('plan_init', {'blueprint': 'free_create', 'resolution': ''})
+            result = tool.call('plan_init', {'blueprint': 'free_create', 'resolution': '720p', 'topic': '原创教室'})
+            rid = result.get('run_id') or result['view']['run_id']
+            self.assertEqual(read_state(tool.root, rid)['resolution'], '720p')
 
     def init(self, **shot):
         result = self.tool('initial-' + db.ident()).call('plan_init', {

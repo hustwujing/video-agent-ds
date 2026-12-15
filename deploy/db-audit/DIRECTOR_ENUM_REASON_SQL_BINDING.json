@@ -1,0 +1,134 @@
+{
+  "status": "reviewed",
+  "baseline_commit": "8403d9e8b14690d26800588b066ed901411cafeb",
+  "scope": "Director resolution enum declarations and safe allowed-value message only; no SQL or execution-plan changes",
+  "old_file_sha256": "f38fb234d7755fe4f61729ab2cd24b10f5197f3bf23aece8853e85164e26482d",
+  "new_file_sha256": "9ac4fc214279f20cb349b50dae1baf9ac686714a4dd8553a6a34ed684c0907ea",
+  "changed_functions": [
+    "validate"
+  ],
+  "sql_functions_unchanged": true,
+  "sql_callpoints": 14,
+  "queries": [
+    {
+      "key": "0b70cdc009d16ef3a904",
+      "function": "Tools._call",
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "old_line": 354,
+      "new_line": 360,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "bc6dd9ad82e4547c7f60",
+      "function": "Tools._call",
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "old_line": 357,
+      "new_line": 363,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "fc3e213c389f63dd8d37",
+      "function": "Tools._call",
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "old_line": 415,
+      "new_line": 421,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "354eb2ed78a2df393d64",
+      "function": "Tools._call",
+      "function_sha256": "9485b6af77927e965de91cca417c4b4be106c0cc10405f2931d64083c2e9c1fd",
+      "old_line": 421,
+      "new_line": 427,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "6e33a7c4a233358c3b32",
+      "function": "Tools.approved_generation_args",
+      "function_sha256": "d571a86d2dab1a17286f6b3d69b3d2b01e25ff8bd0b07cb8de21b4a4bb339b28",
+      "old_line": 483,
+      "new_line": 489,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "2f2929dde1c8f7bea368",
+      "function": "Tools.resolve_text_file",
+      "function_sha256": "ccecc6a3418e41f195ea25d73cbe2586ee5ca3775dc21d3de364fde83c3a0f8a",
+      "old_line": 501,
+      "new_line": 507,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "f40d1dada17311f06717",
+      "function": "Tools.import_plan_assets",
+      "function_sha256": "c1dd0892776be4b1eafd6c265c80f66ff206bd5170ce704cfa8c20363c6499d6",
+      "old_line": 659,
+      "new_line": 665,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "a33f1433a57e5ddb46d3",
+      "function": "Tools.plan",
+      "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
+      "old_line": 720,
+      "new_line": 726,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "3cbe8d354b641ee743b5",
+      "function": "Tools.plan",
+      "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
+      "old_line": 839,
+      "new_line": 845,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "095020bbd18dc7024df2",
+      "function": "Tools.plan",
+      "function_sha256": "342862392fc84b2cbcff4b44f67937d7d9003ea36c751593524796c16a7acf0c",
+      "old_line": 848,
+      "new_line": 854,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "c6d8301a385a64ae4615",
+      "function": "Tools.studio_action",
+      "function_sha256": "e1d91fadcfa0f54834b924dce254e41bc7d9325037a313153f57d1eb7071ed1c",
+      "old_line": 893,
+      "new_line": 899,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "d22812d090b6e86c3432",
+      "function": "Tools.approval",
+      "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
+      "old_line": 1015,
+      "new_line": 1021,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "bd31f0c233cc42e89d56",
+      "function": "Tools.approval",
+      "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
+      "old_line": 1022,
+      "new_line": 1028,
+      "sql_and_parameters_equal": true
+    },
+    {
+      "key": "392899864e7ac1a477e4",
+      "function": "Tools.approval",
+      "function_sha256": "e38db0081d6ef899c3b9da6dc5dcfeb21ee8e322ad095c40bf2b3d75c01c6182",
+      "old_line": 1026,
+      "new_line": 1032,
+      "sql_and_parameters_equal": true
+    }
+  ],
+  "validation_review": "Only known schema enum values are added to the existing ValueError. No submitted value is echoed. Validation remains before SQL/CLI/effects. Existing correction budget, duplicate rejection, lease/authorization/publication and retry semantics are unchanged.",
+  "capacity_review": "Fixed tool-schema enum lists bound work and message size. No new SQL, joins, Redis calls, threads, services or remote requests. No 100k-user certification is claimed.",
+  "tests": {
+    "path": ".data/resolution-validation/regression-final.log",
+    "sha256": "3c45b63d48e875f31dcad1795d2fee1c13ec7130eedc6fc4cc03c680e151c24b",
+    "passed": 8,
+    "environment": "Owned isolated MySQL, local objects and actual CLI; no model/provider calls"
+  }
+}

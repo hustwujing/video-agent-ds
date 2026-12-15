@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 945,
-  "total_cases": 1006,
+  "new_cases": 947,
+  "total_cases": 1008,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -43503,6 +43503,88 @@
         ],
         "expected_errors": [],
         "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-PLAN-TOOLS-005",
+      "title": "resolution choices compile with actual cli and preserve plan value",
+      "origin": "new",
+      "source": "SourcePlanTools",
+      "selector": "test_resolution_choices_compile_with_actual_cli_and_preserve_plan_value",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_source_plan_tools.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-PLAN-TOOLS-006",
+      "title": "resolution rejection precedes io and allows only corrected parameters",
+      "origin": "new",
+      "source": "SourcePlanTools",
+      "selector": "test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_source_plan_tools.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
         "required_reviews": [
           "process_logs",
           "tool_routing"
