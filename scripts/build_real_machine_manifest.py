@@ -643,7 +643,8 @@ def build():
             asserts=['all_material_types','frozen_versions','persistent_task_center','owner_scoped_download','all_package_hashes','no_source_mutation','owned_fixture_cleanup'])
     for prefix,file,klass in (
         ('RM-DIRECTOR-MODEL','tests/check_director_model_lifecycle.py','DirectorModelLifecycle'),
-        ('RM-DIRECTOR-RELAY','tests/check_director_model_relay.py','DirectorModelRelay')):
+        ('RM-DIRECTOR-RELAY','tests/check_director_model_relay.py','DirectorModelRelay'),
+        ('RM-DIRECTOR-EVIDENCE','tests/check_director_failure_evidence.py','DirectorFailureEvidence')):
         names=methods(file,klass)
         add(cases,prefix,names,file,'owned SQL, real TCP/processes and installed native SDK with controlled upstream',
             ['director_scheduler','model_requests','mysql','capacity','timeouts','reconciliation'],'new')

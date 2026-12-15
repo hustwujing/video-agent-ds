@@ -64,7 +64,15 @@ class Provider(BaseHTTPRequestHandler):
                     ('content_block_stop',{'index':0}),
                     ('message_delta',{'delta':{'stop_reason':'end_turn','stop_sequence':None},'usage':{'output_tokens':1}}),
                     ('message_stop',{})):
-                    self.wfile.write(('event: '+kind+'\ndata: '+json.dumps({'type':kind,**fields})+'\n\n').encode())
+                    frame=('event: '+kind+'\ndata: '+json.dumps({'type':kind,**fields})+'\n\n').encode()
+                    if mode == 'split_crlf':frame=frame.replace(b'\n',b'\r\n')
+                    if kind=='message_stop' and mode in {'split_lf','split_crlf','truncated_stop','held_stop'}:
+                        self.wfile.write(frame[:-1]);self.wfile.flush()
+                        if mode=='truncated_stop':return
+                        if mode=='held_stop':self.server.release.wait(3)
+                        else:time.sleep(.15)
+                        self.wfile.write(frame[-1:])
+                    else:self.wfile.write(frame)
                 self.wfile.flush()
             else:self.wfile.write(json.dumps(MESSAGE).encode())
         except (BrokenPipeError,ConnectionResetError,OSError):pass
@@ -264,6 +272,54 @@ c.getresponse().read()
                 self.assertEqual(len(server.calls),1);self.assertEqual(self.settled()[0]['state'],'unknown')
                 self.assertIsNotNone(ledger.execution_failure(scope[0],scope[1]))
             finally:runtime.close();pool.close();server.shutdown();server.server_close()
+
+    def native_split(self, mode):
+        from shared_runtime import Pool
+        scope=self.scope();server=Upstream(mode);Thread(target=server.serve_forever,daemon=True).start()
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as temp,patch.dict(os.environ,{
+            'DEEPSEEK_BASE_URL':f'http://127.0.0.1:{server.server_port}','DEEPSEEK_API_KEY':'owned',
+            'XIAOBAI_DSH_MODEL':'controlled','XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'5'}):
+            pool=Pool(Path(temp),str(Path(temp)/'unused.sock'));runtime=pool.turn({'session_id':scope[0],'lease':scope[1]})
+            try:
+                session=runtime.session(scope[0],None,Store(),input_id=scope[2])
+                result=session.run('owned split boundary')
+                self.assertIn(result.finish_reason,{'success','completed','end_turn'})
+                self.assertEqual(len(server.calls),1);self.assertEqual(self.settled()[0]['state'],'completed')
+                runtime.stop();store=Store();checkpoint=runtime.checkpoint(scope[0],store)
+                self.assertIn('session.v4.jsonl',checkpoint)
+            finally:runtime.close();pool.close();server.shutdown();server.server_close()
+
+    def test_native_split_lf_terminal_frame_completes_and_checkpoints(self):
+        self.native_split('split_lf')
+
+    def test_native_split_crlf_terminal_frame_completes_and_checkpoints(self):
+        self.native_split('split_crlf')
+
+    def test_unterminated_stop_stays_unknown_and_cannot_repeat(self):
+        scope=self.scope()
+        with self.relay('truncated_stop') as (relay,server):
+            self.call(relay,scope,stream=True)
+            self.assertEqual(self.settled()[0]['state'],'unknown')
+            self.assertEqual(self.call(relay,scope,stream=True)[0],400)
+            self.assertEqual(len(server.calls),1)
+
+    def test_no_success_settlement_before_final_blank_line(self):
+        scope=self.scope()
+        with self.relay('held_stop',XIAOBAI_DSH_PROXY_TOTAL_SECONDS='4') as (relay,server),ThreadPoolExecutor(1) as executor:
+            pending=executor.submit(self.call,relay,scope,stream=True)
+            self.assertTrue(server.entered.wait(2))
+            time.sleep(.15)
+            self.assertFalse(pending.done());self.assertEqual(self.rows()[0]['state'],'started')
+            server.release.set();self.assertEqual(pending.result(timeout=2)[0],200)
+            self.assertEqual(self.settled()[0]['state'],'completed')
+
+    def test_multiline_data_boundary_and_frame_size_limit(self):
+        from model_trace import StreamBoundary
+        parser=StreamBoundary()
+        self.assertFalse(parser.feed(b'event: message_stop\r\ndata: {"type":\r\ndata: "message_stop"}\r\n'))
+        self.assertTrue(parser.feed(b'\r\n'))
+        parser=StreamBoundary()
+        with self.assertRaises(ValueError):parser.feed(b'data: '+b'x'*(512*1024))
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

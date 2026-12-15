@@ -59,7 +59,7 @@ def _open(directory, name, flags):
 
 
 def _append(raw, *, name=NAME):
-    if name not in {NAME, 'material-sync-failures.jsonl', 'discovery-failures.jsonl'}:
+    if name not in {NAME, 'material-sync-failures.jsonl', 'discovery-failures.jsonl', 'director-failures.jsonl'}:
         raise ValueError('Unknown private diagnostic sink')
     root=DATA/'diagnostics';root.mkdir(mode=0o700,exist_ok=True)
     directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)

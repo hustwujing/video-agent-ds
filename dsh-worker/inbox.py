@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 from deepseek_harness.api import _is_inbox_receipt
 
-from shared import director_inbox, telemetry as obs, turns
+from shared import director_diagnostics, director_inbox, telemetry as obs, turns
 from shared.errors import Failure, OperationError
 from shared.runtime_config import value
 from shared.task_contract import director_input
@@ -88,7 +88,11 @@ class Inbox:
                 if notification.method == 'session.event':
                     item = notification.payload.get('event', {})
                     if item.get('type') == 'turn/end':
-                        current = item.get('data', {}).get('reason', {}).get('kind')
+                        data = item.get('data', {})
+                        native_reason = data.get('reason', {})
+                        current = native_reason.get('kind') if isinstance(native_reason, dict) else None
+                        if current not in {'success', 'end_turn', 'completed', 'cancelled', 'canceled'}:
+                            director_diagnostics.record(native_reason, input_id=data.get('inputTurnId', self.turn['id']))
                         if reason is None or reason in {'success', 'end_turn', 'completed'}:
                             reason = current
                 if notification.method == 'session.status' and notification.payload.get('status') == 'idle':

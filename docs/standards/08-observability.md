@@ -144,3 +144,5 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 模型网关日志保留原 model_request_id、job/execution、HTTP 状态、未知错误码、响应字节数和最多 8 个异常位置；不记录提示词、响应正文、密钥或 capability。期限释放和迟到记录与原账本关联，不冒充远端取消。
 
 素材导出打包进度独立于后台转存：completed 即可下载，不以等待 BOSS 为由虚增百分比或撤回完成状态。后台以 material_export_transfers.state/attempts/verified/next_at/error 观测重试及清理；记录原身份和摘要，不记录 BOSS 签名 URL。
+
+导演原生 turn/end 失败在 INFO 保留实际 inputTurnId、native_reason、native_error_code 和 evidence_saved；不再只记录 finish_reason=error。只将选取的错误码及脱敏、最多 280 字符的错误消息写入私有 director-failures.jsonl，复用 16 KiB 单条、4 MiB×3 轮换及 50ms 锁预算；不保存整个通知、工具参数或模型正文。诊断失败不能更改原业务终态、重复模型请求或阻断会话释放。

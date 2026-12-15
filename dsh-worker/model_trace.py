@@ -19,6 +19,34 @@ from shared.runtime_config import allocation, value as configured
 ROUTES = {'/v1/messages', '/v1/messages/count_tokens'}
 
 
+class StreamBoundary:
+    """Recognize complete SSE events, never an unterminated data line."""
+    def __init__(self):
+        self.pending = b''
+        self.data = []
+        self.frame_bytes = 0
+
+    def feed(self, block):
+        lines = (self.pending + block).split(b'\n')
+        self.pending = lines.pop()
+        if len(self.pending) > 512 * 1024:
+            raise ValueError('director_model_event_too_large')
+        terminal = False
+        for line in lines:
+            line = line.removesuffix(b'\r')
+            self.frame_bytes += len(line) + 1
+            if self.frame_bytes > 512 * 1024:
+                raise ValueError('director_model_event_too_large')
+            if not line:
+                try: event = json.loads(b'\n'.join(self.data))
+                except (ValueError, UnicodeError): event = None
+                terminal = terminal or isinstance(event, dict) and event.get('type') == 'message_stop'
+                self.data, self.frame_bytes = [], 0
+            elif line.startswith(b'data:'):
+                self.data.append(line[5:].removeprefix(b' '))
+        return terminal
+
+
 def shutdown(connection):
     if connection is not None:
         try: connection.shutdown(socket.SHUT_RDWR)
@@ -202,7 +230,7 @@ class Relay:
                 obs.capture('model.http', 'input', incoming.sample('application/json'), fields={'route': self.path})
                 started, status, kind, connection = monotonic(), None, 'application/json', None
                 state, code, terminal = 'unknown', 'director_model_outcome_unknown', False
-                pending, received, total = b'', bytearray(), 0
+                boundary, received, total = StreamBoundary(), bytearray(), 0
                 obs.event('model.http.start', route=self.path, model_request_id=self.request_id)
                 try:
                     connection_type = http.client.HTTPSConnection if target.scheme == 'https' else http.client.HTTPConnection
@@ -241,14 +269,7 @@ class Relay:
                             raise ValueError('director_model_response_too_large')
                         outgoing.add(block)
                         if is_sse:
-                            lines = (pending + block).split(b'\n')
-                            pending = lines.pop()
-                            if len(pending) > 512 * 1024: pending = b''
-                            for line in lines:
-                                if not line.startswith(b'data:') or len(line) > 512 * 1024: continue
-                                try: event = json.loads(line[5:])
-                                except (ValueError, UnicodeError): continue
-                                if isinstance(event, dict) and event.get('type') == 'message_stop': terminal = True
+                            terminal = boundary.feed(block)
                             if terminal:
                                 state, code = 'completed', None
                                 # Commit before publishing message_stop: the SDK may immediately
