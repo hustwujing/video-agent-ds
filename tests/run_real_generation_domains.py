@@ -87,8 +87,15 @@ class Canary:
             os.close(directory)
 
     def start(self):
+        if 'fixture_intent' in self.report:
+            raise RuntimeError('Original fixture already recorded; reconcile instead of restarting')
         items = select_items((('shared', 'platform'), ('shared', 'shared_assets')))
-        self.case = create_case(items)
+        uid, cid, tid, lease = (db.ident() for _ in range(4))
+        original = {'uid': uid, 'cid': cid, 'tid': tid, 'lease': lease,
+                    'username': 'real-material-' + uid[:12]}
+        self.report['fixture_intent'] = original
+        self.save()
+        self.case = create_case(items, original_identity=original)
         self.report['fixture'] = self.case
         self.save()
 

@@ -33,8 +33,13 @@ def select_items(wanted=None):
     return rows
 
 
-def create_case(items):
-    uid,cid,tid,lease=(db.ident() for _ in range(4));username='real-material-'+uid[:12]
+def create_case(items, *, original_identity=None):
+    if original_identity is None:
+        uid,cid,tid,lease=(db.ident() for _ in range(4));username='real-material-'+uid[:12]
+    else:
+        from legacy_paid_budget import identity
+        original=identity(original_identity)
+        uid,cid,tid,lease,username=(original[key] for key in ('uid','cid','tid','lease','username'))
     with db.tx() as cur:
         cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,username))
         cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until,director_turn_id) "
@@ -114,25 +119,81 @@ def submit_when_admitted(case, run_id, args):
             time.sleep(min(5,remaining))
 
 
-def submit(case,plan,manifest,shot_id='shot_03',*,replay=False):
-    generation=confirm_fixture_script(case,plan,manifest)
+def generation_approval(case,plan,manifest,phase,shot_ids):
+    """Use the actual compiler quote and pending approval; no fixture price guess."""
+    import sys
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'dsh-worker'))
+    from tools import Tools
+    from shared.workspace import metadata
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
+        workspace=Path(folder)/case['cid'];workspace.mkdir()
+        store=ObjectStore();store.hydrate(metadata(manifest),workspace,portable=True)
+        context=Tools({'id':case['cid'],'lease':case['lease']},{'id':case['tid']},workspace,store=store)
+        context.manifest=manifest
+        return context.approval(plan['run_id'],{'phase':phase,'shot_ids':shot_ids,'summary':'已授权的原素材拍摄验收'})
+
+
+def seed_parent(cur,case):
+    """Fence the original artificial owner/turn, never restore its lease."""
+    from shared.errors import Cancelled
+    parent=db.fence(cur,case['cid'],case['lease'])
+    if parent['owner_id']!=case['uid'] or parent.get('director_turn_id')!=case['tid']:
+        raise db.LeaseLost()
+    if parent.get('director_cancel_requested'):
+        raise Cancelled()
+    return parent
+
+
+def complete_seed(case):
+    """Parent -> original turn CAS -> material refs, all in one transaction."""
+    from shared.errors import Cancelled
+    with db.tx() as cur:
+        seed_parent(cur,case)
+        cur.execute("UPDATE turns FORCE INDEX (uk_turn_id) SET status='completed' WHERE id=%s AND conversation_id=%s "
+                    "AND owner_id=%s AND status='running' AND cancel_requested IS NULL AND is_deleted=0",
+                    (case['tid'],case['cid'],case['uid']))
+        if cur.rowcount!=1:
+            raise Cancelled()
+        materials.release(cur,'turn',case['tid'])
+
+
+def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
+    from legacy_paid_budget import PaidInvocation
+    if not isinstance(budget,PaidInvocation):raise ValueError('A durable cumulative paid invocation is required')
     shot_ids=[shot_id] if isinstance(shot_id,str) else list(shot_id)
     phase='smoke' if len(shot_ids)==1 else 'batch'
-    approval=db.ident();scope=generation_scope.freeze(generation,'video',phase,shot_ids)
+    attempt=budget.begin(case,plan['run_id'],manifest,phase,shot_ids)
+    confirm_fixture_script(case,plan,manifest)
+    approval=generation_approval(case,plan,manifest,phase,shot_ids)
+    args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval['approval_id'],'title':'真机素材包拍摄'}
+    budget.reserve(attempt,approval,args)
     with db.tx() as cur:
-        cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
-                    "VALUES(%s,%s,%s,%s,%s,'真机素材包拍摄',%s,'approved')",
-                    (approval,case['cid'],plan['run_id'],phase,db.fingerprint([plan['run_id'],phase,scope]),db.encode(scope)))
-        materials.inherit(cur,'turn',case['tid'],'approval',approval,case['cid'])
-    args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval,
-          'title':'真机素材包拍摄'}
+        from shared.errors import Cancelled
+        seed_parent(cur,case)
+        cur.execute("SELECT id FROM turns FORCE INDEX (uk_turn_id) WHERE id=%s AND conversation_id=%s AND owner_id=%s "
+                    "AND status='running' AND cancel_requested IS NULL AND is_deleted=0 LIMIT 1 FOR UPDATE",
+                    (case['tid'],case['cid'],case['uid']))
+        if not cur.fetchone():raise Cancelled()
+        cur.execute('SELECT scope,status FROM approvals WHERE id=%s AND conversation_id=%s '
+                    'AND run_id=%s AND phase=%s AND is_deleted=0 LIMIT 1 FOR UPDATE',
+                    (approval['approval_id'],case['cid'],plan['run_id'],phase))
+        row=cur.fetchone()
+        if not row or row['status']!='pending':raise ValueError('Original quoted approval is not pending')
+        scope=db.decode(row['scope'])
+        if scope.get('domain')!='video' or sorted(scope.get('shot_ids',[]))!=sorted(shot_ids):
+            raise ValueError('Original quote scope changed')
+        generation_scope.require_current(cur,case['cid'],plan['run_id'],scope)
+        cur.execute("UPDATE approvals SET status='approved' WHERE id=%s AND conversation_id=%s AND status='pending' AND is_deleted=0",
+                    (approval['approval_id'],case['cid']))
+        if cur.rowcount!=1:raise RuntimeError('Original approval lost its pending state')
     result=submit_when_admitted(case,plan['run_id'],args)
+    budget.submitted(attempt,result)
     if replay:
+        attempt['duplicate_confirmation_intent']=True;budget.save()
         duplicate=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
         if duplicate['job_id']!=result['job_id']:raise RuntimeError('Duplicate confirmation created another media job')
-    with db.tx() as cur:
-        cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND is_deleted=0",(case['tid'],))
-        materials.release(cur,'turn',case['tid'])
+        attempt['duplicate_job_id']=duplicate['job_id'];budget.save()
+    complete_seed(case)
     return result['job_id']
 
 
@@ -241,22 +302,24 @@ def cleanup(case):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-material-shoot.json');parser.add_argument('--timeout',type=int,default=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400')));args=parser.parse_args()
-    require_enabled();case=None;report={}
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--output',type=Path)
+    parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
+    args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits);case=None
     try:
-        items=select_items();case=create_case(items);plan,manifest=compile_plan(case);jid=submit(case,plan,manifest)
-        result=wait_job(jid,args.timeout);report={'status':'passed',**verify(case,jid,result)}
-    except Exception as error:
-        report={'status':'failed','error_type':type(error).__name__,'error':str(error)[:2000]};raise
-    finally:
         try:
-            report['cleanup_complete']=cleanup(case)
-        except Exception:
-            report['cleanup_complete']=False;report['status']='failed'
-            raise
+            items=select_items();case=budget.create_case(items);plan,manifest=compile_plan(case)
+            jid=submit(case,plan,manifest,budget=budget)
+            result=wait_job(jid,args.timeout);report={'passed':True,**verify(case,jid,result)}
+            budget.settle(jid,result['status'])
         finally:
-            args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
-            print(json.dumps(report,ensure_ascii=False),flush=True)
+            budget.cleanup(case)
+        budget.result(report);budget.finish()
+        print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
+    except BaseException as error:
+        budget.failure(error);raise
 
 
 if __name__=='__main__':main()

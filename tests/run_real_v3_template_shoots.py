@@ -67,34 +67,34 @@ def compile_plan(case,scenario):
     return plan,manifest
 
 
-def run_scenario(scenario,timeout):
+def run_scenario(scenario,timeout,budget):
     wanted=[('shared','platform'),('shared','shared_assets'),('blueprint',scenario['blueprint'])]
     wanted.extend(('character',character) for character in scenario['characters'])
     items=select_items(tuple(wanted));case=None
     try:
-        case=create_case(items);plan,manifest=compile_plan(case,scenario)
-        jid=submit(case,plan,manifest,scenario['shot_id']);result=wait_job(jid,timeout)
+        case=budget.create_case(items);plan,manifest=compile_plan(case,scenario)
+        jid=submit(case,plan,manifest,scenario['shot_id'],budget=budget);result=wait_job(jid,timeout)
         evidence=verify(case,jid,result,expected_entities=(scenario['blueprint'],*scenario['characters']),
                         minimum_packages=len(wanted),portrait=scenario['portrait'])
+        budget.settle(jid,result['status'])
         return {'case':scenario['selector'],'passed':True,'blueprint':scenario['blueprint'],**evidence}
     finally:
-        cleanup(case)
+        budget.cleanup(case)
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-v3-template-shoots.json')
-    parser.add_argument('--timeout',type=int,default=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400')));args=parser.parse_args();require_enabled();results=[]
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
+    parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
+    args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits)
     try:
         for scenario in SCENARIOS:
-            try:
-                result=run_scenario(scenario,args.timeout);results.append(result);print(json.dumps(result,ensure_ascii=False),flush=True)
-            except Exception as error:
-                result={'case':scenario['selector'],'passed':False,'blueprint':scenario['blueprint'],
-                        'error_type':type(error).__name__,'error':str(error)[:2000]}
-                results.append(result);print(json.dumps(result,ensure_ascii=False),flush=True);raise
-    finally:
-        report={'status':'passed' if len(results)==len(SCENARIOS) and all(item['passed'] for item in results) else 'failed','results':results}
-        args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+            result=run_scenario(scenario,args.timeout,budget)
+            budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
+        budget.finish()
+    except BaseException as error:
+        budget.failure(error);raise
 
 
 if __name__=='__main__':main()

@@ -217,6 +217,29 @@ class GenerationDomainBudget(unittest.TestCase):
             with self.assertRaises(FileExistsError):entry.Canary('video', self.output, max_credits=10)
             self.assertEqual(self.output.read_bytes(), before)
 
+    def test_fixture_commit_unknown_keeps_original_identity_and_forbids_restart(self):
+        with patch.object(entry, 'ObjectStore', return_value=object()), \
+                patch.object(entry, 'select_items', return_value=[]):
+            flow = entry.Canary('video', self.output, max_credits=10)
+            def uncertain(items, *, original_identity):
+                self.assertEqual(json.loads(self.output.read_text())['fixture_intent'], original_identity)
+                raise TimeoutError('fixture commit result unknown')
+            with patch.object(entry, 'create_case', side_effect=uncertain) as create:
+                with self.assertRaises(TimeoutError):flow.start()
+                with self.assertRaisesRegex(RuntimeError, 'reconcile'):flow.start()
+                create.assert_called_once()
+            self.assertIsNone(flow.case)
+
+    def test_fixture_intent_write_failure_prevents_sql_creation(self):
+        with patch.object(entry, 'ObjectStore', return_value=object()), \
+                patch.object(entry, 'select_items', return_value=[]), \
+                patch.object(entry, 'create_case') as create:
+            flow = entry.Canary('video', self.output, max_credits=10)
+            with patch.object(flow, 'save', side_effect=OSError('intent fsync failed')):
+                with self.assertRaises(OSError):flow.start()
+            with self.assertRaisesRegex(RuntimeError, 'reconcile'):flow.start()
+            create.assert_not_called()
+
     def test_cli_passes_remaining_budget_to_each_stage(self):
         for name, phases in (('image_then_video', [('image', 'design'), ('video', 'smoke')]),
                              ('image_repair', [('image', 'design'), ('image', 'repair')]),

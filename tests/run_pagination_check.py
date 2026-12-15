@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from unittest.mock import patch
 
@@ -18,6 +20,51 @@ from shared import db
 
 
 ROOT=Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def isolated_storage():
+    """Keep real API startup, but forbid every SDK storage request in this SQL fixture."""
+    import boto3
+    from botocore.endpoint import Endpoint
+    from botocore.httpsession import URLLib3Session
+
+    environment={
+        'XIAOBAI_S3_BUCKET':'pagination-owned', 'XIAOBAI_S3_ENDPOINT':'http://127.0.0.1:9',
+        'XIAOBAI_BOS_BUCKET':'pagination-owned', 'XIAOBAI_BOS_ENDPOINT':'http://127.0.0.1:9',
+        'XIAOBAI_BOS_PUBLIC_ENDPOINT':'https://127.0.0.1:9', 'XIAOBAI_BOS_PREFIX':'pagination-owned',
+        'XIAOBAI_BOS_REGION':'us-east-1', 'XIAOBAI_BOS_ACCESS_KEY_ID':'pagination-test-access',
+        'XIAOBAI_BOS_SECRET_ACCESS_KEY':'pagination-test-secret',
+        'AWS_ACCESS_KEY_ID':'pagination-test-access', 'AWS_SECRET_ACCESS_KEY':'pagination-test-secret',
+        'AWS_DEFAULT_REGION':'us-east-1', 'AWS_EC2_METADATA_DISABLED':'true',
+        'AWS_CONFIG_FILE':os.devnull, 'AWS_SHARED_CREDENTIALS_FILE':os.devnull,
+        'BOTO_CONFIG':os.devnull,
+    }
+    counts={'sdk_requests':0, 'transport_requests':0}
+    lock=threading.Lock()
+
+    def reject(counter):
+        def blocked(*args,**kwargs):
+            with lock:counts[counter]+=1
+            raise RuntimeError('Pagination SQL fixture forbids storage requests')
+        return blocked
+
+    with patch.dict(os.environ,environment), \
+         patch.object(boto3,'DEFAULT_SESSION',None), \
+         patch.object(Endpoint,'make_request',reject('sdk_requests')), \
+         patch.object(URLLib3Session,'send',reject('transport_requests')):
+        for key in tuple(os.environ):
+            if key.startswith(('AWS_', 'XIAOBAI_S3_', 'XIAOBAI_BOS_')) and key not in environment:
+                del os.environ[key]
+        try:
+            yield counts
+        except BaseException as error:
+            if any(counts.values()):
+                error.add_note('Pagination storage guard observed requests: '+json.dumps(counts))
+            raise
+        else:
+            if any(counts.values()):
+                raise RuntimeError('Pagination storage request count must remain zero: '+json.dumps(counts))
 
 
 @contextmanager
@@ -61,28 +108,42 @@ def run_database():
     try:
         with admin.cursor() as cur:cur.execute('CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
         created=True
-        os.environ.update(XIAOBAI_DB_NAME=name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'])
-        with db.connect(autocommit=True) as connection,connection.cursor() as cur:
-            for file in ('shared/schema.sql','shared/material_schema.sql'):
-                for statement in (ROOT/file).read_text().split(';'):
-                    if statement.strip():cur.execute(statement)
-        spec=importlib.util.spec_from_file_location('check_pagination',ROOT/'tests/check_pagination.py')
-        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.main()
+        with patch.dict(os.environ,{'XIAOBAI_DB_NAME':name,'XIAOBAI_DB_USER':'root',
+                                    'XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD']}):
+            with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+                for file in ('shared/schema.sql','shared/material_schema.sql'):
+                    for statement in (ROOT/file).read_text().split(';'):
+                        if statement.strip():cur.execute(statement)
+            spec=importlib.util.spec_from_file_location('check_pagination',ROOT/'tests/check_pagination.py')
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.main()
     finally:
-        if created:
-            with admin.cursor() as cur:cur.execute('DROP DATABASE `'+name+'`')
-        admin.close()
+        original_error=sys.exception()
+        cleanup_errors=[]
+        try:
+            if created:
+                with admin.cursor() as cur:cur.execute('DROP DATABASE `'+name+'`')
+        except BaseException as error:cleanup_errors.append(error)
+        finally:
+            try:admin.close()
+            except BaseException as error:cleanup_errors.append(error)
+        if cleanup_errors:
+            primary=original_error or cleanup_errors[0]
+            for error in cleanup_errors:
+                primary.add_note('Pagination fixture cleanup failed: '+type(error).__name__)
+            if original_error is None:raise primary
 
 
 def main():
     # API startup/refresh and shutdown all occur while this exact Redis is alive.
     try:
-        with owned_redis():run_database()
+        with isolated_storage() as storage_counts:
+            with owned_redis():run_database()
     except BaseException:
         print(json.dumps({'case':'all_cursor_sql_collections','passed':False,
                           'business_evidence':'actual_pagination_assertions_and_fixture_cleanup'}),flush=True)
         raise
     print(json.dumps({'case':'all_cursor_sql_collections','passed':True,
+                      'storage_requests':storage_counts,
                       'business_evidence':'actual_pagination_assertions_and_fixture_cleanup'}),flush=True)
 
 

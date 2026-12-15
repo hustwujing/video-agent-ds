@@ -40,6 +40,8 @@ PYTHONPATH=.:tests:dsh-worker:edit-worker \
 
 ## 本次验证
 
+创建测试账号前，先把原 uid/cid/tid/lease/username 写入私有 journal 并 fsync，再传给现有 `create_case`。提交结果未知或落盘失败时禁止再次 start；原身份供独立对账使用，不增加 SQL 或改变事务。新增两项离线故障检查覆盖提交结果未知和意图落盘失败。
+
 ```bash
 PYTHONPATH=.:tests:dsh-worker .venv/bin/python -m unittest \
   tests.test_generation_domain_budget \

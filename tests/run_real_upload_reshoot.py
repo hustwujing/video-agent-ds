@@ -51,33 +51,29 @@ def compile_user_reshoot(case,items,video_id,image_id):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=DATA/'real-upload-reshoot.json');parser.add_argument('--timeout',type=int,default=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400')));args=parser.parse_args()
-    require_enabled();case=None;report={}
+    from legacy_paid_budget import PaidInvocation,credit_limit,bounded_timeout
+    parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
+    parser.add_argument('--max-credits',type=credit_limit,required=True)
+    parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
+    args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits);case=None
     try:
-        items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),
-                           ('character','char_doubao')))
-        case=create_case(items);video_id,image_id=upload_fixture_assets(case,items)
-        plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
-        jid=submit(case,plan,manifest,shot_id);result=wait_job(jid,args.timeout);evidence=verify(case,jid,result)
-        report={'status':'passed',**evidence,'uploaded_video_asset_id':video_id,'uploaded_character_asset_id':image_id,
-                'bound_user_reference_count':len(user_refs)}
-    except Exception as error:
-        report={'status':'failed','error_type':type(error).__name__,'error':str(error)[:2000]};raise
-    finally:
-        original_failure=sys.exc_info()[0] is not None
-        cleanup_error=None
         try:
-            report['cleanup_complete']=cleanup(case)
-            if not report['cleanup_complete']:report['status']='failed'
-        except Exception as error:
-            cleanup_error=error
-            report['cleanup_complete']=False;report['status']='failed'
-        try:
-            args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
-            print(json.dumps(report,ensure_ascii=False),flush=True)
-        except Exception:
-            if not original_failure and cleanup_error is None:raise
-        if cleanup_error is not None and not original_failure:raise cleanup_error
+            items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),
+                               ('character','char_doubao')))
+            case=budget.create_case(items);video_id,image_id=upload_fixture_assets(case,items)
+            # Upload IDs and original exact package versions precede plan/paid submission.
+            budget.fixture(case)['uploads']={'video_id':video_id,'image_id':image_id};budget.save()
+            plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
+            jid=submit(case,plan,manifest,shot_id,budget=budget);result=wait_job(jid,args.timeout);evidence=verify(case,jid,result)
+            report={'case':'paid_upload_reshoot','passed':True,**evidence,'uploaded_video_asset_id':video_id,
+                    'uploaded_character_asset_id':image_id,'bound_user_reference_count':len(user_refs)}
+            budget.settle(jid,result['status'])
+        finally:
+            budget.cleanup(case)
+        budget.result(report);budget.finish()
+        print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
+    except BaseException as error:
+        budget.failure(error);raise
 
 
 if __name__=='__main__':main()

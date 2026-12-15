@@ -13,6 +13,8 @@ import check_provider_deletion as fixtures
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
 from shared import db, provider, external_reconciliation as recovery
 from shared.errors import provider_failure
+from shared.settings import DATA
+from provider_cli_evidence import save_cli_result
 
 
 class ProviderOutcomes(unittest.TestCase):
@@ -44,13 +46,31 @@ class ProviderOutcomes(unittest.TestCase):
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
         job,_=self.fixture(state=None,running=True)
+        attempts = 0
         def run(command):
+            nonlocal attempts
+            attempts += 1
+            self.assertLessEqual(attempts, 2)
             env={k:v for k,v in os.environ.items() if not k.startswith('UPDREAM_')}
             env.update(UPDREAM_API_KEY='sk-owned-test-only',UPDREAM_BASE_URL=f'http://127.0.0.1:{server.server_port}/api',
                        UPDREAM_PROJECT='1',UPDREAM_NO_TELEMETRY='1')
-            result=subprocess.run([str(binary),*command[1:],'--prompt','test coast','--model','sed2'],
-                                  env=env,capture_output=True,text=True,timeout=8)
-            self.assertEqual(result.returncode,1)
+            identity = {'job_id': job['id'], 'request_key': command[command.index('--idempotency-key') + 1],
+                        'attempt': attempts}
+            try:
+                result=subprocess.run([str(binary),*command[1:],'--prompt','test coast','--model','sed2'],
+                                      env=env,capture_output=True,timeout=8)
+            except subprocess.TimeoutExpired as error:
+                try:
+                    evidence = save_cli_result(DATA, **identity, timeout=error)
+                except Exception as evidence_error:
+                    error.add_note('CLI evidence save failed: ' + type(evidence_error).__name__)
+                    raise error from evidence_error
+                print(json.dumps({'event': 'fixture.provider_cli.receipt', **identity, **evidence}), flush=True)
+                raise
+            evidence = save_cli_result(DATA, **identity, result=result)
+            print(json.dumps({'event': 'fixture.provider_cli.receipt', **identity, **evidence}), flush=True)
+            self.assertTrue(evidence['complete'], 'Original CLI output exceeded private evidence limit')
+            self.assertEqual(result.returncode,1, 'Original CLI receipt: ' + evidence['receipt_path'])
             return json.loads(result.stdout)
         with self.environment(job),patch.dict(os.environ,{'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'1'}):
             reply=self.submit('mountain-take',run)

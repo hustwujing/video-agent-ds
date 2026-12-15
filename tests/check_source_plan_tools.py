@@ -72,13 +72,22 @@ class SourcePlanTools(lab.RealMySQL):
             rid = self.init(requires_source_video=True)
             view = self.tool('view').call('run_get', {'run_id': rid})
             self.assertEqual(view['summary']['missing_reference_video_shot_ids'], ['shot_01'])
-            with self.assertRaisesRegex(ValueError, '缺少参考视频'):
+            with self.assertRaises(OperationError) as caught:
                 self.tool('approval').call('request_approval', {'run_id': rid, 'phase': 'smoke', 'shot_ids': ['shot_01'], 'summary': '仅试拍'})
+            failure = caught.exception.failure
+            self.assertEqual(failure.code, 'generation_quote_failed')
+            self.assertEqual(failure.phase, 'generation_quote')
+            self.assertEqual(failure.side_effect_state, 'none')
+            self.assertFalse(failure.retryable)
+            self.assertEqual(failure.message, '无法报价：缺少必需参考素材（失败 1 项，阻塞 0 项）')
+            self.assertEqual(failure.guidance, '核对原依赖与当前方案后重新报价；尚未提交生成')
             with db.tx() as cur:
                 cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
                 cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
+            rejected_view = self.tool('view-rejected').call('run_get', {'run_id': rid})
+            self.assertEqual(rejected_view['summary']['missing_reference_video_shot_ids'], ['shot_01'])
             self.tool('edit').call('plan_patch', {'run_id': rid, 'stage': 'shot_refs',
                 'payload': {'shot_id': 'shot_01', 'requires_source_video': False}})
             self.assertEqual(self.tool('view-edited').call('run_get', {'run_id': rid})['summary']['missing_reference_video_shot_ids'], [])
