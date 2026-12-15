@@ -131,7 +131,7 @@ class Canary:
         self.report.update(run_id=rid, expected_duration=duration)
         self.save()
 
-    def generate(self, domain, phase):
+    def generate(self, domain, phase, *, selected=None, max_credits=None):
         rid = self.report['run_id']
         with self.workspace() as (root, manifest):
             plan = run_cli(['run-get', '--run-id', rid], root)
@@ -143,8 +143,11 @@ class Canary:
                     if row['script_confirmed']:
                         raise RuntimeError('Image-only canary unexpectedly has creative consent')
             state = read_state(root, rid)
-            selected = ([d['design_id'] for d in state['design_image_stage']] if self.name == 'image_parallel_chain'
-                        else [state['design_image_stage'][0]['design_id']]) if domain == 'image' else ['shot_01']
+            if selected is None:
+                selected = (([d['design_id'] for d in state['design_image_stage']] if self.name == 'image_parallel_chain'
+                            else [state['design_image_stage'][0]['design_id']]) if domain == 'image' else ['shot_01'])
+            elif not isinstance(selected, list) or not selected or len(selected) != len(set(selected)):
+                raise ValueError('Explicit canary targets must be a nonempty unique list')
             context = Tools({'id': self.case['cid'], 'lease': self.case['lease']},
                             {'id': self.case['tid']}, root, store=self.store)
             context.manifest = manifest
@@ -155,6 +158,8 @@ class Canary:
         self.save()
         if approval['quote']['domain'] != domain or approval['quote']['estimated_credits'] <= 0:
             raise RuntimeError('Wrong domain or missing price in the actual confirmation tool')
+        if max_credits is not None and approval['quote']['estimated_credits'] > max_credits:
+            raise RuntimeError('Actual quoted credits exceed this invocation budget; no submission')
         # Explicit paid fixture consent, restricted to this owned session and
         # the just-created pending approval. No historic/user approval is edited.
         with db.tx() as cur:

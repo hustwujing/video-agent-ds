@@ -29,6 +29,7 @@ def literal_policy(path, name):
 
 REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
 V6_WORKFLOW_POLICY=literal_policy('tests/v6_workflow_acceptance.py','POLICY')
+V6_VIDEO_POLICY=literal_policy('tests/v6_video_acceptance.py','POLICY')
 MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
@@ -629,6 +630,21 @@ def build():
             asserts=['real_director', 'original_request_identity', 'persisted_exact_selection_or_storyboard',
                      'no_generation_request', 'four_role_process_logs'],
             evidence_scope='actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review')
+    for name, suffix, selector in (
+        ('continuation', 'CONTINUATION', 'v6_real_video_continuation'),
+        ('duration45', '45S', 'v6_real_video_45_seconds'),
+    ):
+        add(cases, 'RM-V6-REAL-VIDEO-' + suffix, [selector],
+            'tests/run_real_v6_video_acceptance.py', 'real provider, original SQL receipts and immutable video bytes',
+            ['v6', 'video', 'continuation', 'provider', 'mysql', 'storage', 'observability'], 'new')
+        cases[-1].update(fidelity='end_to_end_no_mock', execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_PAID_MATERIAL_SHOOT', 'XIAOBAI_REAL_VIDEO_MAX_CREDITS',
+                          'XIAOBAI_REAL_VIDEO_PROCESS_LOGS'],
+            requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},
+            suite_args=['start', '--case', name, '--output', '.data/real-machine-results/v6-real-video-' + name + '.json'],
+            asserts=['original_provider_identity', 'actual_cli_parameters', 'original_take_bytes',
+                     'full_video_decode', 'bounded_quote', 'complete_worker_pool_logs', 'owned_fixture_cleanup'],
+            evidence_scope='actual provider with explicitly authorized direct tools; exact continuation tail or original 45-second file; no autonomous director or semantic quality claim')
     next_suites=(
         ('SCOPE','tests/check_generation_scope.py','GenerationScope',
          ['test_per_target_invalidation_preserves_original_approval_history',
@@ -818,6 +834,8 @@ def build():
             case['acceptance_policy']['expected_errors']=PAGINATION_EXPECTED_ERRORS[case['selector']]
         if case['suite_command']=='tests/run_real_v6_workflows.py':
             case['acceptance_policy'].update(V6_WORKFLOW_POLICY)
+        if case['suite_command']=='tests/run_real_v6_video_acceptance.py':
+            case['acceptance_policy'].update(V6_VIDEO_POLICY)
         if case['suite_command']=='tests/run_real_upload_edit.py':
             case['acceptance_policy'].update(REAL_EDIT_POLICY)
             if 'video' in case.get('suite_args',[]):

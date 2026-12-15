@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 947,
-  "total_cases": 1008,
+  "new_cases": 949,
+  "total_cases": 1010,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -43582,6 +43582,130 @@
         "schema_version": 1,
         "log_phases": [
           "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-REAL-VIDEO-CONTINUATION-001",
+      "title": "v6 real video continuation",
+      "origin": "new",
+      "source": "real provider, original SQL receipts and immutable video bytes",
+      "selector": "v6_real_video_continuation",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_video_acceptance.py",
+      "impacts": [
+        "v6",
+        "video",
+        "continuation",
+        "provider",
+        "mysql",
+        "storage",
+        "observability"
+      ],
+      "asserts": [
+        "original_provider_identity",
+        "actual_cli_parameters",
+        "original_take_bytes",
+        "full_video_decode",
+        "bounded_quote",
+        "complete_worker_pool_logs",
+        "owned_fixture_cleanup",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT",
+        "XIAOBAI_REAL_VIDEO_MAX_CREDITS",
+        "XIAOBAI_REAL_VIDEO_PROCESS_LOGS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "start",
+        "--case",
+        "continuation",
+        "--output",
+        ".data/real-machine-results/v6-real-video-continuation.json"
+      ],
+      "evidence_scope": "actual provider with explicitly authorized direct tools; exact continuation tail or original 45-second file; no autonomous director or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-REAL-VIDEO-45S-001",
+      "title": "v6 real video 45 seconds",
+      "origin": "new",
+      "source": "real provider, original SQL receipts and immutable video bytes",
+      "selector": "v6_real_video_45_seconds",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_video_acceptance.py",
+      "impacts": [
+        "v6",
+        "video",
+        "continuation",
+        "provider",
+        "mysql",
+        "storage",
+        "observability"
+      ],
+      "asserts": [
+        "original_provider_identity",
+        "actual_cli_parameters",
+        "original_take_bytes",
+        "full_video_decode",
+        "bounded_quote",
+        "complete_worker_pool_logs",
+        "owned_fixture_cleanup",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT",
+        "XIAOBAI_REAL_VIDEO_MAX_CREDITS",
+        "XIAOBAI_REAL_VIDEO_PROCESS_LOGS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "start",
+        "--case",
+        "duration45",
+        "--output",
+        ".data/real-machine-results/v6-real-video-duration45.json"
+      ],
+      "evidence_scope": "actual provider with explicitly authorized direct tools; exact continuation tail or original 45-second file; no autonomous director or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
         ],
         "expected_errors": [],
         "agent_required": false,

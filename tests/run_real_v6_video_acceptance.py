@@ -1,0 +1,375 @@
+"""Explicit owned paid video cases. Default plan is offline; start never resumes.
+
+observe only reads original identities/artifacts. It never submits or approves.
+Unknown, timeout and process death retain the journal; never rerun start to retry.
+"""
+import argparse
+from contextlib import contextmanager, nullcontext
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
+                                media_file, original_receipt, require, MAX_MEDIA_BYTES)
+
+
+def load_journal(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 1024**2,
+            'Expected a bounded original invocation journal')
+    require(path.stat().st_uid == os.getuid() and not path.stat().st_mode & 0o077,
+            'Invocation journal must be private and owned by this operator')
+    result = json.loads(path.read_text())
+    require(isinstance(result.get('fixture'), dict) and result.get('run_id'), 'Journal has no original fixture/run')
+    return result
+
+
+def workflow_class():
+    # Delayed imports keep plan/help and pure contract checks fully offline.
+    from run_real_generation_domains import Canary
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
+    from shared import db, generation_scope, library_paths, script_confirmation, workspace_projection
+    from shared.business import run_cli
+    from shared.settings import DATA
+    from shared.workspace import metadata, read_state
+
+    class VideoCanary(Canary):
+        @contextmanager
+        def workspace(self):
+            # Read-only even in observe mode. No renewed lease, approval, task or provider mutation.
+            with db.connect() as connection, connection.cursor() as cur:
+                cur.execute('SELECT owner_id,workspace FROM conversations WHERE id=%s AND is_deleted=0', (self.case['cid'],))
+                row = cur.fetchone()
+                require(row and row['owner_id'] == self.case['uid'], 'Original fixture owner is unavailable')
+                manifest = db.decode(row['workspace']) or {}
+                require(len(manifest) <= 256 and sum(ref['size'] for ref in manifest.values()) <= 2 * MAX_MEDIA_BYTES,
+                        'Owned test workspace exceeds 256 files or one GiB')
+            with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder, \
+                    (nullcontext() if getattr(self, 'observation_only', False) else
+                     library_paths.pinned_task('turn', self.case['tid'], self.case['cid'])):
+                root = Path(folder) / self.case['cid']
+                root.mkdir()
+                self.store.hydrate(metadata(manifest), root, portable=True)
+                yield root, manifest
+
+        def owned_for_submission(self):
+            with db.tx() as cur:
+                row = db.fence(cur, self.case['cid'], self.case['lease'])
+                require(row['owner_id'] == self.case['uid'] and not row.get('director_cancel_requested'),
+                        'Original fixture owner changed or director was cancelled')
+                cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0', (self.case['uid'],))
+                account = cur.fetchone()
+                require(account and account['username'] == 'real-material-' + self.case['uid'][:12], 'Not an owned artificial test account')
+                cur.execute('SELECT id,status,cancel_requested FROM turns WHERE id=%s AND conversation_id=%s AND owner_id=%s',
+                            (self.case['tid'], self.case['cid'], self.case['uid']))
+                turn = cur.fetchone()
+                require(turn and turn['status'] == 'running' and not turn['cancel_requested'], 'Original artificial turn is not running')
+                cur.execute('SELECT id,status,cancel_requested FROM media_jobs FORCE INDEX(uk_media_dedupe) WHERE conversation_id=%s ORDER BY dedupe_key LIMIT 5', (self.case['cid'],))
+                jobs = cur.fetchall()
+                require(len(jobs) < 5 and all(job['status'] == 'completed' and not job['cancel_requested'] for job in jobs),
+                        'Original fixture has unresolved, failed or excessive work; observe original jobs only')
+
+        def compile_video(self, *, reuse=False, parent_shot='shot_01'):
+            self.owned_for_submission()
+            with self.workspace() as (root, previous):
+                if reuse:
+                    rid = self.report['run_id']
+                    state = read_state(root, rid)
+                    require(len(state['video_shots']) == 1 and state['video_shots'][0]['shot_id'] == parent_shot,
+                            'Reuse requires one exact original parent shot; no nearest/position matching')
+                    before = json.loads(json.dumps(state['video_shots'][0]))
+                    child_id = 'v6_continuation_child'
+                    run_cli(['plan-patch', '--run-id', rid, '--stage', 'add_shots', '--payload-json',
+                        json.dumps({'shots': [self.shot(child_id, 5, parent_shot)]}, ensure_ascii=False)], root)
+                    state = read_state(root, rid)
+                    parent = next(shot for shot in state['video_shots'] if shot['shot_id'] == parent_shot)
+                    require(all(parent.get(key) == before.get(key) for key in
+                                ('takes', 'active_take_index', 'ref_images', 'ref_audios', 'source_clip_local',
+                                 'continue_from_shot', 'adapter_routes')),
+                            'Appending child changed original parent Takes or reference bindings')
+                    self.report['parent_shot_id'], self.report['child_shot_id'] = parent_shot, child_id
+                else:
+                    shots = [self.shot('shot_01', 45 if self.name == 'duration45' else 5)]
+                    if self.name == 'continuation':
+                        shots.append(self.shot('shot_02', 5, 'shot_01'))
+                    plan = run_cli(['plan-init', '--blueprint', 'free_create', '--max-shots', str(len(shots)),
+                        '--script-shots-json', json.dumps(shots, ensure_ascii=False), '--enable-audio', 'false'], root)
+                    rid = plan['run_id']
+                    state = read_state(root, rid)
+                    self.report.update(run_id=rid, parent_shot_id='shot_01', child_shot_id='shot_02')
+                # Explicit test fixture narrows the compiler's existing primary route.
+                # No different model, shortened duration, fallback or assembly may satisfy this case.
+                for shot in state['video_shots']:
+                    if reuse and shot['shot_id'] == parent_shot:
+                        continue
+                    require(not shot.get('takes'), 'Fresh target already has Takes')
+                    primary = shot['adapter_routes']['primary']
+                    require(primary.get('model') and isinstance(primary.get('params'), dict), 'Missing compiled provider route')
+                    shot['adapter_routes'] = {'primary': primary}
+                state_file = root / 'runs' / rid / 'run_state.json'
+                require(state_file.is_file(), 'Compiled state path is unavailable')
+                state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n')
+                manifest = self.store.snapshot(root, portable=True, previous=previous)
+                generation, creative = generation_scope.prepare(state, manifest, root), script_confirmation.prepare(state)
+            with db.tx() as cur:
+                row = db.fence(cur, self.case['cid'], self.case['lease'])
+                require(db.fingerprint(db.decode(row['workspace']) or {}) == db.fingerprint(previous), 'Original workspace changed')
+                cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s', (db.encode(manifest), rid, self.case['cid']))
+                workspace_projection.replace(cur, self.case['cid'], manifest)
+                script_confirmation.sync(cur, self.case['cid'], creative)
+                generation_scope.sync(cur, self.case['cid'], generation)
+            self.save()
+
+        @staticmethod
+        def shot(sid, seconds, parent=None):
+            row = {'shot_id': sid, 'duration_sec': seconds, 'duration_explicit': True,
+                   'prompt': '固定机位拍摄窗边蓝色陶瓷花瓶，阳光逐渐照亮桌面，保持连续自然动作。',
+                   'enable_audio': False, 'dialogue': '', 'dialogue_mode': 'none'}
+            if parent:
+                row['continue_from_shot'] = parent
+            return row
+
+        def verify_original(self, attempt):
+            from shared import provider, external_reconciliation
+            from core.executor import _extract_result_url
+            from shared.video_continuation import selected_take
+            from shared.transfers import download
+            jid, sid = attempt['job_id'], attempt['selected'][0]
+            require(len(attempt['selected']) == 1, 'One target per supplier request is required')
+            with db.connect() as connection, connection.cursor() as cur:
+                cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0', (self.case['uid'],))
+                account = cur.fetchone()
+                require(account and account['username'] == 'real-material-' + self.case['uid'][:12],
+                        'Only original artificial test accounts may be observed')
+                cur.execute('SELECT owner_id,conversation_id,run_id,status FROM media_jobs WHERE id=%s', (jid,))
+                job = cur.fetchone()
+                require(job and job['owner_id'] == self.case['uid'] and job['conversation_id'] == self.case['cid']
+                        and job['run_id'] == self.report['run_id'] and job['status'] == 'completed', 'Original media job is not owned/completed')
+                cur.execute('SELECT job_id,conversation_id,media_kind,item_id,request_key,state,task_id,project_id,receipt '
+                            'FROM provider_attempts FORCE INDEX(uk_provider_request) WHERE job_id=%s ORDER BY request_key LIMIT 3', (jid,))
+                rows = cur.fetchall()
+            with self.workspace() as (root, manifest):
+                def original_file(path):
+                    path = Path(path)
+                    require(path.resolve().is_relative_to(root.resolve()), 'Artifact escapes original workspace')
+                    key = path.relative_to(root).as_posix()
+                    ref = manifest.get(key)
+                    require(ref and 0 < ref['size'] <= MAX_MEDIA_BYTES, 'Original immutable object reference missing or oversized')
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    self.store.get(ref, path)
+                    require(digest(path) == ref['sha256'], 'Original immutable object digest differs')
+                    return path
+                state = read_state(root, self.report['run_id'])
+                shot = next(row for row in state['video_shots'] if row['shot_id'] == sid)
+                take = selected_take(shot)
+                require(len(shot['takes']) == 1, 'Exact test shot must have one original Take')
+                key = provider.request_key(jid, 'video', sid, 'primary')
+                row = original_receipt(rows, job_id=jid, cid=self.case['cid'], shot_id=sid, request_key=key, take=take)
+                receipt = db.decode(row['receipt']) or {}
+                path = original_file(take['local_path'])
+                require(path.resolve().is_relative_to(root.resolve()), 'Original Take escapes owned workspace')
+                expected = 45 if self.name == 'duration45' else float(shot['duration_sec'])
+                artifact = media_file(path, expected)
+                # Compare original delivered supplier bytes, never a stitched/retimed assembly.
+                command = external_reconciliation.lookup_command(row)
+                require(command and command[-1] == row['task_id'], 'Original provider lookup identity unavailable')
+                reply = external_reconciliation.query(command)
+                data, returned_id = provider.task_data(reply)
+                task = data.get('task') if isinstance(data.get('task'), dict) else data
+                require(reply.get('ok') is True and returned_id == row['task_id']
+                        and str(task.get('status') or '').lower() in provider.SUCCESS,
+                        'Original supplier task is not positively completed')
+                result_url = _extract_result_url(data)
+                require(result_url, 'Original supplier lookup has no media URL')
+                remote = root / 'verified-original-provider.mp4'
+                download(result_url, remote, MAX_MEDIA_BYTES)
+                require(digest(remote) == artifact['sha256'], 'Delivered Take differs from original supplier file')
+                params_path = root / 'runs' / self.report['run_id'] / 'params' / (sid + '_primary.json')
+                params = json.loads(params_path.read_text())
+                require(params.get('duration') == expected, 'Prepared supplier duration differs')
+                attempt.update(provider_request_key=key, provider_task_id=row['task_id'], artifact=artifact,
+                               wire_expected={'job_id': jid, 'request_key': key, 'task_id': row['task_id'],
+                                              'duration': expected, 'generate_type': params['generate_type'],
+                                              'ref_images': params.get('ref_images', [])})
+                if shot.get('continue_from_shot'):
+                    parent = next(item for item in state['video_shots'] if item['shot_id'] == shot['continue_from_shot'])
+                    parent_take = selected_take(parent)
+                    binding = {**(shot.get('continuation_binding') or {}), **(take.get('continuation_binding') or {})}
+                    require(binding and receipt.get('continuation'), 'Original continuation evidence missing')
+                    require(binding.get('media_job_id') == receipt['continuation'].get('media_job_id') == jid
+                            and binding.get('source_shot_id') == shot['continue_from_shot'],
+                            'Continuation evidence is not bound to the exact original child job and parent shot')
+                    tail = original_file(root / 'runs' / self.report['run_id'] / binding['tail_path'])
+                    require(tail.resolve().is_relative_to(root.resolve()), 'Tail escapes owned workspace')
+                    attempt['continuation'] = continuation_binding(binding, receipt['continuation'], parent_take,
+                                                                   original_file(parent_take['local_path']), tail)
+                    from core.media_ops import extract_tail_frame, ensure_min_image_side
+                    extracted = root / 'independently-extracted-tail.png'
+                    extract_tail_frame(Path(parent_take['local_path']), extracted, tail_offset_sec=.08)
+                    recomputed = Path(ensure_min_image_side(extracted, root / 'independently-padded-tail.png', min_side=320)['dst'])
+                    require(digest(recomputed) == binding['tail_sha256'], 'Persisted tail is not the actual original parent tail')
+                    require(params.get('ref_images'), 'Supplier request lacks original tail reference')
+                    matched = 0
+                    for index, url in enumerate(params['ref_images']):
+                        require(index < 8, 'Too many provider image references')
+                        image = root / ('verified-provider-reference-' + str(index))
+                        download(url, image, 20 * 1024**2)
+                        matched += digest(image) == binding['tail_sha256']
+                    require(matched == 1, 'Actual supplier references must contain exactly the original tail bytes')
+            attempt['verified'] = True
+            self.save()
+
+    return VideoCanary
+
+
+def parser():
+    result = argparse.ArgumentParser(description=__doc__)
+    result.add_argument('action', choices=('plan', 'start', 'observe', 'close'))
+    result.add_argument('--case', choices=SELECTORS, required=True)
+    result.add_argument('--output', type=Path)
+    result.add_argument('--max-credits', type=int)
+    result.add_argument('--observation-output', type=Path)
+    result.add_argument('--retain-fixture', action='store_true', help='Retain successful original fixture; cleanup remains needs_review')
+    result.add_argument('--parent-journal', type=Path)
+    result.add_argument('--parent-shot', default='shot_01')
+    result.add_argument('--process-log', type=Path, action='append', default=[])
+    return result
+
+
+def main():
+    args = parser().parse_args()
+    os.umask(0o077)
+    if args.action == 'plan':
+        print(json.dumps({'case': SELECTORS[args.case], 'mode': 'offline_plan_only',
+            'new_supplier_requests': 1 if args.case == 'duration45' or args.parent_journal else 2,
+            'parent_reuse': 'requires exact owned completed SQL job/provider/Take/file verification' if args.parent_journal else 'no parent supplied; explicit fresh parent generation required',
+            'duration_seconds': 45 if args.case == 'duration45' else 5,
+            'stop_on_unknown': True, 'process_status': 'not_run'}))
+        return
+    require(args.output is not None, 'An explicit private invocation journal is required')
+    if args.action == 'start':
+        from run_real_material_shoot import require_enabled
+        require_enabled()
+        if args.max_credits is None:
+            raw_budget = os.getenv('XIAOBAI_REAL_VIDEO_MAX_CREDITS', '')
+            require(raw_budget.isdigit() and len(raw_budget) <= 12, 'Explicit total quote budget is missing or invalid')
+            args.max_credits = int(raw_budget)
+        if not args.process_log:
+            raw_logs = os.getenv('XIAOBAI_REAL_VIDEO_PROCESS_LOGS', '[]')
+            require(len(raw_logs.encode()) <= 8192, 'Process log path configuration exceeds bound')
+            log_paths = json.loads(raw_logs)
+            require(isinstance(log_paths, list) and 0 < len(log_paths) <= 8
+                    and all(isinstance(path, str) and path and '\x00' not in path for path in log_paths),
+                    'Process logs must be an explicit JSON path array with one to eight entries')
+            args.process_log = [Path(path) for path in log_paths]
+        require(args.max_credits is not None and args.max_credits > 0, 'An explicit total credit ceiling is required')
+        require(args.case == 'continuation' or args.parent_journal is None, '45-second case cannot use a parent')
+    if args.action == 'close':
+        saved = load_journal(args.output)
+        require(saved.get('case') == SELECTORS[args.case], 'Original case identity differs')
+        require(args.observation_output is not None and not args.observation_output.exists(),
+                'Close requires a new --observation-output and preserves the original journal')
+        from v6_video_fixture_cleanup import cleanup
+        args.observation_output.parent.mkdir(parents=True, exist_ok=True)
+        with args.observation_output.open('x') as stream:
+            stream.write(json.dumps({'case': saved['case'], 'source_journal_sha256': digest(args.output),
+                                     'cleanup_intent': 'exact_original_fixture_only'}) + '\n')
+            stream.flush(); os.fsync(stream.fileno())
+        result = {**cleanup(saved), 'case': saved['case'], 'source_journal_sha256': digest(args.output)}
+        args.observation_output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
+        print(json.dumps({'case': saved['case'], 'passed': result['cleanup_complete'],
+                          'process_status': 'needs_review', 'reason': 'separate_cleanup_does_not_replace_original_process_evidence'}))
+        return
+    cls = workflow_class()
+    if args.action == 'observe':
+        saved = load_journal(args.output)
+        require(saved.get('case') == SELECTORS[args.case], 'Original case identity differs')
+        require(args.observation_output is not None and not args.observation_output.exists(),
+                'Observe requires a new --observation-output; original failure journal is immutable')
+        args.observation_output.parent.mkdir(parents=True, exist_ok=True)
+        with args.observation_output.open('x') as stream:
+            stream.write(json.dumps(saved, ensure_ascii=False) + '\n')
+        # No constructor: observe never creates a new invocation or task.
+        from shared.objects import ObjectStore
+        flow = cls.__new__(cls)
+        flow.name, flow.output, flow.report = args.case, args.observation_output, saved
+        flow.case, flow.store = saved['fixture'], ObjectStore()
+        flow.observation_only = True
+        for attempt in saved['jobs']:
+            require(attempt.get('job_id'), 'Submission may have committed before journal update; reconcile exact approval_id in SQL, never restart')
+            flow.verify_original(attempt)
+        flow.report['business_passed'] = bool(saved.get('planned_targets')) and [item['selected'][0] for item in saved['jobs']] == saved.get('planned_targets') and all(item.get('verified') for item in saved['jobs'])
+        flow.report['observation_only'] = True
+        flow.report['process_status'] = 'needs_review'
+        flow.save()
+        print(json.dumps({'case': saved['case'], 'observed_original_jobs': len(saved['jobs']),
+                          'process_status': 'needs_review', 'new_submissions': 0}))
+        return
+    require(not args.output.exists(), 'Invocation already exists; observe original journal only')
+    from shared.runtime_config import value
+    from shared.settings import DATA
+    pool = MediaPoolProof(DATA, args.process_log, value('MEDIA_WORKER_COUNT'))
+    audit = VideoAudit(args.process_log, args.output.with_suffix('.evidence'), SELECTORS[args.case], pool=pool)
+    flow = cls(args.case, args.output)
+    flow.report.update(case=SELECTORS[args.case], max_credits=args.max_credits, expected_duration=45 if args.case == 'duration45' else 5)
+    business = False
+    try:
+        if args.parent_journal:
+            saved = load_journal(args.parent_journal)
+            # Exclusive ownership claim prevents repeated child starts from this journal.
+            with args.parent_journal.with_suffix('.continuation-claim').open('x') as claim:
+                claim.write(str(args.output.absolute()) + '\n')
+                claim.flush(); os.fsync(claim.fileno())
+            flow.case = saved['fixture']
+            flow.report.update(fixture=flow.case, run_id=saved['run_id'], parent_journal_sha256=digest(args.parent_journal))
+            flow.save()
+            flow.owned_for_submission()
+            parents = [item for item in saved['jobs'] if item.get('selected') == [args.parent_shot]
+                       and item.get('domain') == 'video' and item.get('state') == 'completed']
+            require(len(parents) == 1, 'No exact qualifying parent; use an explicitly planned fresh invocation')
+            flow.verify_original(parents[0])
+            flow.report['reused_parent'] = parents[0]
+            flow.compile_video(reuse=True, parent_shot=args.parent_shot)
+            targets = [flow.report['child_shot_id']]
+        else:
+            flow.start()
+            flow.compile_video()
+            targets = ['shot_01', 'shot_02'] if args.case == 'continuation' else ['shot_01']
+        flow.report['planned_targets'] = targets
+        flow.save()
+        for sid in targets:
+            flow.owned_for_submission()
+            spent = sum(item['quote']['estimated_credits'] for item in flow.report['jobs'])
+            remaining = args.max_credits - spent
+            require(remaining > 0, 'Total explicit quote budget exhausted; no new submission')
+            ids = {'conversation_id': flow.case['cid'], 'turn_id': flow.case['tid']}
+            audit.call(ids, 'Canary.generate', lambda: flow.generate('video', 'smoke', selected=[sid], max_credits=remaining),
+                       lambda result: {'result_category': 'original_video_verified', 'result_count': len(flow.report['jobs'])})
+        business = all(item.get('verified') for item in flow.report['jobs'])
+        flow.report['business_passed'] = business
+        flow.save()
+        if business and not args.retain_fixture:
+            from v6_video_fixture_cleanup import cleanup
+            result = audit.call(ids, 'close_owned_video_fixture', lambda: cleanup(flow.report),
+                                lambda result: {'result_category': 'owned_cleanup_completed' if result['cleanup_complete'] else 'owned_cleanup_pending',
+                                                'result_count': int(result['cleanup_complete'])})
+            flow.report.update(result)
+    except BaseException as error:
+        flow.report.update(error_type=type(error).__name__, error=str(error)[:2000],
+                           recovery='observe original journal only; no automatic new approval/request')
+        raise
+    finally:
+        flow.report['retention'] = ('owned fixture closed through original background deletion' if flow.report.get('cleanup_complete')
+                                    else 'owned fixture or original receipts retained; cleanup not certified')
+        flow.save()
+        ids = {'conversation_id': flow.case['cid'], 'turn_id': flow.case['tid']} if flow.case else {}
+        try:
+            flow.report['process_review'] = audit.finish(ids, [item['wire_expected'] for item in flow.report['jobs']
+                                                               if item.get('wire_expected')], business=business, retained=not flow.report.get('cleanup_complete'))
+        finally:
+            flow.save()
+
+
+if __name__ == '__main__':
+    main()
