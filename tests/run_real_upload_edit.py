@@ -86,7 +86,7 @@ def verify_files(expected, archive_bytes, cutout):
                 raise RuntimeError('Cutout has changed foreground, residual specks, or incorrect transparent margins')
 
 
-def verify(client, expected):
+def verify(client, expected, scenario="image"):
     turns, jobs, provider = rows(client.cid)
     if provider or any(row['status'] != 'completed' for row in turns+jobs):
         raise RuntimeError('Acceptance contains failed, pending or generation work')
@@ -104,19 +104,23 @@ def verify(client, expected):
         connection.rollback()
     if len(assets) == 17 or len(allocations) == 5: raise RuntimeError('Acceptance exceeded artifact/allocation bounds')
     outputs = {name: next((row for row in assets if row['name'].endswith('-'+name)), None)
-               for name in ('checked-inputs.zip', 'cutout.png')}
+               for name in (('result.mp4',) if scenario=='video' else ('checked-inputs.zip', 'cutout.png'))}
     if not all(outputs.values()): raise RuntimeError('Missing downloadable acceptance artifact')
-    verify_files(expected, download(client, outputs['checked-inputs.zip']['id']),
-                 download(client, outputs['cutout.png']['id']))
+    if scenario=='video':
+        from real_video_edit import verify as verify_video
+        video_checks = verify_video(download(client, outputs['result.mp4']['id']))
+    else:
+        verify_files(expected, download(client, outputs['checked-inputs.zip']['id']),
+                     download(client, outputs['cutout.png']['id']))
     if not allocations or any(row['state'] != 'retired' for row in allocations):
         raise RuntimeError('Acceptance sandbox cleanup remains pending')
     if events.count('job.completed') != 1 or 'job.failed' in events:
         raise RuntimeError('Acceptance completion event is missing or duplicated')
-    return {'job_id':jid, 'input_count':len(expected), 'verified_file_types':['png','text','binary','zip','no_extension','empty'],
+    return {'job_id':jid, 'input_count':len(expected), 'verified_file_types':['mp4'] if scenario=='video' else ['png','text','binary','zip','no_extension','empty'],
             'outputs':{name:row['id'] for name,row in outputs.items()},
             'input_hashes':{name:hashlib.sha256(raw).hexdigest() for name,raw in expected.items()},
             'sandbox_allocations':len(allocations), 'sandbox_retired':True, 'provider_submissions':0,
-            'image_checks':{'size':[92,60],'margins':[6,6,6,6],'foreground_pixels':3840,
+            'video_checks' if scenario=='video' else 'image_checks':video_checks if scenario=='video' else {'size':[92,60],'margins':[6,6,6,6],'foreground_pixels':3840,
                             'all_output_pixels_verified':True,'residual_nonzero_alpha_pixels':0},
             'completed_events':events.count('job.completed')}
 
@@ -126,6 +130,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=600)
     parser.add_argument('--harness', choices=('deepseek', 'claude', 'codex'), default='deepseek')
+    parser.add_argument('--scenario', choices=('image','video'), default='image')
     parser.add_argument('--expected-template', help='Assert the template frozen into the admitted job')
     args = parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_UPLOAD_EDIT') != '1':
@@ -133,10 +138,14 @@ def main():
     if not 30 <= args.timeout <= 900: raise ValueError('timeout must be 30..900 seconds')
     target = args.output.resolve(); require_data_path(target); target.parent.mkdir(parents=True, exist_ok=True)
     report = {'case':'real_upload_edit_delivery'+('' if args.harness=='deepseek' else '_'+args.harness), 'passed':False, 'cleanup':'pending', 'harness':args.harness}
-    client = Client(); expected = samples()
+    client = Client()
+    if args.scenario=='video':
+        from real_video_edit import samples as video_samples
+        expected = video_samples(); report['case']='real_video_edit_'+args.harness
+    else: expected = samples()
     def save(): target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
     try:
-        client.start('直传任意文件与图片编辑验收')
+        client.start('真实视频剪辑验收' if args.scenario=='video' else '直传任意文件与图片编辑验收')
         report['conversation_id'] = client.cid; save()
         asset_ids = []
         for name, raw in expected.items():
@@ -144,7 +153,7 @@ def main():
         with db.connect() as connection, connection.cursor() as cur:
             cur.execute('SELECT object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY pk_id LIMIT 7', (client.cid,))
             refs = [db.decode(row['object_ref']) for row in cur.fetchall()]
-        if len(refs) != 6 or any('sha256' in ref or 'etag' not in ref for ref in refs):
+        if len(refs) != len(expected) or any('sha256' in ref or 'etag' not in ref for ref in refs):
             raise RuntimeError('Acceptance did not enter through direct-upload ETag references')
         prompt = ('请立即用一个通用沙箱任务处理这六个附件，不要生成图片或视频，不要另建方案。'
                   '交付两个文件：checked-inputs.zip 和 cutout.png。'
@@ -155,6 +164,9 @@ def main():
                   '上下左右精确各留6像素全透明边距，输出 RGBA 的 cutout.png。'
                   '保存后重新打开所有交付文件，逐项验证上述要求，不能仅检查四角透明就认为去杂点和裁切也通过。'
                   '文件处理不需要外部生成模型；用现有沙箱 Python 完成，全部完成后给出两个可下载文件。')
+        if args.scenario=='video':
+            from real_video_edit import PROMPT
+            prompt = PROMPT
         client.call('POST', f'/api/conversations/{client.cid}/messages',
                     {'text':prompt, 'request_id':'upload-edit-'+db.ident(), 'asset_ids':asset_ids,
                      'sandbox_harness':args.harness}, expected=(202,))
@@ -175,7 +187,7 @@ def main():
                 if spec['harness'] != args.harness or (args.expected_template and spec['sandbox_template'] != args.expected_template):
                     raise RuntimeError('The admitted job used an unexpected Harness/template')
                 report['template'] = spec['sandbox_template']
-                report.update(verify(client, expected)); report['passed'] = True; break
+                report.update(verify(client, expected, args.scenario)); report['passed'] = True; break
             time.sleep(2)
         else: raise TimeoutError('Real upload/edit acceptance exceeded its deadline; original task retained')
     except Exception as error:

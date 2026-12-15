@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 457,
-  "total_cases": 518,
+  "new_cases": 460,
+  "total_cases": 521,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -12258,6 +12258,135 @@
         "all_output_pixels",
         "zero_residual_alpha",
         "exact_content_margins",
+        "sandbox_cleanup"
+      ]
+    },
+    {
+      "id": "RM-VIDEO-EDIT-001",
+      "title": "deepseek cloud video trim, reorder, scale, overlay and audio delivery",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_video_edit_deepseek",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "deepseek",
+        "--scenario",
+        "video",
+        "--output",
+        ".data/real-machine-results/video-edit-deepseek.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "decoded_frame_order",
+        "overlay_pixels",
+        "video_encoding",
+        "non_silent_audio",
+        "sandbox_cleanup"
+      ]
+    },
+    {
+      "id": "RM-VIDEO-EDIT-002",
+      "title": "claude cloud video trim, reorder, scale, overlay and audio delivery",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_video_edit_claude",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "claude",
+        "--scenario",
+        "video",
+        "--output",
+        ".data/real-machine-results/video-edit-claude.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "decoded_frame_order",
+        "overlay_pixels",
+        "video_encoding",
+        "non_silent_audio",
+        "sandbox_cleanup"
+      ]
+    },
+    {
+      "id": "RM-VIDEO-EDIT-003",
+      "title": "codex cloud video trim, reorder, scale, overlay and audio delivery",
+      "origin": "new",
+      "source": "owned HTTP identity, direct BOSS upload, director, cloud sandbox and verified downloads",
+      "selector": "real_video_edit_codex",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_upload_edit.py",
+      "suite_args": [
+        "--harness",
+        "codex",
+        "--scenario",
+        "video",
+        "--output",
+        ".data/real-machine-results/video-edit-codex.json"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_UPLOAD_EDIT": "1"
+      },
+      "execution_class": "exclusive",
+      "impacts": [
+        "upload",
+        "storage",
+        "sandbox",
+        "input_contract",
+        "director_scheduler",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "decoded_frame_order",
+        "overlay_pixels",
+        "video_encoding",
+        "non_silent_audio",
         "sandbox_cleanup"
       ]
     }

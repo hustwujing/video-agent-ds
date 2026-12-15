@@ -238,6 +238,14 @@ def build():
             title=harness+' image Harness preserves arbitrary uploaded bytes and exact transparent crop',
             selector='real_upload_edit_delivery_'+harness,
             suite_args=['--harness',harness,'--output','.data/real-machine-results/upload-edit-'+harness+'.json'])
+    for harness in ('deepseek', 'claude', 'codex'):
+        cases.append(dict(next(case for case in cases if case['id']=='RM-UPLOAD-EDIT-001')))
+        cases[-1].update(id='RM-VIDEO-EDIT-'+harness.upper(),
+            title=harness+' cloud video trim, reorder, scale, overlay and audio delivery',
+            selector='real_video_edit_'+harness,
+            suite_args=['--harness',harness,'--scenario','video','--output','.data/real-machine-results/video-edit-'+harness+'.json'],
+            asserts=['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace',
+                     'decoded_frame_order','overlay_pixels','video_encoding','non_silent_audio','sandbox_cleanup'])
     observer_methods=methods('tests/check_observer_terminals.py','ObserverTerminals')
     archive_case='test_archived_unfinished_rows_leave_pending_without_fake_completion'
     observer_methods.remove(archive_case);observer_methods.append(archive_case)
