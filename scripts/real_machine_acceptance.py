@@ -449,7 +449,7 @@ def safe_output(output):
     return '\n'.join(lines)
 
 
-def evaluate_collected(case, evidence, collection, *, single_selector=False):
+def evaluate_collected(case, evidence, collection, *, single_selector=False, foreign_ownership=None):
     """Require claims to bind to actual captured sources and observations."""
     result = evaluate(case, evidence)
     policy = case.get('acceptance_policy')
@@ -460,6 +460,16 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False):
     if collection.get('process_timed_out'): missing.append('suite_process_deadline_exceeded')
     sources = {source['source_id']: source for source in collection['sources']}
     owned = _identities(evidence.get('identities', {})) if isinstance(evidence, dict) else {}
+    verified_foreign = None
+    if foreign_ownership is not None:
+        # Only the separate read-only replay verifier can produce this token.
+        # A case claim, label or caller-supplied SHA list grants no exemption.
+        from scripts.review_recorded_ownership import _VerifiedOwnership
+        if (type(foreign_ownership) is _VerifiedOwnership and
+                foreign_ownership.bound_to(collection, evidence)):
+            verified_foreign = foreign_ownership
+        else:
+            missing.append('foreign_ownership_not_verified')
     observations = []
     unscoped_errors = False
     for item in collection['observations']:
@@ -477,7 +487,8 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False):
             other = collection.get('case_scopes', {}).get(item.get('case'), {})
             attributed_elsewhere = (item.get('case') != case['selector'] and bool(other) and
                 all(item['identities'].get(key) == value for key,value in other.items()))
-            if not attributed_elsewhere:unscoped_errors = True
+            if not attributed_elsewhere and not (verified_foreign and verified_foreign.contains(item)):
+                unscoped_errors = True
     if unscoped_errors: missing.append('unattributed_process_errors')
     if any(not source['complete'] for source in sources.values()): missing.append('captured_source_incomplete')
     claimed = copy.deepcopy(evidence) if isinstance(evidence, dict) else None
