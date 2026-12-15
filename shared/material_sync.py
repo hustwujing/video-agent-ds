@@ -55,6 +55,12 @@ def sync_once():
         except Exception as error:
             raise SyncFailure('material_index_state_unavailable','index_readiness','素材索引状态读取失败') from error
         if not state['ready']:
+            catching_up = state.get('state') == 'building' or (
+                state.get('state') == 'ready' and state.get('active_collection')
+                and state['current_revision'] > state['applied_revision'])
+            if catching_up and not state.get('error'):
+                return {'pending':True,'revision':state['applied_revision'],
+                        'target_revision':state['current_revision']}
             raise SyncFailure('material_index_not_ready','index_readiness',
                 'Milvus 素材索引尚未追平 MySQL：'+str(state.get('error') or '等待 material-indexer'),
                 current_revision=state.get('current_revision'),applied_revision=state.get('applied_revision'))
@@ -105,11 +111,16 @@ class Synchronizer:
         previous_failure = None
         while not self.stop.is_set():
             failed=False
+            result=None
             phase='sync_lock'
             try:
                 result=sync_once()
                 phase='status_report'
-                if result:
+                if result and result.get('pending'):
+                    self.report('pending',revision=result['revision'])
+                    self.failure='素材索引正在同步：'+str(result['revision'])+'/'+str(result['target_revision'])
+                    obs.event('library.sync.pending',**result)
+                elif result:
                     self.report('ready',revision=result['revision']);self.ready.set();self.failure=None
                     obs.event('library.sync.ready',**result)
                 else:self.report('skipped')
@@ -119,7 +130,7 @@ class Synchronizer:
                     from .material_cache import cleanup
                     phase='cache_cleanup'
                     cleanup();self.next_cleanup=time.time()+value('LIBRARY_CACHE_CLEANUP_SECONDS')
-                if result and previous_failure:
+                if result and not result.get('pending') and previous_failure:
                     obs.event('library.sync.recovered',node=self.node,**previous_failure)
                     previous_failure=None
             except Exception as error:
@@ -134,7 +145,7 @@ class Synchronizer:
                     report_evidence=record_failure(report_error,phase='error_status_report',node=self.node,
                         service=self.service,trace_id=evidence['trace_id'])
                     obs.event('library.sync.report_failed',level=logging.WARNING,**report_evidence)
-            if failed and not self.ready.is_set():self.stop.wait(min(1,value('LIBRARY_SYNC_SECONDS')))
+            if (failed or (result and result.get('pending'))) and not self.ready.is_set():self.stop.wait(min(1,value('LIBRARY_SYNC_SECONDS')))
             else:self.stop.wait(value('LIBRARY_SYNC_SECONDS'))
 
 

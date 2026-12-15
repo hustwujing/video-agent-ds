@@ -103,3 +103,5 @@ V4 冻结卡片预览可能仅由 interaction_gates.content 引用。只读存�
 素材导出派生包采用 job_key 独立前缀，不能复用原素材或其他导出任务的物理键。先存本机 S3 并开放下载，后台传 BOSS；仅全量大小/SHA256 校验、SQL 引用切换成功后才能删对应本地副本，并确认已不存在。已打开本地流继续读；未打开的竞争请求重新取权威引用后 302。打包失败的专用临时对象由独立清理账本回收，过期子进程必须超过固定总期限后清理。升级前共享内容键的历史导出不自动删除；原包、版本、BOSS 产物不清理。详见[两阶段交付](../../deploy/MATERIAL_EXPORT_DELIVERY.md)。
 
 普通历史素材快照固定 revision 和主键高水位，按 `LIBRARY_SNAPSHOT_BATCH_SIZE`（1–128）组合准确变更尾部探测，批间释放连接后按 `LIBRARY_SNAPSHOT_BATCH_PAUSE_MS` 等待。不可变历史保证逻辑一致性，不持有全程数据库快照。SQLite v2 通过同事务触发器维护 ready 字节；正常 GC 只读单行计数，启动迁移重建属于受控本地例外。在线引用巡检仅检查非负与零值／引用存在性并告警，完整精确计数审计、修复需停写。存储盘点默认每批 64、最多 128，释放连接后间歇、以数据盘 SQLite 保存检查点；结果是分时观测且始终不能授权删除，详见 [SQL 有界整改](../../deploy/SQL_BOUNDED_REMEDIATION.md)。
+
+素材同步正常追赶（building，或有已发布 collection 的 ready 水位落后，且无明确 error）上报 material_sync_status.state=pending；保留已应用 revision，日志记录目标 revision。它仅是观测状态，不修改索引权威、包缓存、引用或 readiness：首次启动仍等待真正 ready，缺失 collection、明确 error、健康故障不能降为正常等待。启动等待保持原总期限和受限间隔，后台保持原同步周期。只有真正 ready 才结束旧故障的恢复关联。

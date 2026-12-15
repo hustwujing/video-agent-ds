@@ -1,0 +1,107 @@
+{
+  "baseline_commit": "e8726153cf471da622e36c21d2e37e94f78de6b2",
+  "baseline": {
+    "users": 100000,
+    "status": "passed",
+    "test_profile": {
+      "api_processes": 2,
+      "director_slots": 3,
+      "admitted_dialogue_limit": 3,
+      "same_role_configuration": "identical",
+      "ingress_workers": 4,
+      "ingress_connections_per_worker": 65536,
+      "external_calls": "controlled HTTP/local subprocess only"
+    },
+    "elapsed_seconds": 62.452,
+    "http_status": {
+      "202": 3,
+      "503": 99997
+    },
+    "transport_errors": [],
+    "arrival_window_seconds": 6.993,
+    "ingress_arrival_window_seconds": 6.993,
+    "active_task_flags_after_cleanup": 0,
+    "browser_pages": 4,
+    "completed": 3,
+    "replacement": 1,
+    "api_peak": {
+      "cpu_percent_one_core": 203.82,
+      "rss_bytes": 142065664,
+      "fds": 122
+    },
+    "api_end": {
+      "cpu_percent_one_core": 2.99,
+      "rss_bytes": 142065664,
+      "fds": 21
+    },
+    "redis_peak": {
+      "used_memory": 1566352,
+      "connected_clients": 13,
+      "total_commands_processed": 1266,
+      "evicted_keys": 0,
+      "rejected_connections": 0,
+      "instantaneous_ops_per_sec": 180,
+      "keyspace_hits": 34,
+      "keyspace_misses": 373,
+      "ping_ms": 0.306
+    },
+    "mysql_probe_peak_ms": 1.588,
+    "mysql_test_connections_peak": 0,
+    "telemetry_errors": []
+  },
+  "candidate": {
+    "users": 100000,
+    "status": "passed",
+    "test_profile": {
+      "api_processes": 2,
+      "director_slots": 3,
+      "admitted_dialogue_limit": 3,
+      "same_role_configuration": "identical",
+      "ingress_workers": 4,
+      "ingress_connections_per_worker": 65536,
+      "external_calls": "controlled HTTP/local subprocess only"
+    },
+    "elapsed_seconds": 65.766,
+    "http_status": {
+      "202": 3,
+      "503": 99997
+    },
+    "transport_errors": [],
+    "arrival_window_seconds": 6.992,
+    "ingress_arrival_window_seconds": 6.993,
+    "active_task_flags_after_cleanup": 0,
+    "browser_pages": 4,
+    "completed": 3,
+    "replacement": 1,
+    "api_peak": {
+      "cpu_percent_one_core": 203.89,
+      "rss_bytes": 151855104,
+      "fds": 112
+    },
+    "api_end": {
+      "cpu_percent_one_core": 9.95,
+      "rss_bytes": 151855104,
+      "fds": 22
+    },
+    "redis_peak": {
+      "used_memory": 1558168,
+      "connected_clients": 14,
+      "total_commands_processed": 1288,
+      "evicted_keys": 0,
+      "rejected_connections": 0,
+      "instantaneous_ops_per_sec": 180,
+      "keyspace_hits": 36,
+      "keyspace_misses": 378,
+      "ping_ms": 0.131
+    },
+    "mysql_probe_peak_ms": 1.698,
+    "mysql_test_connections_peak": 2,
+    "telemetry_errors": []
+  },
+  "scope": "Same unchanged 100000 HTTP arrival fixture, two APIs, isolated MySQL/Redis/ingress; two admission audit loops; four sampled Chromium pages; controlled executor/provider only.",
+  "conclusion": "Both runs admitted 3, bounded 99997, completed 3 with cleanup and admitted replacement; no transport errors or leaked task flags. Arrival window unchanged at about 7s. Shared-host timing is observational, not a statistical performance certificate.",
+  "limits": [
+    "Not 100000 real Chromium pages or production paid-provider throughput.",
+    "Short cache-contention retries are separately covered by real Redis/multi API and controlled Chromium fault cases; this load does not force all clients into the contention branch."
+  ]
+}

@@ -157,3 +157,5 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.creation.rejected 记录原 allocation 身份、归一化 code 及 allocation_closed。这不等于媒体资源投影已释放：投影仍由原 cleanup 事务只释放一次，job.cleanup.completed 的 remote_outcome 必须区分 rejected/deleted/unknown，不能将拒绝解释为删除成功。固定 SDK 的回执观察适配器只存在于短命创建子进程，不能全局修改父 Worker 的 SDK。
 
 准入审计 admission.audit.failed 使用 ERROR，区分 counter_mismatch、scan_limit、query_failed、executor_lost；包含 category、phase、task_count、recorded_total、total_delta、checked_counter_rows、mismatch_count、duration_ms、totals_complete、consecutive_failures 和 retry_after_seconds。最多十条 differences，各含原 category、owner_id、scope、actual、recorded、delta、reason；samples_truncated 明示截断。缺失计数与零计数按相同有效数量比较，记录 missing_or_zero_counter。超限数字仅是已读取下界，超时不能报告计数错误；保留数据库 errno、异常类型与最多 280 字符脱敏原因，不输出 SQL、凭证、任务正文。报告落账后才输出结果日志；失租只记录 discarded，不发布过期结论。
+
+快照 lock_busy 记录 activity.snapshot.refresh_pending，不能计为依赖故障；state.read.unavailable 必须记录具体 error_code/error_type/error_phase、有界脱敏 reason 和 error_site，并关联公开 reference。正常素材索引追赶记录 library.sync.pending 与已应用／目标 revision，不生成失败诊断；明确索引错误、读取失败、健康检查失败、清理或状态上报失败仍进入原有私有诊断链。pending 不代表恢复，只有 ready 才记录先前故障 recovered。

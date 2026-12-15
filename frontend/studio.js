@@ -745,7 +745,7 @@ function renderHeaderBar() {
   if (lbl) lbl.textContent = shortModel;
   if (dot) {
     if (S.mode === "offline") dot.className = "status-dot demo";
-    else if (activeTab()?.busy) dot.className = "status-dot busy";
+    else if (activeTab()?.busy || (activeTab()?.refreshPending && !activeTab()?.liveSyncError)) dot.className = "status-dot busy";
     else if (S.sseConnected || activeTab()?.liveStatusOk) dot.className = "status-dot ok";
     else dot.className = "status-dot err";
   }
@@ -763,7 +763,7 @@ function renderHeaderBar() {
   duplicateStatuses.forEach(node => node.remove());
   if (status) {
     const tab = activeTab();
-    status.hidden = S.mode !== "live" || !tab || (!tab.viewSyncError && (S.sseConnected || tab.liveStatusOk));
+    status.hidden = S.mode !== "live" || !tab || (!tab.viewSyncError && !tab.refreshPending && (S.sseConnected || tab.liveStatusOk));
     if (!status.hidden) {
       const time = tab.lastSyncedAt
         ? new Date(tab.lastSyncedAt).toLocaleTimeString("zh-CN", {hour12: false})
@@ -771,7 +771,8 @@ function renderHeaderBar() {
       const prefix="方案暂未刷新，已有内容已保留。";
       const detail=String(tab.viewSyncError||"").replaceAll(prefix,"");
       status.textContent = tab.viewSyncError ? prefix + detail :
-        (tab.liveSyncError ? "进度暂未同步，正在自动重试 · 最后更新 " : "连接已断开，正在重连 · 最后更新 ") + time;
+        (tab.liveSyncError ? (tab.liveSyncDetail || "进度暂未同步，正在自动重试") + " · 最后更新 " : tab.refreshPending
+          ? "正在刷新进度，已有内容已保留 · 最后更新 " : "连接已断开，正在重连 · 最后更新 ") + time;
     }
   }
   if (homeDot && homeTxt) {
@@ -2465,6 +2466,26 @@ async function refreshForeground() {
   try {await S.foregroundRefresh;} finally {S.foregroundRefresh=null;}
 }
 
+function deferLiveRefresh(tab, policy) {
+  const base=Number(policy.retry_after_ms), limit=Number(policy.retry_limit), fallback=Number(policy.retry_fallback_ms);
+  if (!Number.isInteger(base) || base<500 || base>10000 || !Number.isInteger(limit) || limit<0 || limit>5
+      || !Number.isInteger(fallback) || fallback<5000 || fallback>300000) throw new Error('状态刷新响应不完整');
+  tab.refreshAttempts=Math.min(limit+1,(tab.refreshAttempts || 0)+1);
+  const delay=tab.refreshAttempts<=limit ? Math.min(fallback,base*2**(tab.refreshAttempts-1)) : fallback;
+  tab.refreshRetryAt=Math.max(tab.refreshRetryAt || 0,Date.now()+delay*(1+Math.random()));
+  tab.refreshPending=true;
+  const wasUnsynced=tab.liveSyncError;
+  tab.liveSyncError=false;tab.liveSyncDetail=null;
+  renderHeaderBar();
+  if (wasUnsynced) renderChatStream(true);
+}
+
+function confirmLiveRefresh(tab) {
+  const changed=tab.refreshPending;
+  tab.refreshPending=false;tab.sseRefreshPending=false;tab.refreshAttempts=0;tab.refreshRetryAt=0;
+  if (changed && activeTab()===tab) renderHeaderBar();
+}
+
 function connectLiveSse() {
   const tab = activeTab();
   const generation = S.liveWatchGeneration = (S.liveWatchGeneration || 0) + 1;
@@ -2476,15 +2497,19 @@ function connectLiveSse() {
     let delay = S.browser.idle_poll_ms || 60000;
     try {
       if (!current()) return;
-      if (document.hidden || !$("#studio")?.open) { closeLiveSse(); return; }
+      if (document.hidden || navigator.onLine===false || !$("#studio")?.open) { closeLiveSse(); return; }
       if (S.eventSource) return;
+      if (Date.now()<(tab.refreshRetryAt || 0)) { delay=0; return; }
       if (tab.historyPending) await syncLiveHistory(tab);
       if (!current()) return;
       const state = await BackendAdapter.json(BackendAdapter.conversation(tab.id) + "/activity");
       if (!current()) return;
+      if (state.state==='refreshing') { deferLiveRefresh(tab,state); delay=0; return; }
+      if (!tab.sseRefreshPending || !state.running) confirmLiveRefresh(tab);
       tab.liveStatusOk = true;
       const wasUnsynced = tab.liveSyncError;
       tab.liveSyncError = false;
+      tab.liveSyncDetail = null;
       renderHeaderBar();
       if (wasUnsynced) renderChatStream(true);
       if (state.cursor > tab.cursor) await syncLiveHistory(tab);
@@ -2493,10 +2518,15 @@ function connectLiveSse() {
       if (state.running && !S.eventSource) delay = Math.max(1000,(tab.sseRetryAt || Date.now())-Date.now());
       if (state.queued) delay = S.browser.queue_poll_ms || 15000;
     } catch (error) {
-      if (current()) { tab.liveStatusOk = false; tab.liveSyncError = true; renderHeaderBar(); renderChatStream(true); }
+      if (current()) {
+        tab.refreshPending=false;tab.liveStatusOk=false;tab.liveSyncError=true;
+        tab.liveSyncDetail=String(error.message || '无法读取任务进度，请稍后重试').slice(0,1200);
+        renderHeaderBar();renderChatStream(true);
+      }
       delay = Math.max(S.browser.queue_poll_ms || 15000, (error.retryAfter || 0) * 1000);
+      if (current()) tab.refreshRetryAt=Date.now()+delay;
     } finally {
-      if (current()) S.liveWatchTimer = setTimeout(check, delay * (1 + Math.random()));
+      if (current()) S.liveWatchTimer = setTimeout(check, Math.max(delay*(1+Math.random()),(tab.refreshRetryAt || 0)-Date.now()));
     }
   };
   void check();
@@ -2543,6 +2573,7 @@ function openLiveSse() {
   };
   source.addEventListener("heartbeat", () => {
     if (source !== S.eventSource) return;
+    confirmLiveRefresh(tab);
     tab.lastSyncedAt = Date.now();
     if (!tab.historyPending) return;
     tab.historyPending = false;
@@ -2558,6 +2589,7 @@ function openLiveSse() {
   });
   source.onerror = () => {
     if (source !== S.eventSource) return;
+    tab.refreshPending=false;
     tab.liveStatusOk = false;
     tab.sseFailures = Math.min(10,(tab.sseFailures || 0)+1);
     const base = S.browser.sse_retry_ms || 30000, maximum = S.browser.sse_retry_max_ms || 120000;
@@ -2565,12 +2597,31 @@ function openLiveSse() {
     closeLiveSse();
     connectLiveSse();
   };
+  source.addEventListener('refresh_pending',({data}) => {
+    if (source !== S.eventSource) return;
+    try { deferLiveRefresh(tab,JSON.parse(data)); }
+    catch { source.onerror(); return; }
+    tab.sseRefreshPending=true;
+    closeLiveSse();
+    connectLiveSse();
+  });
   source.addEventListener('retry_later',({data}) => {
     if (source !== S.eventSource) return;
     const delay=Math.max(S.browser.sse_retry_ms || 30000,JSON.parse(data).retry_after*1000);
     tab.sseRetryAt=Date.now()+delay;
     closeLiveSse();
     connectLiveSse();
+  });
+  source.addEventListener('state_unavailable',({data}) => {
+    if (source !== S.eventSource) return;
+    try {
+      const failure=JSON.parse(data);
+      const delay=Math.max(5,Math.min(300,Number(failure.retry_after) || 30))*1000;
+      tab.refreshPending=false;tab.liveStatusOk=false;tab.liveSyncError=true;
+      tab.liveSyncDetail=describeFailure(failure.error,'无法读取任务进度，请稍后重试').slice(0,1200);
+      tab.refreshRetryAt=Math.max(tab.refreshRetryAt || 0,Date.now()+delay*(1+Math.random()));
+      closeLiveSse();renderHeaderBar();renderChatStream(true);connectLiveSse();
+    } catch { source.onerror(); }
   });
   source.addEventListener('reconnect',({data}) => {
     if (source !== S.eventSource) return;
@@ -2580,6 +2631,7 @@ function openLiveSse() {
   });
   source.addEventListener("activity", ({data}) => {
     if (source !== S.eventSource) return;
+    confirmLiveRefresh(tab);
     const state = JSON.parse(data);
     if (!state.running && tab.cursor >= state.cursor) {
       if (frame !== null) { cancelAnimationFrame(frame); flush(); }
@@ -2589,6 +2641,7 @@ function openLiveSse() {
   });
   source.onmessage = ({data}) => {
     if (source !== S.eventSource) return;
+    confirmLiveRefresh(tab);
     const event = JSON.parse(data);
     if (event.seq <= tab.cursor) return;
     tab.cursor = event.seq;

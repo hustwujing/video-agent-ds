@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from api.auth import COOKIE, conversation, owner, live_owner
+from api.state_errors import unavailable as state_unavailable
 from api.interactions import router as interactions_router
 from api.conversation_reads import LATEST_MEDIA_SEQUENCE_SQL
 from api.pagination import bounds,pack,authorize
@@ -186,6 +187,9 @@ async def overloaded(request, error):
 
 @app.exception_handler(StarletteHTTPException)
 async def http_failure(request, error):
+    if isinstance(error.detail, Failure):
+        return JSONResponse({'detail':error.detail.message, 'error':error.detail.public()},
+                            status_code=error.status_code, headers=error.headers)
     status_names = {400: "invalid_input", 401: "not_authenticated", 403: "permission_denied",
                     404: "not_found", 409: "state_conflict", 413: "payload_too_large",
                     408: "request_timeout", 405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input",
@@ -433,15 +437,26 @@ def activity_snapshot(cid, uid, min_cursor=0):
     except PermissionError:
         raise HTTPException(404, '对话不存在') from None
     except RedisError as error:
-        obs.event('activity.snapshot.unavailable', conversation_id=cid, error_type=type(error).__name__,
-                  reason=error.reason if isinstance(error, live_state.ActivityRefreshPending) else 'redis_error',
-                  error_code='state_service_unavailable')
-        raise HTTPException(503, '状态服务暂不可用，请稍后重试', headers={'Retry-After': str(configured('QUEUE_RETRY_SECONDS'))}) from None
+        if isinstance(error, live_state.ActivityRefreshPending) and error.reason == 'lock_busy':
+            obs.event('activity.snapshot.refresh_pending', conversation_id=cid, reason=error.reason)
+            raise
+        raise state_unavailable(error, conversation_id=cid,
+                                reason=error.reason if isinstance(error, live_state.ActivityRefreshPending) else None) from None
 
 
 @app.get('/api/conversations/{cid}/activity')
 def activity(cid: str, uid: str = Depends(live_owner)):
-    return activity_snapshot(cid, uid)
+    try:
+        return activity_snapshot(cid, uid)
+    except live_state.ActivityRefreshPending:
+        return JSONResponse(activity_refresh_wait(), status_code=202, headers={'Cache-Control': 'no-store'})
+
+
+def activity_refresh_wait():
+    # Coordination only: no cursor, owner or invented idle/running state.
+    return {'state': 'refreshing', 'retry_after_ms': configured('BROWSER_STATE_REFRESH_RETRY_MS'),
+            'retry_limit': configured('BROWSER_STATE_REFRESH_RETRIES'),
+            'retry_fallback_ms': configured('QUEUE_RETRY_SECONDS') * 1000}
 
 
 @app.get('/api/conversations/{cid}/history')
@@ -463,7 +478,15 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         raise HTTPException(400, "事件游标无效") from None
     # Verify ownership before applying a conversation quota, so a foreign account
     # cannot occupy its slots or infer whether another user's stream is open.
-    await asyncio.to_thread(activity_snapshot,cid,uid)
+    try:
+        await asyncio.to_thread(activity_snapshot,cid,uid)
+    except live_state.ActivityRefreshPending:
+        # One finite control frame, before allocating any persistent SSE lease.
+        # No history or conversation state is exposed before ownership succeeds.
+        return Response('retry: '+str(configured('BROWSER_SSE_RETRY_MS'))+'\n'
+                        'event: refresh_pending\ndata: '+json.dumps(activity_refresh_wait())+'\n\n',
+                        media_type='text/event-stream',
+                        headers={'Cache-Control':'no-store','X-Accel-Buffering':'no'})
     try:
         lease=await asyncio.to_thread(sse_limiter.acquire,uid,cid)
     except SSERejected as error:
@@ -518,9 +541,16 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
                         yield 'event: activity\ndata: ' + json.dumps(state) + '\n\n'
                         if not state['running']:
                             return
+                    except live_state.ActivityRefreshPending:
+                        pass  # Keep the admitted stream and its durable cursor.
                     except HTTPException as error:
                         if error.status_code != 503:
                             raise
+                        if isinstance(error.detail, Failure):
+                            yield 'event: state_unavailable\ndata: '+json.dumps({
+                                'error':error.detail.public(),
+                                'retry_after':configured('QUEUE_RETRY_SECONDS')})+'\n\n'
+                            return
                 if now >= next_heartbeat:
                     next_heartbeat = now + configured("EVENT_HEARTBEAT_SECONDS")
                     yield "event: heartbeat\ndata: {}\n\n"

@@ -3,6 +3,7 @@ from fastapi import HTTPException, Request
 from shared import accounts, db
 from shared import live_state
 from redis.exceptions import RedisError
+from .state_errors import unavailable as state_unavailable
 import time
 
 COOKIE = "xiaobai_session"
@@ -31,8 +32,8 @@ def live_owner(request: Request):
     try:
         uid = live_state.session(accounts.token_hash(token))
         return uid or owner(request)
-    except RedisError:
-        raise HTTPException(503, '状态服务暂不可用，请稍后重试', headers={'Retry-After': '30'}) from None
+    except RedisError as error:
+        raise state_unavailable(error, session=True) from None
 
 
 def conversation(cur, cid, uid, *, lock=False, full=True):

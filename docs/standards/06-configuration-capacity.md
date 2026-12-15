@@ -115,3 +115,5 @@ BOSS 导出转存新增 CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS（默认 2，按媒�
 每个 Harness 的 HTTP 入口份额还必须覆盖其分配的原生会话并发；配置校验拒绝合法执行槽位被更小转发入口永久节流的组合。
 
 准入对账新增 ADMISSION_AUDIT_* 七项统一配置；每个 Indexer 至多一个独立诊断线程、每线程一个短期 SQL 连接。默认两实例每 30 秒竞争一次，集群实际核查最多一份；每类成功后一天、失败 60 秒指数退避至一小时、类别间至少 5 秒，持久 schedule 与会话锁不按副本放大核查频率。默认 SQL SELECT 2 秒、结果租约 60 秒；实际启动间隔还受调度轮询影响。没有新增 Redis 操作、执行额度或外部请求。
+
+状态刷新竞争采用 BROWSER_STATE_REFRESH_RETRY_MS（默认 1000，500–10000）与 BROWSER_STATE_REFRESH_RETRIES（默认 3，0–5，0 禁用短重试）。它们只限制浏览器只读协调重试，不能改变 SQL 单填充锁、API 读／SSE 准入、会话配额或业务任务重试。超限恢复 QUEUE_RETRY_SECONDS；所有同类 API 下发相同策略。容量评审见[刷新等待说明](../../deploy/ACTIVITY_REFRESH_WAIT.md)，有界竞争验证不能冒充十万用户验收。

@@ -93,6 +93,44 @@ class MaterialSyncDiagnostics(unittest.TestCase):
         self.assertEqual(recovered['trace_id'], failed['trace_id'])
         self.assertEqual(len(self.records()), 2)
 
+    def test_index_catchup_is_pending_but_explicit_faults_remain_failures(self):
+        state={'ready':False,'state':'building','applied_revision':8,
+               'current_revision':9,'active_collection':'owned','error':None}
+        with patch.object(material_sync,'sync_lock',unlocked), \
+             patch.object(material_search,'ready_state',return_value=state), \
+             patch.object(material_search,'health') as health:
+            for phase in ('building','ready'):
+                state['state']=phase
+                self.assertEqual(material_sync.sync_once(),{'pending':True,'revision':8,'target_revision':9})
+            health.assert_not_called()
+            state['error']='index build failed'
+            with self.assertRaises(sync_diagnostics.SyncFailure):material_sync.sync_once()
+            state.update(state='error',error=None)
+            with self.assertRaises(sync_diagnostics.SyncFailure):material_sync.sync_once()
+            state.update(state='ready',active_collection=None)
+            with self.assertRaises(sync_diagnostics.SyncFailure):material_sync.sync_once()
+
+    def test_pending_does_not_fake_startup_readiness_or_hide_prior_failure(self):
+        sync=material_sync.Synchronizer();sync.next_cleanup=float('inf')
+        reports=[];events=[];readiness=[]
+        def wait(_):
+            readiness.append(sync.ready.is_set())
+            if len(readiness)==3:sync.stop.set()
+        with patch.object(material_sync,'sync_once',side_effect=[TimeoutError('owned timeout'),
+                {'pending':True,'revision':8,'target_revision':9},{'revision':9,'collection':'owned'}]), \
+             patch.object(material_sync,'collect_abandoned'), \
+             patch.object(sync,'report',side_effect=lambda state,*a,**kw:reports.append(state)), \
+             patch.object(sync.stop,'wait',side_effect=wait), \
+             patch.object(material_sync.obs,'event',side_effect=lambda name,**kw:events.append((name,kw))):
+            sync.run()
+        self.assertEqual(readiness,[False,False,True])
+        self.assertEqual(reports,['error','pending','ready'])
+        self.assertEqual([name for name,_ in events],['library.sync.failed','library.sync.pending',
+                                                    'library.sync.ready','library.sync.recovered'])
+        self.assertEqual(events[0][1]['trace_id'],events[-1][1]['trace_id'])
+        self.assertEqual(len(self.records()),1)
+        self.assertIsNone(sync.failure)
+
     def test_disk_failure_is_reported_without_losing_original_error(self):
         with patch.object(sink, '_append', side_effect=OSError('disk full')):
             info = sync_diagnostics.record(self.failure(), phase='sync_lock', node='owned', service='api')

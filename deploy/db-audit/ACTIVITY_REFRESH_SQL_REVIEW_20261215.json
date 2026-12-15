@@ -1,0 +1,36 @@
+{
+  "baseline_commit": "cc37ea640dcaec0ef76771963e8932c089c73f32",
+  "statements": 1055,
+  "schema_bytes_unchanged": true,
+  "sql_keys_and_expressions_and_parameters_unchanged": true,
+  "all_sql_enclosing_functions_unchanged": true,
+  "existing_configuration_ast_unchanged": true,
+  "added_configurations": [
+    "BROWSER_STATE_REFRESH_RETRIES",
+    "BROWSER_STATE_REFRESH_RETRY_MS"
+  ],
+  "current_dependency_sha256": "520ff52f0d13d4b1d1756702368372b133d046ceb67ba573d2de729c0259a26f",
+  "source_changes": {
+    "api/main.py": "1a439c3b703da5ae877f600b2dc1911d4135639439e9927b9304f5c0905b52b0",
+    "api/auth.py": "2eb3c2bb89c348967b7ba96872e770ba5096f449be392097bc0d9291b7f49c99",
+    "api/state_errors.py": "1cda29651d72430227138f05e3f8a246ccc1c6f27460e27224b97b309ba39a17",
+    "shared/material_sync.py": "72aa7161581fe3b8a11190a567ed61c6c5dd9ad8e0827fa7090e99757a74daa8",
+    "shared/runtime_config.py": "1e09b7a1396c4069c5eebd70339207a22b93425a069392d256b75497f8ad7d54"
+  },
+  "call_context_review": {
+    "api.main.activity_snapshot": "SQL loader transaction, owner check, selected columns and query limits unchanged; only lock_busy exits with pending before SQL. Real cache failures use structured 503. SQL snapshot success remains valid through cache version races.",
+    "api.main.events": "Same preflight owner/state path and SSE admission. Pending before acquire has finite response and no history. Admitted true cache failure ends generator and existing SSEStream finally releases quota. No added SQL loop or cursor rewrite.",
+    "api.auth.live_owner": "Only Redis exception classification changes. Existing fallback on absent session, SQL owner query and authorization remain unchanged. No fallback on Redis failure.",
+    "shared.material_sync.Synchronizer.run": "Existing one-row UPSERT receives new observation-only pending state and applied revision; no business counters/refs/index pointer changes. Cleanup and normal interval unchanged; startup pending respects existing 1s retry and total deadline. Recovery event only after actual ready.",
+    "shared.runtime_config": "Exactly two browser-only retry tuples added; AST equality after removal proves existing defaults, bounds and validation unchanged. Same-role values remain identical."
+  },
+  "validation": {
+    "activity_cache": "23 passed; real isolated SQL/Redis, multi API, native Redis Cluster; injected dependency errors",
+    "related_unit": "30 passed; gates, configuration bounds and sync diagnostics",
+    "browser": "10 suites passed; additional final refresh/material targets passed after display correction"
+  },
+  "limitations": [
+    "Existing execution-plan evidence is retained, not claimed rerun for 1055 statements.",
+    "This review does not certify production paid providers or 100000 Chromium sessions."
+  ]
+}

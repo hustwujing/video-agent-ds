@@ -275,7 +275,8 @@ async function responseError(res, {redirectUnauthorized = true} = {}) {
   const fallback = typeof data?.detail === "string" ? data.detail :
     (statusMessages[res.status] || "请求失败") + "（HTTP " + res.status + "）";
   return Object.assign(new Error(describeFailure(data?.error || {reference: res.headers.get("X-Trace-Id")}, fallback)),
-    {status: res.status, retryAfter: Math.max(5, Math.min(300, Number(res.headers.get("Retry-After")) || 30))});
+    {status: res.status, code: data?.error?.code, phase: data?.error?.phase, reference: data?.error?.reference,
+      retryAfter: Math.max(5, Math.min(300, Number(res.headers.get("Retry-After")) || 30))});
 }
 
 async function startFileDownload(link) {

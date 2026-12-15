@@ -9,7 +9,7 @@ import zipfile
 import pymysql
 import check_real_machine_expansion as lab
 from distributed_lab import HTTPServices
-from shared import db, material_cache, materials
+from shared import db, material_cache, materials, material_search, material_sync
 from shared.objects import ObjectStore
 
 
@@ -83,6 +83,31 @@ class CacheSideEffects(lab.RealMySQL):
         with self.report_failure():
             with self.assertRaisesRegex(materials.MaterialError, '强制下架'):
                 material_cache.ensure(self.item, 1)
+
+    def test_sync_catchup_uses_real_revision_and_reports_pending_until_ready(self):
+        with db.tx() as cur:
+            cur.execute("UPDATE material_release_state SET current_revision=9 WHERE scope_key='global'")
+            cur.execute("UPDATE material_search_index_state SET state='building',applied_revision=8,active_collection='owned',error=NULL WHERE scope_key='global'")
+        sync=material_sync.Synchronizer();sync.next_cleanup=float('inf')
+        observed=[]
+        def advance(_):
+            with db.tx() as cur:
+                cur.execute('SELECT state,revision,error FROM material_sync_status WHERE node=%s',(sync.node,))
+                observed.append(cur.fetchone())
+                if len(observed)==1:
+                    self.assertFalse(sync.ready.is_set())
+                    cur.execute("UPDATE material_search_index_state SET state='ready',applied_revision=9 WHERE scope_key='global'")
+                    material_search._state_cache=None
+                else:sync.stop.set()
+        with patch.object(material_sync,'cache_root',lambda:self.cache), \
+             patch.object(material_search,'_state_cache',None), \
+             patch.object(material_search,'health',return_value=True), \
+             patch.object(material_sync,'collect_abandoned'), \
+             patch.object(sync.stop,'wait',side_effect=advance):
+            sync.run()
+        self.assertEqual(observed,[{'state':'pending','revision':8,'error':None},
+                                   {'state':'ready','revision':9,'error':None}])
+        self.assertTrue(sync.ready.is_set())
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

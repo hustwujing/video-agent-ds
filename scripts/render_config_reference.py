@@ -162,6 +162,8 @@ QUEUE_DISCOVERY_MAX_WAIT_SECONDS|素材发现任务排队期限秒数；到期�
 LIVE_CACHE_SECONDS|会话活动状态的 Redis 缓存最长有效秒数；事件提交后立即失效，不等待 TTL。
 LIVE_AUTH_CACHE_SECONDS|轻量状态接口的登录缓存秒数；不超过真实会话有效期；退出登录撤销，数据库外部直接删除存在该时长的延迟。
 LIVE_CACHE_LOCK_SECONDS|冷状态快照的 Redis 分布式锁秒数；并发请求遇锁退避，不同时回查 MySQL。
+BROWSER_STATE_REFRESH_RETRY_MS|状态快照竞争的首次再查询毫秒数；指数退避并加抖动，不适用于依赖故障或容量拒绝。
+BROWSER_STATE_REFRESH_RETRIES|每次连续快照竞争允许的短退避次数；仅成功快照清零，超过次数沿用普通排队退避，0 禁用短退避。
 BROWSER_QUEUE_POLL_MS|已受理、排队中会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍，主要读 Redis。
 BROWSER_IDLE_POLL_MS|空闲会话的状态检查基准毫秒数；实际间隔为基准的 1–2 倍；不建立 SSE。
 CLUSTER_API_REQUEST_LIMIT|集群 API 请求并发预算；0 为自动：ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS；正整数直接覆盖总量。每 API 进程向下均分，不包含响应头返回后的流传输时长。

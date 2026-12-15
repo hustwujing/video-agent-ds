@@ -14,6 +14,12 @@ class CapacityConfigTests(unittest.TestCase):
             with patch.dict('os.environ', {'XIAOBAI_ADMISSION_AUDIT_'+name:bad}):
                 with self.assertRaises(ValueError):validate()
 
+    def test_activity_refresh_policy_has_finite_validated_bounds(self):
+        for name, invalid in (('BROWSER_STATE_REFRESH_RETRY_MS','0'),('BROWSER_STATE_REFRESH_RETRIES','6')):
+            with patch.dict('os.environ',{'XIAOBAI_'+name:invalid}):
+                with self.assertRaises(ValueError):validate()
+        with patch.dict('os.environ',{'XIAOBAI_BROWSER_STATE_REFRESH_RETRIES':'0'}):validate()
+
     def test_provider_domains_cannot_overbook_global_capacity(self):
         for suffix in ('INFLIGHT_LIMIT','REQUESTS_PER_MINUTE'):
             with patch.dict('os.environ', {'XIAOBAI_PROVIDER_'+suffix:'3',

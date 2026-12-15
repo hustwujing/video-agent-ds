@@ -60,6 +60,9 @@ const {chromium} = require('playwright');
     assert.equal(activityReads,failedReads,'status error caused immediate retry');
     activityFails=false;
     phase='running';
+    // Advance browser wall time beyond the original failure deadline; restarting
+    // a watcher must no longer bypass the activity Retry-After either.
+    await page.clock.setFixedTime(Date.now()+31000);
     await page.evaluate(()=>connectLiveSse());
     await page.waitForFunction(()=>activeTab()?.sseRetryAt>Date.now() && !S.eventSource);
     assert.equal(streams,1,'rejected stream immediately retried');
@@ -73,6 +76,7 @@ const {chromium} = require('playwright');
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !S.eventSource);
     assert.equal(streams,3,'running task did not reconnect after backoff');
     assert(await page.evaluate(()=>activeTab().history.some(item=>item.text==='final delivery')));
+    await page.clock.setFixedTime(Date.now());
     await page.reload();
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !activeTab().historyPending);
     assert.equal(streams,3,'refresh of completed task opened SSE');

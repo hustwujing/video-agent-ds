@@ -106,3 +106,9 @@ model_outcome_unknown 对用户明确结果尚未确认、停止自动重试；r
 明确拒绝必须显示受控、具体且可行动的原因，不能显示为“正在核实是否受理”。provider_queue_full/submission/none 表示上游队列拒绝本次生成，retryable=false 阻止自动循环或切换付费路线；用户可等待后显式决定重试。不将本系统容量等待、上游容量拒绝、已受理排队与结果未知混用。供应商原始自由文本不直接公开；优先稳定业务码映射，私有日志保留有界脱敏原因和结构化原码。
 
 沙箱创建明确拒绝分别展示“处理环境创建参数被拒绝”“处理环境服务认证失败”“处理环境服务请求过多或并发已满”，均说明本次创建未受理并禁止自动重建。429 只证明该创建服务的速率/容量拒绝，不能擅自断言一定是队列满。父任务重启恢复须保留原拒绝；原请求已经创建后的初始化/清理错误不能冒充创建未受理。
+
+## 状态读取错误与刷新竞争
+
+activity 的 lock_busy 是短期协调等待，返回 202 refreshing；不得转成依赖故障、伪造 idle 或清空已有状态。cursor_behind 仍为 state_cursor_behind/503；Redis 超时、连接、认证和其他读取异常分别为 state_cache_timeout、state_cache_unavailable、state_cache_auth_failed、state_cache_read_failed，登录状态使用 session_state 前缀及 authorization 阶段。统一由 api/state_errors.py 归一化，保留 retryable、side_effect_state=none、reference 和 Retry-After。不能将依赖认证失败说成用户登录过期。
+
+前端必须展示具体 message/guidance/reference，不能覆盖为笼统“同步异常”；后台保留有界脱敏原因、异常类型和调用位置。SSE 已建连后的结构化读取错误通过 state_unavailable 控制帧返回并关闭释放租约；浏览器保留内容、按同一错误退避，不能继续假装已同步。详见[刷新等待发布说明](../../deploy/ACTIVITY_REFRESH_WAIT.md)。

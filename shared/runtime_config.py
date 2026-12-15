@@ -132,6 +132,8 @@ GROUPS = {
         ("LIVE_CACHE_SECONDS", 300, 5, 3600, "Activity cache expiry; commits invalidate immediately"),
         ("LIVE_AUTH_CACHE_SECONDS", 300, 5, 3600, "Lightweight activity authentication cache lifetime"),
         ("LIVE_CACHE_LOCK_SECONDS", 15, 1, 120, "Distributed activity snapshot lock lifetime"),
+        ("BROWSER_STATE_REFRESH_RETRY_MS", 1000, 500, 10000, "Activity snapshot contention initial retry delay before exponential backoff and jitter"),
+        ("BROWSER_STATE_REFRESH_RETRIES", 3, 0, 5, "Short activity contention retries before ordinary queue backoff; reset only after a confirmed snapshot"),
         ("BROWSER_QUEUE_POLL_MS", 15000, 1000, 120000, "Queued conversation activity check interval"),
         ("BROWSER_IDLE_POLL_MS", 60000, 5000, 300000, "Idle conversation activity check interval"),
         ("CLUSTER_API_REQUEST_LIMIT", 0, 0, 10000, "API cluster request budget; 0 derives from submit RPS times target seconds plus reserved slots"),

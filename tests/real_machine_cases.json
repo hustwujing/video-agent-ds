@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 731,
-  "total_cases": 792,
+  "new_cases": 740,
+  "total_cases": 801,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -19023,6 +19023,215 @@
         "projection_or_external_state",
         "diagnostic_trace"
       ]
+    },
+    {
+      "id": "RM-BROWSER-010",
+      "title": "check activity wait client.cjs",
+      "origin": "new",
+      "source": "isolated Chromium frontend contracts with stubbed API",
+      "selector": "check_activity_wait_client.cjs",
+      "fidelity": "browser_contract",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "pagination",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
+      ]
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-012",
+      "title": "abandoned refresh lock expires and owner is rechecked",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_abandoned_refresh_lock_expires_and_owner_is_rechecked",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-013",
+      "title": "admitted sse exposes exact dependency failure and closes",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_admitted_sse_exposes_exact_dependency_failure_and_closes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-014",
+      "title": "hot contenders keep one sql loader",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_hot_contenders_keep_one_sql_loader",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-015",
+      "title": "http contender returns pending without sql and recovers",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_http_contender_returns_pending_without_sql_and_recovers",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-016",
+      "title": "session dependency failure is distinct from login expiry",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_session_dependency_failure_is_distinct_from_login_expiry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-017",
+      "title": "sse handshake contention is finite without reservation",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_sse_handshake_contention_is_finite_without_reservation",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-ACTIVITY-SNAPSHOT-018",
+      "title": "state dependency failures preserve specific public reason",
+      "origin": "new",
+      "source": "owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster",
+      "selector": "test_state_dependency_failures_preserve_specific_public_reason",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_activity_refresh.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
+    },
+    {
+      "id": "RM-CACHE-SIDE-EFFECTS-005",
+      "title": "sync catchup uses real revision and reports pending until ready",
+      "origin": "new",
+      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "selector": "test_sync_catchup_uses_real_revision_and_reports_pending_until_ready",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cache_side_effects.py",
+      "impacts": [
+        "mysql",
+        "materials",
+        "cache",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace"
+      ],
+      "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls"
     }
   ]
 }

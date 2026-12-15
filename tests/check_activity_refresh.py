@@ -124,6 +124,80 @@ class ActivityRefresh(lab.RealMySQL):
         self.assertEqual(calls, [1])
         self.assertEqual(live_state.activity(self.cid, self.uid, lambda: self.fail('warm load')), state)
 
+    def test_http_contender_returns_pending_without_sql_and_recovers(self):
+        client = self.http()
+        self.redis.set(live_state.key('lock', self.cid), 'owned-holder', ex=15)
+        with patch('shared.db.connect', side_effect=AssertionError('contender queried SQL')):
+            response = client.get('/api/conversations/'+self.cid+'/activity')
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json(), {'state':'refreshing','retry_after_ms':1000,
+                                          'retry_limit':3,'retry_fallback_ms':30000})
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        self.assertNotIn('cursor', response.json())
+        self.redis.delete(live_state.key('lock', self.cid))
+        response = client.get('/api/conversations/'+self.cid+'/activity')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'cursor':0,'running':False,'queued':True})
+
+    def test_sse_handshake_contention_is_finite_without_reservation(self):
+        client = self.http()
+        self.redis.set(live_state.key('lock', self.cid), 'owned-holder', ex=15)
+        with patch.object(self.api.sse_limiter, 'acquire', side_effect=AssertionError('allocated SSE')):
+            with patch('api.main.event_page', side_effect=AssertionError('read private history')):
+                response = client.get('/api/conversations/'+self.cid+'/events')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('event: refresh_pending\n', response.text)
+        self.assertLess(len(response.content), 512)
+        self.assertNotIn('cursor', response.text)
+        self.assertNotIn('owner_id', response.text)
+        self.assertEqual(self.redis.get(live_state.key('lock', self.cid)), 'owned-holder')
+
+    def test_admitted_sse_exposes_exact_dependency_failure_and_closes(self):
+        from api.state_errors import unavailable
+        client=self.http()
+        error=unavailable(redis.exceptions.TimeoutError('owned private endpoint timeout'))
+        with patch('api.main.activity_snapshot',side_effect=[
+                {'cursor':0,'running':True,'queued':False},error]):
+            response=client.get('/api/conversations/'+self.cid+'/events')
+        self.assertEqual(response.status_code,200)
+        self.assertIn('event: state_unavailable\n',response.text)
+        self.assertIn('state_cache_timeout',response.text)
+        self.assertIn('"retry_after": 30',response.text)
+        self.assertNotIn('owned private endpoint',response.text)
+
+    def test_hot_contenders_keep_one_sql_loader(self):
+        entered, release = threading.Event(), threading.Event()
+        loads=[]
+        def load():
+            loads.append(1);entered.set()
+            if not release.wait(5):raise AssertionError('owned holder stalled')
+            return {'owner_id':self.uid,'cursor':0,'queued':True,'running':False}
+        def contender(_):
+            try: live_state.activity(self.cid,self.uid,lambda:self.fail('extra SQL loader'))
+            except live_state.ActivityRefreshPending as error:return error.reason
+            self.fail('contender invented a state')
+        with ThreadPoolExecutor(max_workers=9) as pool:
+            holder=pool.submit(live_state.activity,self.cid,self.uid,load)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(list(pool.map(contender,range(32))), ['lock_busy']*32)
+            finally:release.set()
+            self.assertEqual(holder.result(5)['cursor'],0)
+        self.assertEqual(len(loads),1)
+
+    def test_abandoned_refresh_lock_expires_and_owner_is_rechecked(self):
+        client = self.http()
+        lock=live_state.key('lock',self.cid)
+        self.redis.set(lock,'dead-owned-process',ex=1)
+        self.assertEqual(client.get('/api/conversations/'+self.cid+'/activity').status_code,202)
+        deadline=time.monotonic()+3
+        while self.redis.exists(lock) and time.monotonic()<deadline:time.sleep(.05)
+        self.assertFalse(self.redis.exists(lock))
+        with self.assertRaises(self.api.HTTPException) as error:
+            self.api.activity_snapshot(self.cid,db.ident())
+        self.assertEqual(error.exception.status_code,404)
+        self.assertEqual(client.get('/api/conversations/'+self.cid+'/activity').status_code,200)
+
     def test_expired_lock_cannot_overwrite_or_release_successor(self):
         old = {'owner_id': self.uid, 'cursor': 0, 'queued': True, 'running': False}
         new = {**old, 'cursor': 1, 'queued': False}
@@ -156,6 +230,30 @@ class ActivityRefresh(lab.RealMySQL):
                 response = client.get('/api/conversations/'+self.cid+'/activity')
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.headers['Retry-After'], '30')
+
+    def test_state_dependency_failures_preserve_specific_public_reason(self):
+        client=self.http()
+        for error,code,message in ((redis.TimeoutError('private endpoint'),'state_cache_timeout','读取任务进度超时'),
+                                   (redis.ConnectionError('private endpoint'),'state_cache_unavailable','暂时无法连接任务进度服务'),
+                                   (redis.AuthenticationError('private credential'),'state_cache_auth_failed','任务进度服务认证失败')):
+            with self.subTest(code=code),patch('shared.live_state.activity',side_effect=error):
+                response=client.get('/api/conversations/'+self.cid+'/activity')
+            self.assertEqual(response.status_code,503)
+            failure=response.json()['error']
+            self.assertEqual(failure['code'],code);self.assertEqual(failure['message'],message)
+            self.assertEqual(failure['phase'],'state_read');self.assertTrue(failure['retryable'])
+            self.assertTrue(failure['reference']);self.assertNotIn('private',response.text)
+            self.assertEqual(response.headers['Retry-After'],'30')
+
+    def test_session_dependency_failure_is_distinct_from_login_expiry(self):
+        client=self.http()
+        with patch('shared.live_state.session',side_effect=redis.TimeoutError('private endpoint')):
+            response=client.get('/api/conversations/'+self.cid+'/activity')
+        self.assertEqual(response.status_code,503)
+        self.assertEqual(response.json()['error']['code'],'session_state_timeout')
+        self.assertEqual(response.json()['error']['phase'],'authorization')
+        self.assertNotIn('private',response.text)
+        self.assertEqual(client.get('/api/conversations/'+self.cid+'/activity').status_code,200)
 
     def test_cache_write_and_unlock_outage_cannot_fail_completed_sql_read(self):
         real = live_state.client()
