@@ -25,7 +25,7 @@ def main():
         root=Path(temp)/'workspace';root.mkdir()
         tools=Tools({'id':'conversation','lease':'lease'}, {'id':'turn'},root,store=Store())
         def recognize(path,question,progress,request_id):
-            for phase in ('preparing','connecting','uploading','waiting_response','waiting_signal','inference','responding','reviewing','completed'):progress(phase,vision_request_id=request_id,queue_state='unknown' if phase.startswith('waiting') else 'not_queued')
+            for phase in ('preparing','connecting','uploading','waiting_response','inference','responding','reviewing','completed'):progress(phase,vision_request_id=request_id,queue_state='unknown' if phase.startswith('waiting') else 'not_queued')
             return '角色替换正确'
         with patch('tools.db.tx',transaction),patch('tools.turns.assert_running'), \
              patch('tools.db.event',side_effect=lambda cur,cid,kind,payload,tid:events.append(payload)), \

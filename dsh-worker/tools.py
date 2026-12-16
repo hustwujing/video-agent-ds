@@ -126,7 +126,7 @@ SCHEMAS = [
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
     schema("asset_list", "分页列出本对话素材及下载地址，将返回的 next_cursor 填入 after 继续读取。", {"after": STRING,"limit": INTEGER}),
-    schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
+    schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。不能读取 ZIP 等压缩包、音频或其他二进制文件；视频使用 video_read，解包或没有专用工具覆盖的文件处理使用 run_sandbox_task，由沙箱 Agent 自行处理。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
            {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER,
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
@@ -623,7 +623,9 @@ class Tools:
             progress('completed')
             return self.decode_text(name, size, offset, data)
         if not media_type.startswith("text/") and kind not in TEXT_EXTENSIONS:
-            raise ValueError("此格式暂不能直接解析，视频可用视频验收")
+            if media_type.startswith("video/"):
+                raise ValueError("视频不能按文档直接读取，请使用视频验收工具")
+            raise ValueError("此文件不支持直接读取；仅支持 UTF-8 文本、PDF、Word 和图片。压缩包、音频及其他自定义文件处理请交给沙箱 Agent")
         size = ref["size"]
         if not 0 <= offset <= size:
             raise ValueError("读取偏移超出文件范围")
