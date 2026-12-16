@@ -34,6 +34,16 @@ def encode(rows):
 
 
 class BrowserContractRunner(unittest.TestCase):
+    def test_preview_original_scope_cannot_be_replaced_by_active_conversation(self):
+        rows=sample()
+        for row in rows:row['case']='library_preview_scope'
+        rows[2].update(conversation_id='a'*32,preview_conversation_id='b'*32,scope_checks=4)
+        checks,summary=read_transcript(encode(rows),'library_preview_scope',EXECUTION)
+        verify_check('original_identity_preserved',checks,summary,'library_preview_scope')
+        checks['original_identity_preserved']['preview_conversation_id']='a'*32
+        with self.assertRaises(AssertionError):
+            verify_check('original_identity_preserved',checks,summary,'library_preview_scope')
+
     def test_summary_alone_missing_duplicate_and_wrong_identity_rejected(self):
         original = sample()
         variants = [original[-1:], original[:-2] + original[-1:], original + [original[0]]]

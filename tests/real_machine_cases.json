@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 968,
-  "total_cases": 1029,
+  "new_cases": 969,
+  "total_cases": 1030,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45291,6 +45291,49 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIBRARY-PREVIEW-001",
+      "title": "library preview scope",
+      "origin": "new",
+      "source": "actual desktop Chromium with bounded intercepted API fixtures",
+      "selector": "library_preview_scope",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "materials",
+        "browser",
+        "media_preview",
+        "permissions",
+        "user_visible",
+        "observability"
+      ],
+      "asserts": [
+        "catalog_scope",
+        "exact_conversation_scope",
+        "cross_conversation_covers",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "library_preview_scope"
+      ],
+      "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

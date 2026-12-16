@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -162,10 +163,16 @@ def attach_task_refs(root,ref_type,task_id):
 
 
 def borrow_library_path(path,cid=None):
-    from . import db
+    from . import db,telemetry as obs
     from .material_cache import lease_package
     key=Path(path);parts=key.parts
-    if key.is_absolute() or '..' in parts or len(parts)<2 or parts[0] not in {'blueprints','characters','shared_assets','platform'}:raise FileNotFoundError(path)
+    def missing(code,message,reason):
+        obs.event('material.preview.unavailable',error_code=code,reason=reason,
+                  conversation_id=cid,scope='conversation' if cid else 'catalog',
+                  path_sha256=hashlib.sha256(str(path).encode()).hexdigest())
+        raise OperationError(Failure(code,message,'material_access','刷新素材列表或核对当前对话使用的素材'))
+    if key.is_absolute() or '..' in parts or len(parts)<2 or parts[0] not in {'blueprints','characters','shared_assets','platform'}:
+        missing('material_not_found','素材路径无效或素材不存在','invalid_path')
     kinds={'blueprints':('blueprint',),'characters':('character','squad'),'shared_assets':('shared',),'platform':('shared',)}[parts[0]]
     slug=parts[1] if parts[0] in {'blueprints','characters'} else parts[0]
     relative=Path(*parts[2:]) if parts[0] in {'blueprints','characters'} else Path(*parts[1:])
@@ -189,7 +196,9 @@ def borrow_library_path(path,cid=None):
             cur.execute('SELECT id,current_version FROM material_items WHERE slug=%s AND kind IN %s AND is_deleted=0 LIMIT 2',(slug,kinds));rows=cur.fetchall()
             if len(rows)>1:raise OperationError(Failure('material_path_conflict','素材路径对应多份同名素材','material_access','核对素材类型及标识，不能自动选择其中一份'))
             selected=(rows[0]['id'],rows[0]['current_version']) if rows else None
-    if not selected:raise FileNotFoundError(path)
+    if not selected:
+        if cid:missing('material_reference_unbound','当前对话未绑定这份素材，无法读取其历史版本','no_bound_version')
+        missing('material_not_found','素材不存在或已从素材目录移除','no_current_item')
     package,fd=lease_package(*selected)
     return Pin(package,fd),relative
 

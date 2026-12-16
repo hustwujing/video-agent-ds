@@ -28,10 +28,13 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'library_preview_scope': ('check_library_preview_scope.cjs', 0, 40),
     'v6_storyboard_browser_contract': ('check_v6_storyboard_client.cjs', 3, 80),
     'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
 }
 POLICIES = {
+    'library_preview_scope': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'v6_storyboard_browser_contract': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'],
         'expected_errors': [{'code': 'fixture_reply_transport_aborted', 'phase': 'browser_transport',
@@ -134,6 +137,9 @@ def verify_check(name, checks, summary, selector):
     if selector == 'v6_storyboard_browser_contract':
         assert row['gate_id'] == 'd' * 32 and row['result_revision'] == 1
         assert len(row['request_id']) == 32 and all(c in '0123456789abcdef' for c in row['request_id'])
+    elif selector == 'library_preview_scope':
+        assert row['conversation_id'] == 'a' * 32 and row['preview_conversation_id'] == 'b' * 32
+        assert row['scope_checks'] == 4
     else:
         assert row['job_id'] == 'partial-video' and row['turn_id'] == 'original-turn'
     return {'matched_count': 1}
@@ -181,7 +187,11 @@ def main():
     filename = SPECS[args.selector][0]
     # Do not inherit production credentials, proxy settings or operator HOME.
     env = {key: os.environ[key] for key in ('PATH', 'NODE_PATH', 'CHROME_PATH', 'LANG') if key in os.environ}
-    with tempfile.TemporaryDirectory(prefix='browser-', dir=output) as temporary, static_server() as base:
+    # Chromium's AF_UNIX singleton socket cannot fit below a deep worktree/report path.
+    # Keep its owned temporary home on the same data volume with a short parent.
+    temporary_parent = ROOT.parent / '.data'
+    temporary_parent.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='vb-', dir=temporary_parent) as temporary, static_server() as base:
         env.update(HOME=temporary, TMPDIR=temporary, TEST_BASE=base, V6_BROWSER_EXECUTION_ID=execution_id)
         with DirectToolEvidence(args.selector, {'execution_id': execution_id}) as evidence:
             raw = evidence.call('chromium_contract',

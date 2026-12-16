@@ -18,6 +18,7 @@ from shared.business import run_cli
 from shared.objects import ObjectStore, REPOSITORY, WORKSPACE, public
 from shared.settings import DATA, ROOT
 from shared.runtime_config import value
+from shared.errors import Failure,OperationError
 from shared.workspace import asset_filename, file_info, workspace_key
 from shared.library_paths import current,pinned_conversation,borrow_library_path
 
@@ -141,14 +142,18 @@ def library(path: str, download: bool = False, conversation_id:str='', uid: str 
     if conversation_id:
         with db.tx() as cur:conversation(cur,conversation_id,uid)
     handle,relative=borrow_library_path(key,conversation_id or None)
-    media_path = (handle.root / relative).resolve()
-    kind = mimetypes.guess_type(media_path.name)[0]
-    if not media_path.is_relative_to(handle.root.resolve()) or not media_path.is_file():
+    try:
+        media_path = (handle.root / relative).resolve()
+        kind = mimetypes.guess_type(media_path.name)[0]
+        if not media_path.is_relative_to(handle.root.resolve()) or not media_path.is_file():
+            raise OperationError(Failure('material_preview_file_missing','这份素材中没有所请求的预览文件',
+                'material_access','刷新预览；若仍无法打开，请提供排查编号核对素材文件'))
+        if download or kind not in INLINE:
+            return FileResponse(media_path, media_type="application/octet-stream", filename=Path(path).name,background=BackgroundTask(handle.close))
+        return FileResponse(media_path, media_type=kind,background=BackgroundTask(handle.close))
+    except BaseException:
         handle.close()
-        raise HTTPException(404, "素材不存在")
-    if download or kind not in INLINE:
-        return FileResponse(media_path, media_type="application/octet-stream", filename=Path(path).name,background=BackgroundTask(handle.close))
-    return FileResponse(media_path, media_type=kind,background=BackgroundTask(handle.close))
+        raise
 
 
 def media_response(request, name, media_type, ref, *, download=False):

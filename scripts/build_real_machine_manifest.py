@@ -841,6 +841,7 @@ def build():
         case.update(fidelity='real_dependency_with_fault_injection',
             evidence_scope='real local processes/files/locks; bounded stdout and evicted rotation injection; no cloud or Agent availability claim')
     for prefix,selector in (
+        ('LIBRARY-PREVIEW','library_preview_scope'),
         ('STORYBOARD-BROWSER','v6_storyboard_browser_contract'),
         ('REFERENCE-NOTICE-BROWSER','v6_reference_source_notice_browser_contract')):
         add(cases,'RM-V6-'+prefix,[selector],'tests/run_v6_browser_contracts.py',
@@ -848,6 +849,11 @@ def build():
             ['v6','browser','storyboard','discovery','user_visible','observability'],'new')
         cases[-1].update(fidelity='browser_contract',suite_args=[selector],
             evidence_scope='real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim')
+        if selector=='library_preview_scope':
+            cases[-1]['impacts']=['materials','browser','media_preview','permissions','user_visible','observability']
+            cases[-1]['source']='actual desktop Chromium with bounded intercepted API fixtures'
+            cases[-1]['asserts']=['catalog_scope','exact_conversation_scope','cross_conversation_covers',
+                'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']
     selector='test_original_completion_persists_notice_and_history_preserves_it'
     add(cases,'RM-V6-SEARCH-ERROR-PUBLICATION',[selector],
         'tests/test_v6_search_error_publication.py',

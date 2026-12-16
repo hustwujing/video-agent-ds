@@ -97,6 +97,7 @@ B 站只读检索的 `reference.search_outcome` 失败记录只允许固定 stag
 - activity 缓存竞争记录 `activity.snapshot.uncached` 与 `changed_during_load/lock_lost`，对应成功读取而非任务失败；真实查询拒绝记录 `activity.snapshot.unavailable` 的有界原因和异常类型。不得只记 503 而丢失分支原因，不输出缓存正文或凭证。
 - 已读取后的缓存写入／解锁异常分别记录 `activity.snapshot.cache_write_failed/cache_release_failed`；不覆盖业务读取结果，也不掩盖原鉴权或 SQL 异常。
 - 本地素材包状态上报失败记录 `material.cache_report_failed`、精确版本、目标状态和异常类型；它不能覆盖已验证包的可用结果或原始校验失败，也不能把上报失败记作下载失败。
+- 素材预览查找缺失记录 `material.preview.unavailable`，保留 error_code、catalog/conversation 范围、会话标识、invalid_path/no_bound_version/no_current_item 原因及逻辑路径 SHA256。不得记录用户路径正文、查询参数或增加诊断 SQL；HTTP 记录继续关联 trace 和异常位置。
 - SSE 配额投影只由准入路径的独立单键事务创建；释放与过期回收只按统一顺序锁已有投影，避免唯一键初始化与释放并发产生锁升级死锁。
 - SSE 准入在独立单键事务中初始化配额；离线重建后没有权威 reservation 的软删除 key 必须原子恢复为零计数。已有有效 key 的计数必须原样保留，不能用恢复逻辑清零活动连接或掩盖有效投影漂移。
 

@@ -97,6 +97,8 @@ class TraceMiddleware:
                     raise
                 status = {"state_service_unavailable": 503, "database_busy": 503, "storage_capacity": 503, "database_unavailable": 503, "session_database_unavailable": 503, "bos_unconfigured": 503, "uploaded_object_mismatch": 422,
                           "stored_file_missing": 404, "storage_access_denied": 503, "storage_read_failed": 503,
+                          "material_not_found": 404, "material_reference_unbound": 404,
+                          "material_preview_file_missing": 404, "material_path_conflict": 409,
                           "storage_write_failed": 503, "stored_file_corrupt": 502,
                           "invalid_transfer_url": 400, "transfer_address_denied": 400,
                           "transfer_too_large": 413, "transfer_timeout": 504}.get(

@@ -213,15 +213,15 @@ const mediaUrl = (ref, cid = activeTab()?.id) => {
   if (ref.startsWith("./api/")) return ref;
   return "";
 };
-const thumbUrl = (ref) => mediaUrl(ref);
+const thumbUrl = (ref, w = 280, cid = activeTab()?.id) => mediaUrl(ref, cid);
 
-const resolveImgSrc = (obj, w = 280) => {
+const resolveImgSrc = (obj, w = 280, cid = activeTab()?.id) => {
   if (!obj) return "";
   if (obj.kind === "video" || obj.type === "video") return "";
   if (obj.data_url) return obj.data_url;
   if (obj.local_path) {
     if (String(obj.local_path).startsWith("data:") || String(obj.local_path).startsWith("blob:")) return obj.local_path;
-    return thumbUrl(obj.local_path, w);
+    return thumbUrl(obj.local_path, w, cid);
   }
   if (obj.url) return obj.url;
   return "";
@@ -1455,7 +1455,7 @@ function renderReceiptHtml(rcp) {
 function renderProgressCardsHtml(tab, jobs) {
   const running = jobs.filter((job) => ["queued","running"].includes(job.status));
   if (!running.length) return "";
-  const cover = resolveImgSrc(tab.view?.artifacts?.find?.((a) => a.local_path || a.url), 320) || HOME_ART.gold || "";
+  const cover = resolveImgSrc(tab.view?.artifacts?.find?.((a) => a.local_path || a.url), 320, tab.id) || HOME_ART.gold || "";
   return running
     .map((job) => {
       const elapsed = Math.max(0, Math.floor((Date.now() - (job.started_at || Date.now())) / 1000));
@@ -2093,7 +2093,7 @@ function renderLayer() {
       arr
         .map((it) => {
           const shortN = String(it.title || "").replace(/[（(].*$/, "").trim() || it.title;
-          const src = resolveImgSrc({ local_path: it.preview_local, url: it.preview_url }, 96);
+          const src = resolveImgSrc({ local_path: it.preview_local, url: it.preview_url }, 96, null);
           return `<div class="catalog-item">
             <div class="catalog-avatar">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(shortN.slice(0, 2))}</div>
             <div class="catalog-info">
@@ -2268,7 +2268,7 @@ function hydrateHomepageProjects() {
   }
   grid.innerHTML = sourceCards
     .map((item, i) => {
-      const cover = item.coverLocal ? thumbUrl(item.coverLocal, 360) : fallbackCovers[i % fallbackCovers.length] || "";
+      const cover = item.coverLocal ? thumbUrl(item.coverLocal, 360, item.kind === "conv" ? item.id : activeTab()?.id) : fallbackCovers[i % fallbackCovers.length] || "";
       const dataAttr = item.kind === "conv" ? `data-conv-card="${esc(item.id)}"` : `data-run-card="${esc(item.id)}"`;
       return `<article role="button" tabindex="0" class="group relative border-none cursor-pointer flex flex-col transition-all duration-200 hover:scale-[1.02] text-left p-2.5 gap-2 rounded-2xl backdrop-blur-xs overflow-hidden bg-surface border border-regular h-[224px] _recentProjectCard_733e29" ${dataAttr}>
         <div class="w-full h-[124px] overflow-hidden rounded-xl bg-(--stroke-light) _projectMedia_733e29 ">
