@@ -132,3 +132,5 @@ activity 的 lock_busy 是短期协调等待，返回 202 refreshing；不得转
 供应商原请求的积分／额度不足回执只描述提交当时的失败，不是当前余额查询。汇总或恢复时应明确“该次提交被拒绝”，未经实时查询不得据旧错误要求用户再次充值；充值后原拒绝仍为终态，不得自动重提付费请求。
 
 沙箱 Agent 的 failure_reason 经共享 media_failure 转换时必须完整保留 code、message、phase、retryable、side_effect_state 和可选 guidance；Worker 不得再次用默认 none 覆盖原副作用。未知结果在取消竞争时仍按原未知语义落账，不自动重提。任务结果、终态事件和导演接续必须一致，旧租约不能重复完成。见[沙箱错误传播验证](../../deploy/SANDBOX_FAILURE_SEMANTICS.md)。
+
+检索工具的候选数、分页、用途枚举和列表／文本长度必须在工具 schema 中向模型公开，并与 shared.discovery_contract 的服务端边界一致。未知或越界输入仍明确拒绝，不静默截断，不扩大已授权检索或重试预算。见[检索工具边界](../../deploy/DISCOVERY_TOOL_SCHEMA.md)。

@@ -11,6 +11,7 @@ from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
+from shared.discovery_contract import IMAGE_TASK_TYPES, TASK_TYPES, MAX_RESULTS, MAX_REFERENCE_RESULTS, MAX_PAGE, MAX_SITES, MAX_EXCLUSIONS
 from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
 from shared.script_contract import SUMMARY_SCHEMA
 from shared.objects import ObjectStore, public
@@ -24,6 +25,13 @@ NUMBER = {"type":"number"}
 BOOLEAN = {"type": "boolean"}
 OBJECT = {"type": "object"}
 IDS = {"type": "array", "items": STRING}
+SEARCH_FIELDS = {
+    "query": {"type": "string", "maxLength": 1000},
+    "preferred_sites": {"type": "array", "maxItems": MAX_SITES,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 256},
+                        "description": "公开站点名或网页地址，不含用户名、密码、查询参数或片段。"},
+    "page": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE, "default": 1},
+}
 PHASE = {"enum": ["design", "smoke", "batch", "repair", "post"]}
 REPORT_STAGES = {
     "understanding": "正在梳理你的需求",
@@ -103,14 +111,20 @@ SCHEMAS = [
            {"type": {"enum": ["blueprint", "character", "style", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
     schema("image_search", "按用途直接检索图片；适用于角色、场景、道具、风格、照片和梗图。返回后台任务号，完成后用 ask_user 展示实际候选供用户选择。",
-           {"query": STRING, "task_type": {"enum": ["character_art", "scene_env", "prop_weapon", "style_ref", "real_photo", "meme_frame"]},
+           {**SEARCH_FIELDS, "query": {**SEARCH_FIELDS["query"], "minLength": 1},
+            "task_type": {"enum": list(IMAGE_TASK_TYPES)},
             "aspect_hint": {"enum": ["any", "portrait", "landscape", "square"]},
             "style_hint": {"enum": ["any", "anime", "illustration", "photo", "transparent"]},
-            "preferred_sites": IDS, "page": INTEGER, "exclude_tokens": IDS, "limit": INTEGER,
+            "exclude_tokens": {"type": "array", "maxItems": MAX_EXCLUSIONS,
+                               "items": {"type": "string", "pattern": "^(?:research_img:[0-9a-f]{12}|[0-9a-f]{40})$"}},
+            "limit": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": 4},
             "enable_site_guided": BOOLEAN, "enable_vlm_filter": BOOLEAN}, ["query"]),
-    schema("reference_discover", "仅在 catalog_search 未命中合适方案/角色时，联网查找热梗、角色设定或解析公开链接。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
-           {"query":STRING,"url":STRING,"scope":{"enum":["auto","bilibili","moegirl","character","web"]},"context_hint":STRING,"max_candidates":INTEGER,
-            "direct_analyze":BOOLEAN,"task_type":STRING,"preferred_sites":IDS,"page":INTEGER}),
+    schema("reference_discover", "仅在 catalog_search 未命中合适方案/角色时，联网查找热梗、角色设定或解析公开链接。query 和 url 至少提供一个；max_candidates 为 1～5，省略默认 3。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
+           {**SEARCH_FIELDS, "url": {"type": "string", "maxLength": 2048},
+            "scope": {"enum": ["auto", "bilibili", "moegirl", "character", "web"]},
+            "context_hint": {"type": "string", "maxLength": 1000},
+            "max_candidates": {"type": "integer", "minimum": 1, "maximum": MAX_REFERENCE_RESULTS, "default": 3},
+            "direct_analyze": BOOLEAN, "task_type": {"enum": ["", *TASK_TYPES]}}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
     schema("director_storyboard_a2a", "分镜子导演，复杂多人／长段／自由创作使用；简单方案可直接编排。每次只执行一个有界步骤。子导演只向你反问，你先用上下文作答，确有关键未知再 ask_user。完成后同时传 storyboard_task_id 与 storyboard_revision 注入计划。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。未知结果不得重建或重发。",

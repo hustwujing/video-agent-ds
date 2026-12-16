@@ -19,6 +19,25 @@ from core import image_search, web_research
 
 
 class DiscoveryContract(unittest.TestCase):
+    def test_advertised_search_boundaries_match_server_admission(self):
+        from tools import SCHEMAS
+        for name, images, count in (('image_search', True, 'limit'),
+                                    ('reference_discover', False, 'max_candidates')):
+            properties = next(item for item in SCHEMAS if item['name'] == name)['inputSchema']['properties']
+            for field in (count, 'page'):
+                with self.subTest(tool=name, field=field):
+                    bounds = properties[field]
+                    for number in (bounds['minimum'], bounds['maximum'], bounds['default']):
+                        self.assertEqual(validate_options({'query': 'sample', field: number}, images=images)[field], number)
+                    for number in (bounds['minimum'] - 1, bounds['maximum'] + 1, True):
+                        with self.assertRaises(ValueError):
+                            validate_options({'query': 'sample', field: number}, images=images)
+            for task in properties['task_type']['enum']:
+                self.assertEqual(validate_options({'query': 'sample', 'task_type': task}, images=images)['task_type'], task)
+            with self.assertRaises(ValueError):
+                validate_options({'query': 'sample', 'preferred_sites': ['example.com'] *
+                                  (properties['preferred_sites']['maxItems'] + 1)}, images=images)
+
     def test_real_preview_has_labels_and_bounded_threads_on_linux(self):
         from test_v4_image_search import png
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / '.data/tmp') as folder:

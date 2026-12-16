@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 IMAGE_TASK_TYPES = ('character_art', 'scene_env', 'prop_weapon', 'style_ref', 'real_photo', 'meme_frame')
 TASK_TYPES = (*IMAGE_TASK_TYPES, 'video_meme')
 MAX_RESULTS = 8
+MAX_REFERENCE_RESULTS = 5
 MAX_PAGE = 20
 MAX_CANDIDATES = 64
 MAX_SITES = 8
@@ -78,7 +79,7 @@ def validate_options(args: dict, *, images: bool) -> dict:
         if not result['query'] and not result['url']:
             raise ValueError('query 和 url 不能同时为空')
         result['context_hint'] = text(args.get('context_hint', ''), 'context_hint', 1000)
-        result['max_candidates'] = integer(args.get('max_candidates', 3), 'max_candidates', 1, 5)
+        result['max_candidates'] = integer(args.get('max_candidates', 3), 'max_candidates', 1, MAX_REFERENCE_RESULTS)
         if args.get('scope', 'auto') not in ('auto', 'bilibili', 'moegirl', 'character', 'web'):
             raise ValueError('scope 不属于支持的检索范围')
     for name in ('enable_site_guided', 'enable_vlm_filter', 'direct_analyze'):
