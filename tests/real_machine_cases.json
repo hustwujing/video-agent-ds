@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 977,
-  "total_cases": 1038,
+  "new_cases": 978,
+  "total_cases": 1039,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45683,6 +45683,48 @@
         "library_upload_wait"
       ],
       "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CHAT-VIDEO-DURATION-001",
+      "title": "shared video player duration before playback and refresh recovery",
+      "source": "actual Chromium with synthetic one-second MP4 and controlled API",
+      "selector": "chat_video_duration",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "browser",
+        "delivery",
+        "user_visible"
+      ],
+      "asserts": [
+        "duration_before_play",
+        "shared_task_attachment_player",
+        "playback_position_preserved",
+        "no_refresh_media_requests",
+        "history_reload",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "chat_video_duration"
+      ],
+      "evidence_scope": "real browser decoding and original subprocess assertions; controlled API, no production storage or capacity certification",
+      "origin": "new",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

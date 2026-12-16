@@ -1345,6 +1345,10 @@ function renderPlanCardHtml(it, tab) {
   </article>`;
 }
 
+function renderVideoPlayer(src, {poster = "", autoplay = false} = {}) {
+  return `<video controls playsinline preload="metadata"${autoplay ? ' autoplay' : ''} src="${esc(src)}"${poster ? ` poster="${esc(poster)}"` : ''}></video>`;
+}
+
 function renderMediaCardHtml(it) {
   const items = it.items || [];
   if (!it.jobStatus && !it.error && !it.report && !items.some((m) => resolveMediaSrc(m))) return "";
@@ -1357,10 +1361,9 @@ function renderMediaCardHtml(it) {
       if (it.imageRetries?.[idx]?.src===src && fileEndpoint(src)) {
         const retryUrl=new URL(src,location.href);retryUrl.searchParams.set('image_retry',it.imageRetries[idx].at);bust=retryUrl.href;
       }
-      const poster = m.poster ? ` poster="${esc(m.poster)}"` : "";
       const key = `${it.id}|${idx}`;
       if (m.type === "video") {
-        return `<div class="video-box"><video controls playsinline preload="metadata" src="${esc(bust)}"${poster}></video></div>
+        return `<div class="video-box">${renderVideoPlayer(bust, {poster:m.poster})}</div>
           <div class="line"><b>${esc(m.label || "生成视频")}</b><span class="media-file-actions">${B("previewChatMedia", "全屏" + I("right"), "detail-link", key)}${B("citeChatMedia", "引用", "chip", key)}${download}</span></div>`;
       }
       if (m.type !== "image") {
@@ -1632,8 +1635,10 @@ function renderChatAttachment(asset) {
     const image = new URL(url);image.searchParams.set("preview", "true");
     body = id ? B("previewAttachment", `<img src="${esc(image.href)}" alt="${esc(filename)}" loading="lazy">`, "attachment-thumbnail", id, "预览 " + filename)
       : `<img src="${esc(image.href)}" alt="${esc(filename)}" loading="lazy">`;
-  } else if (kind === "video" || kind === "audio") {
-    body = `<${kind} controls playsinline preload="${kind === "video" && !asset.defer_media ? "metadata" : "none"}" src="${esc(url)}"></${kind}>`;
+  } else if (kind === "video") {
+    body = `<div class="video-box">${renderVideoPlayer(url, {poster:asset.poster})}</div>`;
+  } else if (kind === "audio") {
+    body = `<audio controls preload="none" src="${esc(url)}"></audio>`;
   }
   const hint = {image:"图片", video:"视频", audio:"音频", pdf:"PDF 文档", text:"文本预览", file:"此格式暂不支持在线预览，可下载查看"}[kind];
   return `<div class="chat-attachment attachment-card" data-attachment-id="${esc(id || "")}">${body}<p class="attachment-error" role="status" ${asset.previewError ? '' : 'hidden'}>${esc(asset.previewError || '')}</p>
@@ -2099,7 +2104,7 @@ function renderLayer() {
         ${
           src
             ? (a.kind === "video" || a.kind === "audio")
-              ? `<${a.kind} controls playsinline autoplay src="${esc(bust)}"></${a.kind}>`
+              ? a.kind === "video" ? renderVideoPlayer(bust, {autoplay:true}) : `<audio controls autoplay src="${esc(bust)}"></audio>`
               : `<img src="${esc(bust)}" alt="${esc(a.label || "")}" referrerpolicy="no-referrer">`
             : `<p class="micro">该素材尚未生成文件（${esc(a.status || "待生成")}）</p>`
         }
@@ -2886,7 +2891,7 @@ function applyStudioEvent(tab, event, batch = null) {
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
       if (item) item.replied = true;
       tab.history.push({kind: "assistant", id, text: row.text,
-        attachments: (Array.isArray(row.assets) ? row.assets.slice(0,20) : []).map(asset=>({...attachmentView(asset,tab.id,displayAssetName(asset.name)),defer_media:true}))});
+        attachments: (Array.isArray(row.assets) ? row.assets.slice(0,20) : []).map(asset=>attachmentView(asset,tab.id,displayAssetName(asset.name)))});
       for (const gate of tab.pendingGates.filter((item) => item.turnId === event.turn_id)) {
         const index = tab.history.findIndex((entry) => entry.kind === "approval_gate" && entry.approvalId === gate.id);
         if (index >= 0 && !tab.history.slice(index + 1).some((entry) => entry.kind === "user")) {

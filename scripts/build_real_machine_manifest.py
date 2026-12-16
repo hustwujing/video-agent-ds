@@ -950,6 +950,10 @@ def build():
     add(cases,'RM-UPLOAD-WAIT',[spec['selector']],spec['suite_command'],spec['source'],spec['impacts'],'new')
     cases[-1].update(spec)
 
+    spec = {'id': 'RM-CHAT-VIDEO-DURATION-001', 'title': 'shared video player duration before playback and refresh recovery', 'source': 'actual Chromium with synthetic one-second MP4 and controlled API', 'selector': 'chat_video_duration', 'fidelity': 'browser_contract', 'suite_command': 'tests/run_v6_browser_contracts.py', 'impacts': ['browser', 'delivery', 'user_visible'], 'asserts': ['duration_before_play', 'shared_task_attachment_player', 'playback_position_preserved', 'no_refresh_media_requests', 'history_reload', 'process_log_review', 'tool_path_review', 'no_unexplained_errors', 'no_duplicate_side_effects'], 'suite_args': ['chat_video_duration'], 'evidence_scope': 'real browser decoding and original subprocess assertions; controlled API, no production storage or capacity certification'}
+    add(cases,"RM-CHAT-VIDEO-DURATION",[spec["selector"]],spec["suite_command"],spec["source"],spec["impacts"],"new")
+    cases[-1].update(spec)
+
     # Apply the same acceptance contract to every historical and new identity.
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:

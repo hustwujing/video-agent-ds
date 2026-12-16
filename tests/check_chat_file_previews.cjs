@@ -30,8 +30,10 @@ const wav=Buffer.alloc(44+16000);wav.write('RIFF');wav.writeUInt32LE(wav.length-
  await page.goto(base.href);await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
  const card=n=>page.locator(`.director-body [data-attachment-id="${id(n)}"]`);
  assert.equal(await page.locator('.director-body .attachment-card').count(),8);
+ await page.waitForFunction(()=>document.querySelector('.director-body video')?.duration>0);
+ assert.equal(await card(1).locator('video').evaluate(v=>v.duration),1);
  await card(2).locator('img').waitFor();await page.waitForFunction(()=>document.querySelector('.attachment-thumbnail img')?.naturalWidth>0);
- assert(!requests.some(r=>[1,3,4,5,6,7,8].includes(r.n)),'Offscreen documents/media were fetched before user preview');
+ assert(!requests.some(r=>[3,4,5,6,7,8].includes(r.n)),'Offscreen documents/media were fetched before user preview');
  await card(2).locator('.attachment-thumbnail').click();await page.waitForFunction(()=>document.querySelector('.fullpreview img')?.naturalWidth>0);
  await page.locator('#layer button[data-a="closeLayer"]').click();
  await card(1).locator('.attachment-open').click();await page.waitForFunction(()=>document.querySelector('.fullpreview video')?.readyState>=2);

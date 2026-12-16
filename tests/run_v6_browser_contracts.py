@@ -28,6 +28,7 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'chat_video_duration': ('check_chat_video_duration.cjs', 0, 50),
     'library_upload_wait': ('check_library_upload_wait.cjs', 5, 30),
     'chat_file_previews': ('check_chat_file_previews.cjs', 0, 120),
     'delivery_links': ('check_delivery_links_client.cjs', 0, 80),
@@ -37,6 +38,8 @@ SPECS = {
     'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
 }
 POLICIES = {
+    'chat_video_duration': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'library_upload_wait': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'chat_file_previews': {
@@ -161,7 +164,11 @@ def verify_check(name, checks, summary, selector):
         assert row['submit_count'] == writes and row['result_count'] == expected_results
         return {'submit_count': writes, 'result_count': expected_results}
     assert row['matched_count'] == 1
-    if selector == 'library_upload_wait':
+    if selector == 'chat_video_duration':
+        assert row['conversation_id'] == 'a'*32 and row['asset_id'] == 'b'*32
+        assert row['duration_seconds'] == 1 and row['player_paths'] == 3
+        assert row['before_play'] is True and row['refresh_preserved'] is True and row['reload_checked'] is True
+    elif selector == 'library_upload_wait':
         assert row['upload_requests'] == 5 and row['accepted_files'] == 3
         assert row['manual_retry'] is True and row['no_duplicate_accepted'] is True and row['unknown_not_retried'] is True
     elif selector == 'chat_file_previews':
