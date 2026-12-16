@@ -112,3 +112,5 @@ V6 源素材按[停写迁移流程](../../deploy/V6_MATERIALS.md)发布不可变
 普通历史素材快照固定 revision 和主键高水位，按 `LIBRARY_SNAPSHOT_BATCH_SIZE`（1–128）组合准确变更尾部探测，批间释放连接后按 `LIBRARY_SNAPSHOT_BATCH_PAUSE_MS` 等待。不可变历史保证逻辑一致性，不持有全程数据库快照。SQLite v2 通过同事务触发器维护 ready 字节；正常 GC 只读单行计数，启动迁移重建属于受控本地例外。在线引用巡检仅检查非负与零值／引用存在性并告警，完整精确计数审计、修复需停写。存储盘点默认每批 64、最多 128，释放连接后间歇、以数据盘 SQLite 保存检查点；结果是分时观测且始终不能授权删除，详见 [SQL 有界整改](../../deploy/SQL_BOUNDED_REMEDIATION.md)。
 
 素材同步正常追赶（building，或有已发布 collection 的 ready 水位落后，且无明确 error）上报 material_sync_status.state=pending；保留已应用 revision，日志记录目标 revision。它仅是观测状态，不修改索引权威、包缓存、引用或 readiness：首次启动仍等待真正 ready，缺失 collection、明确 error、健康故障不能降为正常等待。启动等待保持原总期限和受限间隔，后台保持原同步周期。只有真正 ready 才结束旧故障的恢复关联。
+
+索引退休与卸载分离：ready → retired → unloaded，未发布候选 building → abandoned → unloaded。回收确认前禁止继续新建；active 永不卸载。退役查询宽限、迟到 load 复查、物理保留期和回退要求见[内存生命周期](../../deploy/MEMORY_LIFECYCLE.md)。索引 descriptor 必须先批查长度，再按字节预算读取正文，不能一次缓冲整页大 JSON。

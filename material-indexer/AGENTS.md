@@ -12,7 +12,8 @@
 
 - revision、change 边界和投影必须来自一致 SQL 快照；远端 Milvus 操作不持 MySQL 事务。
 - 每次构建使用随机唯一候选。校验数量、摘要和样本后，以原 lease CAS 发布 SQL 物理 collection 指针。
-- 已发布 collection 不再原地增量写；持续新发布留到下一轮候选，不无限追赶。alias 只作辅助入口。
+- 平时增量支持新增、修改和删除，确认后凭原 lease/collection/cursor CAS 推进公共 MySQL applied_change_id。默认每 7 天全量，先捕获一致性 base_change_id，校验后原子切换并从该位置追增量；alias 只作辅助入口。
+- 增量行使用逻辑键/item/version 的不可变物理主键，删除带版本上界，检索按 SQL 当前版本/hash 校验；迟到旧写不能覆盖新版本。旧 collection 过查询宽限后卸载，失败候选有界接管回收，详见[生命周期](../deploy/MEMORY_LIFECYCLE.md)。
 - 失去租约的执行者不能发布；不能靠“调用前检查一次 token”代替外部迟到写隔离。
 - 引用计数扫描只发现候选；修复前锁 version usage 并重数真实引用，不能覆盖并发 pin/release。
 - 后台准入对账使用独立线程、SQL 调度租约和同连接会话锁；漂移或查询失败只记录有界 ERROR，不阻断类别、不污染素材索引状态；登录过期凭证清理有批次上限，不扩展为请求路径清历史。

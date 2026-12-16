@@ -85,6 +85,7 @@
 | `LIBRARY_MAX_ITEMS` | 100000 | 1～10000000 | 单任务／单进程调度 | 历史素材 snapshot 的返回项数、导出提交及执行项数上限，默认 100000；导出暂存预留另按每项 2048 字节计算。不是入库或 Indexer 素材数硬限，不限制历史版本总数；API 与媒体服务必须使用相同值。 |
 | `LIBRARY_REFERENCE_LIMIT` | 1000 | 1～10000 | 单任务／单进程调度 | 一个素材元信息最多引用的角色或小队数量，默认 1000；发布前使用单表批量查询校验，防止异常包构造超大 IN 查询。 |
 | `LIBRARY_SEARCH_DOCS_PER_ITEM` | 5000 | 1～10000 | 单任务／单进程调度 | 单个素材包最多生成的 Milvus 文档数，默认 5000；共享包中的预设和风格分别计一条，超过时要求拆包。 |
+| `LIBRARY_SEARCH_SCAN_LIMIT` | 8192 | 500～16384 | 单任务／单进程调度 | 检索为排除旧版本最多扫描的 Milvus 物理行数，默认8192；同时受总查询超时约束。达到上限仍不足目标页则明确稍后重试，不返回旧版本或假称空结果。 |
 | `LIBRARY_SEARCH_CANDIDATES` | 300 | 20～5000 | 单任务／单进程调度 | 每次 Milvus 中文 BM25 最多召回并交给 Fit Check 的候选数，默认 300；Fit Check 只做负边界和意图冲突判定，不执行本地全文检索。 |
 | `CLUSTER_LIBRARY_SEARCH_RPS` | 1000 | 1～100000 | 集群配置／按部署数计算 | API 和导演 Worker 合计的素材检索持续速率，默认 1000 次／秒；按 API_INSTANCE_COUNT + DSH_WORKER_COUNT 向下均分，所有同类型实例配置相同。实际值须按 Milvus 与 API 数据补全链路压测校准。 |
 | `CLUSTER_LIBRARY_SEARCH_BURST` | 250 | 1～100000 | 集群配置／按部署数计算 | 素材检索集群可吸收的短突发令牌总量，默认 250；按 API 与 DSH 检索进程数向下均分，余数保留。令牌按持续 QPS 补充，使一轮导演的模板／角色／预设多次检索不被误判为洪峰。 |
@@ -101,10 +102,12 @@
 | `LIBRARY_SYNC_ACTIVE_SCAN_LIMIT` | 1024 | 16～8192 | 单任务／单进程调度 | 素材状态每次最多读取的最近心跳记录数；按时间索引读取，超限明确返回状态暂不可用，不把截断值当作真实在线数量。默认 1024，范围 16–8192。 |
 | `LIBRARY_STARTUP_SECONDS` | 600 | 30～7200 | 单任务／单进程调度 | 业务进程首次等待 Milvus alias 追平 MySQL revision、初始化本机 cache-state SQLite 的最大秒数，默认 600；超时退出，不能领取依赖素材的任务。 |
 | `LIBRARY_SEARCH_TIMEOUT_SECONDS` | 5.0 | 0.1～60.0 | 单任务／单进程调度 | 单次 Milvus 健康检查或用户检索超时秒数，默认 5；超时明确返回检索暂不可用，不回退到 MySQL 模糊扫描。 |
+| `LIBRARY_INDEX_OBSOLETE_SCAN_SECONDS` | 60 | 2～3600 | 单任务／单进程调度 | 增量正常写入会立即按版本清旧行；另每隔默认60秒按素材主键有界扫描一批，回收迟到旧写带来的行。每批最多 CHANGE_BATCH_SIZE 项，不每两秒扫描全库。 |
 | `LIBRARY_INDEX_POLL_SECONDS` | 2.0 | 0.2～300.0 | 单任务／单进程调度 | 两个相同配置的 material-indexer 检查增量和竞争领导租约的间隔，默认 2 秒；热备只做轻量状态读取。 |
 | `LIBRARY_INDEX_ERROR_RETRY_SECONDS` | 10.0 | 1.0～3600.0 | 单任务／单进程调度 | Indexer 一轮失败后的重试间隔，默认 10 秒；失败不推进 change id，也不切换 alias。 |
 | `LIBRARY_INDEX_LEASE_SECONDS` | 900 | 60～7200 | 单任务／单进程调度 | Indexer 的 MySQL 领导租约时长，默认 900 秒；必须大于一次 Milvus 操作超时。进程使用随机临时 token，不配置实例编号。 |
 | `LIBRARY_INDEX_OPERATION_SECONDS` | 300 | 10～3600 | 单任务／单进程调度 | 创建、加载、flush 或大批量写 Milvus 的单次超时，默认 300 秒；超时后旧 alias 继续服务。 |
+| `LIBRARY_INDEX_DESCRIPTOR_BYTES` | 16777216 | 1048576～67108864 | 单任务／单进程调度 | 索引器先批查长度，再按累计字节分批读取不可变 descriptor，逐版本解码；单批与单条默认16MiB，超限保留原版本和当前索引并明确失败，不截断。 |
 | `LIBRARY_INDEX_BUILD_PAGE_SIZE` | 500 | 10～5000 | 单任务／单进程调度 | 全量基准从 MySQL 稳定主键游标读取的单页行数，默认 500；数据库连接仅在分页读取期间持有，远端写入不占连接。 |
 | `LIBRARY_INDEX_CHANGE_BATCH_SIZE` | 500 | 10～5000 | 单任务／单进程调度 | 一次读取 change log 或替换素材 item id 的上限，默认 500；失败批次按相同主键幂等重试。 |
 | `LIBRARY_INDEX_WRITE_BATCH_SIZE` | 500 | 10～5000 | 单任务／单进程调度 | 一次 Milvus insert/upsert 的文档数，默认 500；同时限制单请求序列化内存。 |
@@ -195,6 +198,9 @@
 | `MAX_UPLOAD_BYTES` | 1073741824 | 1～5368709120 | 单个上传文件 | 单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。 |
 | `MAX_MESSAGE_CHARS` | 24000 | 1～100000 | 每条消息 | 单条用户消息允许的最大字符数。 |
 | `LOGIN_SESSION_SECONDS` | 43200 | 60～604800 | 每个登录会话 | 登录 Cookie 和数据库会话的有效秒数。 |
+| `EVENT_PAGE_BYTES` | 4194304 | 65536～16777216 | 每次事件查询／每条运行中 SSE | 历史/SSE 每页原始 JSON 字节预算，默认4MiB；先查询长度再读取正文，同时保留条数上限和连续游标。单条超过页预算但未超过单条上限时单独返回。 |
+| `EVENT_PAYLOAD_BYTES` | 16777216 | 1048576～67108864 | 每次事件查询／每条运行中 SSE | 历史/SSE 单条原始 JSON 最大读取字节，默认16MiB；超限返回明确错误，原始事件不删除、不截断。 |
+| `EVENT_CONTEXT_BYTES` | 16777216 | 1048576～67108864 | 每次事件查询／每条运行中 SSE | 历史窗口补充上下文的累计原始 JSON 字节预算，默认16MiB；超限明确报错，不静默丢弃控制卡片。 |
 | `EVENT_BATCH_SIZE` | 200 | 1～1000 | 每次事件查询／每条运行中 SSE | 一次 MySQL 事件查询最多读取的记录数；历史接口分页和 SSE 补历史共用。 |
 | `EVENT_POLL_SECONDS` | 30.0 | 0.05～60.0 | 每次事件查询／每条运行中 SSE | 运行中 SSE 的兜底查询间隔秒数；Redis 通知会提前唤醒，不等待该间隔。 |
 | `EVENT_HEARTBEAT_SECONDS` | 10 | 1～60 | 每次事件查询／每条运行中 SSE | SSE 保活消息间隔秒数；心跳本身不查询数据库。 |
@@ -223,6 +229,8 @@
 | `CLUSTER_DSH_HARNESS_COUNT` | 12 | 1～1024 | 集群配置／按部署数计算 | 集群原生 DS Harness 总数；每导演 Worker 按总数除以部署数向下取整，余数不分配；不能少于启用的 Worker 数。 |
 | `DSH_SUPERVISOR_SECONDS` | 2 | 1～30 | 每个原生 Harness | 每个原生 Harness 进程的退出检测间隔秒数；也清理 SDK 未被会话订阅消费的生命周期通知。 |
 | `DSH_RESTART_MAX_SECONDS` | 30 | 1～120 | 每个原生 Harness | 原生进程连续启动失败时的最大退避秒数；不是对话执行超时。 |
+| `DSH_NOTIFICATION_SPOOL_BYTES` | 67108864 | 1048576～268435456 | 导演 Worker／原生进程／轮次 | 每个 SDK 通知订阅的匿名磁盘环形队列容量，默认64MiB；超限显式中断该会话，不阻塞共享 RPC 读取线程，不重放未知付费请求。全局未匹配通知也受同一预算约束。 |
+| `DSH_NOTIFICATION_EVENT_BYTES` | 8388608 | 65536～16777216 | 导演 Worker／原生进程／轮次 | 单条序列化通知最大字节，默认8MiB；必须连同8字节帧头装入队列，超限显式失败。 |
 | `DSH_SESSION_CLOSE_SECONDS` | 15 | 1～120 | 单会话控制 RPC | 单会话取消、释放及相关控制 RPC 的等待秒数；超时不会转为关闭整个共享进程。 |
 | `CLUSTER_GENERATION_ADMISSION_SLOTS` | 4 | 0～8192 | 集群配置／按部署数计算 | 视频生成新执行线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。 |
 | `CLUSTER_EDITING_ADMISSION_SLOTS` | 4 | 0～8192 | 集群配置／按部署数计算 | 编辑新执行线程的集群预算；按 MEDIA_WORKER_COUNT 向下均分。 |

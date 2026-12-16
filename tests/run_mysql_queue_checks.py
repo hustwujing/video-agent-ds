@@ -48,7 +48,7 @@ def main():
                 for sql in (ROOT/file).read_text().split(';'):
                     if sql.strip():cur.execute(sql)
         suite=unittest.TestSuite()
-        for filename in ('check_director_claim.py','check_media_claim.py','check_turn_admission.py'):
+        for filename in ('check_director_claim.py','check_media_claim.py','check_turn_admission.py','check_memory_resources.py'):
             spec=importlib.util.spec_from_file_location(filename[:-3],ROOT/'tests'/filename)
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
             suite.addTests(unittest.defaultTestLoader.loadTestsFromModule(module))

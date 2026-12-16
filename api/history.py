@@ -2,9 +2,10 @@
 from fastapi import HTTPException
 from shared import db, interactions
 from shared.runtime_config import value
+from api.event_reads import page
 
 
-SELECT = "SELECT e.seq,e.kind,e.payload,e.turn_id FROM conversation_events e "
+SELECT = "FROM conversation_events e "
 
 
 def decode(row):
@@ -47,7 +48,7 @@ def hydrate(cur,cid,rows):
 
 def window(cid,uid,*,after=0,before=0,tail=False):
     if after<0 or before<0 or (before and after):raise HTTPException(422,'消息分页游标无效')
-    size=value('EVENT_BATCH_SIZE');context=[];state=None
+    size=value('EVENT_BATCH_SIZE');context=[];state=None;context_budget=[value('EVENT_CONTEXT_BYTES')]
     with db.tx() as cur:
         cur.execute('SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0',(cid,uid));conversation=cur.fetchone()
         if not conversation:raise HTTPException(404,'对话不存在')
@@ -56,8 +57,8 @@ def window(cid,uid,*,after=0,before=0,tail=False):
         descending=tail or bool(before)
         if before:condition+=' AND e.seq<%s';args.append(before)
         elif not tail:condition+=' AND e.seq>%s';args.append(after)
-        cur.execute(SELECT+'FORCE INDEX(ix_event_live) WHERE '+condition+' ORDER BY e.seq '+('DESC' if descending else 'ASC')+' LIMIT %s',(*args,size+1))
-        fetched=list(cur.fetchall());more=len(fetched)>size;rows=fetched[:size]
+        rows=page(cur,cid,SELECT+'FORCE INDEX(ix_event_live) WHERE '+condition+' ORDER BY e.seq '+('DESC' if descending else 'ASC')+' LIMIT %s',(*args,size+1),size)
+        more=rows.more
         if descending:rows.reverse()
         ids={row['turn_id'] for row in rows if row['turn_id']}
         if tail:
@@ -78,16 +79,13 @@ def window(cid,uid,*,after=0,before=0,tail=False):
                 if values:
                     marks=','.join(['%s']*len(values))
                     ref_type='job' if field=='job_id' else 'approval'
-                    cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.ref_type=%s AND e.ref_id IN ({marks}) AND e.kind=%s AND e.is_deleted=0 ORDER BY e.seq DESC LIMIT %s",(cid,ref_type,*values,kind,cap))
-                    context.extend(cur.fetchall())
+                    context.extend(page(cur,cid,SELECT+f"WHERE e.conversation_id=%s AND e.ref_type=%s AND e.ref_id IN ({marks}) AND e.kind=%s AND e.is_deleted=0 ORDER BY e.seq DESC LIMIT %s",(cid,ref_type,*values,kind,cap),cap,context_budget=context_budget))
         if tail and jobs:
             for job in jobs:
-                cur.execute(SELECT+"WHERE e.conversation_id=%s AND e.ref_type='job' AND e.ref_id=%s AND e.kind='job.progress' AND e.is_deleted=0 ORDER BY e.seq DESC LIMIT 1",(cid,job['id']))
-                context.extend(cur.fetchall())
+                context.extend(page(cur,cid,SELECT+"WHERE e.conversation_id=%s AND e.ref_type='job' AND e.ref_id=%s AND e.kind='job.progress' AND e.is_deleted=0 ORDER BY e.seq DESC LIMIT 1",(cid,job['id']),1,context_budget=context_budget))
         if ids:
             marks=','.join(['%s']*len(ids))
-            cur.execute(SELECT+f"WHERE e.conversation_id=%s AND e.kind IN ('turn.queued','turn.started') AND e.turn_id IN ({marks}) AND e.is_deleted=0 ORDER BY e.seq LIMIT %s",(cid,*ids,2*(size+value('QUEUE_OWNER_LIMIT')+3)))
-            context.extend(cur.fetchall())
+            context.extend(page(cur,cid,SELECT+f"WHERE e.conversation_id=%s AND e.kind IN ('turn.queued','turn.started') AND e.turn_id IN ({marks}) AND e.is_deleted=0 ORDER BY e.seq LIMIT %s",(cid,*ids,2*(size+value('QUEUE_OWNER_LIMIT')+3)),2*(size+value('QUEUE_OWNER_LIMIT')+3),context_budget=context_budget))
         hydrate(cur,cid,rows+context)
     first=rows[0]['seq'] if rows else before or cursor+1
     last=rows[-1]['seq'] if rows else after

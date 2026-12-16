@@ -2,6 +2,14 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+LIBRARY_INDEX_OBSOLETE_SCAN_SECONDS|增量正常写入会立即按版本清旧行；另每隔默认60秒按素材主键有界扫描一批，回收迟到旧写带来的行。每批最多 CHANGE_BATCH_SIZE 项，不每两秒扫描全库。
+LIBRARY_SEARCH_SCAN_LIMIT|检索为排除旧版本最多扫描的 Milvus 物理行数，默认8192；同时受总查询超时约束。达到上限仍不足目标页则明确稍后重试，不返回旧版本或假称空结果。
+LIBRARY_INDEX_DESCRIPTOR_BYTES|索引器先批查长度，再按累计字节分批读取不可变 descriptor，逐版本解码；单批与单条默认16MiB，超限保留原版本和当前索引并明确失败，不截断。
+DSH_NOTIFICATION_SPOOL_BYTES|每个 SDK 通知订阅的匿名磁盘环形队列容量，默认64MiB；超限显式中断该会话，不阻塞共享 RPC 读取线程，不重放未知付费请求。全局未匹配通知也受同一预算约束。
+DSH_NOTIFICATION_EVENT_BYTES|单条序列化通知最大字节，默认8MiB；必须连同8字节帧头装入队列，超限显式失败。
+EVENT_PAGE_BYTES|历史/SSE 每页原始 JSON 字节预算，默认4MiB；先查询长度再读取正文，同时保留条数上限和连续游标。单条超过页预算但未超过单条上限时单独返回。
+EVENT_PAYLOAD_BYTES|历史/SSE 单条原始 JSON 最大读取字节，默认16MiB；超限返回明确错误，原始事件不删除、不截断。
+EVENT_CONTEXT_BYTES|历史窗口补充上下文的累计原始 JSON 字节预算，默认16MiB；超限明确报错，不静默丢弃控制卡片。
 ASR_TIMEOUT_SECONDS|离线语音转写单次子进程总墙钟，默认90秒，包含加载模型与识别；运行时不下载模型。超时回收本地进程组，不换模型或自动重试。
 ASR_MAX_DURATION_SECONDS|本地语音转写最大音频时长，默认600秒；超限明确拒绝，不截取前段冒充完整转写。
 ASR_MEMORY_BYTES|每个离线转写子进程地址空间硬上限，默认8GiB；原large-v3-turbo实测4GiB装载失败，8GiB通过。虚拟地址空间不等于RSS，集群上界仍按同时运行分析任务数乘此限制核算。

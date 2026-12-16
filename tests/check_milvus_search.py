@@ -23,7 +23,7 @@ def main():
         material_search.switch_alias(first)
         result=client.search(material_search.alias_name(),data=['豆包'],anns_field='sparse',limit=1,output_fields=['item_version'],search_params={'metric_type':'BM25'},consistency_level='Strong')
         assert result[0][0]['entity']['item_version']==1
-        material_search.switch_alias(second);assert client.get(material_search.alias_name(),['character:milvus_test'],output_fields=['item_version'])[0]['item_version']==2
+        material_search.switch_alias(second);assert material_search.get_documents(second,['character:milvus_test'],fields=['item_version'])[0]['item_version']==2
         material_search.delete_item(second,1);material_search.flush(second)
         assert not client.get(second,['character:milvus_test'],output_fields=['doc_key'],consistency_level='Strong')
         assert material_search.collection_checksum(second)==(0,'0000000000000000')

@@ -119,3 +119,5 @@ BOSS 导出转存新增 CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS（默认 2，按媒�
 状态刷新竞争采用 BROWSER_STATE_REFRESH_RETRY_MS（默认 1000，500–10000）与 BROWSER_STATE_REFRESH_RETRIES（默认 3，0–5，0 禁用短重试）。它们只限制浏览器只读协调重试，不能改变 SQL 单填充锁、API 读／SSE 准入、会话配额或业务任务重试。超限恢复 QUEUE_RETRY_SECONDS；所有同类 API 下发相同策略。容量评审见[刷新等待说明](../../deploy/ACTIVITY_REFRESH_WAIT.md)，有界竞争验证不能冒充十万用户验收。
 
 账号分类准入 `QUEUE_OWNER_LIMIT` 默认及当前部署为 10，包含排队与运行；属于跨 API 的 SQL 账号总额度，不能乘以副本数。全局队列、执行租约和供应商在途分别限制。降低额度只阻止新的超额受理，保留已受理任务并等待释放；验证与恢复见[账号准入调整](../../deploy/ACCOUNT_ADMISSION_LIMIT.md)。
+
+通知积压、事件正文和素材 descriptor 同时具有字节边界。SDK 通知采用有界匿名磁盘环形队列，超限显式失败且不阻塞共享 RPC reader 等待容量；事件和 descriptor 在读取正文之前按 SQL 长度预算分批。JSON 解码倍率、页缓存与同时活跃订阅数必须纳入容量计算，见[内存生命周期](../../deploy/MEMORY_LIFECYCLE.md)。

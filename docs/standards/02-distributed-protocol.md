@@ -89,3 +89,5 @@ unknown 是缺乏受理／结果证据，不是统一的失败码。已知 accep
 实现锚点：`shared/lease.py`、`shared/turns.py`、`shared/director_queue.py`、`shared/media.py`、`edit-worker/aliyun.py`、`shared/material_indexer.py`。
 
 V4 结构化剧本编辑由持久 interaction 回执接续至导演 Worker 的确定性计划编译路径；不进入模型自由改写。受理时和执行前验证原剧本摘要，编译后以 workspace CAS、租约、取消与 tool_receipt 共同围栏提交。计划更新、确认失效与事件原子落库；原片与 Take 保留，编译失败不能发布部分修改。离线历史适配只增补创作 SQL 元信息，既有记录逐条核对且不重写，原计划对象和原业务摘要保持不变。
+
+导演会话关闭异常必须无条件解除原租约的大对象引用，但名额只能在原生 close 确认、stale 对账或原进程退出后归还一次。隔离记录仅保存原身份和清理元数据，不能保留 Tools/manifest；详情与恢复矩阵见[内存生命周期](../../deploy/MEMORY_LIFECYCLE.md)。

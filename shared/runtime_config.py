@@ -68,6 +68,7 @@ GROUPS = {
         ("LIBRARY_MAX_ITEMS", 100000, 1, 10000000, "Current discoverable material item safety ceiling"),
         ("LIBRARY_REFERENCE_LIMIT", 1000, 1, 10000, "Maximum referenced character IDs in one material"),
         ("LIBRARY_SEARCH_DOCS_PER_ITEM", 5000, 1, 10000, "Maximum Milvus documents emitted by one material package"),
+        ("LIBRARY_SEARCH_SCAN_LIMIT", 8192, 500, 16384, "Maximum physical rows scanned while rejecting obsolete Milvus versions"),
         ("LIBRARY_SEARCH_CANDIDATES", 300, 20, 5000, "Milvus BM25 candidates reranked by deterministic Fit Check"),
         ("CLUSTER_LIBRARY_SEARCH_RPS", 1000, 1, 100000, "Catalog searches per second across API and director processes"),
         ("CLUSTER_LIBRARY_SEARCH_BURST", 250, 1, 100000, "Catalog search burst tokens across API and director processes"),
@@ -84,10 +85,12 @@ GROUPS = {
         ("LIBRARY_SYNC_ACTIVE_SCAN_LIMIT", 1024, 16, 8192, "Maximum recent material process reports per status request; overflow fails explicitly"),
         ("LIBRARY_STARTUP_SECONDS", 600, 30, 7200, "Maximum wait for a current Milvus alias and cache-state before process exit"),
         ("LIBRARY_SEARCH_TIMEOUT_SECONDS", 5., .1, 60., "Milvus health and user-search timeout"),
+        ("LIBRARY_INDEX_OBSOLETE_SCAN_SECONDS", 60, 2, 3600, "Interval between bounded sweeps for obsolete version rows"),
         ("LIBRARY_INDEX_POLL_SECONDS", 2., .2, 300., "Material indexer standby and incremental poll interval"),
         ("LIBRARY_INDEX_ERROR_RETRY_SECONDS", 10., 1., 3600., "Material indexer retry delay after a failed cycle"),
         ("LIBRARY_INDEX_LEASE_SECONDS", 900, 60, 7200, "MySQL leader lease shared by identical material indexers"),
         ("LIBRARY_INDEX_OPERATION_SECONDS", 300, 10, 3600, "Milvus collection build/load/write timeout"),
+        ("LIBRARY_INDEX_DESCRIPTOR_BYTES", 16777216, 1048576, 67108864, "Maximum immutable descriptor bytes decoded by the indexer"),
         ("LIBRARY_INDEX_BUILD_PAGE_SIZE", 500, 10, 5000, "MySQL rows read per full baseline page"),
         ("LIBRARY_INDEX_CHANGE_BATCH_SIZE", 500, 10, 5000, "MySQL change rows and item IDs processed per incremental batch"),
         ("LIBRARY_INDEX_WRITE_BATCH_SIZE", 500, 10, 5000, "Milvus documents per insert or upsert request"),
@@ -172,6 +175,9 @@ GROUPS = {
         ("MAX_UPLOAD_BYTES", 1024**3, 1, 5 * 1024**3, "Bytes per uploaded file"),
         ("MAX_MESSAGE_CHARS", 24000, 1, 100000, "Characters per user message"),
         ("LOGIN_SESSION_SECONDS", 43200, 60, 604800, "Lifetime of a login session"),
+        ("EVENT_PAGE_BYTES", 4194304, 65536, 16777216, "Raw event payload byte budget per history or SSE page"),
+        ("EVENT_PAYLOAD_BYTES", 16777216, 1048576, 67108864, "Maximum single event payload bytes read into memory"),
+        ("EVENT_CONTEXT_BYTES", 16777216, 1048576, 67108864, "Total raw history context payload bytes per response"),
         ("EVENT_BATCH_SIZE", 200, 1, 1000, "Events fetched per database response"),
         ("EVENT_POLL_SECONDS", 30., .05, 60., "SSE recovery query interval"),
         ("EVENT_HEARTBEAT_SECONDS", 10, 1, 60, "SSE keepalive interval"),
@@ -197,6 +203,8 @@ GROUPS = {
         ("CLUSTER_DSH_HARNESS_COUNT", 12, 1, 1024, "Native director Harness processes across the cluster"),
         ("DSH_SUPERVISOR_SECONDS", 2, 1, 30, "Shared native process health check interval"),
         ("DSH_RESTART_MAX_SECONDS", 30, 1, 120, "Maximum native restart backoff"),
+        ("DSH_NOTIFICATION_SPOOL_BYTES", 67108864, 1048576, 268435456, "Disk byte budget per SDK notification subscription"),
+        ("DSH_NOTIFICATION_EVENT_BYTES", 8388608, 65536, 16777216, "Maximum serialized SDK notification bytes"),
         ("DSH_SESSION_CLOSE_SECONDS", 15, 1, 120, "Session-only cancel and release timeout"),
         ("CLUSTER_GENERATION_ADMISSION_SLOTS", 4, 0, 8192, "Video generation admission threads across unified media workers"),
         ("CLUSTER_EDITING_ADMISSION_SLOTS", 4, 0, 8192, "Editing admission threads across unified media workers"),
@@ -478,6 +486,10 @@ def validate():
         raise ValueError('API process total must allocate at least one worker to every API deployment')
     if value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')>=value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT'):
         raise ValueError('Material cache low watermark must be below high watermark')
+    if value('DSH_NOTIFICATION_EVENT_BYTES')+8>value('DSH_NOTIFICATION_SPOOL_BYTES'):
+        raise ValueError('Notification spool must fit one maximum event plus its frame')
+    if value('EVENT_PAGE_BYTES')>value('EVENT_PAYLOAD_BYTES'):
+        raise ValueError('Event page budget must not exceed the individual payload limit')
     if value('LIBRARY_INDEX_LEASE_SECONDS')<=value('LIBRARY_INDEX_OPERATION_SECONDS'):
         raise ValueError('Material index lease must exceed one Milvus operation timeout')
     if allocation('CLUSTER_HTTP_CONNECTION_LIMIT','API_INSTANCE_COUNT') < api_capacity()+allocation('CLUSTER_SSE_CONNECTION_LIMIT','API_INSTANCE_COUNT'):

@@ -8,7 +8,7 @@ from shared import material_indexer
 
 
 class Cursor:
-    def __init__(self):self.calls=[]
+    def __init__(self):self.calls=[];self.rowcount=1
     def execute(self,sql,args=None):self.calls.append((sql,args));return 1
 
 
@@ -26,8 +26,8 @@ class MaterialIndexerHousekeeping(unittest.TestCase):
         @contextmanager
         def transaction():yield cursor
         indexer=material_indexer.Indexer();indexer.token='t'*32
-        state={'active_collection':'valid','document_count':7,'checksum':'abc','state':'error'}
-        with patch.object(material_indexer.db,'tx',transaction),patch.object(material_indexer.material_search,'collection_checksum',return_value=(7,'abc')):
+        state={'active_collection':'valid','document_count':7,'checksum':'abc','state':'error','applied_change_id':0}
+        with patch.object(material_indexer.db,'tx',transaction),patch.object(indexer,'snapshot',return_value=({'change_id':0,'search_document_count':7,'search_checksum':'abc'},Mock())),patch.object(material_indexer.material_search,'collection_checksum',return_value=(7,'abc')):
             self.assertTrue(indexer.reconcile(state))
         sql,args=cursor.calls[-1]
         self.assertIn('SET state=%s',sql);self.assertEqual(args[0],'ready');self.assertIsNone(args[2])
@@ -36,7 +36,7 @@ class MaterialIndexerHousekeeping(unittest.TestCase):
         indexer=material_indexer.Indexer();state={'state':'error','active_collection':'valid'}
         indexer.renew=Mock(side_effect=[state,state,state,state]);indexer.should_rebuild=Mock(return_value=False)
         indexer.apply_active=Mock(return_value=False);indexer.due=Mock(return_value=False)
-        indexer.reconcile=Mock(return_value=True);indexer.reconcile_usage=Mock();indexer.cleanup=Mock();indexer.report=Mock()
+        indexer.reconcile=Mock(return_value=True);indexer.reconcile_usage=Mock();indexer.cleanup=Mock();indexer.report=Mock();indexer.release_retired=Mock();indexer.audit_unloaded=Mock();indexer.sweep_obsolete=Mock()
         with patch.object(material_indexer,'value',return_value=3600):indexer.cycle()
         indexer.reconcile.assert_called_once_with(state)
 

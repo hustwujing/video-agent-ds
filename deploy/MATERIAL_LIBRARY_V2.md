@@ -33,7 +33,7 @@
 上传/修改/软删除（MySQL 同一事务）
   → item version + search projection + release change
   → 两个 Indexer 竞争 material_search_index_state 租约
-  → 一个 leader 构建新的不可变候选，另一个 standby
+  → 一个 leader 消费增量或周期性构建全量，另一个 standby
   → leader 异常后租约到期接管
 ```
 
@@ -49,10 +49,11 @@
 → 分批写入固定 SQL 快照，旧 collection 继续服务
 → 校验数量、摘要和主键样本
 → 先切 alias，再用 SQL lease CAS 提交物理 collection 指针
-→ 保留旧 collection 回滚窗口
+→ 从起始 change id 追增量，成功批次 CAS 写公共 MySQL 游标
+→ 旧 collection 过查询宽限后卸载内存，保留回滚数据后再删除
 ```
 
-默认每 2 秒检查 revision；发现变更时构建新的不可变候选，不对已发布 collection 原地 upsert/delete。每 30 分钟核对 Milvus 数量／摘要、每 7 天强制重建。上一次构建未结束时另一个实例保持 standby，不堆积第二次构建。失败 collection 不覆盖 SQL 当前指针；迟到旧 leader 即使改变 alias，业务读取仍使用 SQL 指向的物理 collection。
+默认每 2 秒从公共 MySQL 的 applied_change_id 消费增、删、改，只更新受影响素材；每批 Milvus 写入及版本清理确认后按原租约/集合/游标 CAS 推进，未知结果不跳过。每 30 分钟按 SQL 当前版本核对逻辑数量／摘要、每 7 天重建全量。全量起始位置与数据来自同一快照，切换时原子写入 active/base/applied 游标，再追构建期间增量。schema v2 用版本化物理主键和版本上界删除隔离迟到写入，查询批查 SQL 当前键/版本/hash，后台持续回收旧行。失败候选不得覆盖当前指针，旧集合切换后及时卸载；详细恢复和容量矩阵见[增量与内存生命周期](MEMORY_LIFECYCLE.md)。
 
 ## X/Y 版本语义
 

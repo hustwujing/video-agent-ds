@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -15,7 +16,7 @@ from .errors import record
 from .runtime_config import value
 from .settings import DATA
 
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
 ANALYZER_VERSION='chinese-jieba-v1'
 _local=local()
 _state_lock=Lock();_state_cache=None;_state_cached_at=0.
@@ -76,7 +77,8 @@ def server_version():return client().get_server_version(timeout=timeout())
 def collection_schema(name):
     from pymilvus import DataType,Function,FunctionType,MilvusClient
     schema=MilvusClient.create_schema(auto_id=False,enable_dynamic_field=False)
-    schema.add_field(field_name='doc_key',datatype=DataType.VARCHAR,is_primary=True,max_length=255)
+    schema.add_field(field_name='row_key',datatype=DataType.VARCHAR,is_primary=True,max_length=64)
+    schema.add_field(field_name='doc_key',datatype=DataType.VARCHAR,max_length=255)
     schema.add_field(field_name='item_id',datatype=DataType.INT64)
     schema.add_field(field_name='item_version',datatype=DataType.INT64)
     schema.add_field(field_name='release_revision',datatype=DataType.INT64)
@@ -118,6 +120,10 @@ def create_collection(name):
 def has_collection(name):return client().has_collection(collection_name=name,timeout=timeout())
 
 
+def release_collection(name):
+    client().release_collection(collection_name=name,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+
+
 def drop_collection(name):client().drop_collection(collection_name=name,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
 
 
@@ -141,16 +147,17 @@ def flush(collection):client().flush(collection_name=collection,timeout=value('L
 
 def get_documents(collection,keys,fields=None):
     if not keys:return []
-    return client().get(collection_name=collection,ids=list(keys),output_fields=fields or ['doc_key','doc_hash','item_id','item_version'],
-                        consistency_level='Strong',timeout=timeout())
+    return client().query(collection_name=collection,filter='doc_key in '+json.dumps(list(keys)),
+                          limit=len(keys),output_fields=fields or ['doc_key','doc_hash','item_id','item_version'],
+                          consistency_level='Strong',timeout=timeout())
 
 
-def collection_checksum(collection):
+def collection_checksum(collection,projection_path=None):
     if not isinstance(collection,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,254}',collection):
         raise ValueError('Invalid Milvus collection identity')
     # The pinned iterator SDK omits timeout on an internal DescribeCollection.
     # A process deadline bounds construction, every page and local cleanup.
-    result=process.run([sys.executable,'-m','shared.material_audit',str(os.getpid()),collection],
+    result=process.run([sys.executable,'-m','shared.material_audit',str(os.getpid()),collection,*([str(projection_path)] if projection_path else [])],
                        timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'),output_limit=65536,on_stderr=lambda _:None,
                        env={**os.environ,'PYTHONPATH':str(Path(__file__).resolve().parents[1]),
                             'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1'})
@@ -198,15 +205,27 @@ def index_documents(descriptor,item_id,item_version,revision,allowed_keys=None):
     return result
 
 
+def versioned(documents):
+    return [{**document,'row_key':hashlib.sha256(json.dumps([document['doc_key'],int(document['item_id']),int(document['item_version'])],
+            ensure_ascii=False,separators=(',',':')).encode('utf-8')).hexdigest()} for document in documents]
+
+
+def delete_obsolete(collection,items):
+    # Version numbers never decrease, including delete/recreate. A delayed
+    # cleanup may remove only the original bound, never a newer incarnation.
+    clauses=['(item_id == '+str(int(row['id']))+' and item_version '+('<=' if row['is_deleted'] else '<')+' '+str(int(row['current_version']))+')' for row in items]
+    if clauses:client().delete(collection_name=collection,filter=' or '.join(clauses),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+
+
 def insert(collection,documents):
     if documents:
-        result=client().insert(collection_name=collection,data=documents,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        result=client().insert(collection_name=collection,data=versioned(documents),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
         if int(result.get('insert_count',-1))!=len(documents):raise RuntimeError('Milvus insert count mismatch')
 
 
 def upsert(collection,documents):
     if documents:
-        result=client().upsert(collection_name=collection,data=documents,timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        result=client().upsert(collection_name=collection,data=versioned(documents),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
         if int(result.get('upsert_count',result.get('insert_count',-1)))!=len(documents):raise RuntimeError('Milvus upsert count mismatch')
 
 
@@ -239,33 +258,57 @@ def _rows(result):
     return result or []
 
 
+def current_entities(entities):
+    if not entities:return []
+    keys=list(dict.fromkeys(entity['doc_key'] for entity in entities))
+    with db.tx() as cur:
+        cur.execute('SELECT doc_key,item_id,item_version,doc_hash FROM material_search_documents WHERE doc_key IN ('+
+                    ','.join(['%s']*len(keys))+') AND is_deleted=0 LIMIT %s',(*keys,len(keys)))
+        current={row['doc_key']:row for row in cur.fetchall()}
+    return [entity for entity in entities if (row:=current.get(entity['doc_key'])) is not None and
+            (int(entity['item_id']),int(entity['item_version']),entity['doc_hash'])==(row['item_id'],row['item_version'],row['doc_hash'])]
+
+
 def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_item=False):
     limit=max(1,min(int(limit),value('LIBRARY_SEARCH_CANDIDATES')));where=_filter(entity_types,filters)
-    # Query the SQL-fenced physical collection. A delayed former leader may
-    # change a remote alias after losing its SQL token; it must not redirect reads.
-    state=ready_state(False)
-    collection=state.get('active_collection')
+    state=ready_state(False);collection=state.get('active_collection')
     if not collection or state.get('state') not in {'ready','building'}:
         raise RuntimeError('素材检索尚未准备完成')
-    output=['doc_key','item_id','item_version','entity_type','entity_id','title','kind','readiness','has_audio',
+    output=['doc_key','doc_hash','item_id','item_version','entity_type','entity_id','title','kind','readiness','has_audio',
             'template_category','source_video_mode','sound_mode','popularity','payload']
-    if query.strip():
-        group={'group_by_field':'item_id','group_size':1,'strict_group_size':False} if group_by_item else {}
-        result=client().search(collection_name=collection,data=[query[:1000]],anns_field='sparse',filter=where,
-                               limit=limit,offset=max(0,int(offset)),output_fields=output,
-                               search_params={'metric_type':'BM25'},consistency_level='Strong',timeout=timeout(),**group)
-        hits=_rows(result);entities=[]
-        for hit in hits:
-            entity=dict(hit.get('entity',hit));entity['_milvus_score']=float(hit.get('distance') or hit.get('score') or 0);entities.append(entity)
-    else:
-        entities=client().query(collection_name=collection,filter=where or '',limit=limit,offset=max(0,int(offset)),
-                                output_fields=output,consistency_level='Strong',timeout=timeout())
-        entities=sorted(entities,key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
+    # A stale writer can reintroduce only an old immutable row. SQL confirms
+    # current identity and hash before any result can leave this service.
+    deadline=time.monotonic()+timeout();scan=0;accepted=[];seen=set()
+    wanted=max(0,int(offset))+limit;maximum=value('LIBRARY_SEARCH_SCAN_LIMIT')
+    if wanted>maximum:raise ValueError('Material search offset exceeds scan budget')
+    while scan<maximum and len(accepted)<wanted:
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError('Material search deadline exceeded')
+        size=min(max(limit,100),maximum-scan)
+        if query.strip():
+            result=client().search(collection_name=collection,data=[query[:1000]],anns_field='sparse',filter=where,
+                limit=size,offset=scan,output_fields=output,search_params={'metric_type':'BM25'},
+                consistency_level='Strong',timeout=remaining)
+            entities=[]
+            for hit in _rows(result):
+                entity=dict(hit.get('entity',hit));entity['_milvus_score']=float(hit.get('distance') or hit.get('score') or 0);entities.append(entity)
+        else:
+            entities=client().query(collection_name=collection,filter=where or '',limit=size,offset=scan,
+                output_fields=output,consistency_level='Strong',timeout=remaining)
+        scan+=len(entities)
+        for entity in current_entities(entities):
+            identity=entity['item_id'] if group_by_item else entity['doc_key']
+            if identity not in seen:
+                seen.add(identity);accepted.append(entity)
+        if len(entities)<size:break
+        if scan>=maximum and len(accepted)<wanted:
+            raise RuntimeError('素材索引正在清理历史版本，请稍后重试')
+    entities=accepted[max(0,int(offset)):wanted]
+    if not query.strip():entities.sort(key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
     rows=[]
     for entity in entities:
         payload=dict(entity.get('payload') or {});payload['_material_item_id']=int(entity['item_id']);payload['_material_item_version']=int(entity['item_version'])
-        payload['_milvus_score']=float(entity.get('_milvus_score') or 0)
-        rows.append(payload)
+        payload['_milvus_score']=float(entity.get('_milvus_score') or 0);rows.append(payload)
     return rows
 
 

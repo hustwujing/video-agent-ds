@@ -63,7 +63,7 @@ def run_checks(evidence,identities,requests):
                 preset_rows=[{'preset_id':'preset-'+str(i),'name':'预设'+str(i),'recommended_for':[],'_material_document_id':i+1} for i in range(8)]
                 with patch.dict('os.environ',{'XIAOBAI_LIBRARY_SYNC_ENABLED':'0'}),patch('shared.db.tx',borrowed),patch('api.main.request_gate',gate), \
                      patch('shared.catalog_gate.gate.acquire',side_effect=catalog_admitted), \
-                     patch('shared.catalog_service.search',side_effect=lambda query,entity_types,filters,top_k,offset:{'results':catalog_rows[offset:offset+top_k],'total':len(catalog_rows)}), \
+                     patch('shared.catalog_service.search',side_effect=lambda query,entity_types,filters,top_k,offset,include_previews=False:{'results':catalog_rows[offset:offset+top_k],'total':len(catalog_rows)}), \
                      patch('shared.catalog_service.presets',side_effect=lambda category=None,after_id=0,limit=None:[dict(row) for row in preset_rows if row['_material_document_id']>after_id][:(limit or len(preset_rows))]),TestClient(app) as client:
                     collecting=False
                     def request(path):

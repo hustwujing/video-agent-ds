@@ -7,6 +7,7 @@ import os
 import secrets
 import sqlite3
 import tempfile
+import time
 from threading import Event
 
 from . import db,material_search,materials,telemetry as obs
@@ -47,6 +48,9 @@ class Indexer:
     def __init__(self,stop=None):
         self.stop=stop or Event();self.token=secrets.token_hex(16)
         self.node=secrets.token_hex(16)
+        self.release_cursor=None
+        self.obsolete_cursor=0
+        self.obsolete_after=0.
 
     def report(self,state,error=None,index=None):
         index=index or self.index_state()
@@ -110,7 +114,7 @@ class Indexer:
             cur.execute('SELECT ('+column+' IS NULL OR '+column+'<=NOW(6)-INTERVAL %s SECOND) AS due FROM material_search_index_state WHERE scope_key=\'global\' AND is_deleted=0',(seconds,))
             row=cur.fetchone();return bool(row and row['due'])
 
-    def snapshot(self):
+    def snapshot(self,after_change_id=None):
         """Capture only keys under one repeatable-read DB snapshot; no remote call holds the connection."""
         connection=db.connect()
         try:
@@ -118,58 +122,162 @@ class Indexer:
                 cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');cur.execute('START TRANSACTION READ ONLY')
                 cur.execute("SELECT current_revision,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
                 release=cur.fetchone();cur.execute('SELECT COALESCE(MAX(id),0) AS change_id FROM material_release_changes WHERE is_deleted=0');release['change_id']=cur.fetchone()['change_id']
+                items=None
+                if after_change_id is not None:
+                    cur.execute('SELECT id,revision,item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_cursor) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s',
+                                (after_change_id,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))
+                    changes=cur.fetchall();ids=list(dict.fromkeys(row['item_id'] for row in changes))
+                    release['delta_cursor']=changes[-1]['id'] if changes else after_change_id
+                    release['delta_count']=len(changes)
+                    if ids:
+                        cur.execute('SELECT id,current_version,is_deleted FROM material_items WHERE id IN ('+','.join(['%s']*len(ids))+') LIMIT %s',(*ids,len(ids)))
+                        items=list(cur.fetchall())
+                        if len(items)!=len(ids):raise RuntimeError('Material change references missing item identity')
+                    else:items=[]
+                    release['delta_items']=items
                 handle=tempfile.NamedTemporaryFile(prefix='material-index-',suffix='.sqlite',dir=DATA/'tmp',delete=False);path=handle.name;handle.close()
-                staging=sqlite3.connect(path);staging.execute('CREATE TABLE documents(id INTEGER PRIMARY KEY,doc_key TEXT NOT NULL,item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,doc_hash TEXT NOT NULL)')
-                cursor=0;page=value('LIBRARY_INDEX_BUILD_PAGE_SIZE');count=0;checksum=0
-                while True:
-                    cur.execute('SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents FORCE INDEX(idx_material_search_active_page) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s',(cursor,page))
+                staging=sqlite3.connect(path);staging.execute('CREATE TABLE documents(id INTEGER PRIMARY KEY,doc_key TEXT NOT NULL UNIQUE,item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,doc_hash TEXT NOT NULL)')
+                cursor=0;item_cursor=0;page=value('LIBRARY_INDEX_BUILD_PAGE_SIZE');count=0;checksum=0
+                while items is None or items:
+                    if items is None:
+                        cur.execute('SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents FORCE INDEX(idx_material_search_active_page) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s',(cursor,page))
+                    else:
+                        cur.execute('SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents FORCE INDEX(idx_material_search_item) '
+                            'WHERE item_id IN ('+','.join(['%s']*len(items))+') AND is_deleted=0 AND (item_id>%s OR (item_id=%s AND id>%s)) ORDER BY item_id,id LIMIT %s',
+                            (*[row['id'] for row in items],item_cursor,item_cursor,cursor,page))
                     batch=cur.fetchall()
                     if not batch:break
                     staging.executemany('INSERT INTO documents(id,doc_key,item_id,item_version,doc_hash) VALUES(?,?,?,?,?)',[(row['id'],row['doc_key'],row['item_id'],row['item_version'],row['doc_hash']) for row in batch])
                     for row in batch:checksum^=int(row['doc_hash'][:16],16)
-                    count+=len(batch);cursor=batch[-1]['id']
+                    count+=len(batch);cursor=batch[-1]['id'];item_cursor=batch[-1]['item_id']
                 staging.commit();staging.close()
                 connection.commit()
         except BaseException:
             connection.rollback()
+            if 'staging' in locals():staging.close()
             if 'path' in locals():
                 try:os.unlink(path)
                 except FileNotFoundError:pass
             raise
         finally:connection.close()
-        if count!=release['search_document_count'] or f'{checksum:016x}'!=release['search_checksum']:
+        if after_change_id is None and (count!=release['search_document_count'] or f'{checksum:016x}'!=release['search_checksum']):
             os.unlink(path)
             raise RuntimeError('MySQL material search projection checksum mismatch')
         return release,Projection(path,count)
 
     def documents_for_projection(self,projection):
-        result=[];batch_size=value('LIBRARY_INDEX_BUILD_PAGE_SIZE')
-        for batch in chunks(projection,batch_size):
-            pairs=list(dict.fromkeys((row['item_id'],row['item_version']) for row in batch));marks=','.join(['(%s,%s)']*len(pairs))
+        """Plan byte-bounded immutable descriptor batches before fetching JSON."""
+        by_pair={}
+        for row in projection:
+            by_pair.setdefault((row['item_id'],row['item_version']),[]).append(row)
+        if not by_pair:return
+        pairs=list(by_pair)
+        marks=','.join(['(%s,%s)']*len(pairs))
+        args=[entry for pair in pairs for entry in pair]
+        with db.tx() as cur:
+            cur.execute('SELECT item_id,item_version,OCTET_LENGTH(descriptor) AS size FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0 LIMIT %s',(*args,len(pairs)))
+            lengths=cur.fetchall()
+        if {(row['item_id'],row['item_version']) for row in lengths}!=set(pairs):
+            raise RuntimeError('Material projection references missing immutable version')
+        budget=value('LIBRARY_INDEX_DESCRIPTOR_BYTES')
+        groups=[];group=[];used=0
+        for row in lengths:
+            if row['size']>budget:raise RuntimeError('Material descriptor exceeds index memory budget')
+            if group and used+row['size']>budget:
+                groups.append(group);group=[];used=0
+            group.append((row['item_id'],row['item_version']));used+=row['size']
+        if group:groups.append(group)
+        for pairs in groups:
+            marks=','.join(['(%s,%s)']*len(pairs))
             args=[entry for pair in pairs for entry in pair]
             with db.tx() as cur:
-                cur.execute('SELECT item_id,item_version,release_revision,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0',args)
-                versions={(row['item_id'],row['item_version']):row for row in cur.fetchall()}
-            by_pair={}
-            for row in batch:by_pair.setdefault((row['item_id'],row['item_version']),[]).append(row)
-            for pair,projected in by_pair.items():
-                version=versions.get(pair)
-                if not version:raise RuntimeError('Material projection references missing immutable version')
-                keys={row['doc_key'] for row in projected};docs=material_search.index_documents(db.decode(version['descriptor']),pair[0],pair[1],version['release_revision'],keys)
+                cur.execute('SELECT item_id,item_version,release_revision,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ('+marks+') AND is_deleted=0 LIMIT %s',(*args,len(pairs)))
+                versions=cur.fetchall()
+            if len(versions)!=len(pairs):raise RuntimeError('Material projection references missing immutable version')
+            for version in versions:
+                pair=(version['item_id'],version['item_version']);projected=by_pair[pair]
+                keys={row['doc_key'] for row in projected}
+                docs=material_search.index_documents(db.decode(version['descriptor']),pair[0],pair[1],version['release_revision'],keys)
                 if {doc['doc_key'] for doc in docs}!=keys:raise RuntimeError('Material search document projection differs from immutable version')
                 expected={row['doc_key']:row['doc_hash'] for row in projected}
                 if any(expected[doc['doc_key']]!=doc['doc_hash'] for doc in docs):raise RuntimeError('Material search document hash mismatch')
-                result.extend(docs)
-        return result
+                yield docs
+            del versions
+
+    def retire_unpublished(self):
+        # Lock the authority first. A former leader cannot publish after this
+        # transaction; its delayed RPCs only address its original candidate.
+        with db.tx() as cur:
+            cur.execute("SELECT active_collection FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",(self.token,))
+            state=cur.fetchone()
+            if not state:raise LeaseLost()
+            cur.execute("UPDATE material_search_index_builds SET state='abandoned',retired_at=NOW(6),mtime=NOW(6) WHERE state='building' AND is_deleted=0 AND NOT(collection_name<=>%s) ORDER BY id LIMIT 16",(state['active_collection'],))
+
+    def release_retired(self):
+        """Drain old resident baselines before admitting another build."""
+        self.retire_unpublished()
+        pending=False
+        for status,grace in (('retired',2*value('LIBRARY_SEARCH_STATE_CACHE_SECONDS')+value('LIBRARY_SEARCH_TIMEOUT_SECONDS')+5),
+                             ('abandoned',2*value('LIBRARY_INDEX_OPERATION_SECONDS'))):
+            with db.tx() as cur:
+                cur.execute("SELECT collection_name,retired_at<=NOW(6)-INTERVAL %s SECOND AS eligible FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state=%s AND is_deleted=0 ORDER BY retired_at,id LIMIT 16",(grace,status))
+                rows=cur.fetchall()
+            pending=pending or bool(rows)
+            for row in rows:
+                if not row['eligible']:continue
+                state=self.renew();name=row['collection_name']
+                if name==state.get('active_collection'):raise RuntimeError('Active collection marked retired')
+                if material_search.has_collection(name):material_search.release_collection(name)
+                self.renew()
+                with db.tx() as cur:
+                    cur.execute("UPDATE material_search_index_builds SET state='unloaded',mtime=NOW(6) WHERE collection_name=%s AND state=%s AND is_deleted=0",(name,status))
+                obs.event('material.index.unloaded',collection=name,previous_state=status)
+        # Recheck on the next cycle, keeping the number of remote calls bounded.
+        return not pending
+
+    def write_projection(self,name,projection,*,incremental=False):
+        written=0
+        write=material_search.upsert if incremental else material_search.insert
+        for projected_batch in projection.batches(value('LIBRARY_INDEX_BUILD_PAGE_SIZE')):
+            batch=[];used=0;budget=value('LIBRARY_INDEX_DESCRIPTOR_BYTES')
+            for documents in self.documents_for_projection(projected_batch):
+                for document in documents:
+                    size=len(db.encode(document).encode('utf-8'))
+                    if size>budget:raise RuntimeError('Material search document exceeds write byte budget')
+                    if batch and (len(batch)>=value('LIBRARY_INDEX_WRITE_BATCH_SIZE') or used+size>budget):
+                        write(name,batch);written+=len(batch);self.renew();batch=[];used=0
+                    batch.append(document);used+=size
+            if batch:write(name,batch);written+=len(batch);self.renew()
+        return written
 
     def apply_active(self):
-        state=self.renew()
-        target=self.target()
-        if target['change_id']<=state['applied_change_id'] and target['current_revision']<=state['applied_revision']:return False
-        # Published collections are immutable. A delayed RPC from a former
-        # leader can only touch its unique, unpublished candidate.
-        self.full_rebuild()
-        return True
+        state=self.renew();name=state.get('active_collection')
+        if not name or state['schema_version']!=material_search.SCHEMA_VERSION:return False
+        latest=self.target()
+        if latest['change_id']<=state['applied_change_id'] and latest['current_revision']<=state['applied_revision']:return False
+        target,projection=self.snapshot(state['applied_change_id'])
+        try:
+            after=target['delta_cursor']
+            if after==state['applied_change_id']:return False
+            written=self.write_projection(name,projection,incremental=True)
+            material_search.delete_obsolete(name,target['delta_items'])
+            self.renew()
+            caught_up=after==target['change_id']
+            with db.tx() as cur:
+                cur.execute("UPDATE material_search_index_state SET applied_change_id=%s,applied_revision=IF(%s,%s,applied_revision),"
+                    "document_count=IF(%s,%s,document_count),checksum=IF(%s,%s,checksum),changes_since_rebuild=changes_since_rebuild+%s,"
+                    "state='ready',error=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) "
+                    "AND active_collection=%s AND applied_change_id=%s AND is_deleted=0",
+                    (after,caught_up,target['current_revision'],caught_up,target['search_document_count'],caught_up,target['search_checksum'],
+                     target['delta_count'],self.token,name,state['applied_change_id']))
+                if not cur.rowcount:raise LeaseLost()
+                if caught_up:
+                    cur.execute("UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,mtime=NOW(6) WHERE collection_name=%s AND state='ready' AND is_deleted=0",
+                        (target['current_revision'],target['search_document_count'],target['search_checksum'],name))
+            obs.event('material.index.incremental',collection=name,from_change_id=state['applied_change_id'],
+                      applied_change_id=after,changes=target['delta_count'],documents=written,caught_up=caught_up)
+            return True
+        finally:projection.close()
 
     def should_rebuild(self,state):
         if not state.get('active_collection') or state['schema_version']!=material_search.SCHEMA_VERSION or state['analyzer_version']!=material_search.ANALYZER_VERSION:return True
@@ -188,19 +296,16 @@ class Indexer:
             if not cur.rowcount:raise LeaseLost()
 
     def full_rebuild(self):
+        if not self.release_retired():return False
         base,projection=self.snapshot();name=f'xiaobai_materials_s{material_search.SCHEMA_VERSION}_r{base["current_revision"]}_{secrets.token_hex(12)}'
         try:
             self.start_build(name,base);self.report('building',index={**self.renew(),'active_collection':name})
             material_search.create_collection(name)
-            inserted=0
-            for projected_batch in projection.batches(value('LIBRARY_INDEX_BUILD_PAGE_SIZE')):
-                documents=self.documents_for_projection(projected_batch);inserted+=len(documents)
-                for batch in chunks(documents,value('LIBRARY_INDEX_WRITE_BATCH_SIZE')):material_search.insert(name,batch)
-                self.renew()
+            inserted=self.write_projection(name,projection)
             material_search.flush(name);self.renew()
             if inserted!=len(projection) or material_search.collection_count(name)!=inserted:raise RuntimeError('Milvus baseline document count mismatch')
-        # Publish this consistent SQL snapshot. Later releases build a separate
-        # candidate next cycle; continuous uploads cannot starve publication.
+            # Publish the consistent baseline and then resume the persisted
+            # change cursor; continuous uploads cannot starve publication.
             target=base
             verified_count,verified_checksum=material_search.collection_checksum(name)
             if (verified_count,verified_checksum)!=(target['search_document_count'],target['search_checksum']):raise RuntimeError('Milvus caught-up count/checksum mismatch')
@@ -208,9 +313,14 @@ class Indexer:
             if sample and len(material_search.get_documents(name,sample))!=len(sample):raise RuntimeError('Milvus baseline sample verification failed')
             self.renew();previous=self.current.get('active_collection');material_search.switch_alias(name);self.renew()
             with db.tx() as cur:
+                cur.execute("SELECT active_collection FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",(self.token,))
+                authority=cur.fetchone()
+                if not authority:raise LeaseLost()
+                previous=authority['active_collection']
                 if previous and previous!=name:cur.execute("UPDATE material_search_index_builds SET state='retired',retired_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='ready' AND is_deleted=0",(previous,))
-                cur.execute("UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND is_deleted=0",
+                cur.execute("UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='building' AND is_deleted=0",
                         (target['current_revision'],target['search_document_count'],target['search_checksum'],name))
+                if not cur.rowcount:raise LeaseLost()
                 cur.execute("UPDATE material_search_index_state SET active_collection=%s,schema_version=%s,analyzer_version=%s,base_revision=%s,applied_revision=%s,"
                         "base_change_id=%s,applied_change_id=%s,document_count=%s,checksum=%s,changes_since_rebuild=0,deletes_since_rebuild=0,state='ready',"
                         "rebuild_requested=0,error=NULL,last_reconcile_at=NOW(6),last_full_rebuild_at=NOW(6),ready_at=NOW(6),mtime=NOW(6) "
@@ -223,13 +333,34 @@ class Indexer:
 
     def reconcile(self,state):
         if not state.get('active_collection'):return False
-        count,checksum=material_search.collection_checksum(state['active_collection'])
-        valid=count==state['document_count'] and checksum==state['checksum']
+        target,projection=self.snapshot()
+        try:
+            # A newer committed release is still pending, not evidence that the
+            # index is corrupt. Let the ordinary persisted cursor catch it up.
+            if target['change_id']>state['applied_change_id']:return True
+            count,checksum=material_search.collection_checksum(state['active_collection'],projection.path)
+            valid=(count,checksum)==(target['search_document_count'],target['search_checksum'])
+        finally:projection.close()
         with db.tx() as cur:
             cur.execute("UPDATE material_search_index_state SET state=%s,last_reconcile_at=NOW(6),rebuild_requested=%s,error=%s,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
                         ('ready' if valid else state['state'],0 if valid else 1,None if valid else 'Milvus count/checksum differs from MySQL projection',self.token))
+            if not cur.rowcount:raise LeaseLost()
         obs.event('material.index.reconciled',collection=state['active_collection'],documents=count,valid=valid)
         return valid
+
+    def sweep_obsolete(self):
+        if time.monotonic()<self.obsolete_after:return
+        state=self.renew()
+        if not state.get('active_collection') or state['schema_version']!=material_search.SCHEMA_VERSION:return
+        with db.tx() as cur:
+            cur.execute('SELECT id,current_version,is_deleted FROM material_items FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s',
+                        (self.obsolete_cursor,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))
+            rows=cur.fetchall()
+        if rows:
+            material_search.delete_obsolete(state['active_collection'],rows)
+            self.renew()
+        self.obsolete_cursor=rows[-1]['id'] if len(rows)==value('LIBRARY_INDEX_CHANGE_BATCH_SIZE') else 0
+        self.obsolete_after=time.monotonic()+value('LIBRARY_INDEX_OBSOLETE_SCAN_SECONDS')
 
     @staticmethod
     def housekeeping(name,operation):
@@ -250,12 +381,27 @@ class Indexer:
                         (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS')*10,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))
         with db.tx() as cur:
             keep=value('LIBRARY_INDEX_OLD_COLLECTION_LIMIT')
-            cur.execute("SELECT collection_name FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state='retired' AND is_deleted=0 AND retired_at<NOW(6)-INTERVAL %s SECOND "
+            cur.execute("SELECT collection_name FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state='unloaded' AND is_deleted=0 AND retired_at<NOW(6)-INTERVAL %s SECOND "
                         "ORDER BY retired_at DESC,id DESC LIMIT %s",
-                        (value('LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS'),keep+value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')));rows=cur.fetchall()
+                        (value('LIBRARY_INDEX_OLD_COLLECTION_GRACE_SECONDS'),keep+min(16,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE'))));rows=cur.fetchall()
         for row in rows[keep:]:
+            if self.renew().get('active_collection')==row['collection_name']:raise RuntimeError('Active collection marked unloaded')
             if material_search.has_collection(row['collection_name']):material_search.drop_collection(row['collection_name'])
-            with db.tx() as cur:cur.execute("UPDATE material_search_index_builds SET is_deleted=1,mtime=NOW(6) WHERE collection_name=%s AND state='retired'",(row['collection_name'],))
+            with db.tx() as cur:cur.execute("UPDATE material_search_index_builds SET is_deleted=1,mtime=NOW(6) WHERE collection_name=%s AND state='unloaded'",(row['collection_name'],))
+
+    def audit_unloaded(self):
+        with db.tx() as cur:
+            condition=' AND (retired_at>%s OR (retired_at=%s AND id>%s))' if self.release_cursor else ''
+            args=(self.release_cursor[0],self.release_cursor[0],self.release_cursor[1]) if self.release_cursor else ()
+            cur.execute("SELECT id,collection_name,retired_at FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state='unloaded' AND is_deleted=0"+condition+" ORDER BY retired_at,id LIMIT 1",args)
+            row=cur.fetchone()
+        if not row:
+            self.release_cursor=None
+            return
+        if self.renew().get('active_collection')==row['collection_name']:
+            raise RuntimeError('Active collection marked unloaded')
+        if material_search.has_collection(row['collection_name']):material_search.release_collection(row['collection_name'])
+        self.release_cursor=(row['retired_at'],row['id'])
 
     def reconcile_usage(self):
         budget=min(128,value('LIBRARY_USAGE_REPAIR_BATCH_SIZE'))
@@ -293,13 +439,13 @@ class Indexer:
 
     def cycle(self):
         state=self.renew()
-        if self.should_rebuild(state):self.full_rebuild();state=self.renew()
-        else:self.apply_active();state=self.renew()
+        if self.should_rebuild(state):self.full_rebuild()
+        self.apply_active();state=self.renew()
         due=state.get('state')=='error' or self.due('last_reconcile_at',value('LIBRARY_INDEX_RECONCILE_SECONDS'))
         if due and not self.reconcile(state):self.full_rebuild()
         state=self.renew();usage_due=self.due('last_usage_reconcile_at',value('LIBRARY_USAGE_RECONCILE_SECONDS'))
         if usage_due:self.reconcile_usage()
-        self.cleanup();self.report('leader',index=self.renew())
+        self.release_retired();self.audit_unloaded();self.sweep_obsolete();self.cleanup();self.report('leader',index=self.renew())
 
     def fail(self,error):
         message=(type(error).__name__+': '+str(error))[:1000]

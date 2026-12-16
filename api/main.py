@@ -425,13 +425,14 @@ def message(cid: str, body: Message, uid: str = Depends(owner), request: Request
 
 
 def event_page(cid, uid, after):
+    from api.event_reads import EventPage, page
     with db.tx() as cur:
         conversation(cur, cid, uid, full=False)
-        cur.execute(
-            "SELECT seq,kind,payload,turn_id FROM conversation_events FORCE INDEX(ix_event_live) WHERE conversation_id=%s AND is_deleted=0 AND seq>%s "
-            "ORDER BY seq LIMIT %s", (cid, after, configured("EVENT_BATCH_SIZE")),
-        )
-        return [{**row, "payload": db.decode(row["payload"])} for row in cur.fetchall()]
+        size = configured('EVENT_BATCH_SIZE')
+        rows = page(cur, cid,
+            'FROM conversation_events e FORCE INDEX(ix_event_live) WHERE e.conversation_id=%s AND e.is_deleted=0 AND e.seq>%s ORDER BY e.seq LIMIT %s',
+            (cid, after, size+1), size)
+        return EventPage(({**row, 'payload': db.decode(row['payload'])} for row in rows), more=rows.more)
 
 
 def activity_snapshot(cid, uid, min_cursor=0):
@@ -483,7 +484,7 @@ def history_page(cid: str, after: int = 0,before:int=0,tail:bool=False,window:bo
     if after < 0:
         raise HTTPException(400, '事件游标无效')
     rows = event_page(cid, uid, after)
-    return {'events': rows, 'more': len(rows) == configured('EVENT_BATCH_SIZE')}
+    return {'events': rows, 'more': rows.more}
 
 
 @app.get("/api/conversations/{cid}/events")
@@ -518,11 +519,12 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         raise
 
     async def stream():
+        nonlocal initial
         cursor = last
         expires = time.monotonic() + configured("EVENT_RECONNECT_SECONDS")
         next_heartbeat = 0
         recovery = 0
-        first = initial
+        first, initial = initial, None
         # Reconnect periodically so an expired or revoked login cannot keep a stream open indefinitely.
         try:
             # Also protect older pages that rely on native EventSource retry.
@@ -544,7 +546,10 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
                     for row in rows:
                         cursor = row["seq"]
                         yield f"id: {cursor}\ndata: {json.dumps(row, ensure_ascii=False)}\n\n"
-                    if len(rows) == configured("EVENT_BATCH_SIZE"):
+                    more = rows.more
+                    rows.clear()
+                    row = None
+                    if more:
                         recovery = 0
                         continue
                     try:

@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS material_search_index_state (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Milvus 当前基准、水位和分布式租约';
 INSERT IGNORE INTO material_search_index_state(scope_key,alias_name) VALUES('global','xiaobai_materials_current');
 
+-- Recovery also uses abandoned and unloaded state values, without a DDL migration.
 CREATE TABLE IF NOT EXISTS material_search_index_builds (
   id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', collection_name VARCHAR(160) NOT NULL COMMENT 'Milvus 物理 collection',
   schema_version INT NOT NULL COMMENT '索引结构版本', analyzer_version VARCHAR(64) NOT NULL COMMENT '中文分词配置版本', base_revision BIGINT NOT NULL COMMENT '基准 revision',

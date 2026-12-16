@@ -12,6 +12,7 @@ import re
 import weakref
 
 from runtime import Runtime
+from notification_spool import install as install_notification_spool
 from shared import telemetry as obs
 from shared.runtime_config import value, allocation
 from shared.settings import ROOT
@@ -44,6 +45,8 @@ class Pool(Runtime):
         self.thread = None
         self.handoffs = {}
         self.owners = {}
+        self.quarantined = {}
+        self.blocked = threading.Event()
         self.session_locks = weakref.WeakValueDictionary()
 
     def should_yield(self, sid, lease, input_id=None):
@@ -69,6 +72,7 @@ class Pool(Runtime):
             self.generation += 1
             super().start(session_route=self.should_yield)
             try:
+                install_notification_spool(self.harness.client,self.directory)
                 self.harness.start()
                 caps = self.harness.client._request_raw('xiaobai/capabilities', timeout_seconds=10)
                 if caps.get('version') != 1 or not all(caps.get(key) for key in ('close', 'cancel', 'append', 'seal')):
@@ -82,6 +86,37 @@ class Pool(Runtime):
                       tool_timeout_seconds=caps['toolTimeoutSeconds'])
             self.ready.set()
             return self.harness, self.generation
+
+    def reap_sessions(self):
+        # At most one uncertain close per supervisor tick. Keep only identity,
+        # paths and capacity callback; never retain Turn, Tools or manifests.
+        with self.lock:
+            entry=next(iter(self.quarantined.items()),None)
+        if entry is None:return
+        key,record=entry
+        sid,lease,generation=key
+        session_lock,directory,callback=record
+        with session_lock:
+            with self.lock:
+                harness=self.harness
+                alive=(generation==self.generation and harness is not None
+                       and harness.client._proc is not None and harness.client._proc.poll() is None)
+            stale=False
+            if alive:
+                result=harness.client._request_raw('xiaobai/session/close',{'sessionId':sid,'lease':lease},
+                                                  timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
+                if result.get('status') not in {'closed','stale'}:
+                    raise RuntimeError('Native session close was not confirmed')
+                stale=result.get('status')=='stale'
+            with self.lock:
+                owns_files=sid not in self.owners or self.owners[sid]==lease
+                if alive and owns_files and not stale:
+                    shutil.rmtree((self.home/self.session_path(sid,'session.v4.jsonl')).parent,ignore_errors=True)
+                if self.quarantined.pop(key,None) is None:return
+                if not self.quarantined:self.blocked.clear()
+            shutil.rmtree(directory,ignore_errors=True)
+        if callback:callback()
+        obs.event('dsh.session.close_reconciled',generation=generation,process_exited=not alive)
 
     def start_supervisor(self):
         def watch():
@@ -97,6 +132,7 @@ class Pool(Runtime):
                             harness.client._notifications.get_nowait()
                         except queue.Empty:
                             break
+                    self.reap_sessions()
                     delay = value('DSH_SUPERVISOR_SECONDS')
                 except Exception as error:
                     obs.event('dsh.shared.restart_failed', error_type=type(error).__name__)
@@ -115,6 +151,8 @@ class Pool(Runtime):
             self.thread.join(timeout=40)
         with self.lock:
             super().close()
+        while self.quarantined:
+            self.reap_sessions()
 
 
 class Turn:
@@ -136,6 +174,7 @@ class Turn:
         self.generation = None
         self.released = False
         self.on_close = None
+        self.closed = False
         self.inbox_lock = threading.RLock()
 
     def session(self, sid, manifest, store, *, should_yield=None, input_id=None):
@@ -192,8 +231,8 @@ class Turn:
         if not self.released and self.alive():
             result = self.harness.client._request_raw('xiaobai/session/close', {'sessionId':self.sid,'lease':self.route_token},
                                                      timeout_seconds=value('DSH_SESSION_CLOSE_SECONDS'))
-            if result.get('status') == 'stale':
-                raise RuntimeError('Session ownership changed')
+            if result.get('status') != 'closed':
+                raise RuntimeError('Native session close was not confirmed')
         self.released = True
 
     def checkpoint(self, sid, store):
@@ -208,24 +247,32 @@ class Turn:
         return Runtime.snapshot(snapshot, store)
 
     def close(self):
-        try:
-            with self.session_lock:
+        with self.session_lock:
+            if self.closed:return
+            self.closed=True
+            callback,self.on_close=self.on_close,None
+            confirmed=False
+            try:
                 self.stop()
+                confirmed=True
+            finally:
                 with self.pool.lock:
-                    self.pool.handoffs.pop((self.sid,self.route_token), None)
-                    owns_files = self.pool.owners.get(self.sid) == self.route_token
-                    if owns_files:
-                        self.pool.owners.pop(self.sid)
-                if owns_files and self.alive():
-                    session_path = self.pool.home / self.pool.session_path(self.sid, 'session.v4.jsonl')
-                    if session_path.parent.is_dir():
-                        shutil.rmtree(session_path.parent)
-            if self.directory.is_dir():
-                shutil.rmtree(self.directory)
-        finally:
-            callback, self.on_close = self.on_close, None
-            if callback:
-                callback()
+                    self.pool.handoffs.pop((self.sid,self.route_token),None)
+                    owns_files=self.pool.owners.get(self.sid)==self.route_token
+                    if owns_files:self.pool.owners.pop(self.sid,None)
+                    if not confirmed:
+                        self.pool.blocked.set()
+                        self.pool.quarantined[self.sid,self.route_token,self.generation]=(self.session_lock,self.directory,callback)
+                if confirmed:
+                    try:
+                        if owns_files and self.alive():
+                            path=self.pool.home/self.pool.session_path(self.sid,'session.v4.jsonl')
+                            shutil.rmtree(path.parent,ignore_errors=True)
+                        shutil.rmtree(self.directory,ignore_errors=True)
+                    finally:
+                        if callback:callback()
+                else:
+                    obs.event('dsh.session.close_unconfirmed',generation=self.generation)
 
 
 class Group:
@@ -253,13 +300,13 @@ class Group:
 
     def available(self):
         with self.lock:
-            return sum(self.active) < self.capacity and any(pool.ready.is_set() and self.active[i] < self.limit for i,pool in enumerate(self.pools))
+            return sum(self.active) < self.capacity and any(pool.ready.is_set() and not pool.blocked.is_set() and self.active[i] < self.limit for i,pool in enumerate(self.pools))
 
     def turn(self, conversation):
         with self.lock:
             if sum(self.active) >= self.capacity:
                 raise RuntimeError('Worker conversation capacity is full')
-            candidates = [i for i in range(len(self.pools)) if self.active[i] < self.limit]
+            candidates = [i for i in range(len(self.pools)) if self.active[i] < self.limit and self.pools[i].ready.is_set() and not self.pools[i].blocked.is_set()]
             if not candidates:
                 raise RuntimeError('No native session slots available')
             i = min(candidates, key=lambda n:(not self.pools[n].ready.is_set(), self.active[n], n))
