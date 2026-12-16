@@ -65,12 +65,12 @@ class TestOrchestratorV2(unittest.TestCase):
         shot_01 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_01")
         p_route = shot_01["adapter_routes"]["primary"]
         fb1_route = shot_01["adapter_routes"]["fallback_1"]
-        self.assertEqual(p_route["model"], "happywan")
-        self.assertEqual(fb1_route["model"], "wan-3.0")
+        self.assertEqual(p_route["model"], "paiwo-v7")
+        self.assertEqual(fb1_route["model"], "wan-3.0-enhanced")
         self.assertNotEqual(
-            p_route["params"]["generate_type"],
-            fb1_route["params"]["generate_type"],
-            "Fallback_1 must switch generate_type distinct from primary",
+            p_route["model"],
+            fb1_route["model"],
+            "Fallback_1 must use a distinct provider model",
         )
 
         shot_08 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_08")
@@ -111,7 +111,7 @@ class TestOrchestratorV2(unittest.TestCase):
         beat_01 = st_2c["video_shots"][0]
         self.assertEqual(st_2c["design_image_stage"], [])
         self.assertEqual(beat_01["depends_on_design_ids"], [])
-        self.assertEqual(beat_01["adapter_routes"]["primary"]["model"], "happywan")
+        self.assertEqual(beat_01["adapter_routes"]["primary"]["model"], "paiwo-v7")
         self.assertTrue(beat_01["ref_images"])
         self.assertNotIn("local://", beat_01["prompt"])
         self.assertNotIn("pending_upload://", beat_01["prompt"])

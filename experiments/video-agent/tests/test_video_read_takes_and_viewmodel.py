@@ -486,9 +486,9 @@ class VideoReadTakesAndViewModelTests(unittest.TestCase):
         pol = load_adapter_policy()
         for mode_cfg in pol["video_routes"].values():
             for risk_cfg in mode_cfg.values():
-                self.assertEqual(risk_cfg["primary"]["model"], "happywan")
+                self.assertEqual(risk_cfg["primary"]["model"], "paiwo-v7")
                 if "short_clip_chain" in risk_cfg:
-                    self.assertEqual(risk_cfg["short_clip_chain"]["primary"]["model"], "happywan")
+                    self.assertEqual(risk_cfg["short_clip_chain"]["primary"]["model"], "paiwo-v7")
 
         for bid in sorted(load_all_blueprints().keys()):
             st = init_run_plan(
@@ -527,7 +527,7 @@ class VideoReadTakesAndViewModelTests(unittest.TestCase):
         self.assertIn("法式雨街西瓜摊起幅构图", patched["video_shots"][0]["prompt"])
         self.assertEqual(
             patched["video_shots"][0]["adapter_routes"]["primary"]["model"],
-            "happywan",
+            "paiwo-v7",
         )
         self.assertEqual(patched["video_shots"][0]["adapter_routes"]["primary"]["params"]["generate_type"], "ref2v")
 
@@ -552,7 +552,7 @@ class VideoReadTakesAndViewModelTests(unittest.TestCase):
         s05 = next(s for s in st_tm["video_shots"] if s["shot_id"] == "shot_05")
         self.assertEqual(
             s05["adapter_routes"]["primary"]["model"],
-            "happywan",
+            "paiwo-v7",
         )
         self.assertIn("参考视频（按提交顺序严格对应）：[参考视频1]", s05["prompt"])
         self.assertIn("绘本伦敦街景空镜", s05["prompt"])

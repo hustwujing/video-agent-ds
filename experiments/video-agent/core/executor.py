@@ -1548,10 +1548,10 @@ def _execute_single_video_shot(
             params['generate_type'] = gen_type
         eff_videos = [clip_url] if clip_url else []
 
-        # Live Wan / HappyWan / Seedance modality guard:
+        # Live reference-model modality guard:
         # - Never submit video_edit without a video, or ref2v with 0 references
         # - Never silently drop ref_images into t2v when reference images exist on a reference-driven mode!
-        if model in _WAN30_MODELS or model in _SEEDANCE_MODELS:
+        if model in _WAN30_MODELS or model in _SEEDANCE_MODELS or model == "paiwo-v7":
             if gen_type == "video_edit" and not eff_videos:
                 gen_type = "ref2v" if (ref_img_urls or ref_aud_urls) else "t2v"
             if gen_type == "t2v" and ref_img_urls and shot.get("generation_mode") in ("多图配干声重拍", "定妆图生视频", "原片视觉换角"):

@@ -521,7 +521,7 @@ def _resolve_video_routes(
         if gen_mode == "文生视频":
             params.pop("keep_original_sound", None)
         field_map_eff = dict(rc.get("updream_field_map", {}))
-        if swap_with_audio and rc["model"] in ("wan-3.0", "wan-3.0-enhanced", "happywan"):
+        if swap_with_audio and rc["model"] in ("wan-3.0", "wan-3.0-enhanced", "happywan", "paiwo-v7"):
             params["generate_type"] = "ref2v"
             params["sound"] = True
             if rc["model"] in ("wan-3.0", "wan-3.0-enhanced"):
@@ -554,6 +554,10 @@ def _resolve_video_routes(
 
 
 _PREFER_ROUTE_MODEL_ALIASES: dict[str, tuple[str, ...]] = {
+    "pixverse": ("paiwo-v7",),
+    "pixverse-v7": ("paiwo-v7",),
+    "pixverse v7": ("paiwo-v7",),
+    "拍我v7": ("paiwo-v7",),
     "wan3": ("wan-3.0-enhanced", "wan-3.0"),
     "wan-3": ("wan-3.0-enhanced", "wan-3.0"),
     "wan3.0": ("wan-3.0-enhanced", "wan-3.0"),

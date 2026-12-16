@@ -697,7 +697,7 @@ def build():
                  'image_parallel_chain','native_bgm','native_subtitles','retimed_video'):
         add(cases,'RM-NEXT-PAID',['generation_domain_'+name],'tests/run_real_generation_domains.py',
             'owned session, deployed Media Worker, real supplier and object store',
-            ['next_generation','media_scheduler','provider','approval','storage'],'new')
+            ['next_generation','media_scheduler','provider','approval','storage','pixverse_v7'],'new')
         cases[-1].update(fidelity='end_to_end_no_mock',execution_class='exclusive',
             requires_env=['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
             requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},

@@ -91,11 +91,11 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
             if r.get("pack_id") == "char_naiwa"
         }
         self.assertEqual(naiwa_paths, {"views/style_2d.png"})
-        # 6) max_shots preserves chronological order (seg2_shot_01, seg2_shot_02) and enable_audio=True routes through HappyWan ref2v
+        # 6) max_shots preserves chronological order (seg2_shot_01, seg2_shot_02) and enable_audio=True routes through PixVerse V7 ref2v
         seg2_ids = [s["shot_id"] for s in st["video_shots"] if s["shot_id"].startswith("seg2_")]
         self.assertEqual(seg2_ids, ["seg2_shot_01", "seg2_shot_02"])
         seg2_s2 = next(s for s in st["video_shots"] if s["shot_id"] == "seg2_shot_02")
-        self.assertEqual(seg2_s2["adapter_routes"]["primary"]["model"], "happywan")
+        self.assertEqual(seg2_s2["adapter_routes"]["primary"]["model"], "paiwo-v7")
         p_params = seg2_s2["adapter_routes"]["primary"]["params"]
         self.assertEqual(p_params["generate_type"], "ref2v")
         self.assertTrue(p_params["sound"])

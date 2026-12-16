@@ -416,10 +416,10 @@ class TestQcPostSandboxAndImporter(unittest.TestCase):
             topic="1080p长字幕测试",
             slot_args={"Slot_Lead_A": "char_doubao"},
             resolution="1080p",
-            script_shots=[{"title": "镜头1", "duration_sec": 2.0, "visual_action": "测试画面"}],
+            script_shots=[{"title": "镜头1", "duration_sec": 3.0, "visual_action": "测试画面"}],
         )
         self.runs.append(st["run_id"])
-        clip = _make_tiny_mp4(self.tmp / "clip1.mp4", dur=2.0)
+        clip = _make_tiny_mp4(self.tmp / "clip1.mp4", dur=3.0)
         st_live = orchestrator.load_run_state(st["run_id"])
         st_live["video_shots"][0]["generated_local_path"] = str(clip)
         st_live["video_shots"][0]["status"] = "completed"

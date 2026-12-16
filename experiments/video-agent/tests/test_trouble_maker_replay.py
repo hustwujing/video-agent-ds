@@ -84,8 +84,8 @@ class TroubleMakerReplayTests(unittest.TestCase):
             # The index header describes that same array and must not serve as evidence about the body.
             _, marker, body = prompt.partition("严格保持")
             self.assertTrue(marker, sid)
-            named = {int(i): name for i, name in re.findall(r"图(\d+)\s*（([^，）]+)", body)}
-            scene = re.search(r"图(\d+)\s*(?:一致的|的)《非凡之爱》", body)
+            named = {int(i): name for i, name in re.findall(r"图(\d+)\]?\s*（([^，）]+)", body)}
+            scene = re.search(r"图(\d+)\]?\s*(?:一致的|的)《非凡之爱》", body)
             self.assertIsNotNone(scene, sid)
             named[int(scene[1])] = "剧场舞台"
             self.assertEqual(set(named), set(range(1, len(urls) + 1)), sid)

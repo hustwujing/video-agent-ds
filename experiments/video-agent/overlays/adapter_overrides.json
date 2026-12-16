@@ -1,6 +1,6 @@
 {
   "schema_version": "experiment.adapter_overrides/v6",
-  "description": "实验台积分估算、默认视频路由（HappyWan 主路 + Wan 3.0 增强版优先降级 + Seedance / Kling 容错回退）、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制。",
+  "description": "实验台积分估算、默认视频路由（PixVerse V7 主路 + Wan 3.0 增强版优先降级 + Seedance / Kling 容错回退）、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制。",
   "credit_estimates": {
     "image_per_task": 25,
     "video_per_sec_by_resolution": {
@@ -19,6 +19,12 @@
     },
     "wan-3.0-enhanced": {
       "max_ref_images": 10,
+      "max_ref_videos": 5,
+      "max_ref_audios": 5,
+      "supports_audio_url": true
+    },
+    "paiwo-v7": {
+      "max_ref_images": 30,
       "max_ref_videos": 5,
       "max_ref_audios": 5,
       "supports_audio_url": true
@@ -122,19 +128,17 @@
       "standard": {
         "short_clip_chain": {
           "primary": {
-            "model": "happywan",
-            "generate_type": "video_edit",
+            "model": "paiwo-v7",
+            "generate_type": "ref2v",
             "resolution_map": {
-              "480p": "480P",
-              "720p": "720P",
-              "1080p": "1080P"
+              "480p": "480p",
+              "720p": "720p",
+              "1080p": "1080p"
             },
             "aspect_ratio_mode": "inherit_template",
-            "duration_mode": "round_clamp_2_45",
+            "duration_mode": "round_clamp_3_60",
             "extra_params": {
-              "mode": "standard",
-              "sound": false,
-              "output_format": "mp4"
+              "sound": false
             },
             "updream_field_map": {
               "ref_videos": "ref_videos",
@@ -194,19 +198,17 @@
           }
         },
         "primary": {
-          "model": "happywan",
-          "generate_type": "video_edit",
+          "model": "paiwo-v7",
+          "generate_type": "ref2v",
           "resolution_map": {
-            "480p": "480P",
-            "720p": "720P",
-            "1080p": "1080P"
+            "480p": "480p",
+            "720p": "720p",
+            "1080p": "1080p"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_45",
+          "duration_mode": "round_clamp_3_60",
           "extra_params": {
-            "mode": "standard",
-            "sound": false,
-            "output_format": "mp4"
+            "sound": false
           },
           "updream_field_map": {
             "ref_videos": "ref_videos",
@@ -270,19 +272,17 @@
       "high_risk": {
         "short_clip_chain": {
           "primary": {
-            "model": "happywan",
-            "generate_type": "video_edit",
+            "model": "paiwo-v7",
+            "generate_type": "ref2v",
             "resolution_map": {
-              "480p": "480P",
-              "720p": "720P",
-              "1080p": "1080P"
+              "480p": "480p",
+              "720p": "720p",
+              "1080p": "1080p"
             },
             "aspect_ratio_mode": "inherit_template",
-            "duration_mode": "round_clamp_2_45",
+            "duration_mode": "round_clamp_3_60",
             "extra_params": {
-              "mode": "standard",
-              "sound": false,
-              "output_format": "mp4"
+              "sound": false
             },
             "updream_field_map": {
               "ref_videos": "ref_videos",
@@ -342,19 +342,17 @@
           }
         },
         "primary": {
-          "model": "happywan",
-          "generate_type": "video_edit",
+          "model": "paiwo-v7",
+          "generate_type": "ref2v",
           "resolution_map": {
-            "480p": "480P",
-            "720p": "720P",
-            "1080p": "1080P"
+            "480p": "480p",
+            "720p": "720p",
+            "1080p": "1080p"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_45",
+          "duration_mode": "round_clamp_3_60",
           "extra_params": {
-            "mode": "standard",
-            "sound": false,
-            "output_format": "mp4"
+            "sound": false
           },
           "updream_field_map": {
             "ref_videos": "ref_videos",
@@ -417,19 +415,17 @@
     "多图配干声重拍": {
       "standard": {
         "primary": {
-          "model": "happywan",
+          "model": "paiwo-v7",
           "generate_type": "ref2v",
           "resolution_map": {
-            "480p": "480P",
-            "720p": "720P",
-            "1080p": "1080P"
+            "480p": "480p",
+            "720p": "720p",
+            "1080p": "1080p"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_45",
+          "duration_mode": "round_clamp_3_60",
           "extra_params": {
-            "mode": "standard",
-            "sound": true,
-            "output_format": "mp4"
+            "sound": true
           },
           "updream_field_map": {
             "ref_images": "ref_images",
@@ -488,19 +484,17 @@
       },
       "high_risk": {
         "primary": {
-          "model": "happywan",
+          "model": "paiwo-v7",
           "generate_type": "ref2v",
           "resolution_map": {
-            "480p": "480P",
-            "720p": "720P",
-            "1080p": "1080P"
+            "480p": "480p",
+            "720p": "720p",
+            "1080p": "1080p"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_45",
+          "duration_mode": "round_clamp_3_60",
           "extra_params": {
-            "mode": "standard",
-            "sound": true,
-            "output_format": "mp4"
+            "sound": true
           },
           "updream_field_map": {
             "ref_images": "ref_images",
@@ -562,19 +556,17 @@
     "定妆图生视频": {
       "standard": {
         "primary": {
-          "model": "happywan",
+          "model": "paiwo-v7",
           "generate_type": "ref2v",
           "resolution_map": {
-            "480p": "480P",
-            "720p": "720P",
-            "1080p": "1080P"
+            "480p": "480p",
+            "720p": "720p",
+            "1080p": "1080p"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_45",
+          "duration_mode": "round_clamp_3_60",
           "extra_params": {
-            "mode": "standard",
-            "sound": false,
-            "output_format": "mp4"
+            "sound": false
           },
           "updream_field_map": {
             "ref_images": "ref_images",
@@ -631,19 +623,17 @@
       },
       "high_risk": {
         "primary": {
-          "model": "happywan",
+          "model": "paiwo-v7",
           "generate_type": "ref2v",
           "resolution_map": {
-            "480p": "480P",
-            "720p": "720P",
-            "1080p": "1080P"
+            "480p": "480p",
+            "720p": "720p",
+            "1080p": "1080p"
           },
           "aspect_ratio_mode": "inherit_template",
-          "duration_mode": "round_clamp_2_45",
+          "duration_mode": "round_clamp_3_60",
           "extra_params": {
-            "mode": "standard",
-            "sound": false,
-            "output_format": "mp4"
+            "sound": false
           },
           "updream_field_map": {
             "ref_images": "ref_images",
@@ -816,6 +806,36 @@
         "max_ref_images": 7,
         "max_ref_images_with_video": 4,
         "max_ref_videos": 1,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      }
+    },
+    "paiwo-v7": {
+      "aspect_ratios": [
+        "16:9",
+        "4:3",
+        "3:2",
+        "21:9",
+        "1:1",
+        "9:16",
+        "3:4",
+        "2:3"
+      ],
+      "ref2v": {
+        "max_ref_images": 30,
+        "max_ref_videos": 5,
+        "max_ref_audios": 5,
+        "supports_audio_url": true
+      },
+      "i2v": {
+        "max_ref_images": 1,
+        "max_ref_videos": 0,
+        "max_ref_audios": 0,
+        "supports_audio_url": false
+      },
+      "t2v": {
+        "max_ref_images": 0,
+        "max_ref_videos": 0,
         "max_ref_audios": 0,
         "supports_audio_url": false
       }

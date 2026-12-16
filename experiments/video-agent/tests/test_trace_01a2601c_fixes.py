@@ -427,8 +427,8 @@ class Trace01a2601cFixesTest(unittest.TestCase):
                     subprocess.run(
                         [
                             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                            "-f", "lavfi", "-i", "color=c=teal:s=640x360:d=2:r=24",
-                            "-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=48000:duration=2",
+                            "-f", "lavfi", "-i", "color=c=teal:s=640x360:d=3:r=24",
+                            "-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=48000:duration=3",
                             "-af", "volume=-1dB",
                             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                             str(clip_p),
@@ -450,8 +450,8 @@ class Trace01a2601cFixesTest(unittest.TestCase):
                     slot_args={"Slot_Lead": "char_dafeiyu"},
                     topic="爆音与字幕兜底测试",
                     script_shots=[
-                        {"title": "开场", "duration_sec": 2, "motion_prompt": "开场动作", "enable_audio": True},
-                        {"title": "收尾", "duration_sec": 2, "motion_prompt": "收尾动作", "enable_audio": True},
+                        {"title": "开场", "duration_sec": 3, "motion_prompt": "开场动作", "enable_audio": True},
+                        {"title": "收尾", "duration_sec": 3, "motion_prompt": "收尾动作", "enable_audio": True},
                     ],
                 )
                 rid = st["run_id"]

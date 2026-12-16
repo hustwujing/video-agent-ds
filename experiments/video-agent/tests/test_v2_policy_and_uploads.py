@@ -98,7 +98,7 @@ class TestV2PolicyAndUploads(unittest.TestCase):
             slot_args={"Slot_B": "char_genshin_hutao"},
             run_id=rid,
         )
-        # Attach 55 fake ref images + 1 fake audio on primary (happywan video_edit) to test live clamping (<=50) & node reuse
+        # Attach 55 fake ref images + 1 fake audio on primary (paiwo-v7 ref2v) to test live clamping (<=30) & node reuse
         s07 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_07")
         s07["prefer_route"] = "primary"
         s07["uploaded_clip_url"] = "https://cdn.example/clip07.mp4"
@@ -118,7 +118,7 @@ class TestV2PolicyAndUploads(unittest.TestCase):
                 captured_params.append(json.loads(Path(pf).read_text(encoding="utf-8")))
             return {
                 "ok": True,
-                "data": {"task_id": "t_happywan_ok", "node_id": "998877", "result_urls": []},
+                "data": {"task_id": "t_paiwo-v7_ok", "node_id": "998877", "result_urls": []},
             }
 
         authorize_run_generation(rid, "repair", ["shot_07"])
@@ -127,10 +127,10 @@ class TestV2PolicyAndUploads(unittest.TestCase):
         # Must reuse existing node_id via --node 998877 on qc_repair
         self.assertIn("--node", captured_cmds[0])
         self.assertEqual(captured_cmds[0][captured_cmds[0].index("--node") + 1], "998877")
-        self.assertEqual(captured_cmds[0][captured_cmds[0].index("--model") + 1], "happywan")
-        # happywan video_edit clamps ref_images to <=50, uses uppercase 720P, supports audio_urls, and omits prompt_extend!
-        self.assertEqual(len(captured_params[0]["ref_images"]), 50)
-        self.assertEqual(captured_params[0]["resolution"], "720P")
+        self.assertEqual(captured_cmds[0][captured_cmds[0].index("--model") + 1], "paiwo-v7")
+        # paiwo-v7 ref2v clamps ref_images to <=30, uses lowercase 720p, supports audio_urls, and omits prompt_extend!
+        self.assertEqual(len(captured_params[0]["ref_images"]), 30)
+        self.assertEqual(captured_params[0]["resolution"], "720p")
         self.assertEqual(st["budget"]["resolution"], "720p")
         self.assertEqual(captured_params[0]["audio_urls"], ["https://cdn.example/aud1.wav"])
         self.assertNotIn("prompt_extend", captured_params[0])

@@ -200,7 +200,7 @@ class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
         self.assertEqual(sum(1 for s in st["video_shots"] if s.get("is_hero_smoke_shot")), 1)
         for sh in st["video_shots"]:
             if sh["shot_state"] == "generate":
-                self.assertEqual(sh["adapter_routes"]["primary"]["model"], "happywan")
+                self.assertEqual(sh["adapter_routes"]["primary"]["model"], "paiwo-v7")
 
         # Dynamically append another blueprint segment
         st = patch_run_stage(
@@ -230,7 +230,7 @@ class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
         )
         self.assertEqual(len(st["video_shots"]), 6)
         self.assertEqual(st["video_shots"][-1]["title"], "举杯收尾")
-        self.assertEqual(st["video_shots"][-1]["adapter_routes"]["primary"]["model"], "happywan")
+        self.assertEqual(st["video_shots"][-1]["adapter_routes"]["primary"]["model"], "paiwo-v7")
 
     def test_xiaobai_ui_carries_demo_plan_gate_qc_and_catalog_surfaces(self) -> None:
         repo=EXP_ROOT.parents[1]

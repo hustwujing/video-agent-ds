@@ -53,6 +53,8 @@ SDK 超时、断流、进程退出、HTTP 5xx 或无法解析响应不能单独�
 
 ## 生成供应商
 
+新方案默认使用 UpDream CLI `paiwo-v7`，采用 V7 的 ref2v/t2v、显式时长及参考数量约束；已持久化方案与原外部请求保持原模型身份，禁止借默认路线更新重发。差异、恢复矩阵、容量边界与发布验证见 [PixVerse V7 接入](../../deploy/PIXVERSE_V7.md)。
+
 - 后期合片当前只支持整片范围。`request_approval(phase=post)` 必须在创建确认卡前拒绝非空 `shot_ids`，提示移除该参数；不能生成后续 `post_assemble` 永远无法消费的局部授权，也不能静默扩大已有授权范围。历史局部确认记录保留，不能自动消费或改成整片授权。
 
 - `provider_attempts` 在提交前记录状态；accepted/unknown/submitting 都计入在途额度。

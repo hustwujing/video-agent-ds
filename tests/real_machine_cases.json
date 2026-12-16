@@ -19866,7 +19866,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -19922,7 +19923,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -19978,7 +19980,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -20034,7 +20037,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -20090,7 +20094,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -20146,7 +20151,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -21343,7 +21349,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -21399,7 +21406,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -21455,7 +21463,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",
@@ -21511,7 +21520,8 @@
         "media_scheduler",
         "provider",
         "approval",
-        "storage"
+        "storage",
+        "pixverse_v7"
       ],
       "asserts": [
         "user_visible",

@@ -179,7 +179,7 @@ class CompilerConsent(unittest.TestCase):
     def test_model_alias_resolves_exact_existing_route(self):
         routes = orchestrator._resolve_video_routes(loader.load_adapter_policy(), '文生视频', 'standard',
                                                      45, '720p', '9:16', '静音')
-        self.assertEqual(orchestrator._resolve_prefer_route('happywan', routes), 'primary')
+        self.assertEqual(orchestrator._resolve_prefer_route('pixverse-v7', routes), 'primary')
         tier = orchestrator._resolve_prefer_route('wan3', routes)
         self.assertEqual(routes[tier]['model'], 'wan-3.0-enhanced')
         with self.assertRaises(ValueError):
