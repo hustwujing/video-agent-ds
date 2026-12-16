@@ -118,7 +118,11 @@ def build():
         queue.extend((file,klass,name) for name in methods(file,klass))
     new_recovery='test_expired_first_lease_becomes_continuation_work'
     orphan_repair='test_deleted_orphan_projection_cannot_starve_live_turn'
-    original_queue=[name for _,_,name in queue if name not in {new_recovery,orphan_repair}]
+    account_four='test_account_four_slots_replay_and_release'
+    add(cases,'RM-ACCOUNT-FOUR',[account_four],'tests/run_mysql_queue_checks.py',
+        'real MySQL concurrent account admission, replay and release',
+        ['mysql','admission','capacity'],'new')
+    original_queue=[name for _,_,name in queue if name not in {new_recovery,orphan_repair,account_four}]
     add(cases,'RM-QUEUE',original_queue,'tests/run_mysql_queue_checks.py','director/media/admission real MySQL',
         ['mysql','director_scheduler','media_scheduler','admission'],'existing')
     add(cases,'RM-FINAL',methods('tests/check_remaining_db_risks.py','FinalProtocol'),'tests/check_remaining_db_risks.py',

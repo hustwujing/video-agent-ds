@@ -95,6 +95,36 @@ class TurnAdmission(QueueProcessMixin, unittest.TestCase):
                 # account/global budgets are full.
                 db.enqueue(cur,cid,'media:accepted','media',{})
 
+    def test_account_four_slots_replay_and_release(self):
+        uid = self.owner()
+        requests = [(self.conversation(uid), Message(text='four slots', request_id=db.ident())) for _ in range(6)]
+        barrier = Barrier(len(requests))
+        def submit(pair):
+            barrier.wait(timeout=10)
+            try:
+                return self.queue_call('api.message', message, *pair, uid)
+            except admission.Overloaded as error:
+                self.assertEqual(error.status, 429)
+                return None
+        with patch.dict(os.environ, {'XIAOBAI_QUEUE_OWNER_LIMIT': '4', 'XIAOBAI_QUEUE_DIALOGUE_LIMIT': '8'}):
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(pool.map(submit, requests))
+            accepted = [i for i, result in enumerate(results) if result]
+            rejected = [i for i, result in enumerate(results) if not result]
+            self.assertEqual(len(accepted), 4)
+            self.assertEqual(len(rejected), 2)
+            first = accepted[0]
+            self.assertEqual(self.queue_call('api.message', message, *requests[first], uid), results[first])
+            with db.tx() as cur:
+                cur.execute("UPDATE turns SET status='cancelled' WHERE id=%s", (results[first]['turn_id'],))
+            resumed = self.queue_call('api.message', message, *requests[rejected[0]], uid)
+            self.assertIsInstance(resumed, dict)
+            with db.tx() as cur:
+                cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id IN ('',%s)", (uid,))
+                self.assertEqual([row['active_count'] for row in cur.fetchall()], [4, 4])
+                cur.execute("SELECT COUNT(*) AS n FROM conversation_events WHERE kind='turn.queued'")
+                self.assertEqual(cur.fetchone()['n'], 5)
+
     def test_multi_api_competition_keeps_global_and_owner_bounds(self):
         requests=[]
         for _ in range(4):

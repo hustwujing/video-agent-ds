@@ -15,6 +15,12 @@ from shared import admission, db, director_queue, media, media_queue, telemetry,
 
 DEFAULT_POLICY = {'schema_version': 1, 'log_phases': ['execution'], 'agent_required': False, 'expected_errors': []}
 POLICIES = {
+    'test_account_four_slots_replay_and_release': {
+        'schema_version': 1, 'log_phases': ['execution'], 'agent_required': False,
+        'expected_errors': [{'code': 'fixture_queue_rejected', 'phase': 'admission',
+            'injection_point': 'six_requests_four_account_slots', 'min_count': 4, 'max_count': 4,
+            'expected_data_by_event': {'admission.rejected': {'limit': 4},
+                                     'tool.end': {'result_revision': 429, 'result_count': 0}}}]},
     'test_all_sources_derive_owner_and_replay_is_idempotent': {
         'schema_version': 1, 'log_phases': ['execution'], 'agent_required': False,
         'expected_errors': [{'code': 'queue_input_key_conflict', 'phase': 'admission',

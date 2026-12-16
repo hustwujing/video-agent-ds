@@ -219,7 +219,7 @@ DIRECTOR_OWNER_CONCURRENCY|同账号跨不同对话的导演轮次并发上限�
 QUEUE_DIALOGUE_LIMIT|集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。
 QUEUE_GENERATION_LIMIT|集群已受理的生成任务总上限，包含排队和运行。
 QUEUE_EDITING_LIMIT|集群已受理的剪辑与视频分析媒体任务总上限，包含排队和运行。
-QUEUE_OWNER_LIMIT|同账号、同队列类别的已受理额度，包含排队和运行；对话、生成、剪辑分别计数。
+QUEUE_OWNER_LIMIT|同账号、同队列类别的已受理额度，包含排队和运行；对话、视频生成、图片生成、剪辑、素材发现分别计数。
 QUEUE_RETRY_SECONDS|过载响应 Retry-After 秒数；浏览器等待此值的 1–2 倍；后台生成遇本地容量限制也按此延后。
 QUEUE_MAX_WAIT_SECONDS|导演队列最大等待秒数；取任务时超时标失败；最老排队项达到该值时暂停该类新准入。
 QUEUE_GENERATION_MAX_WAIT_SECONDS|生成队列最大等待秒数；不限制已经运行的远端生成时长。
