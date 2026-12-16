@@ -18,6 +18,33 @@ from shared.errors import Failure, OperationError
 
 
 class LibraryPreviewScope(unittest.TestCase):
+    def test_catalog_preview_reads_only_returned_ids_in_one_query(self):
+        from shared import catalog_service
+        docs=[{'entity_type':'character','id':str(i),'_material_item_id':i,'_material_item_version':2} for i in range(1,101)]
+        rows=[{'entity_type':'character','id':str(i)} for i in (1,2,3)]
+        cursor=Mock();cursor.fetchall.return_value=[
+            {'id':1,'item_key':'a'*32,'current_version':2,'has_preview':1},
+            {'id':2,'item_key':'b'*32,'current_version':3,'has_preview':1},
+            {'id':3,'item_key':'c'*32,'current_version':2,'has_preview':0}]
+        @contextmanager
+        def transaction():yield cursor
+        with patch('shared.db.tx',transaction):catalog_service.add_preview_urls(rows,docs)
+        cursor.execute.assert_called_once_with(catalog_service.PREVIEW_SQL,((1,2,3),3))
+        self.assertEqual(rows[0]['preview_url'],'./api/library/items/'+'a'*32+'/preview')
+        self.assertIsNone(rows[0]['preview_local'])
+        self.assertNotIn('preview_url',rows[1]);self.assertNotIn('preview_url',rows[2])
+        with patch('shared.db.tx',side_effect=AssertionError('unexpected SQL')):
+            catalog_service.add_preview_urls([],docs)
+            with self.assertRaises(ValueError):
+                catalog_service.add_preview_urls([rows[0]]*(catalog_service.value('LIST_MAX_PAGE_SIZE')+2),docs)
+
+    def test_director_search_does_not_add_preview_queries(self):
+        from shared import catalog_service
+        provider=Mock();provider.search.return_value={'results':[]}
+        with patch.object(catalog_service.material_search,'candidates',return_value=[]),patch.object(catalog_service,'LocalCatalogProvider',return_value=provider),patch.object(catalog_service,'add_preview_urls') as previews:
+            catalog_service.search('owned');previews.assert_not_called()
+            catalog_service.search('owned',include_previews=True);previews.assert_called_once_with([],[])
+
     def test_unbound_conversation_never_reads_current_version_or_downloads(self):
         cursor=Mock();cursor.fetchall.return_value=[]
         @contextmanager

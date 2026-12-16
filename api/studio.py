@@ -71,7 +71,7 @@ def catalog(q:str="",kind:str="all",cursor:str|None=None,page_size:int=0,uid: st
     from shared.catalog_service import search
     try:
         with gate.acquire():result=asset_paths(search(q,[kind] if kind in {'character','blueprint'} else ['character'] if kind=='with_audio' else ['blueprint','character'],
-                                                      {'has_audio':True} if kind=='with_audio' else {},size+1,offset))
+                                                      {'has_audio':True} if kind=='with_audio' else {},size+1,offset,include_previews=True))
     except Busy as error:raise HTTPException(503,str(error),headers={'Retry-After':'1'}) from None
     data=pack(result['results'],size,total=result.get('total'))
     data['next_cursor']=encode_cursor(offset+size) if data['has_more'] else None

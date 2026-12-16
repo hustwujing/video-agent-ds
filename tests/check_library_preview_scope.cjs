@@ -24,7 +24,7 @@ const {chromium}=require('playwright');
       else if(p.endsWith('/conversations'))json=[{id:first,title:'当前会话'},{id:second,title:'另一个会话'}];
       else if(p.endsWith('/history'))json={events:[],more:false};
       else if(p.endsWith('/activity'))json={running:false,queued:false,cursor:0};
-      else if(p.endsWith('/studio/library')||p.endsWith('/workspace-media')){
+      else if(p.endsWith('/studio/library')||p.endsWith('/workspace-media')||p.endsWith('/preview')){
         requests.push(url.href);return route.fulfill({contentType:'image/png',body:png});
       }
       return route.fulfill({json});
@@ -33,18 +33,21 @@ const {chromium}=require('playwright');
     const result=await page.evaluate(({first,second})=>{
       S.activeTabId=first;
       S.catalogLoaded=true;S.catalogFilter='all';S.catalogQuery='';
-      S.catalogCharacters=[{title:'未绑定角色',entity_type:'character',preview_local:'library:characters/unbound/portrait.png'}];
+      S.catalogCharacters=[{title:'未绑定角色',entity_type:'character',preview_local:'library:characters/unbound/portrait.png'},
+        {title:'集中素材预览',entity_type:'character',preview_local:null,preview_url:'./api/library/items/'+'c'.repeat(32)+'/preview'}];
       S.catalogBlueprints=[];S.modal={type:'catalog'};renderLayer();
       const catalog=document.querySelector('.catalog-avatar img').getAttribute('src');
+      const storedPreview=document.querySelectorAll('.catalog-avatar img')[1].getAttribute('src');
       const conversation=resolveImgSrc({local_path:'library:characters/bound/portrait.png'});
       S.modal=null;renderLayer();
       for(const tab of S.tabs)tab.view={artifacts:[{local_path:'workspace:own-cover.png'}]};
       hydrateHomepageProjects();
       const covers=[...document.querySelectorAll('[data-conv-card]')].map(node=>({id:node.dataset.convCard,src:node.querySelector('img').getAttribute('src')}));
       const progress=renderProgressCardsHtml(S.tabs.find(tab=>tab.id===second),[{job_id:'owned',status:'running',started_at:Date.now()}]);
-      return {catalog,conversation,covers,progress};
+      return {catalog,storedPreview,conversation,covers,progress};
     },{first,second});
     assert.equal(new URL(result.catalog,base).searchParams.has('conversation_id'),false,'catalog inherited unrelated conversation scope');
+    assert.equal(result.storedPreview,'./api/library/items/'+'c'.repeat(32)+'/preview','central preview was lost or given a conversation scope');
     assert.equal(new URL(result.conversation,base).searchParams.get('conversation_id'),first,'bound preview lost exact conversation scope');
     assert.equal(result.covers.length,2);
     for(const cover of result.covers)assert(new URL(cover.src,base).pathname.includes('/conversations/'+cover.id+'/'),'cover borrowed another conversation');
