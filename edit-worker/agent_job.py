@@ -324,7 +324,8 @@ def run(job, workspace, store, manifest):
     if receipt.get("exit_code") != 0:
         diagnostic=sandbox_issues.diagnostic(obs.scrub(receipt.get("last_issue") or {}))
         obs.event("sandbox.agent_failed",error_type=receipt.get("error_type"),error_code=diagnostic.get("code"),
-                  diagnostic_sha256=diagnostic.get("stderr_tail_sha256"),agent_retries=receipt.get("agent_retries",0))
+                  diagnostic_sha256=diagnostic.get("stderr_tail_sha256"),agent_retries=receipt.get("agent_retries",0),
+                  **{key:diagnostic[key] for key in ('transport_stage','transport_error_type','request_sent','response_bytes','http_status') if key in diagnostic})
         issue = sandbox_issues.public(receipt.get("last_issue") or {})
         return {"ok": False, "status": "failed", "revision": revision, "title": spec["title"],
                 "failure_reason": issue or {"code": "sandbox_agent_failed", "message": "沙箱执行助手未能完成任务",

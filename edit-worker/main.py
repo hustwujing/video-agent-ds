@@ -253,10 +253,6 @@ def execute_pinned_job(job):
             value = process(job, workspace, store, prior, check)
             check()
             failure = media_failure(value, job["kind"])
-            if job["kind"] == "agent_edit" and value.get("failure_reason"):
-                reason = value["failure_reason"]
-                failure = Failure(reason["code"], reason["message"], reason["phase"],
-                                  "使用排查编号查看任务阶段和失败信息")
             if job["kind"] == "agent_edit" and not failure:
                 expected = set(value.get("expected_artifacts", db.decode(job["payload"]).get("expected_artifacts", [])))
                 actual = {item["name"] for item in value.get("artifacts", [])}

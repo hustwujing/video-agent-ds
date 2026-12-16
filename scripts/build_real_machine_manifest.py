@@ -889,6 +889,7 @@ def build():
                         evidence_scope=scope+'; no production rows or cloud availability claim')
     # Keep delivery/progress additions reproducible without renumbering evidence.
     for spec in (
+        {'id': 'RM-SANDBOX-FAILURE-SEMANTICS-001', 'title': 'sandbox original failure survives durable completion and cancellation', 'source': 'isolated MySQL with actual Media completion and injected sandbox failures', 'selector': 'test_original_failure_survives_persistence_cancellation_and_stale_completion', 'fidelity': 'real_dependency_with_fault_injection', 'suite_command': 'tests/check_sandbox_failure_semantics.py', 'impacts': ['sandbox', 'media', 'mysql', 'user_visible'], 'asserts': ['unknown_not_downgraded', 'cancellation_preserves_unknown', 'late_completion_fenced', 'original_identity_preserved'], 'suite_args': ['SandboxFailurePersistence.test_original_failure_survives_persistence_cancellation_and_stale_completion'], 'evidence_scope': 'real isolated MySQL persistence, events and director continuation; injected normalized failures; no paid requests'},
         {
             'id': 'RM-PROVIDER-PROGRESS-004',
             'title': 'partial provider failure survives progress and history reload',
@@ -971,6 +972,11 @@ def build():
                 if case['id'].startswith('RM-V6-') else [], 'agent_required':False,
             'required_reviews':['process_logs','tool_routing'], 'missing_evidence':'needs_review'}
         case['asserts']=list(dict.fromkeys([*case['asserts'],'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']))
+        if case['id']=='RM-SANDBOX-FAILURE-SEMANTICS-001':
+            case['acceptance_policy']['expected_errors']=[{
+                'code':'model_outcome_unknown','phase':'model',
+                'injection_point':'sandbox_unknown_cancel','min_count':1,'max_count':1,
+                'expected_data':{'expected_count':1}}]
         if case['selector']=='ultimate_100k_arrival_turnover':
             case['acceptance_policy'].update(CAPACITY_POLICY)
         if case['suite_command']=='tests/run_real_machine_expansion.py' and case['selector'] in MILVUS_EXPECTED_ERRORS:

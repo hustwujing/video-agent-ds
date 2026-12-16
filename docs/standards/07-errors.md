@@ -130,3 +130,5 @@ activity 的 lock_busy 是短期协调等待，返回 202 refreshing；不得转
 鉴权 401 按已知证据区分 session_missing/session_invalid/session_expired/session_revoked/session_not_found，返回具体原因、authorization 阶段和 reference。未携带 Cookie 不等于从未登录，记录不存在不等于已过期；不得推测。登录状态数据库或缓存故障为 503，不能误报用户登录过期。用户名不存在与密码错误仍保持统一提示。前端跳转登录页必须保留固定原因码和排查编号，不能丢弃为笼统“请先登录”。详见[鉴权原因发布说明](../../deploy/AUTH_REJECTION_REASONS.md)。
 
 供应商原请求的积分／额度不足回执只描述提交当时的失败，不是当前余额查询。汇总或恢复时应明确“该次提交被拒绝”，未经实时查询不得据旧错误要求用户再次充值；充值后原拒绝仍为终态，不得自动重提付费请求。
+
+沙箱 Agent 的 failure_reason 经共享 media_failure 转换时必须完整保留 code、message、phase、retryable、side_effect_state 和可选 guidance；Worker 不得再次用默认 none 覆盖原副作用。未知结果在取消竞争时仍按原未知语义落账，不自动重提。任务结果、终态事件和导演接续必须一致，旧租约不能重复完成。见[沙箱错误传播验证](../../deploy/SANDBOX_FAILURE_SEMANTICS.md)。

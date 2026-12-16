@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 980,
-  "total_cases": 1041,
+  "new_cases": 981,
+  "total_cases": 1042,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45836,6 +45836,59 @@
                 "result_revision": 429,
                 "result_count": 0
               }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-FAILURE-SEMANTICS-001",
+      "title": "sandbox original failure survives durable completion and cancellation",
+      "origin": "new",
+      "source": "isolated MySQL with actual Media completion and injected sandbox failures",
+      "selector": "test_original_failure_survives_persistence_cancellation_and_stale_completion",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_failure_semantics.py",
+      "impacts": [
+        "sandbox",
+        "media",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "unknown_not_downgraded",
+        "cancellation_preserves_unknown",
+        "late_completion_fenced",
+        "original_identity_preserved",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SandboxFailurePersistence.test_original_failure_survives_persistence_cancellation_and_stale_completion"
+      ],
+      "evidence_scope": "real isolated MySQL persistence, events and director continuation; injected normalized failures; no paid requests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "sandbox_unknown_cancel",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "expected_count": 1
             }
           }
         ],

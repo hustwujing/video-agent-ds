@@ -118,6 +118,17 @@ def diagnostic(value):
             result[key] = text
     if isinstance(value.get('exception_type'), str) and value['exception_type'] in PYTHON_FAILURES:
         result['exception_type'] = value['exception_type']
+    if isinstance(value.get('transport_stage'), str) and value['transport_stage'] in {'client_body','request_send','response_headers','client_headers','response_read','client_write'}:
+        result['transport_stage'] = value['transport_stage']
+    if isinstance(value.get('transport_error_type'), str) and value['transport_error_type'] in {'TimeoutError','OSError','ConnectionResetError','BrokenPipeError',
+                                            'RemoteDisconnected','IncompleteRead','BadStatusLine','ValueError'}:
+        result['transport_error_type'] = value['transport_error_type']
+    if type(value.get('request_sent')) is bool:
+        result['request_sent'] = value['request_sent']
+    for key, maximum in (('response_bytes', 1024**3), ('http_status', 599)):
+        number = value.get(key)
+        if type(number) is int and 0 <= number <= maximum:
+            result[key] = number
     for key, lower, upper in (('exit_code', -255, 255), ('line', 1, 100000)):
         number = value.get(key)
         if type(number) is int and lower <= number <= upper:

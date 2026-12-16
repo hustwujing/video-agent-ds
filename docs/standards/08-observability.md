@@ -193,3 +193,5 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 导演补出已保存产物链接后记录 `assistant.delivery.links` 的有界数量；文字与地址格式修整记录 `assistant.message.formatted`，不得把补充交付误记为内部字段删除。事件仍按原输入和 lease 落账，日志不含下载签名或供应商正文。
 
 生成任务部分失败时，归一化错误不能丢弃本次已成功文件的交付摘要：完成回执保留 video_results/design_results 各最多 100 条 completed 输出的原对象 ID、status、local_path，供导演与本次已保存 assets 取交集。失败状态和明确错误仍保留；未知、拒绝或没有文件的条目不能伪装为成功，禁止为补交付重提生成或扫描历史资产。
+
+沙箱模型桥接保留首次未知结果的固定诊断：transport_stage、白名单 transport_error_type、request_sent、response_bytes 和 http_status。后续被阻止的重试不得覆盖首因；request_sent 只表示开始尝试发送，不证明供应商受理。诊断不含异常正文、请求正文或 URL，经 sandbox_issues 白名单进入宿主 sandbox.agent_failed；用户仍获取明确错误和排查编号。历史缺失的传输阶段不能凭网关完成记录推断。

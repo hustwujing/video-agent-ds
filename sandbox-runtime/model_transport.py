@@ -4,7 +4,7 @@ import http.client
 from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import socket
-from threading import BoundedSemaphore, Event, Timer
+from threading import BoundedSemaphore, Event, Lock, Timer
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -21,9 +21,9 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
     target=urlsplit(gateway)
     if target.scheme not in {'http','https'} or not target.hostname or target.username or target.password:
         raise ValueError('Invalid private model gateway')
-    uncertain=Event()
-    def report(code):
-        try:issue({'code':code})
+    uncertain=Event();uncertain_details={};unknown_lock=Lock()
+    def report(code, **details):
+        try:issue({'code':code, **details})
         except (OSError,RuntimeError,ValueError):pass
 
     class Handler(BaseHTTPRequestHandler):
@@ -31,16 +31,25 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
 
         def setup(self):
             self.model_connection=None;self.sent=False;self.paid=False;self.timed_out=False
+            self.transport_stage='client_body';self.response_bytes=0;self.response_status=None
             super().setup()
             self.deadline=Timer(timeout,self.expire);self.deadline.daemon=True;self.deadline.start()
 
-        def unknown(self):
+        def unknown(self, error=None):
             if self.paid:
-                uncertain.set();report('model_outcome_unknown')
+                details={'transport_stage':self.transport_stage,'response_bytes':self.response_bytes,
+                         'request_sent':self.sent}
+                if self.response_status is not None:details['http_status']=self.response_status
+                if error is not None:details['transport_error_type']=type(error).__name__
+                with unknown_lock:
+                    if not uncertain.is_set():
+                        uncertain_details.update(details);uncertain.set()
+                    details=dict(uncertain_details)
+                report('model_outcome_unknown', **details)
 
         def expire(self):
             self.timed_out=True
-            if self.sent:self.unknown()
+            if self.sent:self.unknown(TimeoutError())
             for connection in (self.connection,getattr(self.model_connection,'sock',None)):
                 if connection is not None:
                     try:connection.shutdown(socket.SHUT_RDWR)
@@ -67,7 +76,7 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
         def forward(self,path):
             if path not in routes:self.send_error(404);return
             if uncertain.is_set():
-                report('model_outcome_unknown');self.send_error(400);return
+                report('model_outcome_unknown', **uncertain_details);self.send_error(400);return
             try:size=int(self.headers.get('Content-Length','0'))
             except ValueError:size=0
             if not 0<size<=max_request_bytes:self.send_error(413);return
@@ -88,13 +97,16 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
             if self.timed_out:return
             try:
                 self.sent=True
+                self.transport_stage='request_send'
                 upstream_connection.request('POST',target.path.rstrip('/')+f'/v1/models/{harness}/v1/{path}',body=body,headers=headers)
+                self.transport_stage='response_headers'
                 upstream=upstream_connection.getresponse()
-            except (OSError,http.client.HTTPException):
-                self.unknown()
+            except (OSError,http.client.HTTPException) as error:
+                self.unknown(error)
                 if not self.timed_out:self.send_error(400)
                 return
             status=upstream.status
+            self.response_status=status
             if status>=400:
                 code=upstream.headers.get('x-xiaobai-model-error') or (
                     'model_throttled' if status==429 else 'model_outcome_unknown' if status>=500 else 'model_request_rejected')
@@ -105,18 +117,22 @@ def server(gateway, harness, capability, issue, *, max_request_bytes=8 * 1024**2
                 else:self.sent=False;report(code)
                 if code=='model_request_duplicate':status=400
                 if status==429 and code in {'model_budget_exhausted','model_context_over_budget'}:status=400
-            self.send_response(status)
-            self.send_header('Content-Type',upstream.headers.get('Content-Type','application/json'))
-            self.send_header('Connection','close');self.end_headers()
-            total=0
             try:
-                while chunk:=upstream.read1(32*1024):
-                    total+=len(chunk)
-                    if total>max_response_bytes:raise ValueError('model_response_too_large')
+                self.transport_stage='client_headers'
+                self.send_response(status)
+                self.send_header('Content-Type',upstream.headers.get('Content-Type','application/json'))
+                self.send_header('Connection','close');self.end_headers()
+                while True:
+                    self.transport_stage='response_read'
+                    chunk=upstream.read1(32*1024)
+                    if not chunk:break
+                    self.response_bytes+=len(chunk)
+                    if self.response_bytes>max_response_bytes:raise ValueError('model_response_too_large')
+                    self.transport_stage='client_write'
                     self.wfile.write(chunk);self.wfile.flush()
                 self.sent=False
-            except (OSError,http.client.HTTPException,ValueError):
-                if status<400:self.unknown()
+            except (OSError,http.client.HTTPException,ValueError) as error:
+                if status<400:self.unknown(error)
             finally:upstream.close()
 
     class BoundedServer(ThreadingHTTPServer):

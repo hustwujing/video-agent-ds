@@ -192,6 +192,11 @@ def media_failure(value, operation):
     if not (value.get("ok") is False or value.get("blocked") or value.get("halted")
             or value.get("status") in ("failed", "error")):
         return None
+    if operation == "agent_edit" and isinstance(value.get("failure_reason"), dict):
+        reason = value["failure_reason"]
+        return Failure(reason["code"], reason["message"], reason["phase"],
+                       reason.get("guidance") or "使用排查编号查看任务阶段和失败信息",
+                       reason.get("retryable", False), reason.get("side_effect_state", "none"))
     if operation == "edit_script":
         failure = edit_failure(value)
         if failure:
