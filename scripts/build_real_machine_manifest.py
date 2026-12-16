@@ -879,6 +879,61 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',suite_args=[klass],
                         evidence_scope=scope+'; no production rows or cloud availability claim')
+    # Keep delivery/progress additions reproducible without renumbering evidence.
+    for spec in (
+        {
+            'id': 'RM-PROVIDER-PROGRESS-004',
+            'title': 'partial provider failure survives progress and history reload',
+            'source': 'actual desktop Chromium with bounded intercepted API fixtures',
+            'selector': 'provider_partial_progress',
+            'fidelity': 'browser_contract',
+            'suite_command': 'tests/run_v6_browser_contracts.py',
+            'impacts': ['provider', 'generation', 'browser', 'user_visible', 'observability'],
+            'asserts': ['pending_and_failed_visible', 'public_reason_retained', 'history_reload', 'mobile_layout', 'process_log_review', 'tool_path_review', 'no_unexplained_errors', 'no_duplicate_side_effects'],
+            'suite_args': ['provider_partial_progress'],
+            'evidence_scope': 'real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim',
+        },
+        {
+            'id': 'RM-DELIVERY-LINKS-001',
+            'title': 'saved video delivery remains clickable and downloadable after reload',
+            'source': 'actual desktop Chromium with bounded intercepted API fixtures',
+            'selector': 'delivery_links',
+            'fidelity': 'browser_contract',
+            'suite_command': 'tests/run_v6_browser_contracts.py',
+            'impacts': ['director', 'delivery', 'browser', 'user_visible'],
+            'asserts': ['saved_output_not_reference', 'clickable_response_link', 'actual_browser_download', 'original_conversation_asset', 'history_reload', 'mobile_layout', 'process_log_review', 'tool_path_review', 'no_unexplained_errors', 'no_duplicate_side_effects'],
+            'suite_args': ['delivery_links'],
+            'evidence_scope': 'real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim',
+        },
+        {
+            'id': 'RM-CHAT-FILE-PREVIEW-001',
+            'title': 'chat attachments preview, playback, bounded text and reload recovery',
+            'source': 'actual desktop Chromium with bounded intercepted API fixtures',
+            'selector': 'chat_file_previews',
+            'fidelity': 'browser_contract',
+            'suite_command': 'tests/run_v6_browser_contracts.py',
+            'impacts': ['director', 'delivery', 'browser', 'user_visible'],
+            'asserts': ['real_video_audio_decode', 'image_preview', 'native_pdf_url', 'bounded_text_64k', 'html_escaped', 'close_aborts', 'unsupported_download', 'original_conversation_asset', 'history_reload', 'mobile_layout', 'process_log_review', 'tool_path_review', 'no_unexplained_errors', 'no_duplicate_side_effects'],
+            'suite_args': ['chat_file_previews'],
+            'evidence_scope': 'real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim',
+        },
+        {
+            'id': 'RM-DELIVERY-LINKS-002',
+            'title': 'partial generation failure preserves saved output and explicit error',
+            'source': 'isolated MySQL with actual Media result conversion and fenced DSH event',
+            'selector': 'test_partial_generation_failure_delivers_saved_success_with_original_error',
+            'fidelity': 'real_dependency_with_fault_injection',
+            'suite_command': 'tests/check_delivery_links.py',
+            'impacts': ['generation', 'director', 'delivery', 'mysql', 'user_visible'],
+            'asserts': ['partial_success_delivery', 'explicit_error_retained', 'original_conversation_asset', 'one_delivery_per_input', 'process_log_review', 'tool_path_review', 'no_unexplained_errors', 'no_duplicate_side_effects'],
+            'suite_args': ['DeliveryPersistence.test_partial_generation_failure_delivers_saved_success_with_original_error'],
+            'evidence_scope': 'controlled completed and rejected outcomes; real isolated MySQL persistence and original output identity; no provider or model calls',
+        },
+    ):
+        add(cases,spec['id'].rsplit('-',1)[0],[spec['selector']],spec['suite_command'],
+            spec['source'],spec['impacts'],'new')
+        cases[-1].update(spec)
+
     # Apply the same acceptance contract to every historical and new identity.
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
