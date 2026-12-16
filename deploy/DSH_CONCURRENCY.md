@@ -59,7 +59,7 @@ Harness 数和对话并发是独立预算。例如总 Harness 数 6、对话并�
 | `CLUSTER_DSH_HARNESS_COUNT` | 12 | 4 个原生 Harness | 常驻原生进程总预算 |
 | `CLUSTER_DIRECTOR_CONCURRENCY` | 12 | 4 个导演槽 | 同时运行的导演 turn 总预算 |
 | `DIRECTOR_OWNER_CONCURRENCY` | 2 | 集群统一判断 | 单账号同时运行的导演 turn 上限 |
-| `QUEUE_OWNER_LIMIT` | 4 | 集群统一判断 | 单账号同类已受理排队／运行任务上限 |
+| `QUEUE_OWNER_LIMIT` | 10 | 集群统一判断 | 单账号同类已受理排队／运行任务上限 |
 
 Harness 数与导演槽数相等，因此每个 Harness 同时最多承载 1 个对话；不同 Worker 不使用实例编号或专属配置。若以后只增加导演槽而不增加 Harness，同一个 Harness 才会按前述公式并发多个不同会话。
 

@@ -46,7 +46,7 @@ tests/check_turn_admission.py 覆盖 5 项：全部来源由服务端写入归�
 
 同时通过 12 项导演、9 项媒体专项，以及素材引用生命周期与快照、后台任务输入协议、账号额度、跨 Worker 接续、工作流计时和列表分页回归。新增必填字段涉及的直接写库测试工具已更新。
 
-没有新增运行时参数。QUEUE_DIALOGUE_LIMIT 是集群外部对话排队／运行总量上限；QUEUE_OWNER_LIMIT 是账号分类额度；QUEUE_MAX_WAIT_SECONDS 是外部对话最大排队时间。它们仍从统一配置读取，同类型服务配置一致，默认分别为 90、4、900 秒；完整说明见 [CONFIGURATION.md](CONFIGURATION.md)。
+没有新增运行时参数。QUEUE_DIALOGUE_LIMIT 是集群外部对话排队／运行总量上限；QUEUE_OWNER_LIMIT 是账号分类额度；QUEUE_MAX_WAIT_SECONDS 是外部对话最大排队时间。它们仍从统一配置读取，同类型服务配置一致，默认分别为 90、10、900 秒；完整说明见 [CONFIGURATION.md](CONFIGURATION.md)。
 
 ## 迁移、部署与回退
 

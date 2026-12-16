@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 979,
-  "total_cases": 1040,
+  "new_cases": 980,
+  "total_cases": 1041,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45777,6 +45777,60 @@
             "expected_data_by_event": {
               "admission.rejected": {
                 "limit": 4
+              },
+              "tool.end": {
+                "result_revision": 429,
+                "result_count": 0
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-ACCOUNT-TEN-001",
+      "title": "account ten slots replay and release",
+      "origin": "new",
+      "source": "real MySQL concurrent account admission, replay and release",
+      "selector": "test_account_ten_slots_replay_and_release",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/run_mysql_queue_checks.py",
+      "impacts": [
+        "mysql",
+        "admission",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "fixture_queue_rejected",
+            "phase": "admission",
+            "injection_point": "twelve_requests_ten_account_slots",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "admission.rejected": {
+                "limit": 10
               },
               "tool.end": {
                 "result_revision": 429,

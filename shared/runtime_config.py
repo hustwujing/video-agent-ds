@@ -216,7 +216,7 @@ GROUPS = {
         ("QUEUE_IMAGE_GENERATION_LIMIT", 20, 1, 100000, "Admitted image generation jobs including running work"),
         ("QUEUE_EDITING_LIMIT", 20, 1, 100000, "Admitted editing jobs"),
         ("QUEUE_DISCOVERY_LIMIT", 20, 1, 100000, "Admitted discovery jobs including running work"),
-        ("QUEUE_OWNER_LIMIT", 4, 1, 100, "Admitted tasks per account per category"),
+        ("QUEUE_OWNER_LIMIT", 10, 1, 100, "Admitted tasks per account per category"),
         ("QUEUE_RETRY_SECONDS", 30, 5, 300, "Waiting room retry interval"),
         ("QUEUE_MAX_WAIT_SECONDS", 900, 30, 86400, "Maximum admitted queue wait"),
         ("QUEUE_GENERATION_MAX_WAIT_SECONDS", 1800, 30, 86400, "Maximum generation queue wait"),

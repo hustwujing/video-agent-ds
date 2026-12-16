@@ -122,7 +122,11 @@ def build():
     add(cases,'RM-ACCOUNT-FOUR',[account_four],'tests/run_mysql_queue_checks.py',
         'real MySQL concurrent account admission, replay and release',
         ['mysql','admission','capacity'],'new')
-    original_queue=[name for _,_,name in queue if name not in {new_recovery,orphan_repair,account_four}]
+    account_ten='test_account_ten_slots_replay_and_release'
+    add(cases,'RM-ACCOUNT-TEN',[account_ten],'tests/run_mysql_queue_checks.py',
+        'real MySQL concurrent account admission, replay and release',
+        ['mysql','admission','capacity'],'new')
+    original_queue=[name for _,_,name in queue if name not in {new_recovery,orphan_repair,account_four,account_ten}]
     add(cases,'RM-QUEUE',original_queue,'tests/run_mysql_queue_checks.py','director/media/admission real MySQL',
         ['mysql','director_scheduler','media_scheduler','admission'],'existing')
     add(cases,'RM-FINAL',methods('tests/check_remaining_db_risks.py','FinalProtocol'),'tests/check_remaining_db_risks.py',
