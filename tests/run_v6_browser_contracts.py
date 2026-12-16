@@ -28,6 +28,7 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'chat_file_previews': ('check_chat_file_previews.cjs', 0, 120),
     'delivery_links': ('check_delivery_links_client.cjs', 0, 80),
     'provider_partial_progress': ('check_vision_progress_client.cjs', 0, 80),
     'library_preview_scope': ('check_library_preview_scope.cjs', 0, 40),
@@ -35,6 +36,8 @@ SPECS = {
     'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
 }
 POLICIES = {
+    'chat_file_previews': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'delivery_links': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'provider_partial_progress': {
@@ -154,7 +157,10 @@ def verify_check(name, checks, summary, selector):
         assert row['submit_count'] == writes and row['result_count'] == 1
         return {'submit_count': writes, 'result_count': 1}
     assert row['matched_count'] == 1
-    if selector == 'delivery_links':
+    if selector == 'chat_file_previews':
+        assert row['conversation_id'] == 'a' * 32 and row['preview_checks'] == 8
+        assert row['text_bytes'] == 65536 and row['reload_checked'] is True and row['close_aborts'] is True
+    elif selector == 'delivery_links':
         assert row['conversation_id'] == 'a' * 32 and row['asset_id'] == 'b' * 32
         assert row['download_count'] == 1 and row['reload_checked'] is True
     elif selector == 'provider_partial_progress':

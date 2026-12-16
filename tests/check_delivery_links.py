@@ -50,6 +50,12 @@ class DeliveryPersistence(unittest.TestCase):
         expected=f'[下载视频 1](./api/conversations/{ctx.cid}/assets/{AID}?download=true)'
         self.assertIn(expected,texts[0]);self.assertNotIn('silent_up',texts[0]);self.assertNotIn('/assets/',texts[1])
         self.assertEqual(len(texts),2)
+        with db.tx() as cur:
+            cur.execute('SELECT payload FROM conversation_events WHERE conversation_id=%s ORDER BY seq LIMIT 2',(ctx.cid,))
+            payloads=[db.decode(row['payload']) for row in cur.fetchall()]
+        self.assertEqual(payloads[0]['assets'],[{'id':AID,'name':'1234abcd-1-shot_03_v1.mp4',
+            'media_type':'video/mp4','url':f'./api/conversations/{ctx.cid}/assets/{AID}'}])
+        self.assertNotIn('assets',payloads[1])
         print('PASS delivery: original five SQL statements; saved final output; no repeated delivery on later message',flush=True)
 
     def test_cancel_lease_loss_and_rollback_cannot_publish(self):

@@ -94,6 +94,8 @@
 
 ## 静态发布
 
+- 聊天交付附件来自原持久 `assistant.message.assets`，最多 20 项，使用同对话受控资产路由；不依赖模型生成卡片、不为预览新查素材表。图片、视频、音频、PDF 和文本采用浏览器可支持的方式展示；未知格式保留下载并明确提示。导演音视频附件不自动预载，文本只在点击时读取，最多 64 KiB、一个在途读取、沿用请求超时，关闭或切换必须取消流；HTML/XML/SVG 作为安全文本，不执行脚本。旧历史、刷新与增量更新保持原文件身份和播放节点。详见[聊天文件预览](../../deploy/CHAT_FILE_PREVIEWS.md)。
+
 - 首页、CSS、JS 由 Nginx 从不可变版本目录提供，不依赖 API 生命周期。
 - 前端修改必须运行 `scripts/publish_frontend.py` 到新目录，更新 `XIAOBAI_INGRESS_FRONTEND_ROOT`，render、`nginx -t`、reload。
 - 禁止覆盖当前正在服务的前端目录；回退只切回旧目录。

@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dsh-worker'))
-from delivery import download_links
+from delivery import delivery_assets, download_links
 
 CID = 'a' * 32
 AID = 'b' * 32
@@ -30,6 +30,8 @@ class DeliveryLinks(unittest.TestCase):
         payload = completed_payload()
         expected = [('下载视频 1', URL + '?download=true')]
         self.assertEqual(download_links(payload, CID), expected)
+        self.assertEqual(delivery_assets(payload, CID), [{'id':AID,'name':'1234abcd-1-shot_03_v1.mp4',
+            'media_type':'video/mp4','url':URL}])
         payload['status'] = 'failed'
         self.assertEqual(download_links(payload, CID), expected, 'Partial success remains deliverable')
         payload['result']['video_results'] = []

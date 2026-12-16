@@ -6,7 +6,7 @@ MAX_LINKS = 20
 ID = re.compile(r'[0-9a-f]{32}')
 
 
-def download_links(payload, cid):
+def delivery_assets(payload, cid):
     if not ID.fullmatch(str(cid or '')) or not isinstance(payload, dict):
         return []
     assets = payload.get('assets') or []
@@ -22,7 +22,7 @@ def download_links(payload, cid):
                      re.sub(r'^(?:[0-9a-f]{32}-|[0-9a-f]{8}-\d+-)', '', str(asset.get('name') or '')) in outputs]
         # Never offer reference preprocessing files as the generated result.
         assets = generated
-    links = []
+    selected = []
     seen = set()
     for asset in assets[:300]:
         if not isinstance(asset, dict):
@@ -31,11 +31,20 @@ def download_links(payload, cid):
         if not isinstance(aid, str) or not ID.fullmatch(aid) or aid in seen:
             continue
         seen.add(aid)
-        kind = str(asset.get('media_type') or '').split('/')[0]
-        label = {'video': '视频', 'image': '图片', 'audio': '音频'}.get(kind, '文件')
-        links.append((f'下载{label} {len(links)+1}', f'./api/conversations/{cid}/assets/{aid}?download=true'))
-        if len(links) == MAX_LINKS:
+        selected.append({'id': aid, 'name': str(asset.get('name') or '文件')[:160],
+                         'media_type': str(asset.get('media_type') or 'application/octet-stream')[:120],
+                         'url': f'./api/conversations/{cid}/assets/{aid}'})
+        if len(selected) == MAX_LINKS:
             break
+    return selected
+
+
+def download_links(payload, cid):
+    links = []
+    for asset in delivery_assets(payload, cid):
+        kind = asset['media_type'].split('/')[0]
+        label = {'video': '视频', 'image': '图片', 'audio': '音频'}.get(kind, '文件')
+        links.append((f'下载{label} {len(links)+1}', asset['url'] + '?download=true'))
     return links
 
 

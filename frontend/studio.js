@@ -1609,29 +1609,77 @@ function renderMessageStatus(item, progressUnavailable = false, runningTurn = nu
     <span>${esc(text)}</span>${clock}${retry}</div>`;
 }
 
+function attachmentPreviewKind(asset) {
+  const name = asset.filename || asset.label || "";
+  if (/\.(md|markdown|txt|json|csv|tsv|log|yaml|yml|xml|html?|svg|srt|vtt)$/i.test(name)) return "text";
+  const kind=asset.kind || asset.type;
+  return ["image", "video", "audio", "pdf", "text"].includes(kind) ? kind : "file";
+}
+
 function renderChatAttachment(asset) {
-  const kind = asset.kind;
-  const url = fileEndpoint(asset.url || resolveMediaSrc(asset))?.href;
+  const kind = attachmentPreviewKind(asset);
+  const endpoint = fileEndpoint(asset.url || resolveMediaSrc(asset));
   const filename = asset.filename || asset.label || "附件";
-  if (!url) return `<small>${esc(filename)}</small>`;
+  if (!endpoint) return `<small>${esc(filename)}</small>`;
+  endpoint.searchParams.delete("download");
+  const url = endpoint.href, id = asset.upload_id || asset.asset_id;
   const download = downloadLink(url, filename);
+  const preview = kind === "pdf"
+    ? `<a class="chip attachment-open" href="${esc(url)}" target="_blank" rel="noopener noreferrer">在线预览</a>`
+    : kind !== "file" && id ? B("previewAttachment", kind === "video" || kind === "audio" ? "播放 / 全屏" : "打开预览", "chip attachment-open", id) : "";
+  let body = "";
   if (kind === "image") {
-    const preview = new URL(url);
-    if (assetPreviewUrl(url)) preview.searchParams.set("preview", "true");
-    return `<div class="chat-attachment chat-image"><a href="${esc(preview.href)}" target="_blank" rel="noopener"
-      aria-label="查看图片 ${esc(filename)}"><img src="${esc(preview.href)}" alt="${esc(filename)}" loading="lazy"></a>${download}</div>`;
+    const image = new URL(url);image.searchParams.set("preview", "true");
+    body = id ? B("previewAttachment", `<img src="${esc(image.href)}" alt="${esc(filename)}" loading="lazy">`, "attachment-thumbnail", id, "预览 " + filename)
+      : `<img src="${esc(image.href)}" alt="${esc(filename)}" loading="lazy">`;
+  } else if (kind === "video" || kind === "audio") {
+    body = `<${kind} controls playsinline preload="${kind === "video" && !asset.defer_media ? "metadata" : "none"}" src="${esc(url)}"></${kind}>`;
   }
-  if (kind === "video" || kind === "audio") {
-    return `<div class="chat-attachment"><${kind} controls playsinline preload="${kind === "video" ? "metadata" : "none"}" src="${esc(url)}"></${kind}><small>${esc(filename)}</small>${download}</div>`;
+  const hint = {image:"图片", video:"视频", audio:"音频", pdf:"PDF 文档", text:"文本预览", file:"此格式暂不支持在线预览，可下载查看"}[kind];
+  return `<div class="chat-attachment attachment-card" data-attachment-id="${esc(id || "")}">${body}<p class="attachment-error" role="status" ${asset.previewError ? '' : 'hidden'}>${esc(asset.previewError || '')}</p>
+    <div class="attachment-caption"><b title="${esc(filename)}">${esc(filename)}</b><small>${esc(hint)}</small></div>
+    <div class="attachment-actions">${preview}${download}</div></div>`;
+}
+
+function findChatAttachment(tab, id) {
+  if(!id)return null;
+  return (tab?.historyView?.history || tab?.history || [])
+    .flatMap(entry => [...(entry.attachments || []), ...(entry.items || [])])
+    .find(item => (item.upload_id || item.asset_id) === id);
+}
+
+async function openTextAttachment(asset) {
+  const endpoint = fileEndpoint(asset?.url);
+  if (!endpoint) return;
+  endpoint.searchParams.delete("download");
+  S.textPreviewAbort?.abort();
+  const controller = new AbortController();
+  const preview = {type:"textAttachment", filename:asset.filename || asset.label, url:endpoint.href, abort:controller};
+  S.textPreviewAbort=controller;S.modal=preview;renderLayer();
+  const timer=setTimeout(()=>controller.abort(),S.browser.request_timeout_ms);
+  let reader;
+  try {
+    const response=await request(preview.url,{headers:{Range:"bytes=0-65535"},signal:controller.signal});
+    const empty=response.status===416 && response.headers.get("Content-Range")==="bytes */0";
+    if(!response.ok && !empty)throw await responseError(response);
+    const bytes=new Uint8Array(65536);let size=0,overflow=false;
+    if(!empty){
+      reader=response.body.getReader();
+      while(size<65536){
+        const {value,done}=await reader.read();if(done)break;
+        const part=value.subarray(0,65536-size);bytes.set(part,size);size+=part.length;
+        if(part.length<value.length){overflow=true;break;}
+      }
+    }
+    preview.text=new TextDecoder().decode(bytes.subarray(0,size));
+    preview.truncated=overflow || size===65536 || Number(response.headers.get("Content-Range")?.split("/").at(-1))>65536;
+  } catch(error) {
+    preview.error=error.name==="AbortError" ? "预览读取超时或已关闭，请重新打开" : error.message;
+  } finally {
+    clearTimeout(timer);if(reader)await reader.cancel().catch(()=>{});
+    if(S.textPreviewAbort===controller)S.textPreviewAbort=null;
   }
-  if (/\.(md|markdown|txt|json|csv|tsv|log|yaml|yml)$/i.test(filename) && (asset.upload_id || asset.asset_id)) {
-    return B("previewTextAttachment", esc(filename), "chat-attachment-link", asset.upload_id || asset.asset_id,
-             "预览 " + filename) + download;
-  }
-  const name = kind === "pdf"
-    ? `<a class="chat-attachment-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(filename)}</a>`
-    : `<span class="chat-attachment-link">${esc(filename)}</span>`;
-  return name + download;
+  if(S.modal===preview)renderLayer();
 }
 
 function originMessageId(tab, turnId) {
@@ -1687,7 +1735,7 @@ function renderChatStream(preserveScroll = false) {
         ? `<details class="thinking-box"><summary>${tab.busy && idx === visibleHistory.length - 1 && !it.text ? "思考中…" : "思考过程（展开）"}</summary><div class="thinking-body">${esc(it.thinking)}</div></details>`
         : "";
       parts.push(
-        `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>主导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div></div></div></div>`,
+        `<div class="entry${continued ? ' director-continuation' : ''}" id="entry-${esc(it.id || idx)}" data-ast-idx="${idx}"><div class="director-says">${continued ? '' : `<span class="director-icon">${I("film")}</span>`}<div class="director-body">${continued ? '' : '<small>主导演</small>'}${thinkHtml}<div class="chat-markdown">${renderMd(it.text || "")}</div>${(it.attachments || []).map(renderChatAttachment).join("")}</div></div></div>`,
       );
     } else if (it.kind === "system") {
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}"><div class="system-pill">${esc(it.text)}</div></div>`);
@@ -1924,6 +1972,7 @@ async function loadPresetPage(page=1) {
 }
 
 function renderLayer() {
+  if(S.textPreviewAbort && S.modal?.abort!==S.textPreviewAbort){S.textPreviewAbort.abort();S.textPreviewAbort=null;}
   const host = $("#layer");
   if (!host) return;
   if (!S.modal) {
@@ -2049,13 +2098,14 @@ function renderLayer() {
       <div class="preview-media">
         ${
           src
-            ? a.kind === "video"
-              ? `<video controls playsinline autoplay src="${esc(bust)}"></video>`
+            ? (a.kind === "video" || a.kind === "audio")
+              ? `<${a.kind} controls playsinline autoplay src="${esc(bust)}"></${a.kind}>`
               : `<img src="${esc(bust)}" alt="${esc(a.label || "")}" referrerpolicy="no-referrer">`
             : `<p class="micro">该素材尚未生成文件（${esc(a.status || "待生成")}）</p>`
         }
       </div>
       <div class="preview-tools">
+        <p class="attachment-error" role="status" ${m.mediaError ? '' : 'hidden'}>${esc(m.mediaError || '')}</p>
         ${takesHtml}
         <div class="cast" style="margin-top:8px">
           ${B("citeCurrentPreview", I("link") + "引用到对话", "chip")}
@@ -2835,7 +2885,8 @@ function applyStudioEvent(tab, event, batch = null) {
     case "assistant.message": {
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
       if (item) item.replied = true;
-      tab.history.push({kind: "assistant", id, text: row.text});
+      tab.history.push({kind: "assistant", id, text: row.text,
+        attachments: (Array.isArray(row.assets) ? row.assets.slice(0,20) : []).map(asset=>({...attachmentView(asset,tab.id,displayAssetName(asset.name)),defer_media:true}))});
       for (const gate of tab.pendingGates.filter((item) => item.turnId === event.turn_id)) {
         const index = tab.history.findIndex((entry) => entry.kind === "approval_gate" && entry.approvalId === gate.id);
         if (index >= 0 && !tab.history.slice(index + 1).some((entry) => entry.kind === "user")) {
@@ -3635,27 +3686,18 @@ async function performAction(a, v = "") {
       if (index >= 0) await performAction("previewChatMedia", `${result.id}|${index}`);
       return;
     }
+    case "previewAttachment": {
+      const asset=findChatAttachment(tab,v);if(!asset)return;
+      const kind=attachmentPreviewKind(asset),endpoint=fileEndpoint(asset.url);
+      if(!endpoint)return;
+      if(kind==="text"){await openTextAttachment(asset);return;}
+      if(!["image","video","audio"].includes(kind))return;
+      endpoint.searchParams.delete("download");S.modal?.abort?.abort();
+      S.modal={type:"preview",artifact:{kind,label:asset.filename || asset.label,url:endpoint.href,asset_id:asset.upload_id || asset.asset_id}};
+      renderLayer();return;
+    }
     case "previewTextAttachment": {
-      const asset = tab?.history.flatMap((entry) => [...(entry.attachments || []), ...(entry.items || [])])
-        .find((item) => (item.upload_id || item.asset_id) === v);
-      const url = assetPreviewUrl(asset?.url);
-      if (!url) return;
-      const preview = {type: "textAttachment", filename: asset.filename || asset.label, url};
-      S.modal = preview;
-      renderLayer();
-      try {
-        const response = await request(url, {headers: {Range: "bytes=0-65535"}});
-        const empty = response.status === 416 && response.headers.get("Content-Range") === "bytes */0";
-        if (!response.ok && !empty) throw await responseError(response);
-        const text = empty ? "" : await response.text();
-        preview.text = text.slice(0, 65536);
-        preview.truncated = text.length > 65536 ||
-          Number(response.headers.get("Content-Range")?.split("/").at(-1)) > 65536;
-      } catch (error) {
-        preview.error = error.message;
-      }
-      if (S.modal === preview) renderLayer();
-      return;
+      const asset=findChatAttachment(tab,v);if(asset)await openTextAttachment(asset);return;
     }
     case "cancelWaiting": {
       const item = tab?.history.find(entry => entry.requestId === v && entry.delivery === "waiting");
@@ -3679,6 +3721,7 @@ async function performAction(a, v = "") {
     case "historyNewer": await browseHistory("newer");return;
     case "historyLatest": await browseHistory("latest");return;
     case "closeLayer":
+      S.modal?.abort?.abort();
       S.modal = null;
       renderLayer();
       renderArchiveStrip();
@@ -4116,7 +4159,7 @@ case "newChat": {
 
     case "previewChatMedia": {
       const [mid, idxStr] = v.split("|");
-      const entry = tab?.history.find((x) => x.id === mid);
+      const entry = (tab?.historyView?.history || tab?.history || []).find((x) => x.id === mid);
       const item = entry?.items?.[Number(idxStr)];
       if (item) {
         S.modal = { type: "preview", artifact: { kind: item.type === "video" ? "video" : "image", label: item.label, local_path: item.local_path, url: item.url, asset_id: item.asset_id } };
@@ -4127,7 +4170,7 @@ case "newChat": {
 
     case "citeChatMedia": {
       const [mid, idxStr] = v.split("|");
-      const entry = tab?.history.find((x) => x.id === mid);
+      const entry = (tab?.historyView?.history || tab?.history || []).find((x) => x.id === mid);
       const item = entry?.items?.[Number(idxStr)];
       if (item) citeArtifact({ id: `${mid}:${idxStr}`, label: item.label, local_path: item.local_path, asset_id: item.asset_id });
       return;
@@ -4294,6 +4337,19 @@ case "newChat": {
 /* ─── Global Event Bindings ──────────────────────────────────────────────── */
 function bindEvents() {
   document.addEventListener('error',event=>{
+    const media=event.target;
+    const holder=media?.closest?.('.attachment-card,.fullpreview');
+    if(holder && media.isConnected && (media instanceof HTMLMediaElement || media instanceof HTMLImageElement)){
+      const note=holder.querySelector('.attachment-error');
+      if(note){
+        note.textContent=media instanceof HTMLImageElement ? '图片未能加载，请重新打开预览或下载查看。'
+          : ({2:'媒体读取失败，请检查网络后重新打开。',3:'当前浏览器无法解码此文件，可下载后播放。',4:'当前浏览器无法播放此格式，可下载后播放。'}[media.error?.code] || '媒体播放失败，请重新打开或下载查看。');
+        const asset=findChatAttachment(activeTab(),holder.dataset.attachmentId);
+        if(asset)asset.previewError=note.textContent;
+        if(holder.classList.contains('fullpreview') && S.modal?.type==='preview')S.modal.mediaError=note.textContent;
+        note.hidden=false;
+      }
+    }
     const image=event.target;
     if (!(image instanceof HTMLImageElement) || !image.dataset.imageEntry || !image.isConnected) return;
     const item=activeTab()?.history.find(row=>row.id===image.dataset.imageEntry);

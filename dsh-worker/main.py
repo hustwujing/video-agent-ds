@@ -14,7 +14,7 @@ from mcp import Bridge, Handler
 from shared_runtime import Group
 from tools import Tools
 from inbox import Inbox
-from delivery import download_links, protect_asset_links
+from delivery import delivery_assets, download_links, protect_asset_links
 
 from shared import db, telemetry as obs, turns
 from shared.errors import Cancelled, Failure, OperationError, from_exception
@@ -98,6 +98,8 @@ def adapt_events(conversation, turn, check, tools=None):
                 obs.event('assistant.message.suppressed',reason='redundant_or_transient')
                 return
             payload = {"text": text}
+            if delivered:
+                payload['assets'] = delivery_assets(context.request, cid)
             public_kind = "assistant.message"
         else:
             public_kind, payload = "turn.progress", {"status": "working"}
