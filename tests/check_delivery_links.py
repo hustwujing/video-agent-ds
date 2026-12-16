@@ -8,6 +8,10 @@ from shared import db
 import check_provider_deletion as fixtures
 from shared.errors import Cancelled
 from test_delivery_links import completed_payload, AID
+from result_payload import completion_result
+from shared.errors import PROVIDER
+from pathlib import Path
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class DeliveryPersistence(unittest.TestCase):
@@ -81,5 +85,38 @@ class DeliveryPersistence(unittest.TestCase):
             self.assertFalse(ctx.download_links_sent)
             self.assertFalse(any('/assets/' in text for text in self.events(ctx)))
         print('PASS delivery: user input and transient/asynchronous messages never receive stale output links',flush=True)
+
+    def test_partial_generation_failure_delivers_saved_success_with_original_error(self):
+        ctx,notify=self.fixture()
+        failure=PROVIDER['INSUFFICIENT_CREDIT']
+        with DirectToolEvidence(self._testMethodName,{'conversation_id':ctx.cid,'turn_id':ctx.turn}) as evidence:
+            def deliver():
+                result=completion_result({'ok':False,'video_results':[
+                    {'shot_id':'shot_03','status':'completed','local_path':'/owned/shot_03_v1.mp4'},
+                    {'shot_id':'shot_04','status':'halted','local_path':None}]},'run_generation',Path('/owned'),failure)
+                ctx.request.update(status='failed',result=result)
+                notify(self.message(failure.message));notify(self.message('继续说明。'))
+                with db.tx() as cur:
+                    cur.execute('SELECT payload FROM conversation_events WHERE conversation_id=%s ORDER BY seq LIMIT 3',(ctx.cid,))
+                    return [db.decode(row['payload']) for row in cur.fetchall()]
+            payloads=evidence.call('persist_partial_delivery',deliver,
+                lambda rows:{'result_category':'original_events_read_back','result_count':len(rows)})
+            def dedicated():
+                self.assertEqual(ctx.request['result']['error'],failure.public())
+                self.assertIn(failure.message,payloads[0]['text'])
+                return {'result_count':len(payloads)}
+            def unique():
+                count=sum(len(row.get('assets') or []) for row in payloads)
+                self.assertEqual(len(payloads),2);self.assertEqual(count,1)
+                self.assertNotIn('assets',payloads[1])
+                return {'result_count':count}
+            def identity():
+                assets=payloads[0]['assets'];self.assertEqual([asset['id'] for asset in assets],[AID])
+                self.assertEqual(assets[0]['url'],f'./api/conversations/{ctx.cid}/assets/{AID}')
+                return {'matched_count':len(assets)}
+            evidence.assertion('dedicated_tools_first',dedicated)
+            evidence.assertion('no_duplicate_side_effects',unique)
+            evidence.assertion('original_identity_preserved',identity)
+        print('PASS delivery: actual failure conversion and fenced SQL event retain successful file and explicit error',flush=True)
 
 if __name__=='__main__':unittest.main(verbosity=2)

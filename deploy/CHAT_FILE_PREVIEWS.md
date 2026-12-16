@@ -22,3 +22,9 @@
 先提交推送，核对其他窗口提交及线上基线，备份代码、配置、入口文件。无 DDL/历史数据修改。确认无活动导演和模型请求，暂停全部三个 DSH，精确同步提交；用 `scripts/publish_frontend.py` 发布全新不可变目录，更新入口 root、渲染、`nginx -t`，启动 DSH 并 reload。API、Media、Indexer 和网关的运行模块未变，不重启正在处理原任务的服务。
 
 核对新静态资源 hash、全部服务健康、三个 DSH 实际配置相同、其余角色 PID 未变，以及原 provider 请求身份与终态推进。先执行新增浏览器 Case，再执行下载回归。失败则恢复原代码、配置和 Nginx 入口并启动 DSH；数据库、原生成请求和文件不回退、不取消、不重提。旧前端目录保留供恢复。
+
+## 部分失败交付补充
+
+真实历史失败回执有已保存成功视频，却只有归一化错误和 provider_attempts，没有 video_results/design_results；DSH 无法安全区分成片和预处理文件，因此漏挂成功文件。Media 完成结果转换现在在保留原失败码、提示和终态的同时，保留本次原 CLI 结果里 completed 且有 local_path 的输出摘要，每类最多 100 条，只含原对象 ID、status、local_path。不保留供应商 URL、attempts 或任意错误正文；DSH 仍与本次 assets 取交集，绝不扫描历史。
+
+补充 2 项单元检查及 1 项隔离 MySQL 检查，覆盖真实结果转换到原 fenced assistant.message 落账、错误保留、输出排除和边界。仅此补丁部署重启两个 Media，先确认无活动媒体、供应商在途和清理；DSH/API 和前端执行代码未变，沿用已发布不可变目录。备份、精确代码核验及恢复规则同上，不改表、不回填历史、不重提原任务。

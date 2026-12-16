@@ -14,7 +14,8 @@ from shared.business import MEDIA, checked_id, options, run_cli
 from shared.lease import heartbeat
 from shared.runtime_config import validate, value as configured, allocation
 from shared.errors import Cancelled, Failure, OperationError, PROVIDER, from_exception, media_failure
-from shared.objects import ObjectStore, public
+from shared.objects import ObjectStore
+from result_payload import completion_result
 from shared.settings import BUSINESS, DATA
 from shared.workspace import asset_filename, hydrate_named, metadata, read_state, references, require_file, video_names
 
@@ -310,9 +311,7 @@ def execute_pinned_job(job):
                         if deliveries.profile and (workspace / name).is_file() and ref.get("storage") != deliveries.profile:
                             ref = manifest[name] = deliveries.put(workspace / name)
                         outputs.append((f"{job['id'][:8]}-{len(outputs)}-{path.name[:120]}", media_type, ref))
-            result = public(value, workspace) if not failure else {
-                "code": failure.code, "message": failure.message, "error": failure.public(),
-            }
+            result = completion_result(value, job['kind'], workspace, failure)
             if job['kind'] == 'agent_edit' and failure and value.get('task_status'):
                 result.update(task_status=value['task_status'], missing_inputs=value.get('missing_inputs', []))
             if job["kind"] == "run_generation":

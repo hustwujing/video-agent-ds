@@ -7,6 +7,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dsh-worker'))
 from delivery import delivery_assets, download_links
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
+from result_payload import completion_result
+from shared.errors import PROVIDER
 
 CID = 'a' * 32
 AID = 'b' * 32
@@ -46,6 +49,33 @@ class DeliveryLinks(unittest.TestCase):
         self.assertEqual(download_links({'assets': [assets[0], assets[0], {'id': '../../private'}]}, CID), result[:1])
         self.assertEqual(download_links({'assets': assets}, '../foreign'), [])
         self.assertEqual(download_links({'assets': 'bad'}, CID), [])
+
+    def test_partial_failure_preserves_only_actual_completed_output_metadata(self):
+        root = Path('/owned/workspace')
+        payload = completed_payload()
+        raw = {'ok': False, 'video_results': [
+            {'shot_id':'shot_03', 'status':'completed', 'local_path':str(root/'runs/generated/shot_03_v1.mp4'),
+             'result_url':'https://private.invalid/signed', 'attempts':['private']},
+            {'shot_id':'shot_04', 'status':'failed', 'local_path':str(root/'runs/generated/shot_04_v1.mp4')},
+            {'shot_id':'shot_05', 'status':'completed', 'local_path':None}], 'design_results':[]}
+        failure = PROVIDER['INSUFFICIENT_CREDIT']
+        result = completion_result(raw, 'run_generation', root, failure)
+        self.assertEqual(result['error'], failure.public())
+        self.assertEqual(result['video_results'], [{'shot_id':'shot_03', 'status':'completed',
+            'local_path':'{conversation-workspace}/runs/generated/shot_03_v1.mp4'}])
+        payload.update(status='failed', result=result)
+        self.assertEqual(delivery_assets(payload, CID)[0]['id'], AID)
+        self.assertEqual(len(delivery_assets(payload, CID)), 1)
+        self.assertNotIn('video_results', completion_result(raw, 'agent_edit', root, failure))
+
+    def test_partial_delivery_metadata_is_bounded_and_success_keeps_original_shape(self):
+        failure = PROVIDER['INSUFFICIENT_CREDIT']
+        row = {'design_id':'image', 'status':'completed', 'local_path':'image.png'}
+        raw = {'design_results':[row]*101, 'video_results':'malformed', 'ok':False}
+        result = completion_result(raw, 'run_generation', Path('/owned'), failure)
+        self.assertEqual(len(result['design_results']), 100)
+        self.assertNotIn('video_results', result)
+        self.assertEqual(completion_result(raw, 'run_generation', Path('/owned'), None), raw)
 
     def test_query_delimiter_does_not_leave_half_canvas_url(self):
         text = '首镜完成。\nhttps://www.updream.cn/canvas?project=123456\n可以查看。'

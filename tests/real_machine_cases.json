@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 975,
-  "total_cases": 1036,
+  "new_cases": 976,
+  "total_cases": 1037,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45596,6 +45596,49 @@
         "chat_file_previews"
       ],
       "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DELIVERY-LINKS-002",
+      "title": "partial generation failure preserves saved output and explicit error",
+      "origin": "new",
+      "source": "isolated MySQL with actual Media result conversion and fenced DSH event",
+      "selector": "test_partial_generation_failure_delivers_saved_success_with_original_error",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_delivery_links.py",
+      "impacts": [
+        "generation",
+        "director",
+        "delivery",
+        "mysql",
+        "user_visible"
+      ],
+      "asserts": [
+        "partial_success_delivery",
+        "explicit_error_retained",
+        "original_conversation_asset",
+        "one_delivery_per_input",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "DeliveryPersistence.test_partial_generation_failure_delivers_saved_success_with_original_error"
+      ],
+      "evidence_scope": "controlled completed and rejected outcomes; real isolated MySQL persistence and original output identity; no provider or model calls",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

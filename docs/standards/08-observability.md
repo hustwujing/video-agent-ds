@@ -191,3 +191,5 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 
 `updream.generate.invoked` 只证明本地 CLI 调用，不等于供应商受理或完成。验收必须结合原 provider accepted、准确 task/request/job 账本和不可变持久参数逐项核对；超时、unknown、缺失、重复及哈希冲突不能通过。历史缺失证据保持 needs_review，不能补造或为补证据重发已受理请求。详见[生成 CLI 安全证据](../../deploy/V6_GENERATION_WIRE_EVIDENCE.md)。
 导演补出已保存产物链接后记录 `assistant.delivery.links` 的有界数量；文字与地址格式修整记录 `assistant.message.formatted`，不得把补充交付误记为内部字段删除。事件仍按原输入和 lease 落账，日志不含下载签名或供应商正文。
+
+生成任务部分失败时，归一化错误不能丢弃本次已成功文件的交付摘要：完成回执保留 video_results/design_results 各最多 100 条 completed 输出的原对象 ID、status、local_path，供导演与本次已保存 assets 取交集。失败状态和明确错误仍保留；未知、拒绝或没有文件的条目不能伪装为成功，禁止为补交付重提生成或扫描历史资产。
