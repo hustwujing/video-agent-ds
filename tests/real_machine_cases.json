@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 976,
-  "total_cases": 1037,
+  "new_cases": 977,
+  "total_cases": 1038,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45639,6 +45639,50 @@
         "DeliveryPersistence.test_partial_generation_failure_delivers_saved_success_with_original_error"
       ],
       "evidence_scope": "controlled completed and rejected outcomes; real isolated MySQL persistence and original output identity; no provider or model calls",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-UPLOAD-WAIT-001",
+      "title": "upload capacity shows exact refusal and resumes only unaccepted files",
+      "origin": "new",
+      "source": "actual desktop Chromium with bounded intercepted API fixtures",
+      "selector": "library_upload_wait",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "api",
+        "admission",
+        "materials",
+        "browser",
+        "user_visible"
+      ],
+      "asserts": [
+        "explicit_admission_error",
+        "selected_files_retained",
+        "manual_resume_unaccepted_only",
+        "unknown_not_retried",
+        "no_duplicate_accepted_files",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "library_upload_wait"
+      ],
+      "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

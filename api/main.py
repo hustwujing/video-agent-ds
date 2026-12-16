@@ -50,6 +50,20 @@ WEB = ROOT / "frontend"
 MAX_UPLOAD = configured("MAX_UPLOAD_BYTES")
 request_gate = Gate()
 sse_limiter = SSELimiter()
+ADMISSION_FAILURES = {
+    'upload_capacity': Failure('api_upload_capacity', '素材上传名额暂满，本次文件尚未接收',
+                              'admission', '请稍后再次上传，无需修改素材包', True),
+    'rate': Failure('api_rate_limited', '此类操作的请求速率已达上限，本次请求尚未受理',
+                    'admission', '请按等待提示稍后重试', True),
+    'rate_disabled': Failure('api_operation_unavailable', '当前未开放此类操作的处理额度，本次请求尚未受理',
+                             'admission', '请联系管理员检查该操作的服务配置'),
+    'control_reserve': Failure('api_control_capacity_reserved', '普通请求名额暂满，查询和取消通道仍保留',
+                               'admission', '本次请求尚未受理，请稍后重试', True),
+    'request_capacity': Failure('api_request_capacity', '服务正在处理的请求已达上限，本次请求尚未受理',
+                                'admission', '请稍后重试', True),
+    'ordinary_capacity': Failure('api_ordinary_capacity', '普通请求名额暂满，本次请求尚未受理',
+                                 'admission', '请稍后重试，已受理任务继续处理', True),
+}
 
 
 class SSEStream(StreamingResponse):
@@ -81,7 +95,9 @@ async def request_capacity(request, call_next):
     accepted, retry = request_gate.acquire(request.method, path, rejection=rejection)
     if not accepted:
         request.scope['xiaobai_rejection'] = rejection
-        return JSONResponse({"detail": "访问较多，请稍后重试", "waiting": True}, status_code=503,
+        failure = ADMISSION_FAILURES.get(rejection.get('reason'),
+            Failure('api_capacity', '请求名额暂时不足，本次请求尚未受理', 'admission', '请稍后重试', True))
+        return JSONResponse({"detail": failure.message, "error": failure.public(), "waiting": True}, status_code=503,
                             headers={"Retry-After": str(retry)})
     request.scope["xiaobai_admitted"] = True
     token = control_request.set(request_gate.control(request.method, path))

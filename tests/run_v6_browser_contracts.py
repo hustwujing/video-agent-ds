@@ -28,6 +28,7 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'library_upload_wait': ('check_library_upload_wait.cjs', 5, 30),
     'chat_file_previews': ('check_chat_file_previews.cjs', 0, 120),
     'delivery_links': ('check_delivery_links_client.cjs', 0, 80),
     'provider_partial_progress': ('check_vision_progress_client.cjs', 0, 80),
@@ -36,6 +37,8 @@ SPECS = {
     'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
 }
 POLICIES = {
+    'library_upload_wait': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'chat_file_previews': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'delivery_links': {
@@ -154,10 +157,14 @@ def verify_check(name, checks, summary, selector):
         assert row['submit_count'] == 0 and row['result_count'] == summary['reads']
         return {'submit_count': 0, 'result_count': row['result_count']}
     if name == 'no_duplicate_side_effects':
-        assert row['submit_count'] == writes and row['result_count'] == 1
-        return {'submit_count': writes, 'result_count': 1}
+        expected_results = 3 if selector == 'library_upload_wait' else 1
+        assert row['submit_count'] == writes and row['result_count'] == expected_results
+        return {'submit_count': writes, 'result_count': expected_results}
     assert row['matched_count'] == 1
-    if selector == 'chat_file_previews':
+    if selector == 'library_upload_wait':
+        assert row['upload_requests'] == 5 and row['accepted_files'] == 3
+        assert row['manual_retry'] is True and row['no_duplicate_accepted'] is True and row['unknown_not_retried'] is True
+    elif selector == 'chat_file_previews':
         assert row['conversation_id'] == 'a' * 32 and row['preview_checks'] == 8
         assert row['text_bytes'] == 65536 and row['reload_checked'] is True and row['close_aborts'] is True
     elif selector == 'delivery_links':

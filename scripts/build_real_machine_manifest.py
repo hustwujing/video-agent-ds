@@ -934,6 +934,22 @@ def build():
             spec['source'],spec['impacts'],'new')
         cases[-1].update(spec)
 
+    # Upload refusal recovery is a browser protocol case, not a paid import.
+    spec = {
+        'id': 'RM-UPLOAD-WAIT-001',
+        'title': 'upload capacity shows exact refusal and resumes only unaccepted files',
+        'source': 'actual desktop Chromium with bounded intercepted API fixtures',
+        'selector': 'library_upload_wait',
+        'fidelity': 'browser_contract',
+        'suite_command': 'tests/run_v6_browser_contracts.py',
+        'impacts': ['api', 'admission', 'materials', 'browser', 'user_visible'],
+        'asserts': ['explicit_admission_error', 'selected_files_retained', 'manual_resume_unaccepted_only', 'unknown_not_retried', 'no_duplicate_accepted_files', 'process_log_review', 'tool_path_review', 'no_unexplained_errors', 'no_duplicate_side_effects'],
+        'suite_args': ['library_upload_wait'],
+        'evidence_scope': 'real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim',
+    }
+    add(cases,'RM-UPLOAD-WAIT',[spec['selector']],spec['suite_command'],spec['source'],spec['impacts'],'new')
+    cases[-1].update(spec)
+
     # Apply the same acceptance contract to every historical and new identity.
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:

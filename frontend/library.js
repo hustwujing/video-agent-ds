@@ -7,6 +7,7 @@ const roles={api:'API 服务','dsh-worker':'导演 Worker','media-worker':'媒�
 let pageSize=24,recordPageSize=10;
 let state={kind:'',q:'',readiness:'',page:1,cursors:{1:''}},rows=[],generation=0,uploading=false,uploadedItem=null,recordsQuery='',recordsMine=true;
 let detailCursors={},recordCursors={1:''};
+let uploadRetry=[];
 const packageStates={not_cached:'完整包未缓存',downloading:'完整包下载中',ready:'完整包已缓存',error:'完整包缓存失败',absent:'完整包未缓存'};
 const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';
@@ -20,7 +21,7 @@ async function api(path,options={},attempt=0){
   throw Error(v?.error?.message||'需要登录后继续操作');
  }
  if(r.status===503&&path.startsWith('items?')&&attempt<2){const retry=Math.max(1,Number(r.headers.get('Retry-After'))||1);await sleep(retry*1000+Math.random()*250);return api(path,options,attempt+1)}
- if(!r.ok){let v;try{v=await r.json()}catch{}throw Error(v?.detail||'请求未完成，请稍后重试')}
+ if(!r.ok){let v;try{v=await r.json()}catch{}const e=v?.error;throw Object.assign(Error([e?.message||v?.detail||`请求未完成（HTTP ${r.status}）`,e?.guidance,e?.reference?'排查编号 '+e.reference:null].filter(Boolean).join(' · ')),{notAccepted:v?.waiting===true&&e?.phase==='admission'&&e?.side_effect_state==='none'})}
  return r.json();
 }
 async function load(){
@@ -91,13 +92,13 @@ async function detail(id){
  }catch(e){toast(e.message)}
 }
 async function upload(files){
- if(uploading)return;const all=[...files],list=all.filter(f=>f.name.toLowerCase().endsWith('.zip'));
+ if(uploading)return;uploadRetry=[];$('#retry-upload').hidden=true;const all=[...files],list=all.filter(f=>f.name.toLowerCase().endsWith('.zip'));
  if(!list.length||list.length!==all.length){$('#upload-progress').textContent='本次尚未上传：'+all.filter(f=>!f.name.toLowerCase().endsWith('.zip')).map(f=>f.name).join('、')+' 不是 ZIP 素材包。请参考下方示例组织素材后压缩上传；普通图片、视频和音频请在工作台直接上传。';toast('请选择 ZIP 素材包');return}
  uploading=true;$('#upload-progress').textContent='准备上传…';$('#zip-file').disabled=true;
  for(let i=0;i<list.length;i++){
   const f=list[i];$('#upload-progress').textContent=`${i+1}/${list.length} · 正在上传并校验 ${f.name}（${bytes(f.size)}）`;
   try{uploadedItem=await api('uploads?filename='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'application/zip'},body:f});toast(f.name+' 已入库')}
-  catch(e){$('#upload-progress').textContent=f.name+'：'+e.message+'。可下载下方对应示例修改后重试，并在上传记录中查看本次结果。';uploading=false;$('#zip-file').disabled=false;await load();return}
+  catch(e){if(e.notAccepted){uploadRetry=list.slice(i);$('#retry-upload').hidden=false}$('#upload-progress').textContent=f.name+'：'+e.message+(e.notAccepted?'。未上传的文件已保留，可稍后点击继续上传。':'。请先在上传记录中核对本次结果，再按提示处理。');uploading=false;$('#zip-file').disabled=false;await load();return}
  }
  $('#upload-progress').textContent=`已完成 ${list.length} 个素材包的上传。元信息已入库，中央检索会在下一轮增量同步后出现。`;uploading=false;$('#zip-file').disabled=false;$('#zip-file').value='';
  state={kind:'',q:'',readiness:'',page:1,cursors:{1:''}};$('#search').value='';$('#readiness').value='';document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',b.dataset.kind===''));await load();if(uploadedItem?.id)await detail(uploadedItem.id);
@@ -130,6 +131,7 @@ async function showSync(page=1,referencesPage=1,indexersPage=1){
  }catch(e){toast(e.message)}
 }
 document.addEventListener('click',async e=>{
+ if(e.target.closest('#retry-upload')){await upload(uploadRetry);return}
  if(e.target.closest('[data-export-select]'))return;
  const detailButton=e.target.closest('[data-detail-page]');if(detailButton){await detailPage(detailButton.dataset.detailId,detailButton.dataset.detailPart,Number(detailButton.dataset.detailPage));return}
  const syncButton=e.target.closest('[data-sync-page]');if(syncButton){const page=Number(syncButton.dataset.syncPage);await showSync(syncButton.dataset.syncPart==='nodes'?page:syncPages.nodes,syncButton.dataset.syncPart==='references'?page:syncPages.references,syncButton.dataset.syncPart==='indexers'?page:syncPages.indexers);return}
