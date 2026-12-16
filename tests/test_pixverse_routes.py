@@ -46,10 +46,11 @@ class PixVerseRoutes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '支持 3～60 秒'):
             orchestrator._refresh_shot_timing(state)
 
-    def execute(self, *, images=0, video=False, audios=0, cancelled=False, error=None, duration=5):
+    def execute(self, *, images=0, video=False, audios=0, cancelled=False, error=None, duration=5,
+                mode='定妆图生视频'):
         shot = {'shot_id': 'one', 'duration_sec': duration, 'duration_explicit': True,
-                'prompt': '自然光下，陶瓷花瓶轻轻旋转。', 'generation_mode': '定妆图生视频',
-                'adapter_routes': self.routes(duration=duration),
+                'prompt': '自然光下，陶瓷花瓶轻轻旋转。', 'generation_mode': mode,
+                'adapter_routes': self.routes(mode=mode, duration=duration),
                 'ref_images': [{'uploaded_url': f'https://example.test/image{i}.png'} for i in range(images)],
                 'ref_audios': [{'uploaded_url': f'https://example.test/audio{i}.wav'} for i in range(audios)]}
         if video:
@@ -82,6 +83,15 @@ class PixVerseRoutes(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1]['generate_type'], 't2v')
         self.assertTrue({'ref_images', 'ref_videos', 'audio_urls'}.isdisjoint(calls[0][1]))
+
+    def test_free_create_added_references_reach_provider(self):
+        for refs, field in (({'images': 1}, 'ref_images'), ({'video': True}, 'ref_videos'),
+                            ({'images': 1, 'audios': 1}, 'audio_urls')):
+            with self.subTest(refs=refs):
+                _, calls = self.execute(mode='文生视频', **refs)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][1]['generate_type'], 'ref2v')
+                self.assertEqual(len(calls[0][1][field]), 1)
 
     def test_accepted_pending_keeps_original_identity(self):
         result, calls = self.execute(images=1, error={'code': 'PROVIDER_PENDING', 'data': {'task_id': 'original'}})
