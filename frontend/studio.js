@@ -2993,7 +2993,8 @@ function applyStudioEvent(tab, event, batch = null) {
         if (row.generation_counts && Object.keys(row.generation_counts).length) {
           job.generationSummary='本次'+Object.entries(row.generation_counts).map(([kind,count])=>[
             count.completed ? `已生成 ${count.completed} ${kind==='video'?'个镜头':'张图片'}` : '',
-            count.pending ? `${count.pending} ${kind==='video'?'个镜头':'张图片'}仍在处理` : ''
+            count.pending ? `${count.pending} ${kind==='video'?'个镜头':'张图片'}仍在处理` : '',
+            count.failed ? `${count.failed} ${kind==='video'?'个镜头':'张图片'}未完成：${(count.reasons || []).join('；') || '生成服务返回失败'}` : ''
           ].filter(Boolean).join('，')).filter(Boolean).join('；');
         }
       }
@@ -3110,6 +3111,7 @@ function progressText(stage) {
     edit_checking: "正在检查处理结果",
     sandbox_collecting: "正在检查和整理交付文件",
     provider_accepted: "已开始生成，正在等待画面",
+    provider_rejected: "此项生成未受理，请查看下方原因",
     provider_capacity_wait:"正在等待生成名额",
     provider_waiting: "正在生成画面",
     provider_status_unavailable: "暂时没能查到最新进展，正在继续确认",

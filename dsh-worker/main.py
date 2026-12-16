@@ -14,6 +14,7 @@ from mcp import Bridge, Handler
 from shared_runtime import Group
 from tools import Tools
 from inbox import Inbox
+from delivery import download_links, protect_asset_links
 
 from shared import db, telemetry as obs, turns
 from shared.errors import Cancelled, Failure, OperationError, from_exception
@@ -45,8 +46,12 @@ def public_assistant_text(text,tools=None):
     # Product replies never expose repository IDs, portable-path tokens or
     # sandbox/host paths. Drop only affected sentences/lines so an otherwise
     # useful reply remains readable; raw model output stays in private traces.
-    parts=re.split(r'(?<=[。！？!?\n])',value)
+    value, links = protect_asset_links(value, getattr(tools, 'cid', None))
+    # A query delimiter is part of a URL, not an English sentence boundary.
+    parts=re.split(r'(?<=[。！？!\n])|(?<=\?)\s+',value)
     public=''.join(part for part in parts if not _INTERNAL_PUBLIC_TOKEN.search(part)).strip()
+    for key, link in links.items():
+        public=public.replace(key,link)
     return public or None
 
 
@@ -78,7 +83,17 @@ def adapt_events(conversation, turn, check, tools=None):
             text = "".join(block.get("text", "") for block in message.get("content", [])
                            if block.get("type") == "text")
             original=text;text=public_assistant_text(text,context)
-            if text and text!=original.strip():obs.event('assistant.message.redacted',reason='internal_metadata')
+            if text and text!=original.strip():obs.event('assistant.message.formatted',reason='public_text_and_links')
+            delivered = False
+            if (context and getattr(context, 'source', None) == 'media'
+                    and not getattr(context, 'download_links_sent', False)
+                    and not context.suppress_assistant and context.background_job is None):
+                links=download_links(context.request,cid)
+                if links:
+                    text=text or '本次产物已保存。'
+                    missing=[f'[{label}]({url})' for label,url in links if url.split('?',1)[0] not in text]
+                    if missing:text+='\n\n'+' · '.join(missing)
+                    delivered=True
             if not text:
                 obs.event('assistant.message.suppressed',reason='redundant_or_transient')
                 return
@@ -92,6 +107,9 @@ def adapt_events(conversation, turn, check, tools=None):
             if context:
                 payload.update(root_turn_id=context.root_turn_id, root_queued_at=context.root_queued_at)
             db.event(cur, cid, public_kind, payload, event_turn,turn_source=current['source'])
+        if kind == 'assistant/message' and context and delivered:
+            context.download_links_sent=True
+            obs.event('assistant.delivery.links',count=len(links))
 
     return notify
 

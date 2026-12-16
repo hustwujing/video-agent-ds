@@ -5,13 +5,16 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from statistics import median
+from time import perf_counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
 from unittest.mock import patch
 
 import check_provider_deletion as fixtures
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
-from shared import db, provider, external_reconciliation as recovery
+from shared import db, media, provider, generation_progress, external_reconciliation as recovery
 from shared.errors import provider_failure
 from shared.settings import DATA
 from provider_cli_evidence import save_cli_result
@@ -30,6 +33,97 @@ class ProviderOutcomes(unittest.TestCase):
 
     def environment(self,job):
         return patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']})
+
+    def progress_rows(self, job):
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM conversation_events FORCE INDEX(ix_event_live) "
+                        "WHERE conversation_id=%s AND is_deleted=0 ORDER BY seq LIMIT 30",
+                        (job['conversation_id'],))
+            return [db.decode(row['payload']) for row in cur.fetchall()]
+
+    def test_partial_rejection_visible_while_original_request_still_running(self):
+        job,_=self.fixture(state=None,running=True)
+        calls=[]
+        accepted_key=provider.request_key(job['id'],'video','mountain-take','standard')
+        def run(command):
+            calls.append(command)
+            if 'generate' not in command:
+                return {'ok':True,'data':{'task_id':'original-owned','status':'running','progress':20}}
+            if accepted_key in command:
+                return {'ok':True,'data':{'task_id':'original-owned'}}
+            return {'ok':False,'error':{'code':'INSUFFICIENT_CREDIT','message':'private upstream text'}}
+        with self.environment(job):
+            self.submit('mountain-take',run)
+            self.submit('harbor-take',run)
+            rejected=self.progress_rows(job)[-1]
+            self.assertEqual(rejected['stage'],'provider_rejected')
+            self.assertEqual(rejected['generation_counts']['video'],
+                {'completed':0,'pending':1,'failed':1,'reasons':['生成积分不足']})
+            self.submit('harbor-take',run)
+            self.assertEqual(len(self.progress_rows(job)),3,'Duplicate receipt must not emit more progress')
+            # Independent connections publishing other item progress retain the
+            # failure from SQL; no process-local warning state is authoritative.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda percent:media.progress(job,'provider_waiting',item_id='mountain-take',percent=percent),(30,40)))
+            rows=self.progress_rows(job)
+            self.assertEqual(rows[-1]['generation_counts'],rejected['generation_counts'])
+            self.assertNotIn('private upstream text',json.dumps(rows))
+            self.assertEqual(sum('generate' in command for command in calls),2)
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM media_jobs WHERE id=%s',(job['id'],))
+            self.assertEqual(cur.fetchone()['status'],'running')
+            cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s',(job['id'],))
+        before=len(rows)
+        media.progress(job,'provider_rejected',item_id='harbor-take')
+        self.assertEqual(len(self.progress_rows(job)),before)
+        with db.tx() as cur:cur.execute('UPDATE media_jobs SET lease=%s WHERE id=%s',('replacement',job['id']))
+        with self.assertRaises(db.LeaseLost):media.progress(job,'provider_rejected',item_id='harbor-take')
+        self.assertEqual(len(self.progress_rows(job)),before)
+
+    def test_generation_counts_follow_target_outcomes_and_rollback(self):
+        job,_=self.fixture(state=None,running=True)
+        rows=[('a','rejected','INSUFFICIENT_CREDIT'),('a','accepted',None),
+              ('b','failed','TASK_FAILED'),('b','completed',None),
+              ('c','unknown','SUBMISSION_UNKNOWN'),('d','rejected','CONTENT_POLICY'),
+              ('e','rejected','INSUFFICIENT_CREDIT')]
+        with db.tx() as cur:
+            for index,(item,state,code) in enumerate(rows):
+                cur.execute('INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,error_code) '
+                            'VALUES(%s,%s,%s,%s,%s,%s,%s)',(job['id'],str(index),'image',item,job['conversation_id'],state,code))
+            summary=generation_progress.counts(cur,job['id'])['image']
+            self.assertEqual(summary,{'completed':1,'pending':2,'failed':2,'reasons':sorted(['生成积分不足','上游内容审核未通过'])})
+        class Rollback(Exception):pass
+        with self.assertRaises(Rollback),db.tx() as cur:
+            cur.execute("UPDATE provider_attempts SET state='completed' WHERE job_id=%s",(job['id'],))
+            self.assertEqual(generation_progress.counts(cur,job['id'])['image']['failed'],0)
+            raise Rollback()
+        with db.tx() as cur:self.assertEqual(generation_progress.counts(cur,job['id'])['image'],summary)
+
+    def test_progress_receipts_have_indexed_hard_bound(self):
+        job,_=self.fixture(state=None,running=True)
+        with db.tx() as cur:
+            cur.executemany('INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,error_code) '
+                            "VALUES(%s,%s,'video',%s,%s,'rejected','INSUFFICIENT_CREDIT')",
+                            [(job['id'],f'{i:04}',str(i//3),job['conversation_id']) for i in range(300)])
+            self.assertEqual(generation_progress.counts(cur,job['id'])['video']['failed'],100)
+            old=[];new=[]
+            for _ in range(20):
+                start=perf_counter()
+                cur.execute("SELECT media_kind,item_id,MAX(state='completed') AS done, "
+                            "MAX(state IN ('accepted','submitting','unknown')) AS pending FROM provider_attempts "
+                            'WHERE job_id=%s AND is_deleted=0 GROUP BY media_kind,item_id',(job['id'],))
+                cur.fetchall();old.append((perf_counter()-start)*1000)
+                start=perf_counter();generation_progress.counts(cur,job['id']);new.append((perf_counter()-start)*1000)
+            cur.execute('EXPLAIN ANALYZE SELECT media_kind,item_id,state,error_code FROM provider_attempts '
+                        'FORCE INDEX(uk_provider_request) WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT 301',(job['id'],))
+            plan=str(cur.fetchone())
+            self.assertIn('uk_provider_request',plan)
+            self.assertIn('rows=300',plan)
+            print(json.dumps({'event':'fixture.progress.query_budget','rows':300,
+                'baseline_median_ms':median(old),'new_median_ms':median(new),'plan':plan}),flush=True)
+            cur.execute('INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state) '
+                        "VALUES(%s,'overflow','video','overflow',%s,'unknown')",(job['id'],job['conversation_id']))
+            with self.assertRaisesRegex(ValueError,'receipt bound'):generation_progress.counts(cur,job['id'])
 
     def test_installed_cli_queue_refusal_releases_slot_and_keeps_original_receipt(self):
         binary=Path(os.getenv('XIAOBAI_TEST_UPDREAM_BINARY',str(fixtures.ROOT/'.data/bin/updream')))
@@ -141,6 +235,7 @@ class ProviderOutcomes(unittest.TestCase):
             return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
         with self.environment(job):self.submit('mountain-take',run)
         self.assertEqual(self.read(job)['state'],'rejected')
+        self.assertEqual(self.progress_rows(job),[],'Late refusal must not publish stale progress')
         with db.tx() as cur:
             cur.execute('SELECT status,lease FROM media_jobs WHERE id=%s',(job['id'],))
             self.assertEqual(cur.fetchone(),{'status':'running','lease':'replacement'})

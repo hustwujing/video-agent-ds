@@ -28,11 +28,17 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'delivery_links': ('check_delivery_links_client.cjs', 0, 80),
+    'provider_partial_progress': ('check_vision_progress_client.cjs', 0, 80),
     'library_preview_scope': ('check_library_preview_scope.cjs', 0, 40),
     'v6_storyboard_browser_contract': ('check_v6_storyboard_client.cjs', 3, 80),
     'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
 }
 POLICIES = {
+    'delivery_links': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
+    'provider_partial_progress': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'library_preview_scope': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'v6_storyboard_browser_contract': {
@@ -48,6 +54,19 @@ POLICIES = {
 class QuietStatic(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        fixture = self.server.download_fixture
+        if fixture and self.path == fixture[0]:
+            body = b'owned-download-fixture'
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', 'attachment; filename="result.mp4"')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
 
 
 class BoundedServer(ThreadingHTTPServer):
@@ -78,8 +97,9 @@ class BoundedServer(ThreadingHTTPServer):
 
 
 @contextmanager
-def static_server():
+def static_server(*, download_fixture=None):
     server = BoundedServer(('127.0.0.1', 0), partial(QuietStatic, directory=str(ROOT / 'frontend')))
+    server.download_fixture = download_fixture
     thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .1}, daemon=True)
     thread.start()
     try:
@@ -134,7 +154,13 @@ def verify_check(name, checks, summary, selector):
         assert row['submit_count'] == writes and row['result_count'] == 1
         return {'submit_count': writes, 'result_count': 1}
     assert row['matched_count'] == 1
-    if selector == 'v6_storyboard_browser_contract':
+    if selector == 'delivery_links':
+        assert row['conversation_id'] == 'a' * 32 and row['asset_id'] == 'b' * 32
+        assert row['download_count'] == 1 and row['reload_checked'] is True
+    elif selector == 'provider_partial_progress':
+        assert row['job_id'] == 'partial' and row['failed_count'] == 2 and row['pending_count'] == 2
+        assert row['reload_checked'] is True
+    elif selector == 'v6_storyboard_browser_contract':
         assert row['gate_id'] == 'd' * 32 and row['result_revision'] == 1
         assert len(row['request_id']) == 32 and all(c in '0123456789abcdef' for c in row['request_id'])
     elif selector == 'library_preview_scope':
@@ -191,7 +217,8 @@ def main():
     # Keep its owned temporary home on the same data volume with a short parent.
     temporary_parent = ROOT.parent / '.data'
     temporary_parent.mkdir(mode=0o700, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='vb-', dir=temporary_parent) as temporary, static_server() as base:
+    fixture = ('/api/conversations/' + 'a'*32 + '/assets/' + 'b'*32 + '?download=true',) if args.selector == 'delivery_links' else None
+    with tempfile.TemporaryDirectory(prefix='vb-', dir=temporary_parent) as temporary, static_server(download_fixture=fixture) as base:
         env.update(HOME=temporary, TMPDIR=temporary, TEST_BASE=base, V6_BROWSER_EXECUTION_ID=execution_id)
         with DirectToolEvidence(args.selector, {'execution_id': execution_id}) as evidence:
             raw = evidence.call('chromium_contract',

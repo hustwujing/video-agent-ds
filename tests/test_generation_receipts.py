@@ -66,14 +66,14 @@ class ReceiptTests(unittest.TestCase):
         def load(_):return copy.deepcopy(state)
         def save(data):state.clear();state.update(copy.deepcopy(data))
         def summary(data):data['budget']={'spent_credits':data['credits_spent']}
-        def result(run,root,shot,*args,original_attempts=None):
+        def result(run,root,shot,*args,original_attempts=None,quote_predecessors=None):
             sid=shot['shot_id']
             if sid=='b' and round_number[0]==1:return {'shot_id':sid,'status':'failed','error':{'code':'PROVIDER_PENDING'}}
             tid='new-task' if round_number[0]==4 and sid=='a' else 'task-'+sid
             return {'shot_id':sid,'status':'completed','task_id':tid,'version':round_number[0],'local_path':sid+str(round_number[0])+'.mp4','result_url':'https://example/'+tid,'attempts':[]}
         with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
                 load_adapter_policy=lambda:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
-                _recompute_summary=summary,_execute_single_video_shot=result,_emit_progress=lambda *a,**k:None):
+                _recompute_summary=summary,_execute_checked_video_shot=result,_emit_progress=lambda *a,**k:None):
             for n in (1,2,3):
                 round_number[0]=n;executor.run_generation('run',phase='batch',shot_ids=['a','b'],runner=lambda _:None)
             self.assertEqual(state['credits_spent'],900)
@@ -91,15 +91,16 @@ class ReceiptTests(unittest.TestCase):
         lock=threading.RLock();calls=[]
         def load(_):return copy.deepcopy(state)
         def save(data):state.clear();state.update(copy.deepcopy(data))
-        def result(run,root,shot,policy,project,dry,runner,repair,snapshot,cancel,*,original_attempts=None):
+        def result(run,root,shot,policy,project,dry,runner,repair,snapshot,cancel,*,original_attempts=None,quote_predecessors=None):
             calls.append(shot['shot_id'])
             if shot['shot_id']!='0':self.assertTrue(cancel.wait(timeout=3))
             return {'shot_id':shot['shot_id'],'status':'halted','error':{'code':'INSUFFICIENT_CREDIT'},'attempts':[]}
         with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
                 load_adapter_policy=lambda:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
-                _recompute_summary=lambda _:None,_execute_single_video_shot=result,_emit_progress=lambda *a,**k:None):
+                _recompute_summary=lambda _:None,_execute_checked_video_shot=result,_emit_progress=lambda *a,**k:None):
             output=executor.run_generation('run',phase='batch',runner=lambda _:None,max_concurrency=1)
         self.assertTrue(output['halted']);self.assertFalse(output['ok'])
+        self.assertEqual(calls,['0'])
         self.assertLess(len(calls),len(state['video_shots']))
 
 

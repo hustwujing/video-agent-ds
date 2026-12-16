@@ -70,6 +70,7 @@ B 站只读检索的 `reference.search_outcome` 失败记录只允许固定 stag
 - 重复阶段通知不得重置“本步骤耗时”；阶段必须单调推进，恢复时允许进入明确 recovering/retrying。
 - 对用户可见字段完全相同的重复进度在数据库事件前去重；纯进度刷新必须保留浏览器阅读位置。
 - 多项任务显示实际 item index/total、completed/pending；未知总数不编造。
+- 部分生成对象明确拒绝时，在原拒绝落账后发布 `provider_rejected` 进度；已有受理请求继续按原身份查询。`generation_counts` 同时保留 completed/pending/failed 和固定公开原因 reasons，后续等待、下载及历史重放不能隐藏部分失败。按对象合并不同路线：已完成优先，其次受理／未决，均无时才计明确失败；不能把 unknown 算成拒绝。进度不更改父任务终态。摘要复用原进度事务的一次供应商查询，按 job 唯一索引最多读取 301 行，超过支持的 300 条回执明确拒绝生成不完整摘要。取消、旧租约和事务回滚不得发布进度。详见[部分生成失败提示](../../deploy/GENERATION_PARTIAL_FAILURE_PROGRESS.md)。
 - 生成 CLI 的 `batch_progress` 将带原任务号的等待／回收计入 `waiting`，不得累加到 `failed` 或显示为“失败/中止”。内部兼容结果的 `halted` 仍表示本轮未完成，必须同时检查 error code 与原 task ID；它不等于业务终态或整批致命中止。
 - 外部系统无法提供队列/推理区分时显示“正在等待服务返回”，不要猜测。
 - 用户显式要求的视频理解必须绑定原后台任务和原模型请求；未知结果、明确拒绝或已完成但无法解析的回执均不得自动切换模型或重发。已完成回执复用原文解析，语义失败不能伪装成技术检查通过。显式离线测试必须标明“离线检查”，不能冒充外部服务不可用。
@@ -189,3 +190,4 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 视频生成的实际 CLI 调用必须在 INFO 保留 `updream.generate.invoked`：原 job/request_key、duration/generate_type、原参数文件字节数及 SHA256、按实际顺序的引用图字符串 SHA256 和整个引用数组 SHA256。参数读取最多 1 MiB、引用最多 32 个且每项最多 16 KiB；不输出原参数、提示词、路径、URL 或凭证。只在真实子进程调用返回或超时后记录，调用前后原文件身份和字节必须一致；未启动、文件变化或无法核验不得伪造有效事件。宿主精确匹配原 job、固定事件/字段及格式；不得信任子进程覆盖任务身份。
 
 `updream.generate.invoked` 只证明本地 CLI 调用，不等于供应商受理或完成。验收必须结合原 provider accepted、准确 task/request/job 账本和不可变持久参数逐项核对；超时、unknown、缺失、重复及哈希冲突不能通过。历史缺失证据保持 needs_review，不能补造或为补证据重发已受理请求。详见[生成 CLI 安全证据](../../deploy/V6_GENERATION_WIRE_EVIDENCE.md)。
+导演补出已保存产物链接后记录 `assistant.delivery.links` 的有界数量；文字与地址格式修整记录 `assistant.message.formatted`，不得把补充交付误记为内部字段删除。事件仍按原输入和 lease 落账，日志不含下载签名或供应商正文。

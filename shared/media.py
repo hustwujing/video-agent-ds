@@ -346,13 +346,8 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
         if row["status"] == "running" and not row["cancel_requested"]:
             counts={}
             if row['kind']=='run_generation' and (stage.startswith('provider_') or stage=='artifact_downloading'):
-                cur.execute("SELECT media_kind,item_id,MAX(state='completed') AS done, "
-                            "MAX(state IN ('accepted','submitting','unknown')) AS pending FROM provider_attempts "
-                            "WHERE job_id=%s AND is_deleted=0 GROUP BY media_kind,item_id",(job['id'],))
-                for item in cur.fetchall():
-                    summary=counts.setdefault(item['media_kind'],{'completed':0,'pending':0})
-                    summary['completed']+=int(item['done'])
-                    summary['pending']+=int(item['pending'] and not item['done'])
+                from .generation_progress import counts as generation_counts
+                counts=generation_counts(cur,job['id'])
             cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s "
                         "AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",(cid,job['id']))
             latest=cur.fetchone();previous=db.decode(latest['payload']) if latest else {}

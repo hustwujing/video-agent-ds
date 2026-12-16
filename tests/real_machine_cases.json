@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 969,
-  "total_cases": 1030,
+  "new_cases": 974,
+  "total_cases": 1035,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45336,6 +45336,216 @@
       ],
       "suite_args": [
         "library_preview_scope"
+      ],
+      "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PROVIDER-PROGRESS-001",
+      "title": "partial rejection visible while original request still running",
+      "origin": "new",
+      "source": "isolated MySQL, controlled original provider receipts",
+      "selector": "test_partial_rejection_visible_while_original_request_still_running",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real isolated MySQL; controlled provider runner; bounded indexed SQL and original progress events; no paid submission",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PROVIDER-PROGRESS-002",
+      "title": "generation counts follow target outcomes and rollback",
+      "origin": "new",
+      "source": "isolated MySQL, controlled original provider receipts",
+      "selector": "test_generation_counts_follow_target_outcomes_and_rollback",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real isolated MySQL; controlled provider runner; bounded indexed SQL and original progress events; no paid submission",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PROVIDER-PROGRESS-003",
+      "title": "progress receipts have indexed hard bound",
+      "origin": "new",
+      "source": "isolated MySQL, controlled original provider receipts",
+      "selector": "test_progress_receipts_have_indexed_hard_bound",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_provider_outcomes.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "mysql",
+        "reconciliation",
+        "capacity",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real isolated MySQL; controlled provider runner; bounded indexed SQL and original progress events; no paid submission",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PROVIDER-PROGRESS-004",
+      "title": "partial provider failure survives progress and history reload",
+      "origin": "new",
+      "source": "actual desktop Chromium with bounded intercepted API fixtures",
+      "selector": "provider_partial_progress",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "provider",
+        "generation",
+        "browser",
+        "user_visible",
+        "observability"
+      ],
+      "asserts": [
+        "pending_and_failed_visible",
+        "public_reason_retained",
+        "history_reload",
+        "mobile_layout",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "provider_partial_progress"
+      ],
+      "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DELIVERY-LINKS-001",
+      "title": "saved video delivery remains clickable and downloadable after reload",
+      "origin": "new",
+      "source": "actual desktop Chromium with bounded intercepted API fixtures",
+      "selector": "delivery_links",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "director",
+        "delivery",
+        "browser",
+        "user_visible"
+      ],
+      "asserts": [
+        "saved_output_not_reference",
+        "clickable_response_link",
+        "actual_browser_download",
+        "original_conversation_asset",
+        "history_reload",
+        "mobile_layout",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "delivery_links"
       ],
       "evidence_scope": "real browser, original subprocess output and executed assertions; controlled API, no cloud availability claim",
       "acceptance_policy": {

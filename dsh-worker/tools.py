@@ -207,6 +207,8 @@ class Tools:
         self.cid = conversation["id"]
         self.lease = conversation["lease"]
         self.turn = turn["id"]
+        self.source = turn.get("source")
+        self.download_links_sent = False
         self.trace_id = turn.get("trace_id") or self.turn
         self.root_turn_id=turn.get("root_turn_id") or self.turn
         self.root_queued_at=turn.get("root_queued_at")

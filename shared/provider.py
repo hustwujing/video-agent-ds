@@ -335,6 +335,12 @@ def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_o
                     remember_partial(job,key,submission_receipt)
                     raise
                 if unknown:return response("SUBMISSION_UNKNOWN")
+                try:
+                    media.progress(job, 'provider_rejected', item_id=item_id)
+                except db.LeaseLost:
+                    # The original refusal remains settled after takeover, but
+                    # a stale worker must not publish progress for its successor.
+                    pass
                 return {**reply,'error':{**record(reply.get('error')),'code':code}}
             obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                       status="accepted",provider_job_id=task_id,provider_node_id=receipt_fields(acceptance).get('node_id'),
