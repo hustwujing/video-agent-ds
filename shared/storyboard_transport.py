@@ -1,6 +1,7 @@
 """One host model request under the existing global director admission ledger."""
 from contextlib import closing, contextmanager
 from http.client import HTTPSConnection
+from .error_diagnostics import ResponseProbe
 import json
 import logging
 import os
@@ -103,6 +104,8 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
     code = None
     response_bytes = 0
     http_status = None
+    probe = ResponseProbe()
+    diagnostic = {}
     try:
         if check:
             check()
@@ -115,13 +118,16 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
             _remaining(client, deadline)
             sent = True  # Includes partial writes: the provider may already have accepted.
             outcome = 'unknown'
+            probe.phase = 'send'
             client.request('POST', endpoint.path or '/v1/chat/completions', body=payload,
                            headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
                                     'X-Client-Request-Id': request_id})
             _remaining(client, deadline)
+            probe.phase = 'headers'
             with client.getresponse() as response:
                 observed[0] = response
                 http_status = response.status
+                probe.status = response.status
                 ledger.record_identity(request_id, response.getheader('X-Request-Id'))
                 if response.status != 200:
                     if response.status in {400, 401, 403, 404, 422, 429}:
@@ -129,6 +135,7 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                     code = 'storyboard_http_rejected' if outcome == 'rejected' else 'storyboard_outcome_unknown'
                     raise failed(code, f'分镜模型请求返回 HTTP {response.status}；原请求 {request_id}',
                                  side_effect='none' if outcome == 'rejected' else 'unknown')
+                probe.phase = 'read'
                 chunks = bytearray()
                 limit = value('STORYBOARD_RESPONSE_BYTES')
                 while True:
@@ -143,8 +150,11 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                     if len(chunks) > limit:
                         code = 'storyboard_response_limit'
                         raise failed(code, f'分镜响应超过 {limit} 字节；原请求 {request_id}', side_effect='unknown')
-                result = json.loads(chunks)
-                choice = result['choices'][0]
+                result = probe.require(probe.decode(chunks), dict, 'root')
+                choices = probe.require(result.get('choices'), list, 'choices')
+                probe.phase = 'first_choice'
+                choice = probe.require(choices[0], dict, 'choice')
+                probe.phase = 'finish_reason'
                 reason = choice.get('finish_reason')
                 if reason not in {'stop', 'length', 'content_filter'}:
                     raise ValueError('missing terminal finish_reason')
@@ -153,19 +163,23 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                     code = 'storyboard_output_incomplete'
                     raise failed(code, f'分镜模型已结束但方案不完整：finish_reason={reason}；原请求 {request_id}',
                                  side_effect='completed')
-                answer = choice['message']['content']
+                message = probe.require(choice.get('message'), dict, 'message')
+                probe.phase = 'content'
+                answer = probe.require(message.get('content'), str, 'content')
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError('empty model content')
                 return answer
     except OperationError as error:
+        diagnostic = probe.snapshot(error)
         code = code or error.failure.code
         raise
     except Exception as error:
+        diagnostic = probe.snapshot(error)
         from .errors import Cancelled
         from .db import LeaseLost
         code = 'storyboard_outcome_unknown' if sent and outcome != 'completed' else 'storyboard_request_failed'
         obs.event('storyboard.request_failed', level=logging.ERROR, model_request_id=request_id, error_code=code,
-                  error_phase='model_request', reason='model_transport_'+type(error).__name__,
+                  diagnostic=diagnostic, error_phase='model_request', reason='model_transport_'+type(error).__name__,
                   side_effect_state='none' if outcome == 'rejected' else outcome,
                   model_completed=outcome == 'completed',
                   error_type=type(error).__name__, model=model, request_bytes=len(payload),
@@ -187,5 +201,5 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                   reason='model_request_'+outcome if code else None,
                   side_effect_state='none' if outcome == 'rejected' else outcome,
                   model_completed=outcome == 'completed', request_sent=sent,
-                  error_code=code, http_status=http_status, request_bytes=len(payload), response_bytes=response_bytes,
+                  diagnostic=diagnostic or None, error_code=code, http_status=http_status, request_bytes=len(payload), response_bytes=response_bytes,
                   elapsed_ms=round((monotonic() - (deadline - duration)) * 1000))

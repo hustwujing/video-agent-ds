@@ -16,6 +16,7 @@ from starlette.requests import ClientDisconnect
 from shared import db, model_requests, telemetry as obs
 from shared.runtime_config import validate, value as configured
 from shared.errors import exception_site
+from shared.error_diagnostics import ResponseProbe, exception_details, report as diagnostic_event
 
 validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -57,23 +58,45 @@ class StreamUsage:
         self.pending = b""
         self.usage = {}
         self.terminal = False
+        self.diagnostic = None
+        self.parse_failures = 0
+
+    def note_failure(self, probe, error=None):
+        self.parse_failures += 1
+        if self.diagnostic is None:
+            self.diagnostic = probe.snapshot(error)
 
     def feed(self, fragment):
         frame = self.pending + fragment
         lines = frame.split(b"\n")
         self.pending = lines.pop()
         if len(self.pending) > 512 * 1024:
+            probe = ResponseProbe(); probe.phase = 'sse_line_budget'; probe.raw = self.pending
+            self.note_failure(probe)
             self.pending = b""
         for line in lines:
-            if not line.startswith(b"data:") or len(line) > 512 * 1024:
+            if not line.startswith(b"data:"):
+                continue
+            if line[5:].strip() == b'[DONE]':
+                continue  # Does not replace native Messages/Responses terminal evidence.
+            probe = ResponseProbe()
+            if len(line) > 512 * 1024:
+                probe.phase = 'sse_line_budget'; probe.raw = line
+                self.note_failure(probe)
                 continue
             try:
-                event = json.loads(line[5:])
-            except (ValueError, UnicodeError):
-                continue
-            if not isinstance(event, dict):
+                event = probe.require(probe.decode(line[5:]), dict, 'event')
+            except (ValueError, UnicodeError, RecursionError) as error:
+                self.note_failure(probe, error)
                 continue
             kind = event.get("type")
+            if kind is not None and not isinstance(kind, str):
+                probe.phase = 'event_type'
+                self.note_failure(probe)
+                continue
+            if event.get('error') or kind == 'error':
+                probe.provider_error(event.get('error'))
+                self.note_failure(probe)
             self.terminal |= kind in {"message_stop", "response.completed"}
             message = event.get("message") or event.get("response") or {}
             usage = event.get("usage") or (message.get("usage") if isinstance(message, dict) else None)
@@ -140,29 +163,33 @@ async def complete(upstream,client,request_id,*,state,actual=None,code=None):
             try:
                 await run_in_threadpool(model_requests.finish,request_id,state=state,actual_tokens=actual,error_code=code)
             except Exception as error:
-                obs.event('sandbox.model_settlement_failed',model_request_id=request_id,error_type=type(error).__name__,exception_site=exception_site(error))
+                obs.event('sandbox.model_settlement_failed',model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
 
 
 class ModelStream(StreamingResponse):
     def __init__(self,upstream,client,request_id,deadline,**kwargs):
         self.upstream,self.client,self.request_id,self.deadline=upstream,client,request_id,deadline
         self.usage=StreamUsage();self.total=0;self.received=bytearray();self.done=False
+        self.probe=ResponseProbe();self.probe.phase='read';self.probe.status=upstream.status_code
         self.is_sse='text/event-stream' in upstream.headers.get('content-type','')
         super().__init__(self.fragments(),**kwargs)
 
     async def fragments(self):
         async for fragment in self.upstream.aiter_bytes():
             self.total+=len(fragment)
-            if self.total>configured('GATEWAY_MAX_RESPONSE_BYTES'):raise ValueError('model_response_too_large')
+            if self.total>configured('GATEWAY_MAX_RESPONSE_BYTES'):
+                self.probe.phase='response_budget'
+                raise ValueError('model_response_too_large')
             if self.is_sse:self.usage.feed(fragment)
             else:self.received.extend(fragment)
             yield fragment
         if not self.is_sse:
             try:
-                body=json.loads(self.received)
-                usage=body.get('usage')
-                if isinstance(usage,dict):self.usage.usage=usage;self.usage.terminal=True
-            except (ValueError,AttributeError,TypeError):pass
+                body=self.probe.require(self.probe.decode(self.received),dict,'root')
+                usage=self.probe.require(body.get('usage'),dict,'usage')
+                self.usage.usage=usage;self.usage.terminal=True
+            except (ValueError,AttributeError,TypeError,RecursionError) as error:
+                self.usage.note_failure(self.probe,error)
         self.done=self.usage.terminal
 
     async def __call__(self,scope,receive,send):
@@ -174,8 +201,15 @@ class ModelStream(StreamingResponse):
             code='model_outcome_unknown'
             obs.event('sandbox.model_stream_failed',model_request_id=self.request_id,
                       error_type=type(error).__name__,code=code,side_effect_state='unknown',
-                      response_bytes=self.total,exception_site=exception_site(error))
+                      response_bytes=self.total,diagnostic=self.probe.snapshot(error),exception_site=exception_site(error))
         finally:
+            if self.usage.diagnostic or not self.done:
+                diagnostic=self.usage.diagnostic or self.probe.snapshot()
+                if not self.usage.diagnostic and not code:diagnostic['parse_phase']='terminal'
+                diagnostic_event('sandbox.model_response_diagnostic',model_request_id=self.request_id,
+                          diagnostic=diagnostic,parse_failures=self.usage.parse_failures,
+                          terminal_received=self.done,response_bytes=self.total,
+                          side_effect_state='completed' if self.done else 'unknown')
             await complete(self.upstream,self.client,self.request_id,
                            state='completed' if self.done else 'unknown',
                            actual=self.usage.charged() if self.done else None,
@@ -241,11 +275,13 @@ async def forward(harness: str, route: str, request: Request):
                 return Response(json.dumps({'error':{'message':f'模型请求失败（HTTP {status}）','type':code}}),
                                 status_code=status if known else 409,media_type='application/json',headers={'x-xiaobai-model-error':code})
     except (httpx.ConnectError,httpx.ConnectTimeout,httpx.PoolTimeout) as error:
+        diagnostic_event('sandbox.model_preconnect_failed',job_id=job_id,model_request_id=request_id,
+                  **exception_details(error))
         await complete(upstream,client,request_id,state='rejected',actual=0,code='model_preconnect_failed')
         raise HTTPException(503,'model_preconnect_failed',headers={'x-xiaobai-model-error':'model_preconnect_failed'}) from None
     except (Exception,asyncio.CancelledError) as error:
         await complete(upstream,client,request_id,state='unknown',code='model_outcome_unknown')
-        obs.event('sandbox.model_transport_failed',job_id=job_id,model_request_id=request_id,error_type=type(error).__name__,exception_site=exception_site(error))
+        obs.event('sandbox.model_transport_failed',job_id=job_id,model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
         if isinstance(error,asyncio.CancelledError):raise
         raise HTTPException(409,'model_outcome_unknown',headers={'x-xiaobai-model-error':'model_outcome_unknown'}) from None
     return ModelStream(upstream,client,request_id,deadline,media_type=upstream.headers.get('content-type','application/json'),

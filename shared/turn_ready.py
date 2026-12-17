@@ -1,5 +1,6 @@
 """Best-effort director wakeups. MySQL owns the queue and its leases."""
 
+from shared.error_diagnostics import exception_details
 import logging
 import os
 from functools import lru_cache
@@ -18,7 +19,7 @@ def warning(operation, error):
     now = monotonic()
     if now - last_warning.get(operation, float("-inf")) >= 30:
         last_warning[operation] = now
-        obs.event("redis.turn_ready." + operation, level=logging.WARNING, error_type=type(error).__name__)
+        obs.event("redis.turn_ready." + operation, level=logging.WARNING, error_type=type(error).__name__, **exception_details(error))
 
 
 def client(url, timeout):

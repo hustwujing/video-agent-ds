@@ -1,3 +1,4 @@
+from shared.error_diagnostics import exception_details
 import codecs
 import json
 import re
@@ -459,7 +460,7 @@ class Tools:
             except Busy as error:raise OperationError(Failure('catalog_busy',str(error),'admission','稍后重新检索素材',True)) from None
             except OperationError:raise
             except Exception as error:
-                obs.event('catalog.contract_failed',error_type=type(error).__name__)
+                obs.event('catalog.contract_failed',error_type=type(error).__name__, **exception_details(error))
                 raise OperationError(Failure('catalog_unavailable','素材检索暂时未完成','catalog',
                     '系统会在本轮有限重试；仍未完成时保留排查编号并稍后继续',True)) from error
         if name=='catalog_get':

@@ -1,3 +1,4 @@
+from shared.error_diagnostics import exception_details
 import hashlib
 import json
 import os
@@ -58,7 +59,10 @@ def storage_access(phase):
             failure = Failure("storage_read_failed", "从文件存储读取失败", phase, "稍后重试，并保留排查编号", True)
         else:
             failure = Failure("storage_write_failed", "文件归档失败", phase, "使用排查编号检查归档状态", True)
-        obs.event("object.access_failed", error_code=failure.code, error_phase=phase, error_type=type(error).__name__)
+        metadata = error.response.get('ResponseMetadata', {}) if isinstance(error, ClientError) else {}
+        status = metadata.get('HTTPStatusCode') if isinstance(metadata, dict) else None
+        obs.event("object.access_failed", storage_code=code if re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', code) else None,
+                  http_status=status if type(status) is int else None, error_code=failure.code, error_phase=phase, error_type=type(error).__name__, **exception_details(error))
         raise OperationError(failure) from error
 
 

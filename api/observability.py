@@ -1,4 +1,5 @@
 """ASGI tracing that leaves streaming and upload backpressure intact."""
+from shared.error_diagnostics import exception_details
 import logging
 import re
 from time import perf_counter
@@ -90,7 +91,7 @@ class TraceMiddleware:
                                           "请稍后重试，无需重新登录", True)
                 else:
                     failure = from_exception(error, "internal")
-                obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__,
+                obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__, **exception_details(error),
                           error_code=failure.code, error_phase=failure.phase, error_site=exception_site(error))
                 obs.capture("http.server.error", "output", {"error": str(error)})
                 if response_started:

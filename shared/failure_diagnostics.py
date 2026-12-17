@@ -103,7 +103,7 @@ def _append(raw, *, name=NAME):
         os.close(directory)
 
 
-def record(operation, completed, value):
+def record(operation, completed, value, *, diagnostic=None):
     """Never replace the business outcome if storage or locking fails.
 
     Only exception fields are retained. Raw streams may contain user content or
@@ -123,6 +123,9 @@ def record(operation, completed, value):
                  if key in ('trace_id','conversation_id','job_id','turn_id')}
         row={'ts':time.time(),'service':obs.service[:80],'operation':str(operation)[:80],
              **context,'exit_code':completed.returncode,'error':obs.scrub(selected)}
+        if diagnostic:
+            from .error_diagnostics import safe_diagnostic
+            row['diagnostic'] = safe_diagnostic(diagnostic)
         for name in ('stdout','stderr'):
             raw=getattr(completed,name) or b''
             row[name+'_bytes']=len(raw);row[name+'_sha256']=hashlib.sha256(raw).hexdigest()

@@ -3,6 +3,7 @@
 One transaction to admit, one to release. No periodic SQL renewals. The response
 lifetime is shorter than its reservation, including blocked downstream sends.
 """
+from shared.error_diagnostics import exception_details
 from collections import Counter
 import os
 import threading
@@ -150,7 +151,7 @@ class Limiter:
             if isinstance(error,Rejected):raise
             if isinstance(error,Exception):
                 from .errors import exception_site,from_exception
-                obs.event('sse.reservation.admission_failed',error_type=type(error).__name__,error_code=from_exception(error).code,error_site=exception_site(error))
+                obs.event('sse.reservation.admission_failed',error_type=type(error).__name__, **exception_details(error),error_code=from_exception(error).code,error_site=exception_site(error))
                 raise Rejected('database') from error
             raise
 
@@ -178,7 +179,7 @@ class Reservation:
                                 if not cur.execute('UPDATE sse_quota_usage SET active_count=active_count-1 WHERE id=%s AND active_count>0',(row['id'],)):
                                     raise RuntimeError('SSE quota projection underflow')
             except Exception as error:
-                obs.event('sse.reservation.release_failed',error_type=type(error).__name__)
+                obs.event('sse.reservation.release_failed',error_type=type(error).__name__, **exception_details(error))
                 # SQL continues reserving this slot until its absolute expiry.
             finally:
                 with self.limiter.lock:self.limiter.active.pop(self.token,None)

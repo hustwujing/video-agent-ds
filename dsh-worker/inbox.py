@@ -1,4 +1,5 @@
 """Forward admitted user messages to the one lease-owned native session."""
+from shared.error_diagnostics import exception_details
 from types import SimpleNamespace
 from deepseek_harness.api import _is_inbox_receipt
 
@@ -55,7 +56,7 @@ class Inbox:
                     reply = self.runtime.append(child['id'], request)
                 except Exception as error:
                     obs.event('director.append.unknown', conversation_id=self.conversation['id'],
-                              turn_id=child['id'], error_type=type(error).__name__)
+                              turn_id=child['id'], error_type=type(error).__name__, **exception_details(error))
                     raise OperationError(Failure('director_append_unknown', '追加消息的投递结果尚未确认',
                         'reconciliation', '请先核对当前任务结果，不要重复提交付费任务', False, 'unknown')) from error
                 if reply.get('status') == 'closed':

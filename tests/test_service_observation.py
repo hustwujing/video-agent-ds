@@ -16,6 +16,26 @@ def sample(unit='example-worker.service', **changes):
 
 
 class ServiceObservation(unittest.TestCase):
+    def test_inventory_detects_extra_role_instance_and_missing_expected_one(self):
+        units=('owned-worker.service','owned-worker@2.service')
+        result=subprocess.CompletedProcess([],0,b'owned-worker.service loaded active running owned\n'
+            b'owned-worker@1.service loaded active running owned\n',b'')
+        with patch.object(observer.process,'run',return_value=result) as run:
+            report=observer.collect_inventory(units)
+        self.assertEqual(report['unexpected_units'],['owned-worker@1.service'])
+        self.assertEqual(report['missing_active_units'],['owned-worker@2.service'])
+        self.assertEqual(run.call_args.kwargs['timeout'],10)
+        self.assertEqual(run.call_args.kwargs['output_limit'],observer.MAX_OUTPUT_BYTES)
+        self.assertIn('owned-worker@*.service',run.call_args.args[0])
+
+    def test_inventory_malformed_or_unbounded_results_cannot_report_healthy(self):
+        for raw in (b'unrelated.service loaded active running\n',
+                    b'owned-worker.service loaded active running\n'*65,
+                    b'owned-worker.service loaded active running\n'*2):
+            with patch.object(observer.process,'run',return_value=subprocess.CompletedProcess([],0,raw,b'')), \
+                    self.assertRaises(observer.ObservationError):
+                observer.collect_inventory(('owned-worker.service',))
+
     def compare(self, before, after):
         units = tuple(dict.fromkeys(row['Id'] for row in before + after))
         return observer.compare_services(after, before, units)

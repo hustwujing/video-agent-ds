@@ -1,0 +1,169 @@
+"""Bounded structural failure evidence, without exception messages or payloads."""
+import hashlib
+import json
+import re
+
+
+def report(name, **fields):
+    """New diagnostic events must not replace the original failure/settlement."""
+    from . import telemetry
+    try:
+        telemetry.event(name, **fields)
+        return True
+    except Exception:
+        return False
+
+
+def sites(error):
+    frames, tb, walked = [], error.__traceback__, 0
+    while tb is not None and walked < 64:
+        code = tb.tb_frame.f_code
+        frames.append({'file': code.co_filename.rsplit('/', 1)[-1][:120],
+                       'function': code.co_name[:120], 'line': tb.tb_lineno})
+        frames = frames[-8:]
+        tb = tb.tb_next
+        walked += 1
+    return frames
+
+
+def exception_details(error):
+    """Keep causes, numeric diagnostics and sites; never stringify exceptions."""
+    chain, seen = [], set()
+    while error is not None and id(error) not in seen and len(chain) < 3:
+        seen.add(id(error))
+        item = {'type': type(error).__name__[:120], 'sites': sites(error)}
+        if isinstance(error, json.JSONDecodeError):
+            item.update(json_pos=error.pos, json_line=error.lineno, json_column=error.colno)
+        if isinstance(error, OSError) and type(error.errno) is int:
+            item['errno'] = error.errno
+        if type(error).__module__.startswith(('pymysql.', 'MySQLdb.')) and error.args and type(error.args[0]) is int:
+            item['database_code'] = error.args[0]
+        if type(error).__module__ == 'sqlite3' and type(getattr(error, 'sqlite_errorcode', None)) is int:
+            item['sqlite_code'] = error.sqlite_errorcode
+        if type(error).__module__ == 'ssl' and type(getattr(error, 'verify_code', None)) is int:
+            item['tls_verify_code'] = error.verify_code
+        chain.append(item)
+        error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    return {'exception_chain': chain}
+
+
+def kind(value):
+    return {dict: 'object', list: 'array', str: 'string', int: 'number', float: 'number',
+            bool: 'boolean', type(None): 'null'}.get(type(value), 'other')
+
+
+class ResponseProbe:
+    """Retain only the already bounded current payload; hash on failure, not success."""
+    def __init__(self):
+        self.phase = 'connect'
+        self.raw = None
+        self.shape = {}
+        self.status = None
+
+    def decode(self, raw):
+        self.raw = raw
+        self.shape = {}
+        self.phase = 'json'
+        try:
+            result = json.loads(raw)
+        except UnicodeDecodeError:
+            self.phase = 'utf8'
+            raise
+        self.shape['root_type'] = kind(result)
+        return result
+
+    def require(self, value, expected, phase):
+        self.phase = phase
+        self.shape.update(actual_type=kind(value), expected_type=kind(expected()))
+        if not isinstance(value, expected):
+            raise ValueError('Unexpected response field type')
+        return value
+
+    def provider_error(self, value):
+        self.phase = 'provider_error'
+        if isinstance(value, dict):
+            for key in ('code', 'type'):
+                item = value.get(key)
+                if type(item) is int and 0 <= item <= 2**31:
+                    self.shape['upstream_error_' + key] = item
+                elif isinstance(item, str) and re.fullmatch(r'[A-Za-z_0-9.-]{1,80}', item):
+                    self.shape['upstream_error_' + key] = item
+
+    def snapshot(self, error=None):
+        result = {'parse_phase': self.phase, **self.shape}
+        if type(self.status) is int:
+            result['http_status'] = self.status
+        if self.raw is not None:
+            # Hash explicitly describes a bounded prefix, never the full body implicitly.
+            prefix = self.raw[:65536]
+            if isinstance(prefix, str):
+                prefix = prefix.encode('utf-8', errors='replace')
+            truncated = len(self.raw) > 65536 or len(prefix) > 65536
+            prefix = prefix[:65536]
+            result.update(payload_units=len(self.raw), prefix_bytes=len(prefix),
+                          prefix_sha256=hashlib.sha256(prefix).hexdigest(),
+                          prefix_truncated=truncated)
+            stripped = prefix[:256].lstrip()
+            result['body_kind'] = ('empty' if not self.raw else 'html' if stripped.startswith(b'<')
+                                   else 'json_like' if stripped[:1] in (b'{', b'[') else 'other')
+        if error is not None:
+            result.update(exception_details(error))
+        return result
+
+
+def safe_diagnostic(value):
+    """Revalidate child evidence. Identity and arbitrary keys/text cannot cross."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key in ('parse_phase', 'root_type', 'actual_type', 'expected_type', 'body_kind'):
+        item = value.get(key)
+        if isinstance(item, str) and re.fullmatch(r'[a-z_0-9]{1,48}', item):
+            out[key] = item
+    for key in ('http_status', 'payload_units', 'prefix_bytes'):
+        item = value.get(key)
+        if type(item) is int and 0 <= item <= 2**31:
+            out[key] = item
+    for key in ('upstream_error_code', 'upstream_error_type'):
+        item = value.get(key)
+        if type(item) is int and 0 <= item <= 2**31:
+            out[key] = item
+        elif isinstance(item, str) and re.fullmatch(r'[A-Za-z_0-9.-]{1,80}', item):
+            out[key] = item
+    digest = value.get('prefix_sha256')
+    if isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest):
+        out['prefix_sha256'] = digest
+    if type(value.get('prefix_truncated')) is bool:
+        out['prefix_truncated'] = value['prefix_truncated']
+    chain = value.get('exception_chain')
+    if isinstance(chain, list):
+        clean = []
+        for item in chain[:3]:
+            if not isinstance(item, dict):
+                continue
+            name = item.get('type')
+            if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]{0,119}', name):
+                continue
+            entry = {'type': name}
+            for key in ('errno', 'database_code', 'sqlite_code', 'tls_verify_code', 'json_pos', 'json_line', 'json_column'):
+                number = item.get(key)
+                if type(number) is int and (-2**31 if key == 'errno' else 0) <= number <= 2**31:
+                    entry[key] = number
+            frames = item.get('sites')
+            if isinstance(frames, list):
+                entry['sites'] = []
+                for frame in frames[:8]:
+                    if not isinstance(frame, dict):
+                        continue
+                    location = {}
+                    for key in ('file', 'function'):
+                        text = frame.get(key)
+                        if isinstance(text, str) and re.fullmatch(r'[A-Za-z_0-9.<>-]{1,120}', text):
+                            location[key] = text
+                    line = frame.get('line')
+                    if type(line) is int and 0 <= line <= 10**7:
+                        location['line'] = line
+                    entry['sites'].append(location)
+            clean.append(entry)
+        out['exception_chain'] = clean
+    return out

@@ -1,3 +1,4 @@
+from shared.error_diagnostics import exception_details
 import asyncio
 import base64
 from datetime import datetime
@@ -321,7 +322,7 @@ def logout(request: Request, response: Response, uid: str = Depends(owner)):
     try:
         live_state.revoke(accounts.token_hash(request.cookies[COOKIE]))
     except RedisError as error:
-        obs.event('auth.logout.revoke_failed', error_type=type(error).__name__)
+        obs.event('auth.logout.revoke_failed', error_type=type(error).__name__, **exception_details(error))
         raise HTTPException(503, '退出登录暂未完成，请稍后重试',
                             headers={'Retry-After': str(configured('QUEUE_RETRY_SECONDS'))}) from None
     with db.tx() as cur:

@@ -1,4 +1,5 @@
 """Director model transport with bounded threads and durable original-input intent."""
+from shared.error_diagnostics import exception_details
 from hashlib import sha256
 import hmac
 import http.client
@@ -86,7 +87,7 @@ class RelayServer(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         error = sys.exc_info()[1]
-        obs.event('director.model_connection_failed', error_type=type(error).__name__,
+        obs.event('director.model_connection_failed', error_type=type(error).__name__, **exception_details(error),
                   exception_site=exception_site(error))
 
 
@@ -207,12 +208,12 @@ class Relay:
                     try: self.reply(error.status, error.code)
                     except OSError: pass
                 except (ValueError, UnicodeError) as error:
-                    obs.event('director.model_body_invalid', error_type=type(error).__name__)
+                    obs.event('director.model_body_invalid', error_type=type(error).__name__, **exception_details(error))
                     try: self.reply(400, 'director_model_body_invalid')
                     except OSError: pass
                 except Exception as error:
                     obs.event('director.model_relay_failed', model_request_id=self.request_id,
-                              error_type=type(error).__name__, exception_site=exception_site(error))
+                              error_type=type(error).__name__, **exception_details(error), exception_site=exception_site(error))
                     try: self.reply(400, 'director_model_unavailable')
                     except OSError: pass
 
@@ -327,7 +328,7 @@ class Relay:
                                       'model_transport_timeout_after_send' if isinstance(error, TimeoutError) else
                                       'model_connection_interrupted_after_send' if isinstance(error, (ConnectionError, http.client.RemoteDisconnected)) else
                                       'model_transport_failed_before_terminal_result')
-                    obs.event('model.http.stream_error', model_request_id=self.request_id, error_type=type(error).__name__,
+                    obs.event('model.http.stream_error', model_request_id=self.request_id, error_type=type(error).__name__, **exception_details(error),
                               code=code, side_effect_state='none' if state == 'rejected' else 'completed' if terminal else 'unknown',
                               error_code=code or 'director_model_delivery_failed', error_phase='model_request',
                               reason=failure_reason, request_sent=self.sent,
@@ -340,7 +341,7 @@ class Relay:
                     try: ledger.finish(self.request_id, state, code)
                     except Exception as error:
                         obs.event('director.model_settlement_failed', model_request_id=self.request_id,
-                                  error_type=type(error).__name__, exception_site=exception_site(error))
+                                  error_type=type(error).__name__, **exception_details(error), exception_site=exception_site(error))
                     obs.capture('model.http', 'output', outgoing.sample(kind), fields={'route': self.path, 'status': status})
                     obs.event('model.http.end', route=self.path, status=status, model_request_id=self.request_id,
                               error_phase='model_request' if code else None, reason=failure_reason if code else None,

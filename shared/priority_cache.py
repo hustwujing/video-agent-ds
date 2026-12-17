@@ -5,6 +5,7 @@ Only authenticated domain state changes and bounded background refreshes write
 hints. Cache failure always reduces scheduling preference, never permissions.
 """
 from __future__ import annotations
+from shared.error_diagnostics import exception_details
 
 import json
 import os
@@ -206,6 +207,6 @@ class Refresher:
             try:
                 self.refresh()
             except Exception as error:
-                obs.event('priority.refresh_failed', error_type=type(error).__name__)
+                obs.event('priority.refresh_failed', error_type=type(error).__name__, **exception_details(error))
             if self.stop.wait(value('PRIORITY_REFRESH_SECONDS')):
                 return

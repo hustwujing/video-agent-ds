@@ -1,3 +1,4 @@
+from shared.error_diagnostics import exception_details
 from concurrent.futures import ThreadPoolExecutor
 import logging
 import signal
@@ -232,7 +233,7 @@ def execute_pinned_job(job):
                 try:
                     done = retire(job)
                 except Exception as error:
-                    obs.event("sandbox.cancel_retry", level=logging.WARNING, error_type=type(error).__name__)
+                    obs.event("sandbox.cancel_retry", level=logging.WARNING, error_type=type(error).__name__, **exception_details(error))
                     done = False
                 if not done:
                     media.pause(job, configured("MEDIA_RETRY_SECONDS"))
@@ -384,7 +385,7 @@ def execute_pinned_job(job):
                 terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))
             status = media.finish(job, result=terminal, failed=True)
             obs.event("job.end", level=logging.WARNING, status=status, error_code=failure.code,
-                      error_phase=failure.phase, error_type=type(error).__name__)
+                      error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
 
 
 def main():

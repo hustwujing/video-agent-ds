@@ -195,3 +195,7 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 生成任务部分失败时，归一化错误不能丢弃本次已成功文件的交付摘要：完成回执保留 video_results/design_results 各最多 100 条 completed 输出的原对象 ID、status、local_path，供导演与本次已保存 assets 取交集。失败状态和明确错误仍保留；未知、拒绝或没有文件的条目不能伪装为成功，禁止为补交付重提生成或扫描历史资产。
 
 沙箱模型桥接保留首次未知结果的固定诊断：transport_stage、白名单 transport_error_type、request_sent、response_bytes 和 http_status。后续被阻止的重试不得覆盖首因；request_sent 只表示开始尝试发送，不证明供应商受理。诊断不含异常正文、请求正文或 URL，经 sandbox_issues 白名单进入宿主 sandbox.agent_failed；用户仍获取明确错误和排查编号。历史缺失的传输阶段不能凭网关完成记录推断。
+
+通用 `exception_chain` 最多三层、每层最多遍历 64 个栈节点并保留 8 个位置，不调用异常 str()，只保留类型、位置、系统/数据库/TLS 数字码及 JSON 位置。模型/CLI 的 `diagnostic` 增加固定 parse_phase、字段类型、HTTP 状态以及最多 64 KiB 前缀的大小/哈希/截断标记，不能输出正文或任意键名；成功路径不计算该哈希。SSE error 仅选取有界 code/type，不保存 message。CLI 宿主重新校验诊断白名单并绑定原身份。网关每个响应最多汇总首个解析故障及次数，未收到终止必须与已知解析故障分清；不能因此改变结算或重放请求。见[跨服务错误诊断复核](../../deploy/ERROR_BOUNDARY_DIAGNOSTICS.md)。
+
+服务巡检必须同时比较预期服务与同角色实际运行实例集合；额外实例、缺少实例、盘点命令失败均明确记录，不能只检查名单内 active 就宣称部署数量正确。盘点命令也须有总期限、输出/数量上限和原异常链；不可据此自动删除或停止未确认的服务。

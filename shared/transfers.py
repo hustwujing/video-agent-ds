@@ -8,6 +8,7 @@ from time import monotonic
 from urllib.parse import urljoin, urlsplit
 
 from .errors import Failure, OperationError
+from .error_diagnostics import exception_details, report as diagnostic_event
 from .objects import CHUNK
 
 from .runtime_config import value
@@ -40,6 +41,7 @@ def connection(url, deadline):
     host = target.hostname
     allow_private = {value.strip().lower() for value in os.getenv("XIAOBAI_TRANSFER_TRUSTED_HOSTS", "").split(",")}
     allowed = host.lower() in allow_private
+    phase = 'dns'
     try:
         addresses = [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
         if not addresses or any(
@@ -54,12 +56,15 @@ def connection(url, deadline):
             return socket.create_connection((addresses[0], port), timeout, source_address)
 
         client._create_connection = connect
+        phase = 'exchange'
         with closing(client):
             yield client, (target.path or "/") + ("?" + target.query if target.query else "")
-    except TimeoutError:
-        raise transfer_error("transfer_timeout", "文件传输超时", True) from None
-    except (OSError, ValueError, http.client.HTTPException):
-        raise transfer_error("transfer_connection_failed", "远端文件传输连接失败", True) from None
+    except TimeoutError as error:
+        diagnostic_event('transfer.failed', transport_phase=phase, error_code='transfer_timeout', **exception_details(error))
+        raise transfer_error("transfer_timeout", "文件传输超时", True) from error
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        diagnostic_event('transfer.failed', transport_phase=phase, error_code='transfer_connection_failed', **exception_details(error))
+        raise transfer_error("transfer_connection_failed", "远端文件传输连接失败", True) from error
 
 
 def download(url, dest, limit):

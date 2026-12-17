@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryFile
 
 from . import process
+from .error_diagnostics import ResponseProbe, report as diagnostic_event
 from .runtime_config import value
 from .settings import DATA
 
@@ -22,17 +23,27 @@ def control(operation, metadata, known=(), *, options):
                           'known': list(known), 'options': options}).encode()
     if len(request) > 16384:
         raise ValueError('Sandbox control input exceeds bound')
-    with TemporaryFile(dir=DATA / 'tmp') as source:
-        source.write(request); source.seek(0)
-        result = process.run([sys.executable, '-m', 'shared.sandbox_control'], stdin=source,
-                             timeout=value('EXTERNAL_RECONCILE_REQUEST_SECONDS'),
-                             output_limit=65536, on_stderr=lambda _: None)
-    if result.returncode:
-        raise RuntimeError('Sandbox control process failed')
-    reply = json.loads(result.stdout)
-    if not isinstance(reply, dict) or type(reply.get('ok')) is not bool:
-        raise ValueError('Invalid sandbox control result')
-    return reply
+    probe = ResponseProbe()
+    probe.phase = 'control_process'
+    result = None
+    try:
+        with TemporaryFile(dir=DATA / 'tmp') as source:
+            source.write(request); source.seek(0)
+            result = process.run([sys.executable, '-m', 'shared.sandbox_control'], stdin=source,
+                                 timeout=value('EXTERNAL_RECONCILE_REQUEST_SECONDS'),
+                                 output_limit=65536, on_stderr=lambda _: None)
+        if result.returncode:
+            raise RuntimeError('Sandbox control process failed')
+        reply = probe.require(probe.decode(result.stdout), dict, 'root')
+        probe.require(reply.get('ok'), bool, 'ok')
+        return reply
+    except Exception as error:
+        diagnostic_event('sandbox.control_failed', operation=operation, diagnostic=probe.snapshot(error),
+                  exit_code=result.returncode if result else None,
+                  stdout_bytes=len(result.stdout or b'') if result else None,
+                  stderr_bytes=len(result.stderr or b'') if result else None)
+        raise
+
 
 
 def execute(request):

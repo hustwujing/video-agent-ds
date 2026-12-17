@@ -1,8 +1,6 @@
 """One bounded public error across API, tool and queue boundaries."""
 from dataclasses import asdict, dataclass, replace
 import errno
-import traceback
-from pathlib import Path
 import re
 
 from .telemetry import scrub, trace_id
@@ -96,9 +94,8 @@ def safe_reason(value):
 
 
 def exception_site(error):
-    # Stack locations without arguments, source lines, raw messages or secrets.
-    return [{'file':Path(frame.filename).name,'line':frame.lineno,'function':frame.name}
-            for frame in traceback.extract_tb(error.__traceback__)[-8:]]
+    from .error_diagnostics import sites
+    return sites(error)
 
 
 def from_exception(error, phase="execution"):

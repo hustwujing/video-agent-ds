@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from shared import process
+from shared.error_diagnostics import exception_details
 
 MAX_UNITS = 64
 MAX_OUTPUT_BYTES = 256 * 1024
@@ -32,8 +33,9 @@ IDENTITY = ('ActiveState', 'SubState', 'MainPID', 'InvocationID',
 
 
 class ObservationError(RuntimeError):
-    def __init__(self, code):
+    def __init__(self, code, *, exit_code=None):
         self.code = code
+        self.exit_code = exit_code
         super().__init__(code)
 
 
@@ -95,15 +97,45 @@ def collect_services(units):
     try:
         result = process.run(command, timeout=10, on_stderr=lambda line: None,
                              output_limit=MAX_OUTPUT_BYTES)
-    except subprocess.TimeoutExpired:
-        raise ObservationError('systemctl_timeout') from None
-    except process.OutputLimitExceeded:
-        raise ObservationError('systemctl_output_limit') from None
-    except OSError:
-        raise ObservationError('systemctl_unavailable') from None
+    except subprocess.TimeoutExpired as error:
+        raise ObservationError('systemctl_timeout') from error
+    except process.OutputLimitExceeded as error:
+        raise ObservationError('systemctl_output_limit') from error
+    except OSError as error:
+        raise ObservationError('systemctl_unavailable') from error
     if result.returncode:
-        raise ObservationError('systemctl_failed')
+        raise ObservationError('systemctl_failed', exit_code=result.returncode)
     return parse_services(result.stdout.decode('utf-8', errors='replace'), units)
+
+
+def collect_inventory(units):
+    """Discover extra instances of expected roles; never start/stop any unit."""
+    units = _units(units)
+    roles = sorted({unit.removesuffix('.service').split('@', 1)[0] for unit in units})
+    patterns = [pattern for role in roles for pattern in (role + '.service', role + '@*.service')]
+    command = ['systemctl', 'list-units', '--type=service',
+               '--state=active,activating,reloading,deactivating', '--plain', '--no-legend', '--no-pager', *patterns]
+    try:
+        result = process.run(command, timeout=10, output_limit=MAX_OUTPUT_BYTES, on_stderr=lambda _: None)
+    except subprocess.TimeoutExpired as error:
+        raise ObservationError('service_inventory_timeout') from error
+    except process.OutputLimitExceeded as error:
+        raise ObservationError('service_inventory_output_limit') from error
+    except OSError as error:
+        raise ObservationError('service_inventory_unavailable') from error
+    if result.returncode:
+        raise ObservationError('service_inventory_failed', exit_code=result.returncode)
+    lines = result.stdout.decode('utf-8', errors='strict').splitlines()
+    if len(lines) > MAX_UNITS:
+        raise ObservationError('service_inventory_unit_limit')
+    found = [line.split()[0] for line in lines if line.strip()]
+    if found:
+        _units(found)
+    if any(unit.removesuffix('.service').split('@', 1)[0] not in roles for unit in found):
+        raise ObservationError('service_inventory_unexpected_role')
+    return {'expected_units': list(units), 'observed_active_units': sorted(found),
+            'unexpected_units': sorted(set(found) - set(units)),
+            'missing_active_units': sorted(set(units) - set(found))}
 
 
 def compare_services(current, previous, units):
@@ -168,10 +200,13 @@ def main():
         services = collect_services(WRITER_UNITS)
         report = {'observed_at': datetime.now(timezone.utc).isoformat(),
                   'services': services,
+                  'service_inventory': collect_inventory(WRITER_UNITS),
                   'service_observation': compare_services(services, previous, WRITER_UNITS)}
     except (OSError, ValueError, KeyError, TypeError, ObservationError) as error:
         code = error.code if isinstance(error, ObservationError) else 'invalid_previous_snapshot'
-        print(json.dumps({'status': 'failed', 'code': code, 'phase': 'service_observation'}))
+        print(json.dumps({'status': 'failed', 'code': code, 'phase': 'service_observation',
+                          'exit_code': error.exit_code if isinstance(error, ObservationError) else None,
+                          **exception_details(error)}))
         return 2
     print(json.dumps(report))
     return 0

@@ -114,7 +114,10 @@ def listing(q:str='',kind:str='',readiness:str='',cursor:str|None=None,page_size
         try:
             with gate.acquire():item_ids=material_search.item_candidates(q,kind,readiness,page_size+1,offset)
         except Busy as error:raise HTTPException(503,str(error),headers={'Retry-After':'1'}) from None
-        except Exception:raise HTTPException(503,'素材检索暂不可用，请稍后重试',headers={'Retry-After':'5'}) from None
+        except Exception as error:
+            from shared.error_diagnostics import exception_details, report as diagnostic_event
+            diagnostic_event('catalog.search_failed', **exception_details(error))
+            raise HTTPException(503,'素材检索暂不可用，请稍后重试',headers={'Retry-After':'5'}) from error
     with db.tx() as cur:
         admin=materials.is_admin(cur,uid)
         fields='id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by'

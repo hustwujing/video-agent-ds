@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 982,
-  "total_cases": 1043,
+  "new_cases": 984,
+  "total_cases": 1045,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45946,6 +45946,100 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-ERROR-BOUNDARY-DIAGNOSTICS-001",
+      "title": "real model diagnostics cross process boundary",
+      "origin": "new",
+      "source": "owned HTTP and actual child processes; bounded failure evidence and host identity",
+      "selector": "test_real_model_diagnostics_cross_process_boundary",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_error_boundary_diagnostics.py",
+      "impacts": [
+        "observability",
+        "media",
+        "external_effects",
+        "tool_routing"
+      ],
+      "asserts": [
+        "bounded_failure_diagnostics",
+        "original_identity_preserved",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "BoundaryDiagnostics.test_real_model_diagnostics_cross_process_boundary"
+      ],
+      "evidence_scope": "controlled malformed replies over real loopback HTTP/CLI; no public provider availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "vision_failed",
+            "phase": "image_analysis",
+            "injection_point": "owned_model_response",
+            "reason": "vision_failed",
+            "min_count": 7,
+            "max_count": 7,
+            "expected_data_by_event": {
+              "vision.end": {
+                "response_bytes": 128
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-ERROR-BOUNDARY-DIAGNOSTICS-002",
+      "title": "real cli parse failures keep private evidence",
+      "origin": "new",
+      "source": "owned HTTP and actual child processes; bounded failure evidence and host identity",
+      "selector": "test_real_cli_parse_failures_keep_private_evidence",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_error_boundary_diagnostics.py",
+      "impacts": [
+        "observability",
+        "media",
+        "external_effects",
+        "tool_routing"
+      ],
+      "asserts": [
+        "bounded_failure_diagnostics",
+        "original_identity_preserved",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "BoundaryDiagnostics.test_real_cli_parse_failures_keep_private_evidence"
+      ],
+      "evidence_scope": "controlled malformed replies over real loopback HTTP/CLI; no public provider availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

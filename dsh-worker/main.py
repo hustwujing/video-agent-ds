@@ -1,3 +1,4 @@
+from shared.error_diagnostics import exception_details
 import random
 import logging
 import os
@@ -142,7 +143,7 @@ def watch_stop(runtime, conversation, turn, inbox=None):
                 elif inbox is not None:
                     inbox.poll(row['next_seq'])
             except Exception as error:
-                obs.event("turn.control.poll_failed", level=logging.WARNING, error_type=type(error).__name__)
+                obs.event("turn.control.poll_failed", level=logging.WARNING, error_type=type(error).__name__, **exception_details(error))
 
     def check():
         if cancelled.is_set():
@@ -252,7 +253,7 @@ def execute_turn(runtime, bridge, conversation, turn):
             status = turns.finish(conversation, turn, failure={"code": failure.code, "text": failure.message,
                                                                "error": failure.public(turn["id"])})
             obs.event("turn.end", level=logging.WARNING, status=status, error_code=failure.code,
-                      error_type=type(error).__name__)
+                      error_type=type(error).__name__, **exception_details(error))
         finally:
             runtime.close()
             obs.event("turn.cleanup.end")

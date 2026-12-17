@@ -1,5 +1,6 @@
 """Per-process rebuildable package-cache inventory; never business authority."""
 
+from shared.error_diagnostics import exception_details, report as diagnostic_event
 import json
 import logging
 import os
@@ -69,7 +70,8 @@ def _initialize():
 
 def initialize():
     try:return _initialize()
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as error:
+        diagnostic_event('material.cache_database_recovery', **exception_details(error))
         stamp=str(int(time.time()))
         for suffix in ('','-wal','-shm'):
             source=Path(str(path())+suffix)
@@ -101,7 +103,7 @@ def report(item_id,item_version,state,last_access,error=None):
                         (_node,_service,_pid,item_id,item_version,state,last_access,error))
     except Exception as failure:
         obs.event('material.cache_report_failed',level=logging.WARNING,item_id=item_id,item_version=item_version,
-                  cache_state=state,error_type=type(failure).__name__)
+                  cache_state=state,error_type=type(failure).__name__, **exception_details(failure))
 
 
 @contextmanager

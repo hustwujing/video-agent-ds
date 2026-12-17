@@ -139,7 +139,9 @@ def _forward_child_line(raw,operation,job=None):
                         'error_phase','side_effect_state'})
         if entry.get('finish_reason') in {'length','stop','content_filter','tool_calls'}:
             allowed.add('finish_reason')
-        obs.event(entry["event"],emitted_at=int(entry["ts"]*1000) if type(entry.get("ts")) in (int,float) else None,**{k:v for k,v in entry.items() if k in allowed})
+        from .error_diagnostics import safe_diagnostic
+        diagnostic = safe_diagnostic(entry.get('diagnostic'))
+        obs.event(entry["event"],emitted_at=int(entry["ts"]*1000) if type(entry.get("ts")) in (int,float) else None,**{k:v for k,v in entry.items() if k in allowed}, **({"diagnostic": diagnostic} if diagnostic else {}))
 
 
 def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None):
@@ -225,15 +227,21 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     finally:
         obs.event("cli.end", operation=operation, exit_code=completed.returncode if completed else None,
                   duration_ms=round((perf_counter()-clock)*1000),diagnostic_forward_errors=forward_errors)
+    from .error_diagnostics import ResponseProbe
+    probe = ResponseProbe()
+    parse_error = None
     try:
-        value = json.loads(completed.stdout)
-    except (UnicodeError, ValueError):
+        value = probe.decode(completed.stdout)
+        probe.require(value, dict, 'root')
+        probe.require(value.get('ok'), bool, 'ok')
+    except (UnicodeError, ValueError, RecursionError) as error:
+        parse_error = error
         obs.capture("cli", "output", {"stdout": completed.stdout[-8192:].decode(errors="replace"),
                                       "stderr": completed.stderr[-8192:].decode(errors="replace")})
         value = None
     if not isinstance(value,dict) or value.get('ok') is not True or completed.returncode:
         from .failure_diagnostics import record as record_failure
-        record_failure(operation,completed,value)
+        record_failure(operation,completed,value,diagnostic=probe.snapshot(parse_error))
     if not isinstance(value, dict) or type(value.get("ok")) is not bool:
         raise OperationError(Failure("cli_invalid_response", f"{label}程序未返回有效结果", "result_validation",
                                      "使用排查编号检查程序输出"))

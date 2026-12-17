@@ -1,4 +1,5 @@
 """One supervised native process, with independent per-turn session lifecycles."""
+from shared.error_diagnostics import exception_details
 import json
 from pathlib import Path
 import shutil
@@ -135,7 +136,7 @@ class Pool(Runtime):
                     self.reap_sessions()
                     delay = value('DSH_SUPERVISOR_SECONDS')
                 except Exception as error:
-                    obs.event('dsh.shared.restart_failed', error_type=type(error).__name__)
+                    obs.event('dsh.shared.restart_failed', error_type=type(error).__name__, **exception_details(error))
                     delay = min(value('DSH_RESTART_MAX_SECONDS'), max(delay * 2, 1))
                 self.stopping.wait(delay)
         self.thread = threading.Thread(target=watch, name='dsh-supervisor', daemon=True)

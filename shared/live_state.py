@@ -1,4 +1,5 @@
 """Redis caches for lightweight activity checks; SQL remains authoritative."""
+from shared.error_diagnostics import exception_details
 import json
 import os
 import secrets
@@ -59,7 +60,7 @@ def activity(cid, uid, load, min_cursor=0):
                 obs.event('activity.snapshot.uncached', conversation_id=cid,
                           reason='lock_lost' if stored == -1 else 'changed_during_load', cursor=result['cursor'])
         except RedisError as error:
-            obs.event('activity.snapshot.cache_write_failed', conversation_id=cid, error_type=type(error).__name__)
+            obs.event('activity.snapshot.cache_write_failed', conversation_id=cid, error_type=type(error).__name__, **exception_details(error))
         return result
     finally:
         try:
@@ -67,7 +68,7 @@ def activity(cid, uid, load, min_cursor=0):
         except RedisError as error:
             # The finite lock TTL still bounds recovery. Do not replace either
             # the completed read or its original authorization/SQL failure.
-            obs.event('activity.snapshot.cache_release_failed', conversation_id=cid, error_type=type(error).__name__)
+            obs.event('activity.snapshot.cache_release_failed', conversation_id=cid, error_type=type(error).__name__, **exception_details(error))
 
 
 def cache_session(token_hash, uid, ttl):
