@@ -33,6 +33,7 @@ V6_VIDEO_POLICY=literal_policy('tests/v6_video_acceptance.py','POLICY')
 MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
 V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES')
 V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
+REFERENCE_RESPONSE_ERRORS=literal_policy('tests/test_v6_reference_response_diagnostics.py','EXPECTED_ERRORS')
 CLAUDE_NATIVE_POLICY=literal_policy('tests/check_claude_native_receipts.py','POLICY')
 OWNED_CLEANUP_POLICY=literal_policy('tests/check_owned_case_cleanup.py','POLICY')
 SANDBOX_SUBMISSION_POLICY=literal_policy('tests/check_sandbox_submission_contract.py','POLICY')
@@ -862,6 +863,16 @@ def build():
             cases[-1]['source']='actual desktop Chromium with bounded intercepted API fixtures'
             cases[-1]['asserts']=['catalog_scope','exact_conversation_scope','cross_conversation_covers',
                 'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']
+    selector='test_real_response_failures_survive_cli_and_host'
+    add(cases,'RM-REFERENCE-RESPONSE-DIAGNOSTICS',[selector],
+        'tests/test_v6_reference_response_diagnostics.py',
+        'owned HTTP source and actual CLI child-to-host diagnostic projection',
+        ['discovery','media','observability'],'new')
+    cases[-1].update(fidelity='real_dependency_with_fault_injection',
+        suite_args=['ReferenceResponseDiagnostics.'+selector],
+        asserts=['partial_result_preserved','bounded_response_diagnostics','original_identity_preserved',
+                 'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
+        evidence_scope='13 injected malformed responses and two valid empty reads over local HTTP and real CLI processes; no public upstream or paid requests')
     selector='test_original_completion_persists_notice_and_history_preserves_it'
     add(cases,'RM-V6-SEARCH-ERROR-PUBLICATION',[selector],
         'tests/test_v6_search_error_publication.py',
@@ -995,6 +1006,8 @@ def build():
             case['acceptance_policy'].update(V6_BROWSER_POLICIES[case['selector']])
         if case['suite_command']=='tests/test_v6_search_error_publication.py':
             case['acceptance_policy']['expected_errors']=V6_SEARCH_ERRORS[case['selector']]
+        if case['suite_command']=='tests/test_v6_reference_response_diagnostics.py':
+            case['acceptance_policy']['expected_errors']=REFERENCE_RESPONSE_ERRORS
         if case['suite_command']=='tests/check_claude_native_receipts.py':
             case['acceptance_policy'].update(CLAUDE_NATIVE_POLICY)
         if case['suite_command']=='tests/check_owned_case_cleanup.py':

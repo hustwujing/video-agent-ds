@@ -34,6 +34,7 @@ class BilibiliSearchOutcomes(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.counts = Counter()
+        self.content_type = 'application/json'
         self.replies = {
             '/spi': (200, {'data': {'b_3': 'owned'}}),
             '/nav': (200, {'code': -101, 'data': {'wbi_img': {
@@ -51,6 +52,7 @@ class BilibiliSearchOutcomes(unittest.TestCase):
                 status, value = case.replies[route]
                 raw = value if isinstance(value, bytes) else json.dumps(value).encode()
                 self.send_response(status)
+                self.send_header('Content-Type', case.content_type)
                 self.send_header('Content-Length', str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)

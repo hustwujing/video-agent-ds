@@ -76,7 +76,8 @@ def _forward_child_line(raw,operation,job=None):
             return
         try:
             error = ReferenceSourceError(entry.get('stage'), entry.get('reason'),
-                                         status=entry.get('http_status'), api_code=entry.get('api_code'))
+                                         status=entry.get('http_status'), api_code=entry.get('api_code'),
+                                         diagnostic=entry.get('response_diagnostic'))
         except (ValueError, TypeError):
             return
         if (entry.get('outcome') != 'unavailable'
@@ -85,7 +86,8 @@ def _forward_child_line(raw,operation,job=None):
             return
         obs.event('reference.search_outcome', level=logging.ERROR, stage=error.stage,
                   reason=error.reason, outcome='unavailable', error_code='reference_source_unavailable',
-                  error_phase='reference_metadata', side_effect_state='none', retry_limit=0, **error.data)
+                  error_phase='reference_metadata', side_effect_state='none', retry_limit=0,
+                  response_diagnostic=error.diagnostic, **error.data)
     elif entry.get('event') in {'updream.generate.invoked', 'updream.generate.evidence_unavailable'}:
         if not job or entry.get('job_id') != job.get('id') or operation != 'run-generation':
             return

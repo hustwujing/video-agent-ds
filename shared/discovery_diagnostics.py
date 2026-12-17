@@ -9,6 +9,7 @@ import uuid
 
 from .errors import Failure
 from . import failure_diagnostics, telemetry
+from .reference_response import safe_response_diagnostic
 
 
 _current = ContextVar('discovery_diagnostics', default=None)
@@ -26,7 +27,7 @@ class ReferenceSourceError(RuntimeError):
     STAGES = frozenset({'bootstrap', 'nav', 'video_search', 'article_search', 'detail'})
     REASONS = frozenset({'http_non200', 'api_rejected', 'invalid_response', 'transport_error', 'missing_keys'})
 
-    def __init__(self, stage, reason, *, status=None, api_code=None):
+    def __init__(self, stage, reason, *, status=None, api_code=None, diagnostic=None):
         if stage not in self.STAGES or reason not in self.REASONS:
             raise ValueError('Invalid reference source failure')
         if status is not None and (type(status) is not int or not 100 <= status <= 599 or status == 200):
@@ -35,6 +36,7 @@ class ReferenceSourceError(RuntimeError):
             raise ValueError('Invalid reference API code')
         self.stage, self.reason, self.status, self.api_code = stage, reason, status, api_code
         self.data = {key: value for key, value in (('http_status', status), ('api_code', api_code)) if value is not None}
+        self.diagnostic = safe_response_diagnostic(diagnostic)
         if status == 429:
             self.public_message = '参考网站暂时限制了访问频率'
         elif status in (401, 403, 412) or reason == 'api_rejected':
@@ -92,6 +94,8 @@ def _evidence(error, code, source):
                    if key in ('trace_id', 'conversation_id', 'job_id', 'turn_id')}
         row = {'ts':time.time(), **context, 'reference':reference, 'code':code, 'source':source,
                'exceptions':failure_diagnostics.exception_chain(error)}
+        if isinstance(error, ReferenceSourceError):
+            row['response_diagnostic'] = error.diagnostic
         raw = (json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
         if len(raw) > failure_diagnostics.MAX_RECORD_BYTES:
             raise ValueError('Discovery diagnostic exceeds byte bound')

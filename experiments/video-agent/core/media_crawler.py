@@ -44,7 +44,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zlib
 from shared.discovery_diagnostics import ReferenceSourceError, record
+from shared.reference_response import ResponseDiagnostic
 from shared.http_read import decode_body, read_body
 from functools import lru_cache
 from pathlib import Path
@@ -518,39 +520,43 @@ def sign_bilibili_wbi(params: dict[str, Any], img_key: str, sub_key: str, *, wts
     return urllib.parse.urlencode(signed)
 
 
-def _bilibili_source_failure(stage, reason, *, status=None, api_code=None):
+def _bilibili_source_failure(stage, reason, *, status=None, api_code=None, diagnostic=None, cause=None):
     """Preserve a bounded source failure, without URLs, queries or response text."""
     import logging
     from shared import telemetry
-    error = ReferenceSourceError(stage, reason, status=status, api_code=api_code)
+    error = ReferenceSourceError(stage, reason, status=status, api_code=api_code,
+                                 diagnostic=diagnostic.snapshot(cause) if diagnostic else None)
     record('discovery_source_unavailable', 'bilibili_' + stage, error)
     telemetry.event('reference.search_outcome', level=logging.ERROR, stage=stage,
                     reason=reason, outcome='unavailable', error_code='reference_source_unavailable',
                     error_phase='reference_metadata', side_effect_state='none', retry_limit=0,
-                    **error.data)
+                    response_diagnostic=error.diagnostic, **error.data)
 
 
 def _bilibili_search_json(fetch, url, headers, stage):
+    diagnostic = ResponseDiagnostic()
     try:
         status, _headers, raw, _url = fetch(url, headers, 6, 2 * 1024 * 1024)
+        diagnostic.received(status, _headers, raw)
         if status != 200:
-            _bilibili_source_failure(stage, 'http_non200', status=status)
+            _bilibili_source_failure(stage, 'http_non200', status=status, diagnostic=diagnostic)
             return []
-        data = json.loads(_maybe_gunzip(raw).decode('utf-8'))
+        data = diagnostic.decode(raw)
         code = data.get('code')
+        diagnostic.phase('api_code')
         if type(code) is not int:
             raise ValueError('Invalid API result code')
         if code != 0:
-            _bilibili_source_failure(stage, 'api_rejected', api_code=code)
+            _bilibili_source_failure(stage, 'api_rejected', api_code=code, diagnostic=diagnostic)
             return []
+        diagnostic.phase('result')
         items = data['data']['result']
         if not isinstance(items, list):
             raise ValueError('Invalid API result list')
         return items
-    except OSError:
-        _bilibili_source_failure(stage, 'transport_error')
-    except (ValueError, KeyError, TypeError, AttributeError):
-        _bilibili_source_failure(stage, 'invalid_response')
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        reason = 'transport_error' if isinstance(error, OSError) and diagnostic.fields['parse_phase'] == 'transport' else 'invalid_response'
+        _bilibili_source_failure(stage, reason, diagnostic=diagnostic, cause=error)
     return []
 
 
@@ -585,6 +591,7 @@ def _get_bilibili_wbi_context(
     sub_key = ""
     cookie_env = get_bilibili_cookie()
 
+    diagnostic = ResponseDiagnostic()
     try:
         st, _h, raw, _u = fetch(
             "https://api.bilibili.com/x/frontend/finger/spi",
@@ -592,18 +599,20 @@ def _get_bilibili_wbi_context(
             5,
             512 * 1024,
         )
-        if st == 200 and raw:
-            j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
+        diagnostic.received(st, _h, raw)
+        if st == 200:
+            j = diagnostic.decode(raw)
+            diagnostic.phase('bootstrap_data')
             buvid3 = str(((j.get("data") or {}).get("b_3")) or "").strip()
+            diagnostic.phase('bootstrap_id')
             if not buvid3:
-                _bilibili_source_failure('bootstrap', 'invalid_response')
+                _bilibili_source_failure('bootstrap', 'invalid_response', diagnostic=diagnostic)
         else:
             _bilibili_source_failure('bootstrap', 'http_non200' if st != 200 else 'invalid_response',
-                                     status=st if st != 200 else None)
-    except OSError:
-        _bilibili_source_failure('bootstrap', 'transport_error')
-    except (ValueError, KeyError, TypeError, AttributeError):
-        _bilibili_source_failure('bootstrap', 'invalid_response')
+                                     status=st if st != 200 else None, diagnostic=diagnostic)
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        reason = 'transport_error' if isinstance(error, OSError) and diagnostic.fields['parse_phase'] == 'transport' else 'invalid_response'
+        _bilibili_source_failure('bootstrap', reason, diagnostic=diagnostic, cause=error)
     if not buvid3:
         buvid3 = f"{uuid.uuid4().hex}infoc"
 
@@ -611,6 +620,7 @@ def _get_bilibili_wbi_context(
     if "buvid3=" not in cookie_hdr:
         cookie_hdr = f"{cookie_hdr}; buvid3={buvid3}" if cookie_hdr else f"buvid3={buvid3}"
 
+    diagnostic = ResponseDiagnostic()
     try:
         st, _h, raw, _u = fetch(
             "https://api.bilibili.com/x/web-interface/nav",
@@ -618,9 +628,12 @@ def _get_bilibili_wbi_context(
             5,
             512 * 1024,
         )
-        if st == 200 and raw:
-            j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
+        diagnostic.received(st, _h, raw)
+        if st == 200:
+            j = diagnostic.decode(raw)
+            diagnostic.phase('nav_data')
             wbi = ((j.get("data") or {}).get("wbi_img")) or {}
+            diagnostic.phase('nav_keys')
             img_u = str(wbi.get("img_url") or "")
             sub_u = str(wbi.get("sub_url") or "")
             if img_u and sub_u:
@@ -629,17 +642,15 @@ def _get_bilibili_wbi_context(
             if not img_key or not sub_key:
                 code = j.get('code')
                 if type(code) is int and code != 0:
-                    _bilibili_source_failure('nav', 'api_rejected', api_code=code)
+                    _bilibili_source_failure('nav', 'api_rejected', api_code=code, diagnostic=diagnostic)
                 else:
-                    _bilibili_source_failure('nav', 'missing_keys')
+                    _bilibili_source_failure('nav', 'missing_keys', diagnostic=diagnostic)
         else:
             _bilibili_source_failure('nav', 'http_non200' if st != 200 else 'invalid_response',
-                                     status=st if st != 200 else None)
-    except OSError:
-        _bilibili_source_failure('nav', 'transport_error')
-        img_key, sub_key = "", ""
-    except (ValueError, KeyError, TypeError, AttributeError):
-        _bilibili_source_failure('nav', 'invalid_response')
+                                     status=st if st != 200 else None, diagnostic=diagnostic)
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        reason = 'transport_error' if isinstance(error, OSError) and diagnostic.fields['parse_phase'] == 'transport' else 'invalid_response'
+        _bilibili_source_failure('nav', reason, diagnostic=diagnostic, cause=error)
         img_key, sub_key = "", ""
 
     if use_cache and http_fetcher is None and img_key and sub_key:

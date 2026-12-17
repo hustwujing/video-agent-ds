@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 981,
-  "total_cases": 1042,
+  "new_cases": 982,
+  "total_cases": 1043,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -45889,6 +45889,60 @@
             "max_count": 1,
             "expected_data": {
               "expected_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-REFERENCE-RESPONSE-DIAGNOSTICS-001",
+      "title": "real response failures survive cli and host",
+      "origin": "new",
+      "source": "owned HTTP source and actual CLI child-to-host diagnostic projection",
+      "selector": "test_real_response_failures_survive_cli_and_host",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_v6_reference_response_diagnostics.py",
+      "impacts": [
+        "discovery",
+        "media",
+        "observability"
+      ],
+      "asserts": [
+        "partial_result_preserved",
+        "bounded_response_diagnostics",
+        "original_identity_preserved",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ReferenceResponseDiagnostics.test_real_response_failures_survive_cli_and_host"
+      ],
+      "evidence_scope": "13 injected malformed responses and two valid empty reads over local HTTP and real CLI processes; no public upstream or paid requests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "reference_source_unavailable",
+            "phase": "reference_metadata",
+            "injection_point": "owned_malformed_reference_http",
+            "reason": "invalid_response",
+            "min_count": 13,
+            "max_count": 13,
+            "expected_data_by_event": {
+              "reference.search_outcome": {
+                "retry_limit": 0
+              }
             }
           }
         ],

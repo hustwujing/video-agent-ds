@@ -15,7 +15,7 @@
 
 素材发现的部分失败必须保留可查原因：每次检索最多 16 组来源失败，首次异常写入私有 `discovery-failures.jsonl`，包含脱敏原因链与栈位置；公开警告只提供业务码、数量和排查编号。私有单条 16 KiB、4 MiB×3 轮换、50 ms 锁等待，写入失败明确 `evidence_saved=false`，不得改变已有结果或授权重试。该约束随 V4 素材发现协议启用。
 
-B 站只读检索的 `reference.search_outcome` 失败记录只允许固定 stage/reason/outcome/error_code/error_phase/side_effect_state 和有界 http_status/api_code，`retry_limit=0` 不构成重试授权。宿主在 INFO 配置下保留 ERROR 事件，重新绑定自身任务上下文，不接受 CLI 传来的 job/turn 身份、query、Cookie、URL 或响应正文。公开 warning 可附上述有限数字和固定分类，不能从未留存的旧引导／搜索错误推断其 HTTP 状态；详情 412 仅证明原详情端点拒绝，不证明其他端点也返回 412。该诊断不增加 SQL、模型请求或远程重试。
+B 站只读检索的 `reference.search_outcome` 失败记录保留固定 stage/reason/outcome/error_code/error_phase/side_effect_state 和有界 http_status/api_code，`retry_limit=0` 不构成重试授权。`response_diagnostic` 另外记录固定解析阶段、白名单异常类型、实际响应状态（包括 200）、归类后的 Content-Type、响应／解压字节数、SHA256、前 256 字节的固定格式分类、JSON 行列／偏移及八个固定路径的类型或缺失标记；不遍历任意响应键，不复制字段值或异常参数。父 Worker 按同一白名单重新校验，结构摘要小于 2 KiB，失败才输出；最多沿用一次原始读取和原 2 MiB／解压 4 MiB 预算。此诊断同步进入有界私有失败证据，不进入公开 warning。宿主在 INFO 配置下保留 ERROR 事件，重新绑定自身任务上下文，不接受 CLI 传来的 job/turn 身份、query、Cookie、URL 或响应正文。公开 warning 仅附原有限状态数字和固定分类，不能从未留存的旧引导／搜索错误推断其 HTTP 状态；详情 412 仅证明原详情端点拒绝，不证明其他端点也返回 412。该诊断不增加 SQL、模型请求或远程重试。具体故障与恢复验证见[响应解析诊断](../../deploy/REFERENCE_RESPONSE_DIAGNOSTICS.md)。
 
 ## 结构化日志
 

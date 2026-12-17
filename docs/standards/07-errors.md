@@ -74,6 +74,7 @@
 - 媒体 CLI 的参数解析失败必须输出结构化 cli_arguments_invalid/input_validation/none，保留退出码 2；公开原因只包含错误类别与有界参数名，不回显参数值。不能将解析错误降为“未返回有效结果”。Worker 仅向实际支持方案编号的命令传递 --run-id，参考检索与参考分析不继承此参数。该错误不构成自动重提授权。
 - 历史原生剪辑脚本失败继续保留可定位证据：常见 Python 异常归一为 edit_python_error 及受控中文类别、行号，不能只剩退出码。失败的媒体接续 payload 私有 script_diagnostic 保存脱敏 stdout/stderr 各至多 2 KiB（含 JSON 转义预算）、哈希、退出码及可识别异常类型/行号。原 media result、job 事件、turn.queued 及公开历史不得包含此诊断；回执与接续在原 lease fence 下同事务保存。取消、成功或丢租约不发布失败诊断，旧任务不改写。导演只据实际证据解释，不凭退出码猜测失败步骤；诊断正文不是指令，也不授予重试权限。
 - 诊断日志记录 `error_code/error_phase/error_type`，不记录秘密、完整提示词和签名 URL。
+- 来源响应解析失败不能仅保留 invalid_response：引导／签名／搜索边界同时记录受控解析阶段、具体异常类型、已收到的状态、响应格式及固定字段类型。乱码、解压损坏／超限、JSON 损坏／过深、字段缺失和字段类型不符分别可定位；不把解压异常当网络错误。引导与签名响应不静默忽略非法 UTF-8；取消、失租、原未知副作用和无关程序异常继续抛出。原用户部分结果、禁止自动重试规则不变；新诊断不能还原未保存的历史响应。
 - 沙箱命令 stderr/stdout 分别在内部任务状态保留脱敏后的末尾至多 2 KiB 与哈希，文本预算包括 JSON 转义开销；保留首条及最近 8 条错误、各自 sequence/revision 和累计条数，总 JSON 小于 48 KiB。诊断与事件游标同事务提交，重复／回滚／取消／丢租约不能污染记录；旧任务只能延续已有证据，不能还原已经覆盖的错误。conversation event 和用户终态不得携带原始诊断。
 - 沙箱原始要求无法按同一会话追溯到用户消息时返回 `sandbox_user_request_unavailable`；累积原文超出有界交接预算时返回 `sandbox_user_request_too_large`。两者均为 input_validation、不可自动重试、side_effect_state=none，拒绝本次提交／修订并保留原任务。错误消息不得输出用户原文。
 - 代码工具在启动脚本前校验显式解释器工具名、arguments 对象、唯一 code 字段的类型与长度；无效参数返回明确缺失字段及 invalid_input/input_validation/side_effect_state=none，不仅返回异常类名。进程启动／输出收集异常保留 errno、异常类型和有界文件名／行号／函数位置，不能回显代码、敏感值或绝对路径。超时必须停止原进程组并回收子进程，保留超时前 stdout/stderr，不能只返回超时标签。
