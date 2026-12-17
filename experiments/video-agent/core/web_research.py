@@ -45,6 +45,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any, Callable, Iterator
 from shared.discovery_diagnostics import ReferenceSourceError, observe, record
@@ -2078,10 +2079,10 @@ def download_public_reference_image(
             }
             _register_research_image(img_id, {k: v for k, v in rec.items() if not k.startswith("_")})
             return {k: v for k, v in rec.items() if not k.startswith("_")}
-        except (ValueError, OSError, EOFError) as exc:
+        except (ValueError, OSError, EOFError, HTTPException) as exc:
             last_err = exc
             continue
-    raise ValueError(str(last_err or f"外部参考图下载失败: {img_url}"))
+    raise ValueError(str(last_err or f"外部参考图下载失败: {img_url}")) from last_err
 
 
 def _download_image_candidates(
@@ -2131,8 +2132,8 @@ def _download_image_candidates(
             lp = Path(rec["local_path"])
             h = hashlib.sha1(lp.read_bytes()).hexdigest()[:16] if lp.exists() else rec["image_id"]
             return rec, h
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            record('discovery_source_unavailable', 'reference_source', error)
+        except (OSError, ValueError, KeyError, TypeError, HTTPException) as error:
+            record('discovery_image_unavailable', 'image_download', error)
             return None
 
     out: list[dict[str, Any]] = []

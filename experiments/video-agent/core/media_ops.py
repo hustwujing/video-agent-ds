@@ -509,18 +509,53 @@ def _safe_remote_asset_name(local_path: Path, digest: str, max_len: int = 64) ->
     return f"{prefix}{stem}{ext}"
 
 
+def _asset_failure(phase, *, completed=None, envelope=None, error=None, reason=''):
+    """Keep original upload/query evidence without changing reconciliation or retry."""
+    from shared.error_diagnostics import ResponseProbe, report
+    from shared.provider import error_code, response_reason
+    envelope = record(envelope)
+    upstream = record(envelope.get('error'))
+    probe = ResponseProbe()
+    probe.phase = 'asset_' + phase
+    fields = {}
+    if completed is not None:
+        probe.raw = completed.stdout
+        fields['exit_code'] = completed.returncode
+    status = upstream.get('http_status')
+    if type(status) is int and 100 <= status <= 599:
+        probe.status = status
+    probe.provider_error(upstream)
+    probe.phase = 'asset_' + phase
+    report('provider.asset_' + phase + '.failed',
+           error_code='provider_asset_' + phase + '_failed', error_phase='provider_input_transfer',
+           reason=response_reason(envelope) or reason or 'asset_command_failed',
+           upstream_error_code=error_code(upstream),
+           backend_code=error_code({'code': record(upstream.get('details')).get('backend_code')}),
+           diagnostic=probe.snapshot(error), **fields)
+
+
 def _recover_uploaded_asset(project_id: str|None,name: str) -> dict[str,Any]|None:
     """Reconcile an upload whose response was lost by its deterministic remote name."""
     if not project_id:return None
     from shared.runtime_config import value
     for page in range(value('PROVIDER_ASSET_RECOVERY_PAGES')):
         cmd=['updream','--project',project_id,'asset','list','--limit','500','--offset',str(page*500)]
-        proc=subprocess.run(cmd,capture_output=True,text=True,timeout=60)
+        try:
+            proc=subprocess.run(cmd,capture_output=True,text=True,timeout=60)
+        except Exception as error:
+            _asset_failure('query', error=error)
+            raise
         try:envelope=record(json.loads(proc.stdout))
-        except (ValueError,TypeError):return None
-        if envelope.get('ok') is not True:return None
+        except (ValueError,TypeError) as error:
+            _asset_failure('query', completed=proc, error=error, reason='invalid_json')
+            return None
+        if envelope.get('ok') is not True:
+            _asset_failure('query', completed=proc, envelope=envelope, reason='invalid_envelope')
+            return None
         data=record(envelope.get('data'));rows=data.get('items') or data.get('assets') or data.get('files') or []
-        if not isinstance(rows,list):return None
+        if not isinstance(rows,list):
+            _asset_failure('query', completed=proc, reason='invalid_asset_list')
+            return None
         for row in rows:
             if isinstance(row,dict) and row.get('name')==name and isinstance(row.get('url'),str) and row['url']:
                 return row
@@ -566,17 +601,27 @@ def upload_asset_cached(
     if project_id:
         cmd += ["--project", project_id]
     cmd += ["asset", "upload", str(local_path), "--name", unique_name]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    except Exception as error:
+        _asset_failure('upload', error=error)
+        raise
     raw = proc.stdout.strip()
+    parse_error = None
     try:
         env=record(json.loads(raw))
-    except (json.JSONDecodeError,TypeError):
+    except (json.JSONDecodeError,TypeError) as error:
+        parse_error = error
         brace = raw.find("{")
         if brace > 0:
-            try:env=record(json.loads(raw[brace:]))
-            except (json.JSONDecodeError,TypeError):env={}
+            try:
+                env=record(json.loads(raw[brace:]));parse_error=None
+            except (json.JSONDecodeError,TypeError) as error:
+                env={};parse_error=error
         else:env={}
     if env.get('ok') is not True:
+        _asset_failure('upload', completed=proc, envelope=env, error=parse_error,
+                       reason='invalid_json' if parse_error else 'invalid_envelope')
         recovered=_recover_uploaded_asset(project_id,unique_name)
         if recovered:
             env={'ok':True,'data':{'asset':recovered}}
@@ -586,6 +631,7 @@ def upload_asset_cached(
                 failure.message+'。使用排查编号查看上传记录' if failure else '上游未返回有效的上传结果，使用排查编号查看上传记录'))
     data=record(env.get('data'));asset=record(data.get('asset')) or data
     if not isinstance(asset.get('url'),str) or not asset['url']:
+        _asset_failure('receipt', completed=proc, reason='missing_asset_url')
         raise OperationError(Failure('provider_asset_receipt_invalid','上游未返回有效的参考素材地址',
                                      'provider_input_transfer','使用排查编号检查上传结果'))
     entry = {

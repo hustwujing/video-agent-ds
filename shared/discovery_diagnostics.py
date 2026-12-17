@@ -1,6 +1,7 @@
 """Bounded partial-search evidence; never turns failed sources into an empty success."""
 from contextvars import ContextVar
 from functools import wraps
+from http.client import HTTPException, IncompleteRead, InvalidURL
 from threading import Lock
 import hashlib
 import json
@@ -48,6 +49,23 @@ class ReferenceSourceError(RuntimeError):
         super().__init__(f'{stage}:{reason};status={status};api_code={api_code}')
 
 
+def _image_transport_failure(error):
+    """Classify only known read-only image transport causes; never expose URL text."""
+    for _ in range(3):
+        if isinstance(error, HTTPException):
+            if isinstance(error, InvalidURL):
+                reason, message = 'invalid_url', '部分参考图片地址格式无效，已跳过'
+            elif isinstance(error, IncompleteRead):
+                reason, message = 'incomplete_response', '部分参考图片下载中断，未取得完整文件'
+            else:
+                reason, message = 'http_protocol_error', '部分图片来源返回了无效的网络响应，已跳过'
+            return dict(reason=reason, message=message, stage='image_download', data={})
+        if not isinstance(error, BaseException):
+            break
+        error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    return {}
+
+
 class _Diagnostics:
     def __init__(self):
         self.lock = Lock()
@@ -67,6 +85,8 @@ class _Diagnostics:
                 if isinstance(error, ReferenceSourceError):
                     self.records[key].update(message=error.public_message, data=error.data,
                                              reason=error.reason, stage=error.stage)
+                elif code == 'discovery_image_unavailable':
+                    self.records[key].update(_image_transport_failure(error))
                 first = True
             if key in self.records:
                 self.records[key]['count'] += 1

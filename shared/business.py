@@ -133,6 +133,20 @@ def _forward_child_line(raw,operation,job=None):
         if isinstance(entry.get('reason'),str):
             fields['reason']=safe_reason(entry['reason'])
         obs.event(entry['event'],level=logging.ERROR if fields.get('error_code') else logging.INFO,**fields)
+    elif entry.get('event') in {'provider.asset_upload.failed', 'provider.asset_query.failed',
+                               'provider.asset_receipt.failed'}:
+        from .error_diagnostics import safe_diagnostic
+        phase = entry['event'].split('.')[1].removeprefix('asset_')
+        fields = {}
+        for key in ('upstream_error_code', 'backend_code'):
+            item = entry.get(key)
+            if isinstance(item, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{1,47}', item):
+                fields[key] = item
+        if type(entry.get('exit_code')) is int and -(2**31) <= entry['exit_code'] <= 2**31:
+            fields['exit_code'] = entry['exit_code']
+        obs.event(entry['event'], level=logging.ERROR, error_code='provider_asset_' + phase + '_failed',
+                  error_phase='provider_input_transfer', reason=safe_reason(entry.get('reason')),
+                  diagnostic=safe_diagnostic(entry.get('diagnostic')), **fields)
     elif isinstance(entry.get("event"), str) and entry["event"].startswith(("provider.","sandbox.","vision.")):
         allowed={"item_id","media_kind","provider_job_id","sandbox_id","status","error_code","duration_ms","attempt_age_ms","reason","current","limit","vision_request_id","vision_model","phase","previous_phase","previous_phase_ms","phase_durations_ms","first_signal_ms","first_content_ms","response_bytes","reasoning_chars","output_chars","gateway_request_id","outcome","elapsed_ms","error_type","frames"}
         allowed.update({'request_key','provider_node_id','provider_project_id','tier','errno','timeout_seconds','exit_code','upstream_error_code',

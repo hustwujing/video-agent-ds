@@ -34,6 +34,7 @@ MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERROR
 V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES')
 V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
 BOUNDARY_RESPONSE_ERRORS=literal_policy('tests/test_error_boundary_diagnostics.py','EXPECTED_ERRORS')
+ASSET_DIAGNOSTIC_ERRORS=literal_policy('tests/test_provider_asset_diagnostics.py','EXPECTED_ERRORS')
 REFERENCE_RESPONSE_ERRORS=literal_policy('tests/test_v6_reference_response_diagnostics.py','EXPECTED_ERRORS')
 CLAUDE_NATIVE_POLICY=literal_policy('tests/check_claude_native_receipts.py','POLICY')
 OWNED_CLEANUP_POLICY=literal_policy('tests/check_owned_case_cleanup.py','POLICY')
@@ -875,6 +876,27 @@ def build():
             asserts=['bounded_failure_diagnostics','original_identity_preserved',
                      'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
             evidence_scope='controlled malformed replies over real loopback HTTP/CLI; no public provider availability claim')
+    for selector in ('test_real_bad_candidates_preserve_good_image_and_private_causes',
+                     'test_real_all_invalid_urls_are_incomplete_with_specific_guidance'):
+        add(cases,'RM-REFERENCE-IMAGE-TRANSPORT',[selector],
+            'tests/test_reference_image_transport.py',
+            'owned HTTP server and actual urllib failures with isolated image cache',
+            ['discovery','media','observability','user_visible'],'new')
+        cases[-1].update(fidelity='real_dependency_with_fault_injection',
+            suite_args=['ReferenceImageTransport.'+selector],
+            asserts=['partial_result_preserved','private_cause_preserved','specific_user_guidance',
+                     'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
+            evidence_scope='real invalid URL and malformed HTTP response beside valid PNG; controlled transport routing, no public upstream or paid requests')
+    selector='test_real_upload_query_parse_and_receipt_causes_survive_host_boundary'
+    add(cases,'RM-PROVIDER-ASSET-DIAGNOSTICS',[selector],
+        'tests/test_provider_asset_diagnostics.py',
+        'actual owned CLI processes and host projection; original upload and reconciliation',
+        ['media','observability','external_effects'],'new')
+    cases[-1].update(fidelity='real_dependency_with_fault_injection',
+        suite_args=['ProviderAssetDiagnostics.'+selector],
+        asserts=['distinct_failure_stages','original_identity_preserved',
+                 'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
+        evidence_scope='seven owned CLI subprocess calls with injected rejection, invalid JSON, missing receipt and original-name recovery; no public or paid requests')
     selector='test_real_response_failures_survive_cli_and_host'
     add(cases,'RM-REFERENCE-RESPONSE-DIAGNOSTICS',[selector],
         'tests/test_v6_reference_response_diagnostics.py',
@@ -1021,6 +1043,8 @@ def build():
         if (case['suite_command']=='tests/test_error_boundary_diagnostics.py'
                 and case['selector']=='test_real_model_diagnostics_cross_process_boundary'):
             case['acceptance_policy']['expected_errors']=BOUNDARY_RESPONSE_ERRORS
+        if case['suite_command']=='tests/test_provider_asset_diagnostics.py':
+            case['acceptance_policy']['expected_errors']=ASSET_DIAGNOSTIC_ERRORS
         if case['suite_command']=='tests/test_v6_reference_response_diagnostics.py':
             case['acceptance_policy']['expected_errors']=REFERENCE_RESPONSE_ERRORS
         if case['suite_command']=='tests/check_claude_native_receipts.py':

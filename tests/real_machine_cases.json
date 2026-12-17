@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 984,
-  "total_cases": 1045,
+  "new_cases": 987,
+  "total_cases": 1048,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -46040,6 +46040,158 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-REFERENCE-IMAGE-TRANSPORT-001",
+      "title": "real bad candidates preserve good image and private causes",
+      "origin": "new",
+      "source": "owned HTTP server and actual urllib failures with isolated image cache",
+      "selector": "test_real_bad_candidates_preserve_good_image_and_private_causes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_reference_image_transport.py",
+      "impacts": [
+        "discovery",
+        "media",
+        "observability",
+        "user_visible"
+      ],
+      "asserts": [
+        "partial_result_preserved",
+        "private_cause_preserved",
+        "specific_user_guidance",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ReferenceImageTransport.test_real_bad_candidates_preserve_good_image_and_private_causes"
+      ],
+      "evidence_scope": "real invalid URL and malformed HTTP response beside valid PNG; controlled transport routing, no public upstream or paid requests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-REFERENCE-IMAGE-TRANSPORT-002",
+      "title": "real all invalid urls are incomplete with specific guidance",
+      "origin": "new",
+      "source": "owned HTTP server and actual urllib failures with isolated image cache",
+      "selector": "test_real_all_invalid_urls_are_incomplete_with_specific_guidance",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_reference_image_transport.py",
+      "impacts": [
+        "discovery",
+        "media",
+        "observability",
+        "user_visible"
+      ],
+      "asserts": [
+        "partial_result_preserved",
+        "private_cause_preserved",
+        "specific_user_guidance",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ReferenceImageTransport.test_real_all_invalid_urls_are_incomplete_with_specific_guidance"
+      ],
+      "evidence_scope": "real invalid URL and malformed HTTP response beside valid PNG; controlled transport routing, no public upstream or paid requests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PROVIDER-ASSET-DIAGNOSTICS-001",
+      "title": "real upload query parse and receipt causes survive host boundary",
+      "origin": "new",
+      "source": "actual owned CLI processes and host projection; original upload and reconciliation",
+      "selector": "test_real_upload_query_parse_and_receipt_causes_survive_host_boundary",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_provider_asset_diagnostics.py",
+      "impacts": [
+        "media",
+        "observability",
+        "external_effects"
+      ],
+      "asserts": [
+        "distinct_failure_stages",
+        "original_identity_preserved",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ProviderAssetDiagnostics.test_real_upload_query_parse_and_receipt_causes_survive_host_boundary"
+      ],
+      "evidence_scope": "seven owned CLI subprocess calls with injected rejection, invalid JSON, missing receipt and original-name recovery; no public or paid requests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "provider_asset_upload_failed",
+            "phase": "provider_input_transfer",
+            "injection_point": "owned_asset_cli_failures",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "provider_asset_query_failed",
+            "phase": "provider_input_transfer",
+            "injection_point": "owned_asset_cli_failures",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "provider_asset_receipt_failed",
+            "phase": "provider_input_transfer",
+            "injection_point": "owned_asset_cli_failures",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

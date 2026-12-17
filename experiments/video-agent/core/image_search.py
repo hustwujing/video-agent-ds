@@ -7,6 +7,7 @@ import json
 import os
 import re
 import urllib.parse
+from http.client import HTTPException
 from abc import ABC, abstractmethod
 from .search_runtime import SearchPool, check_wave
 from pathlib import Path
@@ -197,7 +198,7 @@ def _parallel(items, fn, workers=HTTP_WORKERS, *, phase='source'):
         token = _nested_search.set(True)
         try:
             return fn(item)[:MAX_CANDIDATES]
-        except (ValueError, OSError, KeyError, TypeError) as error:
+        except (ValueError, OSError, KeyError, TypeError, HTTPException) as error:
             record('discovery_image_unavailable' if phase == 'download' else 'discovery_source_unavailable',
                    'image_download' if phase == 'download' else type(item).__name__, error)
             return []

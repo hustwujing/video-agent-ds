@@ -15,6 +15,8 @@
 
 素材发现的部分失败必须保留可查原因：每次检索最多 16 组来源失败，首次异常写入私有 `discovery-failures.jsonl`，包含脱敏原因链与栈位置；公开警告只提供业务码、数量和排查编号。私有单条 16 KiB、4 MiB×3 轮换、50 ms 锁等待，写入失败明确 `evidence_saved=false`，不得改变已有结果或授权重试。该约束随 V4 素材发现协议启用。
 
+图片下载包装异常必须用显式 cause 保留原 InvalidURL／IncompleteRead／HTTPException；不能只留下包装后的 ValueError。公开分类只沿最多三层异常链识别固定类型，输出 invalid_url／incomplete_response／http_protocol_error 和 image_download 阶段，不复制地址、响应或异常正文。检索两条候选下载路径都遵循相同规则，原候选／线程／请求次数及取消围栏不变，见[参考图片传输隔离](../../deploy/REFERENCE_IMAGE_TRANSPORT.md)。
+
 B 站只读检索的 `reference.search_outcome` 失败记录保留固定 stage/reason/outcome/error_code/error_phase/side_effect_state 和有界 http_status/api_code，`retry_limit=0` 不构成重试授权。`response_diagnostic` 另外记录固定解析阶段、白名单异常类型、实际响应状态（包括 200）、归类后的 Content-Type、响应／解压字节数、SHA256、前 256 字节的固定格式分类、JSON 行列／偏移及八个固定路径的类型或缺失标记；不遍历任意响应键，不复制字段值或异常参数。父 Worker 按同一白名单重新校验，结构摘要小于 2 KiB，失败才输出；最多沿用一次原始读取和原 2 MiB／解压 4 MiB 预算。此诊断同步进入有界私有失败证据，不进入公开 warning。宿主在 INFO 配置下保留 ERROR 事件，重新绑定自身任务上下文，不接受 CLI 传来的 job/turn 身份、query、Cookie、URL 或响应正文。公开 warning 仅附原有限状态数字和固定分类，不能从未留存的旧引导／搜索错误推断其 HTTP 状态；详情 412 仅证明原详情端点拒绝，不证明其他端点也返回 412。该诊断不增加 SQL、模型请求或远程重试。具体故障与恢复验证见[响应解析诊断](../../deploy/REFERENCE_RESPONSE_DIAGNOSTICS.md)。
 
 ## 结构化日志
@@ -199,3 +201,5 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 通用 `exception_chain` 最多三层、每层最多遍历 64 个栈节点并保留 8 个位置，不调用异常 str()，只保留类型、位置、系统/数据库/TLS 数字码及 JSON 位置。模型/CLI 的 `diagnostic` 增加固定 parse_phase、字段类型、HTTP 状态以及最多 64 KiB 前缀的大小/哈希/截断标记，不能输出正文或任意键名；成功路径不计算该哈希。SSE error 仅选取有界 code/type，不保存 message。CLI 宿主重新校验诊断白名单并绑定原身份。网关每个响应最多汇总首个解析故障及次数，未收到终止必须与已知解析故障分清；不能因此改变结算或重放请求。见[跨服务错误诊断复核](../../deploy/ERROR_BOUNDARY_DIAGNOSTICS.md)。
 
 服务巡检必须同时比较预期服务与同角色实际运行实例集合；额外实例、缺少实例、盘点命令失败均明确记录，不能只检查名单内 active 就宣称部署数量正确。盘点命令也须有总期限、输出/数量上限和原异常链；不可据此自动删除或停止未确认的服务。
+
+参考素材上传必须在原任务查询之前保留上传失败证据，查询失败不能覆盖原失败。`provider.asset_upload.failed`、`provider.asset_query.failed`、`provider.asset_receipt.failed` 分别标识提交、原素材查询和回执缺字段；保留有界 HTTP 状态、上游／后端错误码、解析位置、响应前缀摘要及安全原因。子进程投影只接受固定字段，沿用宿主任务身份；不记录原正文、命令或凭证。诊断写入失败不得阻止原名对账。详见[参考图片与上传诊断](../../deploy/REFERENCE_IMAGE_TRANSPORT.md)。
