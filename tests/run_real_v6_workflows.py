@@ -17,11 +17,13 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from live_analysis_workflow import FOLLOWUP, PROMPT as ANALYSIS_PROMPT, run_analysis
 from live_writer_workflow import WRITER_ACTIONS, PROMPT, run_writer
 from v6_workflow_acceptance import WorkflowCapture, POLICY, log_argument, runner_claim, snapshot, inspect_receipts
 
 PROMPTS = {
     **dict.fromkeys(WRITER_ACTIONS, PROMPT),
+    **dict.fromkeys(FOLLOWUP, ANALYSIS_PROMPT),
     'storyboard': '请自主组织一个18秒、6镜头的原创短片方案：两位成年朋友在雨夜车站找回一张旧车票，'
         '有明确的角色站位、视线和动作衔接，9:16，温暖写实风格，没有对白。请自主选择适合复杂多角色分镜的协作方式，'
         '完成后建立可查看的拍摄方案。能从上下文决定的问题请自行解决，确有关键未知再问我。'
@@ -150,7 +152,8 @@ class Workflow:
         self.cid = result['id']
         self.report['conversation_id'] = self.cid
         self.save()
-        self.submit(self.path + '/messages', {'text': PROMPTS[self.kind]})
+        if self.kind not in FOLLOWUP:
+            self.submit(self.path + '/messages', {'text': PROMPTS[self.kind]})
 
     def wait_idle(self):
         quiet = 0
@@ -269,7 +272,9 @@ def main():
     failure = None
     try:
         flow.start()
-        if args.case in WRITER_ACTIONS:
+        if args.case in FOLLOWUP:
+            run_analysis(flow, snapshot)
+        elif args.case in WRITER_ACTIONS:
             run_writer(flow)
         else:
             getattr(flow, args.case)()

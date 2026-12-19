@@ -37,6 +37,24 @@ def reference_receipts():
     return result
 
 
+def analysis_business():
+    return {'business_passed':True, 'requests':[{'turn_id':TID}], 'verified_results':['c'*64],
+            'upload':{'asset_id':UID, 'sha256':'a'*64, 'phase':'verified'}}
+
+
+def analysis_receipts():
+    return {'conversation_id':CID,'kind':'analysis',
+            'turns':[{'id':TID,'conversation_id':CID,'status':'completed'}],
+            'jobs':[{'id':JID,'conversation_id':CID,'turn_id':TID,'kind':'reference_analyze','phase':'done','status':'completed'}],
+            'analyses':[{'conversation_id':CID,'task_id':TASK,'asset_id':UID,'object_id':UID,'source_hash':'a'*64,
+                         'revision':1,'artifact_revision':1,'current_job_id':JID,'artifact_hash':'b'*64}],
+            'analysis_steps':[{'conversation_id':CID,'task_id':TASK,'job_task':TASK,'job_id':JID,'action':'create',
+                   'job_action':'create','revision':1,'job_revision':'1','result_hash':'c'*64,'artifact_hash':'b'*64,
+                   'source_hash':'a'*64,'outcome':'completed','slots':{'0':'f'*64},'prepared':1}],
+            'models':[{'conversation_id':CID,'request_key':MID,'call_key':'f'*64,'job_id':JID,
+                       'kind':'reference_analysis','state':'completed','received':1}]}
+
+
 class WorkflowContracts(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -88,6 +106,68 @@ class WorkflowContracts(unittest.TestCase):
         events[2]['event'] = 'script_writer.request_result'
         events.insert(3, {**events[2], 'event':'script_writer.published', 'task_id':TASK, 'revision':1,
                           'result_revision':1, 'operation':'create', 'result_category':'script'})
+
+    def test_analysis_dispatch_allows_only_original_media_call_with_matching_receipts(self):
+        self.capture.selector = 'live_v6_analysis'
+        self.receipts = analysis_receipts()
+        self.business = analysis_business()
+        events = self.events['dsh']
+        events[1]['operation'] = events[2]['operation'] = 'video_analysis_a2a'
+        events[2:6] = [{'event':'job.enqueued','conversation_id':CID,'turn_id':TID,
+                        'job_id':JID, 'call_id':'actual-call'}, events[2]]
+        self.events['media'] = [{'event':event, 'conversation_id':CID,'turn_id':TID,'job_id':JID}
+                                for event in ('job.start','job.end')]
+        self.events['media'][1:1] = [{'event':event,'conversation_id':CID,'turn_id':TID,'job_id':JID,
+                                    'operation':'reference-analyze','exit_code':0}
+                                   for event in ('cli.start','cli.end') * 2]
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual(report['task_call_bindings'][0]['job_id'], JID)
+        self.receipts['analysis_steps'][0]['slots'] = {'0':'wrong'}
+        self.assertIn('missing_bound_analysis_model_receipts', inspect_receipts(self.receipts,self.business)[1])
+
+    def test_query_cannot_replace_archive_and_refinement_must_match_exact_window(self):
+        r, b = analysis_receipts(), analysis_business()
+        r['kind'] = 'analysis_query'
+        r['jobs'].append({**r['jobs'][0], 'id':AID, 'turn_id':GROUP})
+        r['turns'].append({**r['turns'][0], 'id':GROUP})
+        r['models'].append({**r['models'][0], 'job_id':AID, 'request_key':GID})
+        r['analyses'][0].update(revision=2, current_job_id=AID)
+        step = {**r['analysis_steps'][0], 'revision':2, 'job_revision':'2', 'job_id':AID, 'action':'query',
+                'job_action':'query', 'result_hash':'d'*64, 'prepared':0, 'parent_hash':'b'*64}
+        r['analysis_steps'].append(step)
+        b['requests'].append({'turn_id':GROUP})
+        b['verified_results'].append('d'*64)
+        self.assertEqual(inspect_receipts(r,b), (set(),set()))
+        step.update(artifact_hash='e'*64)
+        self.assertIn('wrong_analysis_parent_or_replaced_archive', inspect_receipts(r,b)[0])
+        r['kind'] = 'analysis_refine'
+        r['analyses'][0].update(artifact_revision=2,artifact_hash='e'*64)
+        step.update(action='refine',job_action='refine',prepared=1,start_sec='2.0',end_sec='6')
+        self.assertEqual(inspect_receipts(r,b), (set(),set()))
+        step['start_sec'] = '0'
+        self.assertIn('unexpected_original_time_window', inspect_receipts(r,b)[0])
+
+    def test_analysis_fixture_and_original_timeline(self):
+        from live_analysis_workflow import clip, verify_object
+        body = clip(self.root)
+        result = subprocess.run(['ffmpeg','-loglevel','error','-i','pipe:0','-vf',
+            'fps=1,crop=2:2:160:180,format=rgb24','-threads','1','-f','rawvideo','pipe:1'],
+            input=body, capture_output=True, timeout=10, check=True)
+        self.assertEqual(len(result.stdout), 8*12)
+        for second in range(8):
+            r,g,b = result.stdout[second*12:second*12+3]
+            self.assertGreater(r, 225)
+            self.assertEqual(g < 30 and b < 30, second < 4)
+        step={'action':'refine','task_id':TASK,'job_id':JID,'revision':2}
+        obj={'analysis_task_id':TASK,'analysis_revision':2,'analysis_job_id':JID,'shots':[{}],
+             'analyzed_window':[2,6], 'observed_shots':[
+                 {'start_sec':2,'end_sec':4,'action':'左侧红方块'},
+                 {'start_sec':4,'end_sec':6,'action':'右边蓝方块'}]}
+        verify_object(step,'artifact',obj)
+        obj['observed_shots'][0]['start_sec']=0
+        with self.assertRaises(AssertionError):
+            verify_object(step,'artifact',obj)
 
     def test_script_only_original_publication_is_required(self):
         self.writer_fixture()
@@ -291,7 +371,26 @@ class WorkflowReceiptSQL(RealMySQL):
         self.raw_turn(uid, cid, tid)
         task, mid, jid, aid, group, gate = [db.ident() for _ in range(6)]
         with db.tx() as cur:
-            if kind == 'writer':
+            if kind == 'analysis':
+                source = db.encode({'asset_id':UID,'object_ref':{'object_id':UID}})
+                observed = {'object_ref':{'sha256':'a'*64}}
+                payload = db.encode({'_analysis':{'task_id':task,'revision':1,'action':'create','observed_source':observed,
+                                                  'slots':{'0':'f'*64},'prepared':{'metadata':{}}}})
+                artifact = db.encode({'sha256':'b'*64})
+                cur.execute("INSERT INTO video_analysis_tasks(task_id,conversation_id,owner_id,revision,current_job_id,"
+                            "source,observed_source,effective_settings,artifact_revision,artifact_ref,model_budget,revision_limit)"
+                            " VALUES(%s,%s,%s,1,%s,%s,%s,'{}',1,%s,4,3)",
+                            (task,cid,uid,jid,source,db.encode(observed),artifact))
+                cur.execute("INSERT INTO video_analysis_operations(task_id,revision,conversation_id,job_id,action,"
+                            "artifact_ref,result_ref) VALUES(%s,1,%s,%s,'create',%s,%s)",
+                            (task,cid,jid,artifact,db.encode({'sha256':'c'*64})))
+                cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,"
+                            "status,phase,result) VALUES(%s,%s,%s,%s,'','reference_analyze',%s,%s,'completed','done',%s)",
+                            (jid,cid,uid,tid,jid,payload,db.encode({'a2a_state':'completed'})))
+                cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,"
+                            "output_budget,response) VALUES(%s,%s,%s,%s,'reference_analysis','completed',1,'{}')",
+                            (cid,jid,'f'*64,mid))
+            elif kind == 'writer':
                 cur.execute("INSERT INTO scriptwriter_tasks(task_id,conversation_id,status,revision,artifact_version,"
                             "effective_settings,content_hash,request_count) VALUES(%s,%s,'completed',1,1,'{}',%s,1)",
                             (task, cid, 'a'*64))
@@ -328,7 +427,7 @@ class WorkflowReceiptSQL(RealMySQL):
                             "VALUES(%s,%s,%s,%s,'reference_analysis','completed',1)", (cid, aid, '0'*64, mid))
         return uid, cid, tid, gate
 
-    def test_actual_bounded_queries_and_explain_for_both_workflows(self):
+    def test_actual_bounded_queries_and_explain_for_all_workflows(self):
         from contextlib import contextmanager
         import hashlib
         import os
@@ -353,7 +452,7 @@ class WorkflowReceiptSQL(RealMySQL):
         def measured(*args, **kwargs):
             with original(*args, **kwargs) as connection:
                 yield Connection(connection)
-        for kind in ('storyboard', 'reference', 'writer'):
+        for kind in ('storyboard', 'reference', 'writer', 'analysis'):
             uid, cid, tid, gate = self.seed(kind)
             foreign, foreign_cid, _, _ = self.conversation()
             with patch.object(db, 'connect', measured):
@@ -361,6 +460,9 @@ class WorkflowReceiptSQL(RealMySQL):
                 self.assertEqual(owner_id('expand-' + uid), uid)
             self.assertNotIn(foreign_cid, json.dumps(result))
             business = {'business_passed': True, 'selection': {'gate_id':gate,'revision':1,'ref_token':'research_ref:actual_ref'}}
+            if kind == 'analysis':
+                business = analysis_business()
+                business['requests'][0]['turn_id'] = tid
             if kind == 'writer':
                 business.update(requests=[{'turn_id': tid}], drafts=[{'script_hash':'a'*64, 'script_version':1,
                     'script_revision':1, 'script_task_id':result['writers'][0]['task_id'], 'id':gate}])
@@ -374,7 +476,7 @@ class WorkflowReceiptSQL(RealMySQL):
                     continue
                 cur.execute('EXPLAIN ' + query, args)
                 plan = list(cur.fetchall())
-                self.assertTrue(all(row['type'] in ('const', 'ref', 'range') for row in plan), plan)
+                self.assertTrue(all(row['type'] in ('const', 'ref', 'range', 'eq_ref') for row in plan), plan)
                 self.assertTrue(all(row['key'] for row in plan), plan)
                 plans.append({'query_sha256':hashlib.sha256(query.encode()).hexdigest(), 'query':query,
                               'plan':[{k:r[k] for k in ('table','type','key','rows','Extra')} for r in plan]})
@@ -382,7 +484,7 @@ class WorkflowReceiptSQL(RealMySQL):
         root = Path(os.environ.get('XIAOBAI_DATA', '.data/source-migration')) / 'v6-live-workflows-local'
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_save(root / 'sql-plans.json', {'scope':'isolated_actual_mysql_no_cloud', 'plans':plans})
-        self.assertEqual(len(plans), 28)
+        self.assertEqual(len(plans), 36)
 
     def test_overflow_sentinel_rejects_without_mutating_business_rows(self):
         from shared import db

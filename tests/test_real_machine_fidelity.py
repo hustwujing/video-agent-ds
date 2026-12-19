@@ -19,11 +19,12 @@ class RealMachineFidelity(unittest.TestCase):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
         cases=[case for case in manifest['cases'] if case['fidelity']=='end_to_end_no_mock']
         additions={'RM-V6-LIVE-STORYBOARD-001', 'RM-V6-LIVE-REFERENCE-001',
+                   'RM-V6-LIVE-ANALYSIS-001', 'RM-V6-LIVE-ANALYSIS_QUERY-001', 'RM-V6-LIVE-ANALYSIS_REFINE-001',
                    'RM-V6-LIVE-WRITER-001', 'RM-V6-LIVE-WRITER_REVISION-001', 'RM-V6-LIVE-WRITER_STORYBOARD-001',
                    'RM-V6-REAL-VIDEO-CONTINUATION-001', 'RM-V6-REAL-VIDEO-45S-001'}
         self.assertTrue(additions <= {case['id'] for case in cases})
         self.assertEqual(len([case for case in cases if case['id'] not in additions]),61)
-        files={case['suite_command'] for case in cases}|{'tests/run_real_material_shoot.py','tests/live_writer_workflow.py','tests/v6_workflow_acceptance.py'}
+        files={case['suite_command'] for case in cases}|{'tests/run_real_material_shoot.py','tests/live_writer_workflow.py','tests/live_analysis_workflow.py','tests/v6_workflow_acceptance.py'}
         forbidden=re.compile(r'from unittest\.mock|import unittest\.mock|\b(?:patch|Mock|MagicMock)\s*\(')
         for name in sorted(files):
             with self.subTest(file=name):self.assertIsNone(forbidden.search((ROOT/name).read_text()),name)

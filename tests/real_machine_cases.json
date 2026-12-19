@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1300,
-  "total_cases": 1361,
+  "new_cases": 1304,
+  "total_cases": 1365,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -62240,6 +62240,234 @@
         ],
         "expected_errors": [],
         "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-ANALYSIS-001",
+      "title": "live v6 analysis",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_analysis",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "video_analysis",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing"
+      ],
+      "asserts": [
+        "real_director",
+        "original_upload_sha",
+        "analysis_task_job_and_request",
+        "archived_shot_times",
+        "no_generation_request",
+        "four_role_process_logs",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "analysis",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-analysis"
+      ],
+      "evidence_scope": "BOSS upload, deployed director and Media Worker, original model ledger and object digests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-ANALYSIS_QUERY-001",
+      "title": "live v6 analysis query",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_analysis_query",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "video_analysis",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing"
+      ],
+      "asserts": [
+        "real_director",
+        "original_upload_sha",
+        "analysis_task_job_and_request",
+        "archived_shot_times",
+        "no_generation_request",
+        "four_role_process_logs",
+        "unchanged_artifact",
+        "evidence_answer",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "analysis_query",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-analysis_query"
+      ],
+      "evidence_scope": "BOSS upload, deployed director and Media Worker, original model ledger and object digests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-ANALYSIS_REFINE-001",
+      "title": "live v6 analysis refine",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_analysis_refine",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "video_analysis",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing"
+      ],
+      "asserts": [
+        "real_director",
+        "original_upload_sha",
+        "analysis_task_job_and_request",
+        "archived_shot_times",
+        "no_generation_request",
+        "four_role_process_logs",
+        "original_media_window",
+        "revised_artifact",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "analysis_refine",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-analysis_refine"
+      ],
+      "evidence_scope": "BOSS upload, deployed director and Media Worker, original model ledger and object digests",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-ANALYSIS-WORKER-008",
+      "title": "original upload window survives asset change and cold worker",
+      "origin": "new",
+      "source": "VideoAnalysisWorker",
+      "selector": "test_original_upload_window_survives_asset_change_and_cold_worker",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_video_analysis_worker.py",
+      "impacts": [
+        "source_todos",
+        "analysis",
+        "tool_routing",
+        "storage",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "VideoAnalysisWorker",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
         "required_reviews": [
           "process_logs",
           "tool_routing"

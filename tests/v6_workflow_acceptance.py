@@ -3,6 +3,7 @@ from collections import defaultdict
 import json
 import re
 
+from live_analysis_workflow import FOLLOWUP, analysis_rows, inspect_analysis
 from live_writer_workflow import WRITER_ACTIONS, inspect_writer, bind_writer
 from real_edit_acceptance import EditCapture, _save, runner_claim, log_argument
 from scripts.real_machine_acceptance import evaluate_collected
@@ -17,6 +18,8 @@ ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init', 'r
           'reference': READ_TOOLS | {'reference_discover', 'reference_analyze', 'report_progress'}}
 
 
+for name in FOLLOWUP:
+    ROUTES[name] = READ_TOOLS | {'reference_analyze', 'video_analysis_a2a', 'report_progress'}
 for name in WRITER_ACTIONS:
     ROUTES[name] = READ_TOOLS | {'script_writer_a2a', 'report_progress'}
 ROUTES['writer_storyboard'] |= ROUTES['storyboard']
@@ -67,7 +70,9 @@ def snapshot(cid, uid, kind):
                     marks = ','.join(['%s'] * len(mids))
                     rows('writer_models', 'SELECT request_id,conversation_id,input_id,state FROM director_model_requests '
                          'WHERE request_id IN (' + marks + ') AND is_deleted=0 LIMIT 5', mids, 4)
-            if kind != 'reference':
+            if kind in FOLLOWUP:
+                analysis_rows(rows, cid, uid)
+            elif kind != 'reference':
                 rows('tasks', 'SELECT task_id,conversation_id,status,revision,request_count FROM storyboard_tasks '
                      'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 3', (cid,), 2)
                 operations = rows('operations', 'SELECT task_id,revision,conversation_id,input_id,action,state,'
@@ -102,7 +107,7 @@ def inspect_receipts(receipts, business):
     turns = {row['id']: row for row in receipts.get('turns', [])}
     jobs = {row['id']: row for row in receipts.get('jobs', [])}
     for key in ('turns', 'jobs', 'tasks', 'operations', 'models', 'candidates', 'groups', 'selected',
-                'writers', 'writer_operations', 'writer_models', 'plans'):
+                'writers', 'writer_operations', 'writer_models', 'plans', 'analyses', 'analysis_steps'):
         if any(row.get('conversation_id') != cid for row in receipts.get(key, [])):
             issues.add('foreign_receipt_' + key)
     if not turns:
@@ -163,6 +168,8 @@ def inspect_receipts(receipts, business):
             issues.add('media_cleanup_not_done')
         if not receipts.get('models') or any(row['job_id'] not in jobs for row in receipts.get('models', [])):
             missing.add('missing_original_discovery_requests')
+    elif kind in FOLLOWUP:
+        inspect_analysis(receipts, business, jobs, issues, missing)
     elif kind not in WRITER_ACTIONS:
         missing.add('missing_workflow_kind')
     return issues, missing
@@ -195,7 +202,7 @@ class WorkflowCapture(EditCapture):
                     for role in ('api', 'dsh', 'media', 'gateway')}
         # Storyboard executes inside DSH, without a media job or local sandbox
         # gateway. All four sources are captured; idle roles are not fabricated.
-        for role in (('api', 'dsh', 'media') if kind == 'reference' else ('api', 'dsh')):
+        for role in (('api', 'dsh', 'media') if kind == 'reference' or kind in FOLLOWUP else ('api', 'dsh')):
             if not coverage[role]:
                 missing.add('missing_' + role + '_observations')
         for identities, events in ((turns, ('turn.start', 'turn.end')), (jobs, ('job.start', 'job.end'))):
@@ -252,10 +259,29 @@ class WorkflowCapture(EditCapture):
                 bindings.append({**operation, 'call_id': matching[0]['id'], 'observation_refs': [r['sha256'] for r in found]})
         for job in receipts.get('jobs', []):
             found = [r for r in observations if r['event'] == 'job.enqueued' and r['identities'].get('job_id') == job['id']]
-            matching = [c for c in calls if c['name'] == job['kind'] and c.get('turn_id') == job['turn_id']
+            allowed = {job['kind']}
+            if kind in FOLLOWUP:
+                step = next((r for r in receipts.get('analysis_steps', []) if r['job_id'] == job['id']), {})
+                allowed = {'video_analysis_a2a'}
+                if step.get('action') == 'create':
+                    allowed.add('reference_analyze')
+            matching = [c for c in calls if c['name'] in allowed and c.get('turn_id') == job['turn_id']
                         and any(r['identities'].get('call_id') == c['id'] for r in found)]
             if len(matching) != 1:
                 missing.add('missing_original_job_dispatch_call')
+            elif kind in FOLLOWUP:
+                commands = [r for r in observations if r['event'] in ('cli.start','cli.end')
+                            and r['identities'].get('job_id') == job['id']]
+                expected = (['video-analysis-query'] if step.get('action') == 'query' else ['reference-analyze'] * 2)
+                path = [(event, command) for command in expected for event in ('cli.start', 'cli.end')]
+                if ([(r['event'], r.get('operation')) for r in commands] != path
+                        or any(self.roles.get(r['source_id']) != 'media'
+                               or r['identities'].get('turn_id') != job['turn_id']
+                               or r['event'] == 'cli.end' and r['data'].get('exit_code') != 0 for r in commands)):
+                    missing.add('missing_original_analysis_cli_path')
+                bindings.append({'job_id': job['id'], 'call_id': matching[0]['id'], 'task_id': step.get('task_id'),
+                                 'revision': step.get('revision'), 'action': step.get('action'),
+                                 'observation_refs': [r['sha256'] for r in [*found, *commands]]})
         if any(row['signals'] for row in observations):
             issues.add('owned_process_error_observed')
         if any(row['signals'] and row not in observations for row in self.collector.observations):

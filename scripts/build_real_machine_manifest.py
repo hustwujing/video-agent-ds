@@ -738,7 +738,8 @@ def build():
             suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
             evidence_scope='real deployed API/director/cloud dependencies; owned conversations cleaned only after verified success; failures/unknown retained; no paid generation approval')
-    for name in ('storyboard', 'reference', 'writer', 'writer_revision', 'writer_storyboard'):
+    for name in ('storyboard', 'reference', 'writer', 'writer_revision', 'writer_storyboard',
+                 'analysis', 'analysis_query', 'analysis_refine'):
         add(cases, 'RM-V6-LIVE-' + name.upper(), ['live_v6_' + name],
             'tests/run_real_v6_workflows.py', 'deployed API and DSH, original model and research identities',
             ['v6', 'api', 'storyboard', 'discovery', 'tool_routing', 'observability'], 'new')
@@ -749,6 +750,13 @@ def build():
             asserts=['real_director', 'original_request_identity', 'persisted_exact_selection_or_storyboard',
                      'no_generation_request', 'four_role_process_logs'],
             evidence_scope='actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review')
+        if name.startswith('analysis'):
+            cases[-1].update(impacts=['v6','source_todos','video_analysis','media','api','mysql','storage','tool_routing'],
+                asserts=['real_director','original_upload_sha','analysis_task_job_and_request','archived_shot_times',
+                         'no_generation_request','four_role_process_logs']
+                        + {'analysis': [], 'analysis_query': ['unchanged_artifact','evidence_answer'],
+                           'analysis_refine': ['original_media_window','revised_artifact']}[name],
+                evidence_scope='BOSS upload, deployed director and Media Worker, original model ledger and object digests')
         if name.startswith('writer'):
             cases[-1].update(impacts=['v6','source_todos','script_writer','storyboard','api','mysql','tool_routing','observability'],
                 asserts=['real_director','original_writer_task_and_version','exact_script_card_digest',

@@ -36,9 +36,9 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
         self.addCleanup(folder.cleanup);self.root = Path(folder.name)
         self.store = ObjectStore();self.store.local=self.root/'objects'
 
-    def running(self, *, real_clip=False):
+    def running(self, *, real_clip=False, source_bytes=None):
         scope = self.scope()
-        source = self.root/'source.mp4';source.write_bytes(b'owned original bytes')
+        source = self.root/'source.mp4';source.write_bytes(source_bytes or b'owned original bytes')
         if real_clip:
             from shared.process import run
             result = run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','lavfi',
@@ -232,6 +232,55 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
         self.assertEqual(media.finish(resumed,result=result,analysis_result=resumed['_analysis_result']),'completed')
         got = video_analysis.submit(*scope,{'action':'get','task_id':accepted['task_id']})
         self.assertEqual(got['a2a_state'],'input-required')
+
+    @media_case('reference_analyze reference_analyze', claims=2, finishes=2)
+    def test_original_upload_window_survives_asset_change_and_cold_worker(self):
+        from hashlib import sha256
+        from live_analysis_workflow import clip, read_objects
+        from types import SimpleNamespace
+        from v6_workflow_acceptance import snapshot
+        source = clip(self.root)
+        scope, accepted, first, root = self.running(source_bytes=source)
+        executor = Execution(first, root, self.store, None)
+        executor.prepare()
+        frozen = executor.scope['observed_source']
+        self.assertEqual(frozen['object_ref']['sha256'], sha256(source).hexdigest())
+        self.assertEqual(frozen['window'], [0,8])
+        artifact = {'title':'原片','original_duration_sec':8,'shots':[{'shot_id':'s1'}],
+                    'observed_shots':[{'start_sec':0,'end_sec':4,'action':'左侧红方块'},
+                                      {'start_sec':4,'end_sec':8,'action':'右侧蓝方块'}]}
+        brief = executor.archive({'shots_preview':artifact['shots']}, artifact)
+        self.assertEqual(media.finish(first, result=brief, analysis_result=first['_analysis_result']), 'completed')
+        with db.tx() as cur:
+            task = video_analysis.read(cur,scope[0],accepted['task_id'])
+            cur.execute('UPDATE assets SET object_ref=%s WHERE conversation_id=%s AND id=%s',
+                        (db.encode({'sha256':'f'*64,'size':999}),scope[0],task['source']['asset_id']))
+        revised = video_analysis.submit(*scope,{'action':'refine','task_id':accepted['task_id'],
+            'expected_revision':1,'start_sec':2,'end_sec':6,'focus':'颜色切换'})
+        second = media.claim('editing', admission=True)
+        self.assertEqual(second['id'],revised['job_id'])
+        other = self.root / 'cold' / scope[0]
+        other.mkdir(parents=True)
+        runner = Execution(second, other, self.store, None)
+        prepared = runner.prepare()
+        self.assertEqual(prepared['analyzed_window'], [2,6])
+        self.assertEqual(runner.scope['observed_source'], frozen)
+        self.assertAlmostEqual(prepared['duration_sec'],4,delta=.25)
+        artifact['analyzed_window'] = [2,6]
+        artifact['observed_shots'][0]['start_sec'] = 2
+        artifact['observed_shots'][1]['end_sec'] = 6
+        brief = runner.archive({'shots_preview':artifact['shots'], 'analyzed_window':[2,6]},artifact)
+        self.assertEqual(media.finish(second, result=brief, analysis_result=second['_analysis_result']), 'completed')
+        receipts = snapshot(scope[0], task['owner_id'], 'analysis_refine')
+        initial, refined = receipts['analysis_steps']
+        self.assertEqual(initial['artifact_hash'], refined['parent_hash'])
+        self.assertNotEqual(initial['artifact_hash'], refined['artifact_hash'])
+        self.assertEqual((refined['start_sec'],refined['end_sec']), ('2','6'))
+        flow = SimpleNamespace(uid=task['owner_id'], cid=scope[0], deadline=time.monotonic()+30, directory=self.root)
+        with patch('shared.objects.ObjectStore', return_value=self.store):
+            read_objects(flow,initial)
+            read_objects(flow,refined)
+        self.assertEqual(receipts['models'], [])
 
     @media_case('reference_analyze reference_analyze',claims=2,finishes=2)
     def test_query_loads_only_original_artifact_and_archives_exact_reply(self):
