@@ -583,6 +583,20 @@ research 的 394 个顶层函数或类。源位置相对 core；prior_by_name �
 越权个人偏好。unit-batch-r11 串行 154 个模块共 1228 项通过，含这 8 项，无跳过。
 日志中的 owned cleanup fixture 是索引清理失败注入，预期抛错后验证主循环继续。
 
+### R68 从设置入口反查静态发布
+
+源 ops-drawer 的设置操作已进入 Studio，但反查实际发布目录发现首页依赖的
+agent-settings.js 漏入发布清单。直接访问源目录的浏览器测试看不出这个问题。
+旧检查的 TestClient 触发无关的对象存储和 SQL 启动要求。改为仅检查限流中间件，
+单独启用真实隔离 Nginx。修复前 static-red2 在上游不可用时访问该脚本实得 503。
+
+已在 scripts/publish_frontend.py 增加依赖，render_ingress 从同一清单生成精确静态路由。
+static-green2 用 17 个发布文件，在上游不可用时逐页提取首页、素材馆与登录页引用，
+核对 JS/CSS 全字节、缓存与 CSP。真实 Chromium 验证设置入口、等待页草稿、
+分角色编辑和权限撤销，设置 API 使用受控响应。线上还须重载后再验证实际响应。
+运维复测入口为 tests/check_frontend_availability.py，设置页源入口见 R09、R12、R26。
+[最新十万到达对照](SOURCE_TODOS_CAPACITY.md#7227029-复测)已复读六份日志。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

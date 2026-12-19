@@ -6,6 +6,7 @@ const assert=require('node:assert/strict');
     const page=await browser.newPage();
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto(process.env.TEST_BASE);
+    assert.equal(await page.evaluate(()=>typeof AgentSettingsUI.mount),'function');
     const draft='首页在 API 不可用时仍应可以输入';
     const input=page.locator('#opening-query');
     if(process.env.TEST_ENTRY_WAIT==='1') {
