@@ -50,12 +50,11 @@ class StoryboardInjectionContract(unittest.TestCase):
             stack.enter_context(patch.object(tools.db, 'fence', return_value={'workspace': {}}))
             from test_generation_settings import settings
             stack.enter_context(patch('shared.generation_settings.resolve', return_value=settings()))
-            stack.enter_context(patch('storyboard.Runtime.handoff', return_value=None))
             stack.enter_context(patch('shared.media.active_media', return_value=False))
             stack.enter_context(patch('shared.research_selection.require_plan', return_value=None))
             stack.enter_context(patch('shared.storyboards.read', return_value={'revision': 2}))
-            stack.enter_context(patch('storyboard.Runtime.artifact', return_value={
-                'script_shots': [{'shot_id': 'original'}], 'script_doc': {}, 'staging_bible': {}}))
+            stack.enter_context(patch('storyboard.Runtime.completed', return_value=({
+                'script_shots': [{'shot_id': 'original'}], 'script_doc': {}, 'staging_bible': {}},None)))
             cli = stack.enter_context(patch.object(tools, 'run_cli', side_effect=AssertionError('No CLI permitted')))
             try:
                 tools.Tools.plan(dispatcher, name, 'owned_run', args)

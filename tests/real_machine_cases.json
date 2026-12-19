@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1317,
-  "total_cases": 1378,
+  "new_cases": 1320,
+  "total_cases": 1381,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -21242,7 +21242,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -21260,7 +21261,34 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_declared_options_reject_string_boolean_without_publishing_workspace",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_declared_options_reject_string_boolean_without_publishing_workspace",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -21283,7 +21311,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -21301,7 +21330,25 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "generation_quote_failed",
+            "phase": "generation_quote",
+            "injection_point": "test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "generation.quote_rejected": {
+                "result_count": 1,
+                "failed_count": 1,
+                "blocked_count": 0
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -21324,7 +21371,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -21342,7 +21390,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -38437,7 +38502,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -38455,7 +38521,34 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_45_second_quote_and_exact_authorization_follow_compiled_duration",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_45_second_quote_and_exact_authorization_follow_compiled_duration",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -44637,7 +44730,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -44678,7 +44772,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -44696,7 +44791,39 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters",
+            "min_count": 22,
+            "max_count": 22,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "tool_same_input_rejected",
+            "phase": "input_validation",
+            "injection_point": "test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters",
+            "min_count": 20,
+            "max_count": 20,
+            "expected_data_by_event": {
+              "tool.correction.blocked": {
+                "retry_limit": 0
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -46891,7 +47018,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -46909,7 +47037,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_plan_init_clears_writer_focus_only_after_successful_publication",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -46932,7 +47077,8 @@
         "mysql",
         "capacity",
         "timeouts",
-        "reconciliation"
+        "reconciliation",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -46973,7 +47119,8 @@
         "mysql",
         "capacity",
         "timeouts",
-        "reconciliation"
+        "reconciliation",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -47014,7 +47161,8 @@
         "mysql",
         "capacity",
         "timeouts",
-        "reconciliation"
+        "reconciliation",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -47055,7 +47203,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -47107,7 +47256,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -59787,7 +59937,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -60691,7 +60842,8 @@
         "admission",
         "deletion",
         "schema",
-        "lease"
+        "lease",
+        "source_todos"
       ],
       "asserts": [
         "original_request_identity",
@@ -60734,7 +60886,8 @@
         "mysql",
         "reconciliation",
         "capacity",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -61170,7 +61323,8 @@
       "impacts": [
         "sandbox",
         "input_contract",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -61207,7 +61361,8 @@
       "impacts": [
         "sandbox",
         "input_contract",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -61244,7 +61399,8 @@
       "impacts": [
         "sandbox",
         "input_contract",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63125,14 +63281,15 @@
       "origin": "new",
       "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
       "selector": "test_ambiguous_policy_metadata_never_releases_video_request",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_video_moderation.py",
       "impacts": [
         "video",
         "generation",
         "mysql",
         "errors",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63144,6 +63301,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "owned SQL, archives and controlled provider replies, no upstream generation",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63176,14 +63334,15 @@
       "origin": "new",
       "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
       "selector": "test_legacy_policy_recovery_uses_immutable_video_archive",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_video_moderation.py",
       "impacts": [
         "video",
         "generation",
         "mysql",
         "errors",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63195,6 +63354,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "owned SQL, archives and controlled provider replies, no upstream generation",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63226,14 +63386,15 @@
       "origin": "new",
       "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
       "selector": "test_nested_policy_after_acceptance_uses_original_video_input",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_video_moderation.py",
       "impacts": [
         "video",
         "generation",
         "mysql",
         "errors",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63245,6 +63406,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "owned SQL, archives and controlled provider replies, no upstream generation",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63276,14 +63438,15 @@
       "origin": "new",
       "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
       "selector": "test_same_video_model_aliases_cannot_repeat_policy_rejection",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_video_moderation.py",
       "impacts": [
         "video",
         "generation",
         "mysql",
         "errors",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63295,6 +63458,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "owned SQL, archives and controlled provider replies, no upstream generation",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63326,14 +63490,15 @@
       "origin": "new",
       "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
       "selector": "test_reconciliation_keeps_original_video_policy_refusal_and_request_key",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_video_moderation.py",
       "impacts": [
         "video",
         "generation",
         "mysql",
         "errors",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63345,6 +63510,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "owned SQL, archives and controlled provider replies, no upstream generation",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63376,14 +63542,15 @@
       "origin": "new",
       "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
       "selector": "test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_video_moderation.py",
       "impacts": [
         "video",
         "generation",
         "mysql",
         "errors",
-        "user_visible"
+        "user_visible",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -63395,6 +63562,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "owned SQL, archives and controlled provider replies, no upstream generation",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63443,6 +63611,152 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-STORYBOARD-TOOLS-010",
+      "title": "segment storyboard rebases exact revision and replays without new request",
+      "origin": "new",
+      "source": "real SQL, owner-isolated compiler and object files; injected model",
+      "selector": "test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_storyboard_tools.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL, owner-isolated compiler and object files; injected model; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-HANDOFF-006",
+      "title": "blend keeps script origin and dialogue without inheriting segment consent",
+      "origin": "new",
+      "source": "ScriptHandoff",
+      "selector": "test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_script_handoff.py",
+      "impacts": [
+        "source_todos",
+        "writer",
+        "storyboard",
+        "approval",
+        "plan"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ScriptHandoff",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-STORYBOARD-TOOLS-011",
+      "title": "segment revision changed during compilation cannot publish",
+      "origin": "new",
+      "source": "real SQL, owner-isolated compiler and object files; injected model",
+      "selector": "test_segment_revision_changed_during_compilation_cannot_publish",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_storyboard_tools.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL, owner-isolated compiler and object files; injected model; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "segment_revision_during_compile",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "failed_attempt": 1,
+                "submit_count": 2
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

@@ -237,3 +237,7 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 
 - 进度写入异常须记录原任务身份、progress 阶段、存储故障类别及本次重试上限 0。事务提交结果无法确定时标记 unknown。派生进度的失败不得成为重新提交模型的依据。
 - job.result.prepared 仅说明事务内准备结果。工作区冲突和解析归档缺失须给出错误码、阶段、结果数量和原请求副作用状态。保留原错误，不从发布异常推断供应商是否执行成功。仅允许有界机器码进入原错误码字段，不记录正文、路径、原请求或回执内容。最终结果以提交后的原任务为准。
+
+DSH 对同轮相同无效参数的再次调用，tool.correction.blocked 必须记录
+tool_same_input_rejected、input_validation、same_arguments 和 retry_limit=0。
+不得记录原参数，不与修改参数后的可纠错次数混用。

@@ -10,6 +10,15 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class RealMachineFidelity(unittest.TestCase):
+    def test_source_tracking_includes_new_cases_in_existing_suites(self):
+        from scripts.build_real_machine_manifest import SOURCE_TODOS_EXTENSIONS
+        cases=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
+        group=[case for case in cases if 'source_todos' in case['impacts']]
+        selected={(case['suite_command'],case['selector']) for case in group}
+        self.assertFalse(SOURCE_TODOS_EXTENSIONS - selected)
+        self.assertEqual(len([case for case in group if case['fidelity']=='end_to_end_no_mock']),10)
+        self.assertEqual(len(group),len({case['id'] for case in group}))
+
     def test_every_catalog_case_declares_fidelity(self):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
         allowed={'end_to_end_no_mock','real_dependency','real_dependency_with_fault_injection','browser_contract','isolated_capacity'}

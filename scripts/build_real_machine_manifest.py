@@ -114,6 +114,30 @@ def add(cases,prefix,names,command,source,impacts,origin):
                       'suite_command':command,'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
 
 
+# New scenarios in pre-existing suites also belong to the first release gate.
+SOURCE_TODOS_EXTENSIONS = {
+    ('tests/check_director_model_relay.py', 'test_count_tokens_observes_same_ephemeral_memory_without_model_reservation'),
+    ('tests/check_director_model_relay.py', 'test_memory_changes_cannot_bypass_original_request_deduplication'),
+    ('tests/check_director_model_relay.py', 'test_memory_validation_precedes_ledger_and_upstream'),
+    ('tests/check_edit_kit_bundle.py', 'test_center_middle_and_one_rounded_plate_for_multilingual_lines'),
+    ('tests/check_edit_kit_bundle.py', 'test_latin_only_font_allows_latin_and_rejects_missing_glyphs_before_any_output'),
+    ('tests/check_edit_kit_bundle.py', 'test_width_aware_wrap_keeps_short_latin_lines_and_splits_long_tokens'),
+    ('tests/check_external_reconciliation.py', 'test_wrong_nested_terminal_cannot_close_original'),
+    ('tests/check_provider_outcomes.py', 'test_untrusted_conflicting_acceptance_never_polls_or_replays'),
+    ('tests/check_v6_storyboard_lifecycle.py', 'test_frozen_model_survives_default_change_but_removal_blocks_new_calls'),
+    ('tests/check_v6_storyboard_tools.py', 'test_segment_revision_changed_during_compilation_cannot_publish'),
+    ('tests/check_v6_storyboard_tools.py', 'test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request'),
+    ('tests/check_video_moderation.py', 'test_ambiguous_policy_metadata_never_releases_video_request'),
+    ('tests/check_video_moderation.py', 'test_legacy_policy_recovery_uses_immutable_video_archive'),
+    ('tests/check_video_moderation.py', 'test_nested_policy_after_acceptance_uses_original_video_input'),
+    ('tests/check_video_moderation.py', 'test_reconciliation_keeps_original_video_policy_refusal_and_request_key'),
+    ('tests/check_video_moderation.py', 'test_same_video_model_aliases_cannot_repeat_policy_rejection'),
+    ('tests/check_video_moderation.py', 'test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling'),
+    ('tests/test_v6_storyboard_storage.py', 'test_catalog_encoder_uses_its_own_bound_and_keeps_storyboard_limit'),
+    ('tests/test_v6_storyboard_storage.py', 'test_director_memory_child_file_limit_matches_configured_archive_limit'),
+}
+
+
 def source_todos_cases(cases):
     """Register actual dependency suites; pure unit tests stay separate.
 
@@ -825,7 +849,7 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',
                 evidence_scope='owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim')
-            if prefix in {'PROMPT', 'DEPENDENCIES'}:
+            if prefix in {'PROMPT', 'DEPENDENCIES', 'PLAN-TOOLS'}:
                 case['impacts'] = [*case['impacts'], 'source_todos']
     add(cases,'RM-NEXT-BROWSER',['image_video_post_exact_scope_double_submit_and_stale_confirmation'],
         'tests/check_media_scope_client.cjs','Chromium scoped confirmation cards',
@@ -1141,6 +1165,11 @@ def build():
     source_todos_cases(cases)
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
+        if case['suite_command'] == 'tests/check_video_moderation.py':
+            case.update(fidelity='real_dependency_with_fault_injection',
+                        evidence_scope='owned SQL, archives and controlled provider replies, no upstream generation')
+        if (case['suite_command'],case['selector']) in SOURCE_TODOS_EXTENSIONS:
+            case['impacts'] = list(dict.fromkeys([*case['impacts'],'source_todos']))
         case['acceptance_policy']={'schema_version':1,
             'log_phases':['submission','execution','delivery','cleanup'] if case['fidelity']=='end_to_end_no_mock' else ['execution'],
             'expected_errors':V6_EXPECTED_ERRORS.get(case['selector'], [])
@@ -1172,7 +1201,7 @@ def build():
             case['acceptance_policy']['expected_errors']=V6_SEARCH_ERRORS[case['selector']]
         if case['suite_command']=='tests/check_media_plan_fencing.py':
             case['acceptance_policy']['expected_errors']=MEDIA_PLAN_FENCE_ERRORS[case['selector']]
-        if case['suite_command'] in {'tests/check_generation_settings_tools.py', 'tests/check_generation_batch.py',
+        if case['suite_command'] in {'tests/check_source_plan_tools.py','tests/check_generation_settings_tools.py', 'tests/check_generation_batch.py',
                                      'tests/check_generation_settings.py', 'tests/check_provider_outcomes.py',
                                      'tests/check_generation_scope.py', 'tests/check_source_todos_migration.py',
                                      'tests/check_scriptwriter_lifecycle.py', 'tests/check_scriptwriter_tools.py',

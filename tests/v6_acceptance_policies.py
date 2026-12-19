@@ -6,6 +6,11 @@ EXPECTED_ERRORS = {
     'test_get_and_reference_permissions_never_trigger_model': [
         {'code':'invalid_input','phase':'input_validation','injection_point':'unowned_storyboard_reference',
          'min_count':2,'max_count':2,'expected_data':{'failed_attempt':1}}],
+    'test_segment_revision_changed_during_compilation_cannot_publish': [
+        {'code':'invalid_input','phase':'input_validation','injection_point':'segment_revision_during_compile',
+         'min_count':2,'max_count':2,'expected_data_by_event':{
+             'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5},
+             'tool.end':{'failed_attempt':1,'submit_count':2}}}],
     'test_clarification_then_reply_and_revision_reject_stale_injection': [
         {'code':'invalid_input','phase':'input_validation','injection_point':'stale_storyboard_revision',
          'min_count':2,'max_count':2,'expected_data':{'failed_attempt':1}}],
@@ -631,3 +636,29 @@ for selector,code,phase,count in (
 selector = 'test_reconciliation_keeps_original_video_policy_refusal_and_request_key'
 EXPECTED_ERRORS[selector] = [{'code':'TASK_CONTENT_POLICY','phase':'reconciliation','injection_point':selector,
     'min_count':1,'max_count':1,'expected_data':{'attempt':1}}]
+
+for selector,count,cli_exit in (
+    ('test_plan_init_clears_writer_focus_only_after_successful_publication',1,False),
+    ('test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters',11,False),
+    ('test_45_second_quote_and_exact_authorization_follow_compiled_duration',1,True),
+    ('test_declared_options_reject_string_boolean_without_publishing_workspace',1,True),
+    ('test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope',1,False),
+):
+    EXPECTED_ERRORS[selector] = [
+        {'code':'invalid_input','phase':'input_validation','injection_point':selector,
+         'min_count':2*count,'max_count':2*count,'expected_data_by_event':{
+             'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5},'tool.end':{'result_count':0}}}]
+    if cli_exit:
+        EXPECTED_ERRORS[selector].append(writer_cli_exit(selector,1))
+
+selector = 'test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters'
+EXPECTED_ERRORS[selector].append({
+    'code':'tool_same_input_rejected','phase':'input_validation','injection_point':selector,
+    'min_count':20,'max_count':20,'expected_data_by_event':{
+        'tool.correction.blocked':{'retry_limit':0},'tool.end':{'result_count':0}}})
+
+selector = 'test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view'
+EXPECTED_ERRORS[selector] = [{
+    'code':'generation_quote_failed','phase':'generation_quote','injection_point':selector,
+    'min_count':2,'max_count':2,'expected_data_by_event':{
+        'generation.quote_rejected':{'result_count':1,'failed_count':1,'blocked_count':0},'tool.end':{'result_count':0}}}]

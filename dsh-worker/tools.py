@@ -75,7 +75,8 @@ PLAN = {"blueprint": STRING, "variant": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
                        "description": "视频分辨率仅支持 480p、720p、1080p；省略使用计划默认值，不转换其他写法。"},
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
-        "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type": "array"}, "asset_ids": IDS,
+        "aspect_ratio": STRING, "enable_audio": BOOLEAN, "segments": {"type":"array", "maxItems":100, "items":OBJECT,
+            "description":"每段可传 blueprint_id、topic、slots 和本会话分镜编号及版本。"}, "asset_ids": IDS,
         "script_shots": {"type":"array", "maxItems":100, "items":SHOT_INPUT}, "script_doc": SUMMARY_SCHEMA, "hero_smoke_shot": STRING, "research_ref_id": STRING,
         "staging_bible": OBJECT, "storyboard_task_id": STRING, "storyboard_revision": INTEGER}
 GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
@@ -154,7 +155,7 @@ SCHEMAS = [
                 'type': 'object', 'properties': {'line_id': STRING, 'text': STRING},
                 'required': ['line_id', 'text'], 'additionalProperties': False}},
             'script_edits': OBJECT, 'video_specs': OBJECT}, ['action']),
-    schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。手写方案时，script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。引用已完成的分镜任务时，同时传 storyboard_task_id 与 storyboard_revision，服务端注入完整方案；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他创作修改在注入后单独提交。每镜可指定 present_slots、native_bgm、native_subtitles、requires_source_video（后三者只能为布尔值或 null）。",
+    schema("plan_init", "用 topic 立项，asset_ids 指定附件。手写用 script_doc 概要和 script_shots 分镜，不能自行确认。注入已完成分镜须成对传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编各段可独立引用，顶层仅供未指定任务的自由段，全片须重新确认。",
            PLAN),
     schema("plan_patch", "给当前计划添加创作内容。库内 char: 变体须已选，视频比例按模型能力（如 paiwo-v7 支持 21:9），勿套用到图片。保留原画风仅免跨画风转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
@@ -350,7 +351,8 @@ class Tools:
             ))
         fingerprint=db.fingerprint([name,args])
         if fingerprint in self.failed_tool_calls.get(name,set()):
-            obs.event('tool.correction.blocked',operation=name,error_code='tool_same_input_rejected',reason='same_arguments')
+            obs.event('tool.correction.blocked',operation=name,error_code='tool_same_input_rejected',
+                      error_phase='input_validation',reason='same_arguments',retry_limit=0)
             raise OperationError(Failure('tool_same_input_rejected','相同参数已经校验失败','input_validation',
                 '根据上一条错误修改参数，不能原样重复调用'))
         try:
@@ -806,6 +808,10 @@ class Tools:
             if monotonic() >= upload_deadline:
                 raise OperationError(Failure('plan_timeout','方案处理已到时限，尚未发布本次修改',
                                              'plan_compile','请重新读取方案后重试',False,'none'))
+        import segment_storyboards
+        segment_refs = segment_storyboards.references(args) if name == 'plan_init' else {}
+        segment_inputs = {}
+        board_file = {}
         storyboard_task = None
         script_snapshot = None
         script_equivalent = False
@@ -846,40 +852,27 @@ class Tools:
                 from shared.script_confirmation import read
                 if read(cur, self.cid, selected)['plan_version'] != args['script_version']:
                     raise ValueError('剧本已更新，已保留你的修改；请基于最新版本重新提交')
-            if args.get('storyboard_task_id'):
+            if segment_refs:
+                segment_tasks = segment_storyboards.read(cur,self.cid,segment_refs)
+            elif args.get('storyboard_task_id'):
                 from shared import storyboards
                 storyboard_task = storyboards.read(cur, self.cid, checked_id(args['storyboard_task_id']))
                 if storyboard_task['revision'] != args['storyboard_revision']:
                     raise ValueError(f"分镜修订已变化：当前 {storyboard_task['revision']}，提交 {args['storyboard_revision']}")
+        if segment_refs:
+            args, segment_inputs, segment_snapshots = segment_storyboards.resolve(
+                self,args,segment_refs,segment_tasks,plan_check)
+            for record in segment_inputs.values():
+                validate_plan_data(record['artifact'])
         if storyboard_task:
             from storyboard import Runtime
             storyboard_runtime = Runtime(self)
-            artifact = storyboard_runtime.artifact(storyboard_task)
-            script_snapshot = storyboard_runtime.handoff(storyboard_task)
+            artifact, script_snapshot = storyboard_runtime.completed(storyboard_task)
             if script_snapshot:
-                specs = script_snapshot['artifact']['script_doc']['video_specs']
-                production = script_snapshot['production']
                 if name == 'plan_init':
-                    fixed = {'aspect_ratio': specs['aspect_ratio'],
-                             'blueprint': production.get('blueprint_id') or 'free_create'}
-                    if production.get('variant_id'):
-                        fixed['variant'] = production['variant_id']
-                    if 'enable_audio' in specs:
-                        fixed['enable_audio'] = specs['enable_audio']
-                    if any(key in args and args[key] != val for key, val in fixed.items()):
-                        raise ValueError('立项条件与编剧稿件不一致，请先修改原稿或使用一致条件')
-                    args = {**args, **fixed, 'slots': storyboard_runtime.protocol('slots', {
-                        'snapshot': script_snapshot, 'slots': args.get('slots') or {}})}
-                # The compiler derives duration/aspect/cast from the real plan.
-                # Keep the complete original artifact for equivalence checking.
+                    args = storyboard_runtime.production_inputs(args,script_snapshot)
                 full_artifact = artifact
-                doc = artifact['script_doc']
-                summary = {key: val for key, val in doc.items()
-                           if key in {'title', 'concept_direction', 'highlights', 'tone'}}
-                summary['video_specs'] = {key: val for key, val in doc.get('video_specs', {}).items()
-                                         if key in {'task_type', 'style_name', 'tone'}}
-                artifact = {key: val for key, val in artifact.items() if key != 'script_lineage'}
-                artifact['script_doc'] = summary
+                artifact = storyboard_runtime.summary_artifact(artifact)
             args = {key: val for key, val in args.items() if key not in {'storyboard_task_id', 'storyboard_revision'}}
             if name == 'plan_init':
                 args = {**args, **artifact}
@@ -904,6 +897,12 @@ class Tools:
             plan_args={key:value for key,value in args.items() if key!='asset_ids'}
             imported=self.import_plan_assets(args.get('asset_ids',[])) if args.get('asset_ids') else {}
             if 'slots' in plan_args:plan_args['slots']=self.bind_slot_assets(plan_args['slots'],imported)
+            if segment_inputs:
+                board_file = {'segments':plan_args.pop('segments'),'inputs':segment_inputs}
+            elif storyboard_task:
+                board_file = {'identity':{'storyboard_task_id':storyboard_task['task_id'],
+                                          'storyboard_revision':storyboard_task['revision']},
+                              'artifact':{key:plan_args.pop(key) for key in ('script_shots','staging_bible','script_doc')}}
             command = ["plan-init", "--conversation-id", self.cid] + options(
                 plan_args,
                 {key: "--" + key.replace("_", "-") for key in PLAN} |
@@ -963,7 +962,8 @@ class Tools:
                     'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision'],
                     'expected_plan_version': state['plan_version'], 'expected_state_hash': db.fingerprint(state),
                     'artifact': artifact})]
-        result = public(self.cli(command, self.root, check=plan_check), self.root)
+        with segment_storyboards.command_inputs(self.root, command, board_file) as scoped_command:
+            result = public(self.cli(scoped_command, self.root, check=plan_check), self.root)
         plan_check()
         if storyboard_task:
             result['storyboard'] = {'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision']}
@@ -1009,10 +1009,13 @@ class Tools:
             require_tokens(cur,self.cid,required_catalog)
             if name != 'plan_init':
                 require_design(args,state,selected_character=selected_character,compiled=compiled_state)
+            if segment_refs:
+                segment_storyboards.recheck(cur,self.cid,segment_refs,segment_tasks,segment_snapshots)
             if storyboard_task:
                 from shared import storyboards
                 latest = storyboards.read(cur, self.cid, storyboard_task['task_id'])
-                if latest['revision'] != storyboard_task['revision'] or latest['status'] != 'completed':
+                if (latest['revision'] != storyboard_task['revision'] or latest['status'] != 'completed'
+                        or latest['session_ref'] != storyboard_task['session_ref']):
                     raise ValueError('分镜方案在编译期间已更新，尚未发布，请读取最新修订')
             from shared.library_paths import revision
             cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0",
@@ -1023,6 +1026,8 @@ class Tools:
             from shared.workspace_projection import replace as replace_workspace_projection
             replace_workspace_projection(cur,self.cid,manifest)
             script_confirmation.sync(cur,self.cid,creative)
+            if script_snapshot and name == 'plan_init' and compiled_state.get('blueprint_id') != 'free_create':
+                script_equivalent = False
             if script_snapshot:
                 result['script_confirmation_inherited'] = script_confirmation.inherit(cur, self.cid, creative,
                     script_snapshot, equivalent=script_equivalent)

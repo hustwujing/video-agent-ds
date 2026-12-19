@@ -8,6 +8,7 @@ import check_post_audio_tools as fixture
 from shared import db, generation_scope, library_paths
 from shared.errors import OperationError
 from tools import BY_NAME, validate
+from v6_research_hooks import research_evidence
 from shared.workspace import read_state
 
 
@@ -19,6 +20,7 @@ class SourcePlanTools(lab.RealMySQL):
     tool = fixture.PostAudioTools.tool
     workspace = fixture.PostAudioTools.workspace
 
+    @research_evidence({'tools.plan_init': 2})
     def test_plan_init_clears_writer_focus_only_after_successful_publication(self):
         from shared.director_context import select_writer
         task=db.ident()
@@ -38,6 +40,7 @@ class SourcePlanTools(lab.RealMySQL):
             cur.execute('SELECT writer_task_id FROM director_context_state WHERE conversation_id=%s',(self.cid,))
             self.assertIsNone(cur.fetchone()['writer_task_id'])
 
+    @research_evidence({'tools.plan_init': 3})
     def test_resolution_choices_compile_with_actual_cli_and_preserve_plan_value(self):
         with library_paths.bound(self.folder / 'templates'):
             for resolution in ('480p', '720p', '1080p'):
@@ -51,6 +54,7 @@ class SourcePlanTools(lab.RealMySQL):
             validate('post_assemble', {'run_id': rid})
             validate('plan_init', {'blueprint': 'free_create'})
 
+    @research_evidence({'tools.plan_init': 12, 'tools.post_assemble': 10})
     def test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters(self):
         before = self.workspace()
         for name in ('plan_init', 'post_assemble'):
@@ -86,6 +90,7 @@ class SourcePlanTools(lab.RealMySQL):
             'script_shots': [{'prompt': '窗前的老师抬头。', 'dialogue': '早上好。', **shot}]})
         return result.get('run_id') or result['view']['run_id']
 
+    @research_evidence({'tools.plan_init': 1, 'tools.run_get': 3, 'tools.request_approval': 1, 'tools.plan_patch': 1})
     def test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view(self):
         with library_paths.bound(self.folder / 'templates'):
             rid = self.init(requires_source_video=True)
@@ -111,6 +116,7 @@ class SourcePlanTools(lab.RealMySQL):
                 'payload': {'shot_id': 'shot_01', 'requires_source_video': False}})
             self.assertEqual(self.tool('view-edited').call('run_get', {'run_id': rid})['summary']['missing_reference_video_shot_ids'], [])
 
+    @research_evidence({'tools.plan_init': 2, 'tools.plan_patch': 2, 'tools.run_get': 2, 'tools.request_approval': 2})
     def test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope(self):
         with library_paths.bound(self.folder / 'templates'):
             rid = self.init(native_bgm=False, native_subtitles=False)
@@ -148,6 +154,7 @@ class SourcePlanTools(lab.RealMySQL):
                 self.tool('missing-dialogue').call('request_approval', {'run_id': music, 'phase': 'smoke',
                     'shot_ids': ['shot_01'], 'summary': '对白未填写，必须拒绝'})
 
+    @research_evidence({'tools.plan_init': 1})
     def test_declared_options_reject_string_boolean_without_publishing_workspace(self):
         props = BY_NAME['plan_init']['properties']['script_shots']['items']['properties']
         for key in ('native_bgm', 'native_subtitles', 'requires_source_video'):
@@ -161,6 +168,7 @@ class SourcePlanTools(lab.RealMySQL):
             self.assertIn('native_bgm', str(caught.exception))
             self.assertEqual(before, self.workspace())
 
+    @research_evidence({'tools.plan_init': 1, 'tools.run_get': 1, 'tools.request_approval': 1, 'tools.plan_patch': 2})
     def test_45_second_quote_and_exact_authorization_follow_compiled_duration(self):
         with library_paths.bound(self.folder / 'templates'):
             rid=self.init(duration_sec=45,dialogue='',dialogue_mode='none',enable_audio=False)

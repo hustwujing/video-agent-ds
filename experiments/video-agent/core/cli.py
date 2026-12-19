@@ -225,6 +225,7 @@ def main() -> None:
     p_init.add_argument("--hook-title", default="")
     p_init.add_argument("--custom-refs-json", default="[]")
     p_init.add_argument("--segments-json", default="")
+    p_init.add_argument("--plan-storyboards", default="")
     p_init.add_argument("--world-anchor-segment", type=int, default=0)
     p_init.add_argument("--aspect-ratio", default="")
     p_init.add_argument("--enable-audio", choices=["true", "false", ""], default="")
@@ -450,37 +451,46 @@ def main() -> None:
         elif args.cmd == "plan-init":
             en_aud = True if args.enable_audio == "true" else (False if args.enable_audio == "false" else None)
             segs = json.loads(args.segments_json) if args.segments_json else None
-            sc_shots = json.loads(args.script_shots_json) if args.script_shots_json else None
-            _emit_plan(
-                init_run_plan(
-                    blueprint_id=args.blueprint,
-                    variant_id=args.variant,
-                    slot_args=_load_json_arg(args.slots_json),
-                    topic=args.topic,
-                    resolution=args.resolution,
-                    style_id=args.style_id,
-                    editing_preset_id=args.editing_preset,
-                    budget_cap=args.budget_cap,
-                    low_credit=args.low_credit,
-                    max_shots=args.max_shots or None,
-                    hook_title=args.hook_title,
-                    custom_refs=json.loads(args.custom_refs_json) if args.custom_refs_json else [],
-                    aspect_ratio=args.aspect_ratio,
-                    enable_audio=en_aud,
-                    segments=segs,
-                    world_anchor_segment=args.world_anchor_segment or None,
-                    updream_project_id=args.project,
-                    updream_project_url=args.project_url,
-                    updream_project_name=args.project_name,
-                    conversation_id=args.conversation_id,
-                    research_ref_id=args.research_ref_id,
-                    script_shots=sc_shots,
-                    script_doc=json.loads(args.script_doc_json) if args.script_doc_json else None,
-                    staging_bible=json.loads(args.staging_bible_json) if args.staging_bible_json else None,
-                    hero_smoke_shot=args.hero_smoke_shot,
-                    generation_settings=json.loads(args.generation_settings_json) if args.generation_settings_json else None,
-                )
+            from core.plan_storyboards import load_inputs
+            board = load_inputs(args.plan_storyboards,args.conversation_id) if args.plan_storyboards else {}
+            artifact = board.get('artifact',{})
+            sc_shots = json.loads(args.script_shots_json) if args.script_shots_json else artifact.get('script_shots')
+            if board and sc_shots and args.max_shots and args.max_shots < len(sc_shots):
+                raise ValueError('最大镜头数不能裁剪已提交的分镜')
+            state = init_run_plan(
+                blueprint_id=args.blueprint,
+                variant_id=args.variant,
+                slot_args=_load_json_arg(args.slots_json),
+                topic=args.topic,
+                resolution=args.resolution,
+                style_id=args.style_id,
+                editing_preset_id=args.editing_preset,
+                budget_cap=args.budget_cap,
+                low_credit=args.low_credit,
+                max_shots=args.max_shots or None,
+                hook_title=args.hook_title,
+                custom_refs=json.loads(args.custom_refs_json) if args.custom_refs_json else [],
+                aspect_ratio=args.aspect_ratio,
+                enable_audio=en_aud,
+                segments=board.get('segments',segs),
+                world_anchor_segment=args.world_anchor_segment or None,
+                updream_project_id=args.project,
+                updream_project_url=args.project_url,
+                updream_project_name=args.project_name,
+                conversation_id=args.conversation_id,
+                research_ref_id=args.research_ref_id,
+                script_shots=sc_shots,
+                script_doc=json.loads(args.script_doc_json) if args.script_doc_json else artifact.get('script_doc'),
+                staging_bible=json.loads(args.staging_bible_json) if args.staging_bible_json else artifact.get('staging_bible'),
+                hero_smoke_shot=args.hero_smoke_shot,
+                generation_settings=json.loads(args.generation_settings_json) if args.generation_settings_json else None,
+                _persist='identity' not in board,
             )
+            if 'identity' in board:
+                from core.orchestrator import save_run_state
+                state.update(board['identity'])
+                save_run_state(state)
+            _emit_plan(state)
         elif args.cmd == "extract-style-frame":
             _emit(
                 extract_run_style_frame(

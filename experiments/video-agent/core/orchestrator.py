@@ -4736,6 +4736,9 @@ def init_run_plan(
         "post_outputs": [],
     }
     _sync_script(state, script_doc or {})
+    if script_shots is not None:
+        from .plan_storyboards import template
+        template(state,script_shots,staging_bible,shared)
     from .design_settings import normalize_pending
     normalize_pending(state)
     _recompute_summary(state)
@@ -4762,9 +4765,28 @@ def _namespace_segment_items(
         old_sid = sh["shot_id"]
         shot_id_map[old_sid] = f"{prefix}{old_sid}"
 
+    def remap_design_inputs(item):
+        # Match shared.generation_scope.dependencies, including nested reference tokens.
+        def remap(part):
+            if isinstance(part, dict):
+                return {key:remap(val) for key,val in part.items()}
+            if isinstance(part, list):
+                return [remap(val) for val in part]
+            if isinstance(part, str) and part.startswith("design:"):
+                original = part.removeprefix("design:")
+                if original in design_id_map:
+                    return "design:" + design_id_map[original]
+            return part
+        item.update(remap(item))
+        if item.get("depends_on_design_id") in design_id_map:
+            item["depends_on_design_id"] = design_id_map[item["depends_on_design_id"]]
+        if "depends_on_design_ids" in item:
+            item["depends_on_design_ids"] = [design_id_map.get(did,did) for did in item["depends_on_design_ids"] or []]
+
     designs_out: list[dict[str, Any]] = []
     for d in seg_state.get("design_image_stage", []):
         nd = json.loads(json.dumps(d))
+        remap_design_inputs(nd)
         nd["design_id"] = design_id_map[d["design_id"]]
         if nd.get("shot_id") in shot_id_map:
             nd["shot_id"] = shot_id_map[nd["shot_id"]]
@@ -4778,20 +4800,14 @@ def _namespace_segment_items(
     for offset, sh in enumerate(seg_state.get("video_shots", [])):
         nsh = json.loads(json.dumps(sh))
         nsh["shot_id"] = shot_id_map[sh["shot_id"]]
+        if nsh.get("continue_from_shot"):
+            nsh["continue_from_shot"] = shot_id_map[nsh["continue_from_shot"]]
         nsh["index"] = start_shot_index + offset
         nsh["segment_index"] = seg_idx
         nsh["segment_label"] = seg_label
         nsh["source_blueprint_id"] = seg_state.get("blueprint_id")
         nsh["source_blueprint_title"] = seg_state.get("blueprint_title")
-        if nsh.get("depends_on_design_id") in design_id_map:
-            nsh["depends_on_design_id"] = design_id_map[nsh["depends_on_design_id"]]
-        nsh["depends_on_design_ids"] = [design_id_map.get(did, did) for did in nsh.get("depends_on_design_ids", [])]
-        for ref in nsh.get("ref_images", []):
-            sr = ref.get("stage_ref")
-            if isinstance(sr, str) and sr.startswith("design:"):
-                old_k = sr.removeprefix("design:")
-                if old_k in design_id_map:
-                    ref["stage_ref"] = f"design:{design_id_map[old_k]}"
+        remap_design_inputs(nsh)
         shots_out.append(nsh)
 
     seq_out: list[dict[str, Any]] = []
@@ -4842,6 +4858,14 @@ def _init_blended_plan(
     _persist: bool = True,
 ) -> dict[str, Any]:
     """Compose 2+ heterogeneous blueprints with unified primary world-style & single-variant character locking."""
+    from .plan_storyboards import segment_script
+    from shared.runtime_config import value as configured
+    limit = configured('GENERATION_SCOPE_TARGET_LIMIT')
+    if len(segments) > limit:
+        raise ValueError('分段数量超过计划镜头上限')
+    merged_rows, merged_cues = [], []
+    elapsed_ms = 0
+    remaining_bytes = configured('STORYBOARD_REVISION_STATE_BYTES')
     # 1. Pre-resolve blueprints to identify the primary world anchor (prefer explicit or first ready blueprint)
     seg_bps: list[dict[str, Any] | None] = [
         _resolve_blueprint_flexible(str(seg.get("blueprint_id") or "free_create")) for seg in segments
@@ -4960,7 +4984,14 @@ def _init_blended_plan(
         )
         seg_max_shots = int(seg["max_shots"]) if seg.get("max_shots") else None
 
+        board = seg.get('_storyboard')
+        if seg.get('storyboard_task_id') and not board:
+            raise ValueError('分段分镜尚未经过原任务校验')
+        artifact = board['artifact'] if board else {}
         seg_state = init_run_plan(
+            script_shots=artifact.get('script_shots'),
+            script_doc=artifact.get('script_doc'),
+            staging_bible=artifact.get('staging_bible'),
             blueprint_id=seg_bp_id,
             variant_id=str(seg.get("variant_id") or ""),
             slot_args=seg_slots,
@@ -4984,12 +5015,23 @@ def _init_blended_plan(
         )
         if not first_ar:
             first_ar = seg_state.get("aspect_ratio", "16:9")
+        if seg_state.get("aspect_ratio") != first_ar:
+            raise ValueError('每段画幅必须与合片画幅一致，请先确认统一画幅')
+        if len(all_shots) + len(seg_state['video_shots']) > limit or len(all_designs) + len(seg_state['design_image_stage']) > limit:
+            raise ValueError('混编方案的视频或定妆图数量超出计划上限')
         if not first_preset:
             first_preset = seg_state.get("editing_preset_id", "edit_comic_drama_landscape")
         seg_label = str(seg.get("label") or f"第{idx}段·{seg_state['blueprint_title'][:14]}")
         seg_titles.append(seg_state["blueprint_title"])
 
         prefix = f"seg{idx}_"
+        rows,cues,info = segment_script(seg,seg_state,prefix,elapsed_ms)
+        elapsed_ms += sum(end-start for start,end in _shot_windows(seg_state).values())
+        used,_ = state_io.measure([rows,cues,info,seg_state['video_shots'],seg_state['design_image_stage']],
+                                  remaining_bytes)
+        remaining_bytes -= used
+        merged_rows.extend(rows)
+        merged_cues.extend(cues)
         ds, shs, seqs, sfxs = _namespace_segment_items(seg_state, idx, seg_label, start_shot_index=len(all_shots) + 1)
         all_designs.extend(ds)
         all_shots.extend(shs)
@@ -5018,10 +5060,11 @@ def _init_blended_plan(
             cand_aud = seg_state.get("post_assembly", {}).get("aligned_audio_track")
             if cand_aud and cand_aud.get("local_path"):
                 aligned_audio = cand_aud
-        if seg_state.get("script_stage") and seg_state["script_stage"].get("prompt"):
+        if not board and seg_state.get("script_stage") and seg_state["script_stage"].get("prompt"):
             script_prompts.append(f"【{seg_label}】\n{seg_state['script_stage']['prompt']}")
         seg_meta.append(
             {
+                **info,
                 "segment_index": idx,
                 "label": seg_label,
                 "blueprint_id": seg_state["blueprint_id"],
@@ -5135,16 +5178,16 @@ def _init_blended_plan(
             {
                 "stage": "blended_script",
                 "topic": default_topic or blended_title,
-                "status": "pending",
+                "status": "pending" if script_prompts else "completed",
                 "prompt": "\n\n".join(script_prompts),
             }
-            if script_prompts
+            if script_prompts or merged_rows
             else None
         ),
-        "script_output": None,
+        "script_output": merged_rows or None,
         "design_image_stage": all_designs,
         "video_shots": all_shots,
-        "subtitles": [],
+        "subtitles": merged_cues,
         "post_assembly": {
             "duration_align_mode": "保留生成原时长",
             "speed_bounds": {"min_speed_factor": 0.85, "max_speed_factor": 1.2},

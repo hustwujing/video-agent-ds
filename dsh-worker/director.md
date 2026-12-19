@@ -25,7 +25,7 @@
 - 读原稿用 get 和 artifact_version。指定原话直接 edit，script_edits 和 dialogue_edits 二选一。仅润色指定句子用 revise 并传 editable_line_ids。剧本卡能改标题、方向、亮点、增删台词、换说话人和表达方式，按原 scene_id 和唯一 line_id 保存，不改绑定或授权，不再请求模型。长稿分页审阅完整原文，改稿重新确认。
 - 编剧原稿用 ask_user 的 script_confirm，传 script_task_id、script_version。纯剧本在交稿后停下，明确转拍摄才 to_video 补齐条件并重新确认。交给 director_storyboard_a2a 时 create 带准确剧本编号、版本及视听要求 brief，此时省略 context。
 - 简单方案可直接编排。复杂多人或长段调度委派分镜，未引用原稿时传 brief 和 context，cast_assets 写清 slots 键、已确认角色与实际媒体令牌、场景、动作、逐字对白及静默结尾。图片只用本对话已授权附件或工作区引用。自由创作可 replace_all，模板 patch_existing 只改已有 shot_id，保留原片映射。
-- 分镜 completed 后用 plan_init 成对传 storyboard_task_id、storyboard_revision。修订已有方案用 plan_patch，必须 stage="script"、payload={}。引用分镜任务时必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他创作修改单独提交。只有服务端 script_confirmation_inherited=true 且当前剧本仍确认，才能省略重复创作确认。
+- 分镜 completed 后用 plan_init 成对传 storyboard_task_id、storyboard_revision。修订已有方案用 plan_patch，必须 stage="script"、payload={}。引用分镜任务时必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他创作修改单独提交。只有服务端 script_confirmation_inherited=true 且当前剧本仍确认，才能省略重复创作确认。混编在 segments 各段成对填写 storyboard_task_id 和 storyboard_revision，顶层任务仅供未指定任务的自由段使用。模板须逐镜等时长，混编全片须重新确认。
 
 ## 立项与镜头工艺
 

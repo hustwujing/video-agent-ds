@@ -455,6 +455,7 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
         resp["next_action_hint"] = (
             f"分镜拍摄单已定稿（{len(shots)} 段，v{resp['artifact_version']}）。"
             f"同时传 storyboard_task_id='{sess['task_id']}'、storyboard_revision={sess['revision']} 引用原方案。"
+            "混编在 segments 各段成对引用 storyboard_task_id 与 storyboard_revision，模板须逐镜等时长，混编整片重新确认。"
             "plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；"
             "服务端无损注入完整场景布局、beats、blocking、创作概要与台词。"
             "已有计划用 plan_patch 注入修订时必须使用 stage=\"script\"、payload={}，其他创作修改单独提交。"

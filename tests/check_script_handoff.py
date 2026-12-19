@@ -53,6 +53,35 @@ class ScriptHandoff(lab.RealMySQL):
                                           'storyboard_revision': storyboard['revision']})
 
     @handoff('create ask_user reply director_storyboard_a2a plan_init')
+    def test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent(self):
+        with library_paths.bound(self.folder/'templates'):
+            tool = self.tool('handoff-segments')
+            draft = self.draft(tool)
+            board = self.storyboard(tool,draft)
+            ref = {'storyboard_task_id':board['task_id'],'storyboard_revision':board['revision']}
+            with patch('storyboard.ObjectStore.attachments',return_value=self.store):
+                result = tool.call('plan_init',{**ref,'segments':[{'topic':'开场'},dict(ref,topic='回放')]})
+            rid = result.get('run_id') or result['view']['run_id']
+            state = read_state(tool.root,rid)
+            self.assertEqual([s['shot_id'] for s in state['video_shots']],['seg1_s1','seg2_s1'])
+            self.assertEqual([c['shot_id'] for c in state['subtitles']],['seg1_s1','seg2_s1'])
+            self.assertEqual(state['subtitles'][1]['start_ms'] - state['subtitles'][0]['start_ms'],5000)
+            for segment,shot in zip(state['segments'],state['video_shots'],strict=True):
+                self.assertEqual(segment['script_lineage'],dict(conversation_id=self.cid,
+                    script_task_id=draft['task_id'],script_version=1,content_sha256=draft['content_sha256']))
+                self.assertEqual(shot['source_scene_ids'],['s1'])
+                self.assertEqual(shot['dialogue_refs'][0]['line_id'],'l1')
+                self.assertIn(state['subtitles'][0]['text'],shot['prompt'])
+                from core.confirmed_dialogue import submission_shot
+                self.assertEqual(len(submission_shot(shot,state)['confirmed_dialogue']),1)
+                with self.assertRaisesRegex(ValueError,'剧本卡片'):
+                    submission_shot(dict(shot,dialogue_text='未审台词'),state)
+            with db.tx() as cur:
+                self.assertFalse(script_confirmation.read(cur,self.cid,rid)['script_confirmed'])
+                cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1',(self.cid,))
+                self.assertIsNone(cur.fetchone())
+
+    @handoff('create ask_user reply director_storyboard_a2a plan_init')
     def test_exact_handoff_inherits_only_creative_consent_and_edits_invalidate(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('handoff-exact')

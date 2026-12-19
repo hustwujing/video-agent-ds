@@ -292,16 +292,34 @@ class Runtime:
                 raise storyboards.original_failure({'failure': detail}) from error
             raise
 
-    def artifact(self, task):
+    def completed(self, task):
         if task['status'] != 'completed':
             raise storyboards.failed('storyboard_not_completed', f"分镜任务状态为 {task['status']}，尚不能注入方案")
         result = self.get(task['session_ref'])
         if result['revision'] != task['revision'] or result['task_id'] != task['task_id']:
             raise storyboards.failed('storyboard_context_mismatch', '分镜对象与任务版本不一致，已拒绝注入')
-        return result['artifact']
+        return result['artifact'], result.get('_script_snapshot')
 
-    def handoff(self, task):
-        result = self.get(task['session_ref'])
-        if result['revision'] != task['revision'] or result['task_id'] != task['task_id']:
-            raise storyboards.failed('storyboard_context_mismatch', '分镜交接与原任务修订不一致')
-        return result.get('_script_snapshot')
+    @staticmethod
+    def summary_artifact(artifact):
+        doc = artifact['script_doc']
+        summary = {key: val for key, val in doc.items()
+                   if key in {'title', 'concept_direction', 'highlights', 'tone'}}
+        summary['video_specs'] = {key: val for key, val in doc.get('video_specs', {}).items()
+                                  if key in {'task_type', 'style_name', 'tone'}}
+        return {**{key: val for key, val in artifact.items() if key != 'script_lineage'}, 'script_doc':summary}
+
+    def production_inputs(self, args, snapshot, *, segment=False, defaults=None):
+        specs = snapshot['artifact']['script_doc']['video_specs']
+        production = snapshot['production']
+        fixed = {'aspect_ratio':specs['aspect_ratio'],
+                 'blueprint_id' if segment else 'blueprint':production.get('blueprint_id') or 'free_create'}
+        if production.get('variant_id'):
+            fixed['variant_id' if segment else 'variant'] = production['variant_id']
+        if 'enable_audio' in specs:
+            fixed['enable_audio'] = specs['enable_audio']
+        effective = {**(defaults or {}), **args}
+        if any(key in effective and effective[key] != val for key, val in fixed.items()):
+            raise ValueError('立项条件与编剧稿件不一致，请先修改原稿或使用一致条件')
+        slots = {**((defaults or {}).get('slots') or {}), **(args.get('slots') or {})}
+        return {**args, **fixed, 'slots':self.protocol('slots', {'snapshot':snapshot,'slots':slots})}

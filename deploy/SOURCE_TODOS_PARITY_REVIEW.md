@@ -452,6 +452,24 @@ legacy-round-strict1 共 38 项均通过，legacy-round-unit2 共 51 项通过�
 用 13 秒配置先复现子进程缺少该键，在 shared.business._run_cli 仅向生成子进程
 转发该项。legacy-config-after 的 22 项环境与恢复测试通过。
 
+### R60 模板逐镜回填与多段分镜
+
+| 固定源入口及调用时机 | 小白的执行和恢复 | 对照及结果 |
+| --- | --- | --- |
+| orchestration/planners._resolve_storyboard_inputs 和 state_store._require_storyboard，立项时解析分镜 | DSH Tools.plan → segment_storyboards.references/read/resolve → Runtime.completed，在原工作区事务内 recheck。服务端绑定同会话的任务、版本和对象，编剧稿件经 validate_handoff 再核对 | 原实现只解析顶层任务，分段两镜被替换成六个默认镜头。修复后两镜、原布局和动作均保留。编译完成后并发修订拒绝原发布，工作区未变，临时文件回收 |
+| script_blueprint.apply_blueprint_storyboard，固定蓝图编译后、保存前 | core.cli.plan-init → orchestrator.init_run_plan → plan_storyboards.template → 原 script 内存补丁。逐序对应 ID 并重写接力，保留角色、原片、质检、音轨和时间轴，要求整片确认 | 修复前固定模板接受残缺分镜但 script_output 为空。固定源的合成四镜模板实际编译后逐镜五秒、四条字幕、第二镜接力 filter_exec_001。单测拒绝错时长、错顺序、重复、静音镜头强加台词和缺原片 |
+| plan_blended._namespace_segment_script，合并每段前移动字幕窗口并保留原稿 | _init_blended_plan → segment_script 和 _namespace_segment_items，重映射镜头与定妆引用、段内接力和字幕毫秒数。工作区 segments 保存原任务和稿件来源，confirmed_dialogue.writer_shot → submission_shot 在报价与提交时复核 | 首轮发现原场次与台词引用未落到镜头，已补齐。四镜模板加两镜自由段重新编译共六镜，后段首字幕 20250 毫秒。原稿链路核对时窗、版本、说话人、台词及未改稿通过、擅改拒绝。单段确认没有变成整片或付费批准 |
+| 对目标的反查 | CLI 通过临时文件读有界原件，去重读取，按展开次数计算总大小，编译后再次按实际输出计量。原租约和工具回执兜底，不新开任务或线程池 | 重复注入、跨会话、版本变更、画幅、内容上限、清理已测。MCP 实际工具描述初次为 24820 字节，超过 24 KiB。精简重复描述到 24335 字节，保留字段和冲突检查，原上限未变，blend-routing2 八项通过 |
+
+blend-strict1 中新原稿用例暴露字段丢失，同套件五项受进程失败影响，另七项计划工具测试缺少过程采集。
+补采后 blend-plan1 有六项预期拒绝缺精确声明。补上拒绝码、次数与实际事件数据，
+同参数重复拒绝补明 retry_limit=0，未放宽验收。blend-plan2 七项通过。
+另在分模块回归中发现普通立项绕开了原编译器保存入口，恢复原路径，
+仅单任务注入需追加原编号与修订后一次保存。blend-final2 八组共 49 项通过，
+零缺证据。blend-unit4 88 项通过。
+隔离 SQL、实际 CLI、对象文件和受控模型不替代云端无 Mock 验收。
+本次涉及 M02、M03、M09、M10、M13，恢复矩阵见 [迁移契约](SOURCE_TODOS_MIGRATION.md)。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。
@@ -489,6 +507,15 @@ legacy-round-strict1 共 38 项均通过，legacy-round-unit2 共 51 项通过�
 | M14 GUI | 原 `frontend/`、历史、交互／设置 API | 编剧分页、强人物确认、旧卡、草稿、进度与刷新／重连；浏览器及不可变静态发布 |
 | M15 生命周期 | 会话删除、对象盘点、缓存／临时文件和新任务清理 | 新表／新对象逐项纳入、派生引用保留、终态与未知请求、无界资源反查；已验证长稿两版本／原回执／完整分页字节在原软删除及盘点后保留；已修复删除父会话后媒体发布和清单预算绕过，研究媒体相关29项通过，见下方证据与[研究媒体契约](SOURCE_TODOS_MEDIA.md) |
 | M16 发布与总验收 | 迁移、启动检查、备份恢复、测试 manifest、部署脚本 | 84 专项／其中 10 无 Mock E2E 的准确台账、全量回归、实际十万到达同负载对照、最终双向 review、提交推送、部署与线上结果 |
+
+### R61 新增场景反查
+
+以 da121b8 的 1048 个原 ID 逐项与本次清单比对，原 ID 未丢失。新增 333 个 ID，
+其中 19 项在旧套件注册时漏标 source_todos，包括模型中继、分镜、对象读取上限、
+供应商回执、字幕版式和视频审核。已补进首轮筛选并增加登记检查，其中视频审核
+六项明确标记为受控供应商回执。现有首轮集合共 366 项，含新增 333 项和相关原
+33 项，10 项无 Mock 单独执行。初始 84 项是能力规划，不能按执行用例数量等同销项。
+以下分批结果按各次实际版本和范围记录。
 
 ## 最终报告必须补齐的内容
 

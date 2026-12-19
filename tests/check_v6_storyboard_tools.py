@@ -42,6 +42,54 @@ class StoryboardTools(lab.RealMySQL):
             return json.dumps(response, ensure_ascii=False)
         return patch('storyboard.transport.complete', side_effect=complete)
 
+    @storyboard_success(operations=('director_storyboard_a2a','director_storyboard_a2a','plan_init'),
+                        requests=2,injection_point='segment_revision_during_compile')
+    def test_segment_revision_changed_during_compilation_cannot_publish(self):
+        with library_paths.bound(self.folder / 'templates'), self.model(self.response()) as model:
+            first = self.tool('initial-board').call('director_storyboard_a2a',
+                {'action':'create','brief':'老师走进教室'})
+            before = self.workspace()
+            plan = self.tool('compile-segment')
+            original = plan.wrapped.cli
+            def concurrent_revision(command, *args, **kwargs):
+                result = original(command,*args,**kwargs)
+                if command[0] == 'plan-init':
+                    changed = self.tool('concurrent-revision').call('director_storyboard_a2a',
+                        {'action':'revise','task_id':first['task_id'],'expected_revision':first['revision'],
+                         'message':'替换原分镜'})
+                    self.assertEqual(changed['revision'],first['revision']+1)
+                return result
+            with patch.object(plan.wrapped,'cli',side_effect=concurrent_revision):
+                with self.assertRaisesRegex(ValueError,'版本已变化'):
+                    plan.call('plan_init',{'topic':'教室','segments':[{
+                        'storyboard_task_id':first['task_id'],'storyboard_revision':first['revision']}]})
+            self.assertEqual(self.workspace(),before)
+            self.assertEqual(model.call_count,2)
+            self.assertFalse(list(plan.root.glob('segment-storyboards-*')))
+
+    @storyboard_success(operations=('director_storyboard_a2a','plan_init','plan_init'), requests=1)
+    def test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request(self):
+        with library_paths.bound(self.folder / 'templates'), self.model(self.response()) as model:
+            result = self.tool('create-segment').call('director_storyboard_a2a',
+                {'action':'create','brief':'清晨进入教室','context':{'topic':'清晨'}})
+            ref = {'storyboard_task_id':result['task_id'],'storyboard_revision':result['revision']}
+            args = {'topic':'教室','segments':[dict(ref,topic='第一节课'),dict(ref,topic='第二节课')]}
+            plan = self.tool('segments').call('plan_init',args)
+            self.assertEqual(plan,self.tool('repeat-segments').call('plan_init',args))
+            rid = plan.get('run_id') or plan['view']['run_id']
+            restored = self.folder / 'verified'
+            self.store.hydrate(self.workspace(),restored,portable=True)
+            state = json.loads((restored / 'runs' / rid / 'run_state.json').read_text())
+            self.assertEqual(model.call_count,1)
+            self.assertEqual([s['shot_id'] for s in state['video_shots']],['seg1_shot_01','seg2_shot_01'])
+            self.assertEqual([r['shot_id'] for r in state['script_output']],['seg1_shot_01','seg2_shot_01'])
+            self.assertEqual(state['script_stage']['status'],'completed')
+            for segment in state['segments']:
+                self.assertEqual({key:segment[key] for key in ref},ref)
+            for shot in state['video_shots']:
+                self.assertEqual(shot['blocking'],'桌前站立')
+                self.assertEqual(shot['beats'][0]['action'],'进门后抬头')
+
     @storyboard_success(operations=('director_storyboard_a2a','director_storyboard_a2a','plan_init'), requests=1)
     def test_create_replay_and_direct_injection_preserve_exact_artifact(self):
         args = {'action': 'create', 'brief': '清晨进入教室', 'context': {'topic': '清晨'}}
@@ -67,6 +115,8 @@ class StoryboardTools(lab.RealMySQL):
             self.store.hydrate(self.workspace(), restored, portable=True)
             state = json.loads((restored / 'runs' / rid / 'run_state.json').read_text())
             self.assertEqual(state['staging_bible']['setting'], '固定教室')
+            self.assertEqual((state['storyboard_task_id'],state['storyboard_revision']),
+                             (result['task_id'],result['revision']))
             shot = state['video_shots'][0]
             self.assertEqual(shot['blocking'], '桌前站立')
             self.assertEqual(shot['beats'][0]['action'], '进门后抬头')
