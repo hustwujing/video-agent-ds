@@ -51,6 +51,19 @@ class PlanStoryboards(unittest.TestCase):
             self.assertIn('蓝色装置',shot['shot_spec']['base_must_keep'])
             self.assertIn(row['dialogue_lines'][0]['text'],shot['prompt'])
 
+    def test_names_must_be_unique_and_ordinal_requires_reliable_order(self):
+        from core.design_bindings import resolve_slots
+        bindings = {'Hero':[dict(name='小安')],'Other':[dict(canonical_name='小安')]}
+        for label in ('小安','未绑定','Lead_A',None):
+            with self.subTest(label=label),self.assertRaises(ValueError):
+                resolve_slots([dict(present_slots=[label])],bindings,[])
+        self.assertEqual(resolve_slots([dict(present_slots=['hero'])],bindings,[]),[dict(present_slots=['Hero'])])
+
+    def test_fixed_rejects_manual_reference_override_and_receipt(self):
+        for field in ('add_refs','ref_audios','active_task_id','takes'):
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                plan_storyboards.template(self.fixed(),[{**self.rows[0],field:[]},self.rows[1]],None,{})
+
     def test_refuse_partial_mismatched_or_unmappable_templates(self):
         for change in (dict(duration_sec=6),dict(shot_id='beat_two'),dict(continue_from_shot='s1'),
                        dict(present_slots=['missing']),dict(requires_source_video=True),dict(shot_id='s1')):

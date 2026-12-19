@@ -320,3 +320,16 @@ DSH 原 plan_init 调用与隔离编译器，保留同会话任务、编剧批�
 并核对创作确认仍待处理、收费批准数量为零。配置沿用 STORYBOARD_TASK_LIMIT、
 STORYBOARD_REVISION_STATE_BYTES、GENERATION_SCOPE_TARGET_LIMIT 与 DSH_TOOL_TIMEOUT_SECONDS。
 同轮重复无效参数在 tool.correction.blocked 记录 retry_limit=0，原参数不进诊断字段。
+
+### 角色绑定与原稿确认的兼容核验
+
+自由方案新增可选的 storyboard_slot_order 及 bound_characters[].slot_ids，保留原绑定顺序
+和空镜暂不可见的已选角色。已有方案不改库、不批量回填。旧方案有明确绑定时仍可按
+精确键、唯一的大小写归一化键或唯一角色名修改。没有原顺序时不能靠出场先后猜测 A/B/C。
+相同素材跨槽位不能自动让其他槽位出镜。固定模板只接收分镜创作字段，不接收执行回执、
+外部引用或手工替换素材。发布和回退均保留原稿、原版、原角色和旧 Take。
+
+发布后复核过场空镜、切换到第二个已确认角色、同名歧义、替换图片版本、迟到修订及跨会话拒绝。
+每镜按实际 slot_bindings、角色素材及版本复核确认，不可证明一致时回到创作复核，
+不创建付费授权。诊断随 DSH 和 Media 一起发布，检查输入校验与原回执不一致的事件字段，
+禁止利用失败重发上游。历史套件拆分运行保留原 selector、用例 ID 和原始失败记录。

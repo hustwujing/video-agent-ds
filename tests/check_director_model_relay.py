@@ -1,6 +1,8 @@
 """Real SQL/TCP and installed native client, with isolated upstream fault injection."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import wraps
+import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import http.client
 import json
@@ -88,6 +90,71 @@ class Provider(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError,OSError):pass
 
 
+@contextmanager
+def capture_events():
+    records = []
+    class Capture(logging.Handler):
+        def emit(self,record):
+            records.append(json.loads(record.getMessage()))
+    handler = Capture()
+    telemetry.log.addHandler(handler)
+    try:
+        yield records
+    finally:
+        telemetry.log.removeHandler(handler)
+
+
+def memory_probe(statuses, sends, intents, *, counting=False):
+    def decorate(method):
+        @wraps(method)
+        def run(case):
+            scope = case.scope()
+            original, handler = case.call, RelayServer.process_request_thread
+            responses, scopes, servers = [], [], []
+            selector = case._testMethodName
+            def scoped(server,*args):
+                with telemetry.bind(case=selector,injection_point=selector):
+                    return handler(server,*args)
+            with DirectToolEvidence(selector,{'turn_id':scope[2]}) as trace:
+                def observe(relay,identity,**kwargs):
+                    scopes.append(identity)
+                    result = trace.call('relay.count_tokens' if kwargs.get('route') else 'relay.messages',
+                        lambda:original(relay,identity,**kwargs),
+                        lambda r:dict(result_category='http_'+str(r[0]),result_count=int(r[0]==200)))
+                    responses.append(result[0])
+                    return result
+                upstream = case.relay
+                @contextmanager
+                def tracked(*args,**kwargs):
+                    with upstream(*args,**kwargs) as (relay,server):
+                        servers.append(server)
+                        yield relay,server
+                with patch.object(case,'scope',return_value=scope), patch.object(case,'call',observe), \
+                     patch.object(case,'relay',tracked), patch.object(RelayServer,'process_request_thread',scoped):
+                    method(case)
+                rows = case.rows()
+                def route():
+                    case.assertEqual(responses,statuses)
+                    case.assertEqual([c['name'] for c in trace.calls],
+                                     ['relay.count_tokens' if counting else 'relay.messages']*len(statuses))
+                    return dict(matched_count=len(responses),expected_count=len(statuses))
+                def effects():
+                    actual = sum(len(s.calls) for s in servers)
+                    case.assertEqual(actual,sends)
+                    case.assertEqual(len(rows),intents)
+                    return dict(submit_count=actual,expected_count=sends)
+                def identity():
+                    case.assertEqual([r['input_id'] for r in rows],[scope[2]]*intents)
+                    case.assertEqual(scopes[-1],scope)
+                    case.assertTrue(all(s[:2]==scope[:2] for s in scopes))
+                    return dict(matched_count=len(scopes),expected_count=len(statuses))
+                trace.assertion('dedicated_tools_first',route)
+                trace.assertion('no_duplicate_side_effects',effects)
+                trace.assertion('original_identity_preserved',identity)
+        return run
+    return decorate
+
+
 class DirectorModelRelay(unittest.TestCase):
     setUp=lifecycle.DirectorModelLifecycle.setUp
     close_database=lifecycle.DirectorModelLifecycle.close_database
@@ -137,6 +204,7 @@ class DirectorModelRelay(unittest.TestCase):
             self.assertEqual(server.calls[0]['request_id'],row['request_id'])
             self.assertEqual(self.call(relay,scope)[0],400);self.assertEqual(len(server.calls),1)
 
+    @memory_probe([200,400],1,1)
     def test_memory_changes_cannot_bypass_original_request_deduplication(self):
         scope = self.scope()
         observed = []
@@ -154,6 +222,7 @@ class DirectorModelRelay(unittest.TestCase):
             self.assertEqual(len(server.calls), 1)
             self.assertEqual(observed, [tuple(scope),tuple(scope)])
 
+    @memory_probe([400,400,400],0,0)
     def test_memory_validation_precedes_ledger_and_upstream(self):
         scope = self.scope()
         with self.relay(memory=lambda *args, **kwargs:'x'*8193) as (relay, server):
@@ -170,17 +239,18 @@ class DirectorModelRelay(unittest.TestCase):
         telemetry.configure()
         with telemetry.bind(turn_id=previous,conversation_id=db.ident()), \
                 self.relay(memory=unavailable,session_route=route) as (relay,server), \
-                self.assertLogs(telemetry.log,level='INFO') as captured:
+                capture_events() as captured:
             self.assertEqual(self.call(relay,(*scope[:2],previous))[0],400)
             self.assertEqual(self.call(relay,scope)[0],400)
             self.assertEqual(server.calls,[])
             self.assertFalse(self.rows())
-        records = [json.loads(record.getMessage()) for record in captured.records]
+        records = captured
         errors = [r for r in records if r.get('event')=='director.context_refresh_failed']
         self.assertEqual([r['turn_id'] for r in errors],[scope[2]])
         self.assertIs(errors[0]['request_sent'],False)
         self.assertNotIn('conversation_id',errors[0])
 
+    @memory_probe([200],1,0,counting=True)
     def test_count_tokens_observes_same_ephemeral_memory_without_model_reservation(self):
         scope = self.scope()
         with self.relay(memory=lambda *args, **kwargs:'committed observation') as (relay, server):

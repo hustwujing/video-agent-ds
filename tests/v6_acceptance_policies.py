@@ -662,3 +662,23 @@ EXPECTED_ERRORS[selector] = [{
     'code':'generation_quote_failed','phase':'generation_quote','injection_point':selector,
     'min_count':2,'max_count':2,'expected_data_by_event':{
         'generation.quote_rejected':{'result_count':1,'failed_count':1,'blocked_count':0},'tool.end':{'result_count':0}}}]
+
+for selector,code,phase,count,data in (
+    ('test_memory_changes_cannot_bypass_original_request_deduplication','director_model_duplicate','admission',
+     1,{'status':400,'request_sent':False}),
+    ('test_memory_validation_precedes_ledger_and_upstream','director_model_body_invalid','input_validation',
+     1,{'status':400,'request_sent':False}),
+    ('test_memory_validation_precedes_ledger_and_upstream','director_context_unavailable','context_restore',
+     1,{'status':400,'request_sent':False}),
+    ('test_wrong_nested_terminal_cannot_close_original','provider_lookup_identity_mismatch','reconciliation',
+     2,{'result_count':0}),
+):
+    EXPECTED_ERRORS.setdefault(selector,[]).append(dict(code=code,phase=phase,injection_point=selector,
+        min_count=count,max_count=count,expected_data=data))
+
+for selector,count in (
+    ('test_invalid_non_character_input_is_rejected_before_persistence',7),
+    ('test_replace_slot_rejects_character_binding_and_keeps_atomic_history',3),
+):
+    EXPECTED_ERRORS[selector] = [dict(code='invalid_slot_input',phase='input_validation',injection_point=selector,
+        min_count=count,max_count=count,expected_data={'result_count':0})]

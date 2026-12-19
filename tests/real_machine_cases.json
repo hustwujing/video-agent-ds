@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1320,
-  "total_cases": 1381,
+  "new_cases": 1322,
+  "total_cases": 1383,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -14319,7 +14319,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14358,13 +14358,24 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_slot_input",
+            "phase": "input_validation",
+            "injection_point": "test_invalid_non_character_input_is_rejected_before_persistence",
+            "min_count": 7,
+            "max_count": 7,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14397,7 +14408,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14436,7 +14447,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14475,7 +14486,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14514,13 +14525,24 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_slot_input",
+            "phase": "input_validation",
+            "injection_point": "test_replace_slot_rejects_character_binding_and_keeps_atomic_history",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14553,7 +14575,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real compiler, files and locks; controlled local metadata, no provider/model or visual quality claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -47090,7 +47112,11 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
+      "suite_args": [
+        "DirectorModelRelay.test_count_tokens_observes_same_ephemeral_memory_without_model_reservation",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -47132,13 +47158,29 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
+      "suite_args": [
+        "DirectorModelRelay.test_memory_changes_cannot_bypass_original_request_deduplication",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_duplicate",
+            "phase": "admission",
+            "injection_point": "test_memory_changes_cannot_bypass_original_request_deduplication",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 400,
+              "request_sent": false
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -47174,13 +47216,40 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
+      "suite_args": [
+        "DirectorModelRelay.test_memory_validation_precedes_ledger_and_upstream",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_body_invalid",
+            "phase": "input_validation",
+            "injection_point": "test_memory_validation_precedes_ledger_and_upstream",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 400,
+              "request_sent": false
+            }
+          },
+          {
+            "code": "director_context_unavailable",
+            "phase": "context_restore",
+            "injection_point": "test_memory_validation_precedes_ledger_and_upstream",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 400,
+              "request_sent": false
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -47217,6 +47286,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_frozen_model_survives_default_change_but_removal_blocks_new_calls",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -47270,6 +47343,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_catalog_encoder_uses_its_own_bound_and_keeps_storyboard_limit",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -59951,6 +60028,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_director_memory_child_file_limit_matches_configured_archive_limit",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -60857,13 +60938,28 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "evidence_scope": "real compiler or SQL and HTTP as exercised, controlled local fixtures and replies",
+      "suite_args": [
+        "ExternalReconciliation.test_wrong_nested_terminal_cannot_close_original",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_lookup_identity_mismatch",
+            "phase": "reconciliation",
+            "injection_point": "test_wrong_nested_terminal_cannot_close_original",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -60900,6 +60996,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_untrusted_conflicting_acceptance_never_polls_or_replays",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63647,6 +63747,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real SQL, owner-isolated compiler and object files; injected model; no cloud availability claim",
+      "suite_args": [
+        "StoryboardTools.test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63733,6 +63837,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real SQL, owner-isolated compiler and object files; injected model; no cloud availability claim",
+      "suite_args": [
+        "StoryboardTools.test_segment_revision_changed_during_compilation_cannot_publish",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -63757,6 +63865,96 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-013",
+      "title": "confirmed image handoff checks actual shot binding",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_confirmed_image_handoff_checks_actual_shot_binding",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-014",
+      "title": "storyboard cast aliases preserve declared order empty shot and original pack",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_storyboard_cast_aliases_preserve_declared_order_empty_shot_and_original_pack",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

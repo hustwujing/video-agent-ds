@@ -1,5 +1,8 @@
 """Exercise real plan compilation with owned template and upload fixtures."""
 import copy
+from functools import wraps
+from uuid import uuid4
+from scripts.real_machine_hooks import DirectToolEvidence
 import json
 import sys
 import tempfile
@@ -39,6 +42,63 @@ def legacy_shot():
                     'Place': [{'pack_id': 'place', 'name': '维修店', 'features': '明亮柜台', 'proportions': '自然角色头身比'}]}}}
 
 
+def slot_path(module, function, expected, rejected=0):
+    def decorate(method):
+        @wraps(method)
+        def run(case):
+            original = getattr(module,function)
+            identities, results = [], []
+            with DirectToolEvidence(case._testMethodName,{'execution_id':uuid4().hex}) as trace:
+                def observe(*args,**kwargs):
+                    if function == 'recompile_shot':
+                        identities.append(args[0]['shot_id'])
+                    else:
+                        identities.append(args[0])
+                    def summary(result):
+                        if function == 'init_run_plan':
+                            case.assertEqual(result['blueprint_id'],'owned_fixture')
+                            results.append(result['run_id'])
+                        elif function == 'patch_run_stage':
+                            case.assertEqual(result['run_id'],'owned_run')
+                            results.append(result['plan_version'])
+                        elif function == 'recompile_shot':
+                            results.append(args[0]['takes'][0]['task_id'])
+                        else:
+                            results.append(kwargs['source_kind'])
+                        return dict(result_category='verified',result_count=1)
+                    def failure(error):
+                        if not isinstance(error,ValueError):
+                            return {}
+                        return dict(error_code='invalid_slot_input',error_phase='input_validation',
+                            reason='invalid_non_character_slot',side_effect_state='none',data={'result_count':0})
+                    return trace.call(function,lambda:original(*args,**kwargs),summary,failure=failure,
+                                      injection_point=trace.selector)
+                with patch.object(module,function,observe):
+                    method(case)
+                def route():
+                    names = [c['name'] for c in trace.calls]
+                    case.assertEqual(names,[function]*expected)
+                    return dict(matched_count=len(names),expected_count=expected)
+                def effects():
+                    case.assertEqual([c['outcome'] for c in trace.calls],
+                                     ['failed']*rejected+['completed']*(expected-rejected))
+                    case.assertEqual(len(set(results)),expected-rejected)
+                    if function == 'patch_run_stage':
+                        case.assertEqual(results,[2,3])
+                    return dict(result_count=len(results),expected_count=expected-rejected)
+                def identity():
+                    key = {'init_run_plan':'owned_fixture','recompile_shot':'owned_shot'}.get(function,'owned_run')
+                    case.assertEqual(identities,[key]*expected)
+                    if function == 'recompile_shot':
+                        case.assertEqual(results,['original-paid-task'])
+                    return dict(matched_count=len(identities),expected_count=expected)
+                trace.assertion('dedicated_tools_first',route)
+                trace.assertion('no_duplicate_side_effects',effects)
+                trace.assertion('original_identity_preserved',identity)
+        return run
+    return decorate
+
+
 class NonCharacterSlots(unittest.TestCase):
     def init_plan(self, slots, bp=None, persist=False):
         policy = {'preprocess_rules': {'auto_strip_audio_for_sound_modes': []}}
@@ -48,6 +108,7 @@ class NonCharacterSlots(unittest.TestCase):
                 patch.object(orchestrator, 'load_shared_assets', return_value=shared):
             return orchestrator.init_run_plan('owned_fixture', slot_args=slots, _persist=persist)
 
+    @slot_path(orchestrator,'init_run_plan',3)
     def test_object_and_scene_descriptions_never_become_characters(self):
         for description in ('散热风扇', {'name': '散热风扇', 'adhoc': True, 'appearance': '黑色金属外壳'}):
             with self.subTest(description=description):
@@ -63,6 +124,7 @@ class NonCharacterSlots(unittest.TestCase):
         self.assertEqual(state['blueprint_layers']['Object']['kind'], 'rewritable_prop')
         self.assertEqual(state['blueprint_layers']['Place']['kind'], 'environment')
 
+    @slot_path(orchestrator,'init_run_plan',2)
     def test_upload_objects_keep_their_non_character_role(self):
         upload = {'upload_id': 'upl_1234abcd', 'kind': 'image', 'filename': 'owned.png',
                   'local_path': '/owned/fixture.png', 'role_tag': '角色参考图'}
@@ -74,6 +136,7 @@ class NonCharacterSlots(unittest.TestCase):
                 self.assertEqual(state['custom_refs'][0]['role_tag'], role)
                 self.assertEqual(upload['role_tag'], '角色参考图')
 
+    @slot_path(shot_compiler,'recompile_shot',1)
     def test_legacy_recompile_preserves_results_but_uses_subject_types(self):
         shot = legacy_shot(); original = copy.deepcopy(shot)
         shot_compiler.recompile_shot(shot)
@@ -89,6 +152,7 @@ class NonCharacterSlots(unittest.TestCase):
         for key in ('status', 'takes', 'ref_images', 'ref_audios', 'shot_spec'):
             self.assertEqual(shot[key], original[key])
 
+    @slot_path(shot_compiler,'recompile_shot',1)
     def test_manual_prompt_and_metadata_fallback_preserve_intent(self):
         shot = legacy_shot(); layers = shot['shot_spec'].pop('layer_kinds')
         shot['custom_prompt_override'] = True; shot['prompt'] = '导演明确指定的镜头动作'
@@ -98,6 +162,7 @@ class NonCharacterSlots(unittest.TestCase):
         self.assertFalse(any('锁定角色「散热风扇」' in x for x in shot['qc_rubric']['must_replace']))
         self.assertEqual(shot['takes'][0]['task_id'], 'original-paid-task')
 
+    @slot_path(orchestrator,'init_run_plan',7,7)
     def test_invalid_non_character_input_is_rejected_before_persistence(self):
         for value in ({'name': 7}, {'upload_ids': 'not-a-list'}, {'name': 'x' * 4097},
                       {'upload_ids': ['upl_1234abcd'] * (MAX_INPUT_FILES + 1)},
@@ -107,6 +172,7 @@ class NonCharacterSlots(unittest.TestCase):
                     self.init_plan({'Object': value}, persist=True)
                 save.assert_not_called()
 
+    @slot_path(video_read,'_resolve_video_target',2)
     def test_generated_audit_refreshes_legacy_rubric_without_rewriting_history(self):
         (DATA / 'tmp').mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as directory, \
@@ -125,6 +191,7 @@ class NonCharacterSlots(unittest.TestCase):
             self.assertIsNone(source['qc_rubric'])
             self.assertEqual(path.read_bytes(), before)
 
+    @slot_path(orchestrator,'patch_run_stage',5,3)
     def test_replace_slot_rejects_character_binding_and_keeps_atomic_history(self):
         (DATA / 'tmp').mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as directory, \

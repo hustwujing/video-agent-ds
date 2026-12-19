@@ -146,6 +146,8 @@ def bind_script_references(artifact: dict, script: dict, *, enable_audio: bool |
     covered = []
     present = {sid: set() for sid in scenes}
     index = offset = 0
+    from .design_bindings import resolve_slots
+    shots = resolve_slots(shots, {key:[dict(name=name)] for key,name in names.items()})
     for shot in shots:
         ids, refs = shot.get("source_scene_ids"), shot.get("dialogue_refs")
         if not isinstance(ids, list) or not ids or not all(isinstance(s, str) and s in scenes for s in ids):
@@ -320,16 +322,26 @@ def verify_compiled(state: dict, storyboard: dict, snapshot: dict) -> bool:
     if (len(shots) != len(expected) or state["aspect_ratio"] != specs["aspect_ratio"]
             or not math.isclose(sum(s["duration_sec"] for s in shots), specs["duration_sec"])):
         raise ValueError("立项改变了已确认的镜头、画幅或总时长")
-    cast = {slot: c for c in state["bound_characters"] for slot in c.get("slot_ids", [])}
+    cast = {c["pack_id"]: c for c in state["bound_characters"]}
+    if len(cast) != len(state["bound_characters"]):
+        raise ValueError("编译后的角色素材重复，无法确认版本")
     for asset in snapshot["production"].get("cast_assets") or []:
         token = asset.get("ref_token", "")
         if not token:
             continue
-        actor = cast.get(asset["slot_id"], {})
         kind, key = token.split(":", 1)
         key, _, variant = key.partition("#")
         pid = {"char": "", "research_img": "research_", "upload": "user_"}[kind] + key
-        if (actor.get("pack_id") != pid or variant and variant not in
+        slot = asset["slot_id"]
+        seen = False
+        for shot, src in zip(shots, expected, strict=True):
+            entries = (shot["shot_spec"].get("slot_bindings") or {}).get(slot, [])
+            visible = slot in src.get("present_slots", [])
+            if [entry.get("pack_id") for entry in entries] != ([pid] if visible else []):
+                raise ValueError(f"{slot} 实际出镜素材与剧本不符")
+            seen |= visible
+        actor = cast.get(pid, {})
+        if (not seen or actor.get("pack_id") != pid or variant and variant not in
                 (actor.get("selected_variant_id"), actor.get("selected_view_id"))):
             raise ValueError(f"{asset['slot_id']} 角色素材或版本发生变化")
     production = snapshot["production"]

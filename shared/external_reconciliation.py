@@ -118,6 +118,9 @@ def finish_provider(row, reply=None, *, lookup_error=None):
         if type(http_status) is int and 100 <= http_status <= 599:
             diagnostics['lookup_http_status'] = http_status
         diagnostics['lookup_reason'] = response_reason(reply)
+        if reason == 'provider_lookup_identity_mismatch':
+            diagnostics.update(error_code=reason,error_phase='reconciliation',side_effect_state='unknown',
+                               result_count=0)
     with db.tx() as cur:
         cur.execute('SELECT *,unconfirmed_until<=NOW(6) AS expired FROM provider_attempts '
                     'WHERE pk_id=%s FOR UPDATE', (row['pk_id'],))

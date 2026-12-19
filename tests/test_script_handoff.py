@@ -82,6 +82,34 @@ class Handoff(unittest.TestCase):
         self.assertNotIn('script_confirmed', result['artifact'])
         self.assertFalse(result['artifact']['script_shots'][0]['script_review_required'])
 
+    def test_exact_cast_uses_per_shot_pack_and_pinned_variant(self):
+        from core import orchestrator
+        self.raw['script_shots'][0]['present_slots'] = ['小安']
+        board = handoff.bind_script_references(self.raw,self.script)
+        snapshot = dict(artifact=self.script,production={},script_task_id='t',script_version=1,
+                        content_sha256='h',conversation_id='cid')
+        board['script_lineage'] = handoff.lineage(snapshot)
+        state = orchestrator.init_run_plan(blueprint_id='free_create',script_shots=board['script_shots'],
+            slot_args={'A':dict(adhoc=True,name='小安')},aspect_ratio='9:16',enable_audio=True,
+            generation_settings=settings(),_persist=False)
+        state['conversation_id'] = 'cid'
+        actor = state['bound_characters'][0]
+        pid = actor['pack_id']
+        actor['selected_variant_id'] = 'blue'
+        asset = dict(slot_id='A',ref_token='char:'+pid+'#blue')
+        snapshot['production']['cast_assets'] = [asset]
+        self.assertTrue(handoff.verify_compiled(deepcopy(state),board,snapshot))
+        for corrupt in ('extra','empty','variant','replacement','missing'):
+            bad = deepcopy(state)
+            slots = bad['video_shots'][0]['shot_spec']['slot_bindings']
+            if corrupt == 'extra':slots['A'].append(dict(pack_id='intruder'))
+            if corrupt == 'empty':bad['video_shots'][1]['shot_spec']['slot_bindings'] = slots
+            if corrupt == 'variant':bad['bound_characters'][0]['selected_variant_id'] = 'red'
+            if corrupt == 'replacement':slots['A'][0]['pack_id'] = 'other'
+            if corrupt == 'missing':slots.pop('A')
+            with self.subTest(corrupt=corrupt),self.assertRaises(ValueError):
+                handoff.verify_compiled(bad,board,snapshot)
+
     def test_cast_materials_hydrate_without_shadowing_runtime_configuration(self):
         with patch('core.script_writer_context.load_character_pack', return_value={'canonical_name': '小安'}):
             self.assertEqual(_cast([{'slot_id': 'A', 'pack_id': 'char_a'}])[0]['ref_token'], 'char:char_a')

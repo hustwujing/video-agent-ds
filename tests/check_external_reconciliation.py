@@ -116,15 +116,42 @@ class ExternalReconciliation(unittest.TestCase):
         self.assertEqual(len(calls),1)
 
     def test_wrong_nested_terminal_cannot_close_original(self):
-        job, _, task = self.pending()
+        from scripts.real_machine_hooks import DirectToolEvidence
+        from shared import telemetry
+        job, key, task = self.pending()
+        commands = []
+        trace = self.enterContext(DirectToolEvidence(self._testMethodName,{'job_id':job['id']}))
+        self.enterContext(telemetry.bind(injection_point=self._testMethodName))
         for conflict in ({'data': {'task_id': task, 'task': {'id': 'other', 'status': 'failed'}}},
                          {'data': {'task_id': task, 'status': 'completed'}, 'error': {'data': {'task_id': 'other'}}}):
             with db.tx() as cur:
                 cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6) WHERE job_id=%s', (job['id'],))
-            self.assertTrue(recovery.reconcile_provider(lambda cmd: {'ok': True, **conflict}))
+            def lookup(cmd):
+                commands.append(cmd)
+                return trace.call('provider.task_get', lambda:{'ok': True, **conflict},
+                                  lambda result:dict(result_category='conflicting_reply',result_count=int(result['ok'])))
+            self.assertTrue(recovery.reconcile_provider(lookup))
             row = self.read(job)
             self.assertEqual(row['state'], 'unknown')
             self.assertIsNone(row['task_id'])
+
+        def route():
+            self.assertEqual([cmd[-3:] for cmd in commands],[['task','get',task]]*2)
+            return dict(matched_count=len(commands),expected_count=2)
+        def effects():
+            with db.tx() as cur:
+                cur.execute('SELECT state,task_id FROM provider_attempts WHERE job_id=%s LIMIT 2',(job['id'],))
+                rows = cur.fetchall()
+            self.assertEqual([(r['state'],r['task_id']) for r in rows],[('unknown',None)])
+            return dict(result_count=len(rows),expected_count=1)
+        def identity():
+            original = self.read(job)
+            self.assertEqual(original['request_key'],key)
+            self.assertEqual(db.decode(original['receipt'])['lookup']['task_id'],task)
+            return dict(matched_count=len(commands),expected_count=2)
+        trace.assertion('dedicated_tools_first',route)
+        trace.assertion('no_duplicate_side_effects',effects)
+        trace.assertion('original_identity_preserved',identity)
 
     def test_query_ignores_inherited_operator_cli_configuration(self):
         job,_,task=self.pending();environment,calls=self.installed_query_server(task)

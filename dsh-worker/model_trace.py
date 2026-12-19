@@ -238,7 +238,11 @@ class Relay:
                     try: self.reply(error.status, error.code)
                     except OSError: pass
                 except (ValueError, UnicodeError) as error:
-                    obs.event('director.model_body_invalid', error_type=type(error).__name__, **exception_details(error))
+                    with obs.bind(**request_fields):
+                        obs.event('director.model_body_invalid', error_type=type(error).__name__,
+                                  error_code='director_model_body_invalid', error_phase='input_validation',
+                                  reason='invalid_request_body', request_sent=self.sent, status=400,
+                                  side_effect_state='unknown' if self.sent else 'none', **exception_details(error))
                     try: self.reply(400, 'director_model_body_invalid')
                     except OSError: pass
                 except Exception as error:

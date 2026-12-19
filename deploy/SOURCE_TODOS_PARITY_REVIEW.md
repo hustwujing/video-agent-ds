@@ -470,6 +470,32 @@ blend-strict1 中新原稿用例暴露字段丢失，同套件五项受进程失
 隔离 SQL、实际 CLI、对象文件和受控模型不替代云端无 Mock 验收。
 本次涉及 M02、M03、M09、M10、M13，恢复矩阵见 [迁移契约](SOURCE_TODOS_MIGRATION.md)。
 
+### R62 角色标识、空镜和素材确认
+
+源 orchestration/cast_resolver._normalize_storyboard_slots、plan_free_create 和
+patches/script_patches._storyboard_cast 按原槽位、角色名和顺序别名编译，保留角色和槽位的关系。
+目标 core/design_bindings.resolve_slots、orchestrator 自由创作与修订、plan_storyboards.template、
+script_handoff.bind_script_references 使用已绑定的键和唯一名字。保留显式空镜，
+不把未知名称默认为全员。同名、旧版缺顺序时要求明确键，避免误选付费对象。
+verify_compiled 原读未写入的 slot_ids，现从每镜实际 slot_bindings 和 bound_characters
+交叉验证原素材与造型。仅原稿、场次、台词、已选角色及版本全部一致才能沿用创作确认。
+固定模板拒绝 add_refs、ref_audios、active_task_id、takes 等非分镜字段。
+
+cast-repro1 在改前复现别名两处报错和四个手写字段未拒绝。修复后用实际图片、
+空镜恢复和持久化计划回读验证。cast-unit3 发现错误提示回归，恢复既有错误关键词。
+cast-unit5 含验收工具检查 64/64。cast-strict1 通过 56 项，另有 7 项旧道具与场景测试
+缺调用证据，补齐实际编译、审核和修改操作、独立素材身份及失败时原状态后 slots1 7/7。
+
+### R63 专项清单与失败复验
+
+基线 1,048 个 ID 和 selector 全部保留，新增 335 项均有 source_todos 标签，
+另 33 项为关联原有场景。todos-stage9 首轮 356 项中 346 通过、1 失败、3 未识别、
+6 待复核。单独启动 10 个 selector 后 ext1 通过 6 项，另 4 项缺过程证据。
+已对导演真实 HTTP 请求、上游发送、SQL 模型登记和媒体原任务逐一核验。
+修复两处日志缺错误阶段与结果数量。重复请求两次仅一次发出，记忆校验三次
+拒绝且零上游请求，计数请求不占用模型账本，冲突回执只查原任务两次并保持未知。
+ext2 10/10。以上均不代表线上无 Mock 场景，统一复跑另记。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

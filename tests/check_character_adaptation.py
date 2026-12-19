@@ -95,6 +95,50 @@ class CharacterAdaptation(unittest.TestCase):
             self.assertNotEqual(state['world_anchor']['base_visual_style'],'写实电影胶片')
         self.verify(4)
 
+    def test_storyboard_cast_aliases_preserve_declared_order_empty_shot_and_original_pack(self):
+        slots = self.cast(2,verified=True)
+        rows = [dict(shot_id='door',prompt='推开门',present_slots=[' 角色1 ']),
+                dict(shot_id='room',prompt='进屋',present_slots=['ROLE_0','Lead_A']),
+                dict(shot_id='empty',prompt='门口',present_slots=[])]
+        state = self.plan(slot_args=slots,script_shots=rows)
+        self.assertEqual([s['present_pack_ids'] for s in state['video_shots']],
+                         [['research_image_1'],['research_image_0'],[]])
+        self.assertEqual(rows[0]['present_slots'],[' 角色1 '])
+        state = self.amend(state,'script',items=[dict(shot_id='door',present_slots=['slot_lead_a'])])
+        self.assertEqual(state['video_shots'][0]['present_pack_ids'],['research_image_0'])
+        self.assertEqual(state['script_output'][0]['present_slots'],['role_0'])
+        hidden = self.plan(slot_args=slots,script_shots=[dict(shot_id='sky',prompt='蓝天',present_slots=[])])
+        restored = self.amend(hidden,'script',items=[dict(shot_id='sky',present_slots=['slot_b'])])
+        shot = restored['video_shots'][0]
+        self.assertEqual(shot['present_pack_ids'],['research_image_1'])
+        self.assertEqual([r.get('pack_id') for r in shot['ref_images']],['research_image_1'])
+        self.verify(2,2)
+
+    def test_confirmed_image_handoff_checks_actual_shot_binding(self):
+        from core import script_handoff
+        slots = self.cast(1,verified=True)
+        role = 'role_0'
+        script = dict(script_doc=dict(video_specs=dict(duration_sec=5,aspect_ratio='9:16')),
+            characters_bible=[dict(slot_id=role,name='角色0')],
+            scenes=[dict(scene_id='s1',present_slots=[role],action_beat='角色0推开门。',dialogue_lines=[])])
+        asset = dict(slot_id=role,ref_token='research_img:image_0',direct_use_verified=True)
+        snapshot = dict(script_task_id='t',script_version=1,content_sha256='h',conversation_id='c',
+                        production=dict(cast_assets=[asset]),artifact=script)
+        board = script_handoff.bind_script_references(dict(script_shots=[dict(shot_id='door',duration_sec=5,
+            source_scene_ids=['s1'],dialogue_refs=[],present_slots=['角色0'],raw_prompt='中景，{{action:s1}}')]),script)
+        board['script_lineage'] = script_handoff.lineage(snapshot)
+        plan = self.plan(slot_args=script_handoff.plan_slots(snapshot,slots),aspect_ratio='9:16',
+                         script_shots=board['script_shots'])
+        state = plans.load_run_state(plan['run_id'])
+        state['conversation_id'] = 'c'
+        shot = state['video_shots'][0]
+        self.assertEqual([r['pack_id'] for r in shot['ref_images']],['research_image_0'])
+        self.assertTrue(script_handoff.verify_compiled(state,board,snapshot))
+        shot['shot_spec']['slot_bindings'][role][0]['pack_id'] = 'other'
+        with self.assertRaisesRegex(ValueError,'实际出镜素材'):
+            script_handoff.verify_compiled(state,board,snapshot)
+        self.verify(1)
+
     def test_reference_preset_requires_unconstrained_compatible_cast(self):
         cast = {'a':dict(adhoc=True,name='小风',visual_domain='二维动漫'),
                 'b':dict(adhoc=True,name='小雨',visual_domain='三维卡通')}

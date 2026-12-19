@@ -2608,6 +2608,13 @@ def _rename_bound_character_in_state(
     if bc.get("persona_summary"):
         bc["persona_summary"] = _rewrite_auto_desc(bc["persona_summary"])
 
+    for entries in (state.get("storyboard_slot_bindings") or {}).values():
+        for entry in entries:
+            if entry.get("pack_id") == pid:
+                entry["name"] = new_name
+                if entry.get("features"):
+                    entry["features"] = _rewrite_auto_desc(entry["features"])
+
     for sh_nm in state.get("video_shots", []):
         sp_nm = sh_nm.get("shot_spec")
         if isinstance(sp_nm, dict):
@@ -5575,6 +5582,7 @@ def _init_free_create_plan(
                 }
             )
 
+    norm_script_shots = design_bindings.resolve_slots(norm_script_shots, slot_bindings_template)
     voice_upload_auds = [
         {
             "kind": "user_upload_audio",
@@ -5818,7 +5826,8 @@ def _init_free_create_plan(
             shot_entry["visual_summary"] = vis_act
             sc_slot_bindings = {
                 slot: entries for slot, cast in slot_bindings_template.items()
-                if (entries := [dict(x) for x in cast if x["pack_id"] in visible])
+                if (present is None or slot in present)
+                and (entries := [dict(x) for x in cast if x["pack_id"] in visible])
             }
             shot_entry["shot_spec"] = {
                 "mode": gen_mode,
@@ -5978,7 +5987,10 @@ def _init_free_create_plan(
         "missing_gaps": [],
         "missing_assets": missing_assets_init,
         "style_frames": init_style_frames,
-        "bound_characters": [_bound_char_summary(c) for c in bound_chars],
+        "bound_characters": [dict(_bound_char_summary(c),
+                                  slot_ids=[key for key,pids in slot_packs.items() if c["pack_id"] in pids])
+                             for c in bound_chars],
+        "storyboard_slot_order": list(slot_bindings_template),
         "script_stage": {
             "stage": "free_script",
             "topic": topic,
@@ -6565,12 +6577,11 @@ def _patch_existing_storyboard(state: dict[str, Any], artifact: dict[str, Any]) 
         raise ValueError('分镜修订镜头 ID 重复')
     if set(identities) - set(shots):
         raise ValueError('模板/融合修订仅支持准确既有镜头；允许 shot_id：' + ','.join(shots))
-    allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
-               'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
-               'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
-               'beats','dialogue_mode','enable_audio','raw_prompt','source_scene_ids','dialogue_refs',
-               'action_refs','allowed_visual_texts','script_review_required'}
+    from .plan_storyboards import STORYBOARD_FIELDS as allowed
     policy = load_adapter_policy(state.get('generation_settings'))
+    rows = [design_bindings.resolve_slots([row],
+            (shots[row['shot_id']].get('shot_spec') or {}).get('slot_bindings',{}),
+            state.get('storyboard_slot_order', []))[0] for row in rows]
     for row in rows:
         sid = row['shot_id']
         shot = shots[sid]
@@ -6669,6 +6680,7 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
     result = deepcopy(state)
     old_shots = {shot['shot_id']: shot for shot in state['video_shots']}
     bindings = design_bindings.cast_bindings(state)
+    rows = design_bindings.resolve_slots(rows,bindings,state.get('storyboard_slot_order', []))
     result['storyboard_slot_bindings'] = deepcopy(bindings)
     # Shot-specific generated references describe the old creative input. They
     # remain in the full historical state, not as outputs of the new revision.
@@ -6680,11 +6692,7 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         item['shot_id'] = None
     pinned_refs = _pinned_character_refs(state)
     result['storyboard_reference_bindings'] = deepcopy(pinned_refs)
-    allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
-               'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
-               'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
-               'beats','dialogue_mode','enable_audio','raw_prompt','source_scene_ids','dialogue_refs',
-               'action_refs','allowed_visual_texts','script_review_required'}
+    from .plan_storyboards import STORYBOARD_FIELDS as allowed
     policy = load_adapter_policy(state.get('generation_settings'))
     result['video_shots'] = []
     result['subtitles'] = []
@@ -7959,6 +7967,11 @@ def _apply_patch_stage_in_memory(
         items = payload.get("items") or payload.get("scenes") or payload.get("shots") or []
         if not isinstance(items,list) or not items:
             raise ValueError('剧本提交必须包含至少一个带 shot_id 的镜头明细，不能只修改阶段状态')
+        if any(isinstance(item,dict) and 'present_slots' in item for item in items):
+            if any(not isinstance(item,dict) for item in items):
+                raise ValueError('剧本镜头明细必须是结构化对象')
+            bindings = design_bindings.cast_bindings(state)
+            items = design_bindings.resolve_slots(items,bindings,state.get('storyboard_slot_order', []))
         previous={str(item.get('shot_id') or item.get('beat_id') or item.get('scene_id')):item
                   for item in (state.get('script_output') or []) if isinstance(item,dict)}
         for item in items:
@@ -8016,7 +8029,6 @@ def _apply_patch_stage_in_memory(
                     recompile_shot(sh_sb, state)
 
         if any("present_slots" in item for item in items):
-            bindings = design_bindings.cast_bindings(state)
             pinned = _pinned_character_refs(state)
             state.update(storyboard_slot_bindings=bindings, storyboard_reference_bindings=pinned)
         initial_state_sound_mode = state.get("sound_mode")

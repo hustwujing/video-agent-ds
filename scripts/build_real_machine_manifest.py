@@ -77,6 +77,8 @@ def preserve_case_ids(cases):
         if (case['suite_command']=='tests/check_v4_preview_tools.py' and not args
                 and case['selector']=='test_inventory_keeps_frozen_previews_after_card_archival'):
             args=('PreviewTools.' + case['selector'], '-v')
+        if (isolated := isolated_extension(case)) and not args:
+            args = tuple(isolated)
         return (case['suite_command'],case['selector'],args)
     old={identity(case):case for case in previous}
     current={identity(case):case for case in cases}
@@ -136,6 +138,23 @@ SOURCE_TODOS_EXTENSIONS = {
     ('tests/test_v6_storyboard_storage.py', 'test_catalog_encoder_uses_its_own_bound_and_keeps_storyboard_limit'),
     ('tests/test_v6_storyboard_storage.py', 'test_director_memory_child_file_limit_matches_configured_archive_limit'),
 }
+
+
+def isolated_extension(case):
+    # The original suite includes unrelated, intentionally failing requests.
+    # Keep selector identity, but collect its entire process independently.
+    if (case['suite_command'], case['selector']) not in SOURCE_TODOS_EXTENSIONS:
+        return None
+    classes = {
+        'tests/check_director_model_relay.py':'DirectorModelRelay',
+        'tests/check_external_reconciliation.py':'ExternalReconciliation',
+        'tests/check_provider_outcomes.py':'ProviderOutcomes',
+        'tests/check_v6_storyboard_lifecycle.py':'StoryboardLifecycle',
+        'tests/check_v6_storyboard_tools.py':'StoryboardTools',
+        'tests/test_v6_storyboard_storage.py':'StorageBoundary',
+    }
+    if klass := classes.get(case['suite_command']):
+        return [klass + '.' + case['selector'], '-v']
 
 
 def source_todos_cases(cases):
@@ -1168,6 +1187,13 @@ def build():
         if case['suite_command'] == 'tests/check_video_moderation.py':
             case.update(fidelity='real_dependency_with_fault_injection',
                         evidence_scope='owned SQL, archives and controlled provider replies, no upstream generation')
+        if isolated := isolated_extension(case):
+            case['suite_args'] = isolated
+        if case['suite_command']=='tests/check_non_character_slots.py' or (
+                case['suite_command'] in {'tests/check_director_model_relay.py','tests/check_external_reconciliation.py'}
+                and isolated):
+            case.update(fidelity='real_dependency_with_fault_injection',
+                        evidence_scope='real compiler or SQL and HTTP as exercised, controlled local fixtures and replies')
         if (case['suite_command'],case['selector']) in SOURCE_TODOS_EXTENSIONS:
             case['impacts'] = list(dict.fromkeys([*case['impacts'],'source_todos']))
         case['acceptance_policy']={'schema_version':1,
@@ -1201,7 +1227,8 @@ def build():
             case['acceptance_policy']['expected_errors']=V6_SEARCH_ERRORS[case['selector']]
         if case['suite_command']=='tests/check_media_plan_fencing.py':
             case['acceptance_policy']['expected_errors']=MEDIA_PLAN_FENCE_ERRORS[case['selector']]
-        if case['suite_command'] in {'tests/check_source_plan_tools.py','tests/check_generation_settings_tools.py', 'tests/check_generation_batch.py',
+        if case['suite_command'] in {'tests/check_director_model_relay.py','tests/check_external_reconciliation.py',
+                                     'tests/check_non_character_slots.py','tests/check_source_plan_tools.py','tests/check_generation_settings_tools.py', 'tests/check_generation_batch.py',
                                      'tests/check_generation_settings.py', 'tests/check_provider_outcomes.py',
                                      'tests/check_generation_scope.py', 'tests/check_source_todos_migration.py',
                                      'tests/check_scriptwriter_lifecycle.py', 'tests/check_scriptwriter_tools.py',

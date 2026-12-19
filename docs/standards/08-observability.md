@@ -241,3 +241,14 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 DSH 对同轮相同无效参数的再次调用，tool.correction.blocked 必须记录
 tool_same_input_rejected、input_validation、same_arguments 和 retry_limit=0。
 不得记录原参数，不与修改参数后的可纠错次数混用。
+
+### 导演请求和媒体回执的身份错误
+
+导演请求体或追加记忆的输入校验失败时，director.model_body_invalid 记录
+director_model_body_invalid、input_validation、HTTP 400 和实际 request_sent，
+不包含正文或会话凭证。共享 Relay 仅使用当前已验证请求所确定的身份。
+媒体查询返回成功却无法证明原任务状态时，provider.reconciliation 记录
+provider_lookup_identity_mismatch、reconciliation、result_count=0，
+side_effect_state 为 unknown。保留原账本和下次查询位置，禁止根据冲突内容补写终态。
+专项逐条比对故障注入位置、阶段、次数、是否发送及恢复结果，混入其他用例的错误
+必须单独追查。

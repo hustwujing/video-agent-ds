@@ -38,18 +38,30 @@ def load_inputs(path, cid):
     return payload
 
 
+STORYBOARD_FIELDS = frozenset({
+    'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
+    'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
+    'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
+    'beats','dialogue_mode','enable_audio','raw_prompt','source_scene_ids','dialogue_refs',
+    'action_refs','allowed_visual_texts','script_review_required',
+})
+_TEMPLATE_FIELDS = STORYBOARD_FIELDS | {'prompt','dialogue','speaker'}
+
+
 def template(state, rows, staging, shared):
     from . import orchestrator as plans
-    from .design_bindings import cast_bindings
+    from .design_bindings import cast_bindings, resolve_slots
     if state.get('template_category') not in {'借壳改写','角色自由演绎'} or not state.get('script_stage'):
         raise ValueError('该模板没有可回填的剧本，请选择可改写版本')
     shots = state['video_shots']
     if not rows or len(rows) != len(shots) or any(s['shot_state'] != 'generate' for s in shots):
         raise ValueError('模板分镜必须逐一对应全部生成镜头，不得截断或覆盖复用镜头')
-    items = deepcopy(rows)
+    if any(not isinstance(row,dict) or set(row) - _TEMPLATE_FIELDS for row in rows):
+        raise ValueError('模板分镜包含未授权字段，素材绑定和执行记录必须由原计划提供')
     aliases = {}
     targets = {s['shot_id'] for s in shots}
     cast = cast_bindings(state)
+    items = resolve_slots(deepcopy(rows),cast)
     for item, shot in zip(items,shots,strict=True):
         sid = shot['shot_id']
         key = item.get('shot_id')

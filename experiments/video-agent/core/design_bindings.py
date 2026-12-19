@@ -1,5 +1,48 @@
 """Shot visibility and design binding decisions for the existing plan compiler."""
 from copy import deepcopy
+import re
+
+
+def resolve_slots(rows, bindings, order=None):
+    """Only unambiguous names may select a pinned slot. Never turn unknown labels into all cast."""
+    if not bindings:
+        return rows
+    keys = list(bindings) if order is None else order
+    folded, names = {}, {}
+    for key, entries in bindings.items():
+        folded.setdefault(key.strip().casefold(), set()).add(key)
+        for entry in entries:
+            for field in ('name','canonical_name'):
+                token = str(entry.get(field) or '').strip().casefold()
+                if token:
+                    names.setdefault(token,set()).add(key)
+    result = []
+    for row in rows:
+        if 'present_slots' not in row:
+            result.append(row)
+            continue
+        labels = row['present_slots']
+        if not isinstance(labels,list) or len(labels) > 24:
+            raise ValueError('present_slots 须为最多 24 个出镜槽位名的列表')
+        mapped = []
+        for label in labels:
+            if not isinstance(label,str) or not label.strip():
+                raise ValueError('present_slots 出镜槽位名不能为空')
+            token = label.strip().casefold()
+            choices = {label} if label in bindings else folded.get(token) or names.get(token)
+            if not choices and (alias := re.fullmatch(r'(?:slot_lead|lead|slot)_([abc])', token)):
+                position = ord(alias[1]) - ord('a')
+                if position < len(keys) and keys[position] in bindings:
+                    choices = {keys[position]}
+            if not choices:
+                raise ValueError('present_slots 引用未绑定的角色槽位，请使用确切的槽位名')
+            if len(choices) != 1:
+                raise ValueError('present_slots 中有重名角色，请使用确切的槽位名')
+            key, = choices
+            if key not in mapped:
+                mapped.append(key)
+        result.append(dict(row,present_slots=mapped))
+    return result
 
 
 def packs(design):

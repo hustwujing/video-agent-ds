@@ -16,6 +16,12 @@ class RealMachineFidelity(unittest.TestCase):
         group=[case for case in cases if 'source_todos' in case['impacts']]
         selected={(case['suite_command'],case['selector']) for case in group}
         self.assertFalse(SOURCE_TODOS_EXTENSIONS - selected)
+        from scripts.build_real_machine_manifest import isolated_extension
+        isolated = [c for c in group if isolated_extension(c)]
+        self.assertEqual(len(isolated),10)
+        for case in isolated:
+            self.assertEqual(case['suite_args'],isolated_extension(case))
+            self.assertEqual(case['suite_args'][0].split('.')[-1],case['selector'])
         self.assertEqual(len([case for case in group if case['fidelity']=='end_to_end_no_mock']),10)
         self.assertEqual(len(group),len({case['id'] for case in group}))
 
