@@ -1,8 +1,8 @@
 """Opt-in deployed V6 canaries; actual API/director, never replay a whole run.
 
 Default preflight is local-only. --execute creates an owned account/conversation
-and may incur director, storyboard, search and analysis charges. It never grants
-image/video generation consent. Unknown outcomes retain all original identities.
+and may incur director, storyboard, search and analysis charges. Generation cases also require an explicit
+credit ceiling and paid gate. Recovery requires an exclusive restart window. Unknown outcomes retain all original identities.
 """
 import argparse
 from http.cookiejar import CookieJar
@@ -17,11 +17,13 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from live_generation_workflow import STAGES, PROMPTS as PAID_PROMPTS, execute as run_generation
 from live_analysis_workflow import FOLLOWUP, PROMPT as ANALYSIS_PROMPT, run_analysis
 from live_writer_workflow import WRITER_ACTIONS, PROMPT, run_writer
 from v6_workflow_acceptance import WorkflowCapture, POLICY, log_argument, runner_claim, snapshot, inspect_receipts
 
 PROMPTS = {
+    **PAID_PROMPTS,
     **dict.fromkeys(WRITER_ACTIONS, PROMPT),
     **dict.fromkeys(FOLLOWUP, ANALYSIS_PROMPT),
     'storyboard': '请自主组织一个18秒、6镜头的原创短片方案：两位成年朋友在雨夜车站找回一张旧车票，'
@@ -243,7 +245,13 @@ def main():
     parser.add_argument('--process-log', action='append', type=log_argument, default=[])
     parser.add_argument('--timeout', type=int, default=1200)
     parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--max-credits', type=int, help='Total approved quotes for this one generation workflow')
+    parser.add_argument('--allow-service-restart', action='store_true',
+                        help='Recovery only, restart deployed Media Workers during an exclusive window')
     args = parser.parse_args()
+    paid = args.case in STAGES
+    if args.allow_service_restart and args.case != 'recovery' or args.max_credits is not None and not paid:
+        parser.error('Unexpected paid or restart flags for this case')
     parsed = urllib.parse.urlsplit(args.api)
     if (parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password
             or parsed.query or parsed.fragment or not 60 <= args.timeout <= 1800):
@@ -252,10 +260,20 @@ def main():
         raise ValueError('Remote API requires HTTPS')
     if not args.execute:
         print(json.dumps({'case': 'live_v6_' + args.case, 'status': 'not_run', 'network_calls': 0,
-                          'required_roles': ['api', 'dsh', 'media', 'gateway'], 'fees': 'director/model/search/analysis'}))
+                          'required_roles': ['api', 'dsh', 'media', 'gateway'], 'fees': 'director/model/search/analysis' +
+                          (' and paid generation' if paid else ''), 'requires_max_credits': paid,
+                          'requires_service_restart': args.case == 'recovery'}))
         return
     if os.getenv('XIAOBAI_RUN_REAL_V6_WORKFLOWS') != '1':
         raise RuntimeError('Explicit deployed-canary environment gate is required')
+    if paid:
+        if os.getenv('XIAOBAI_RUN_PAID_MATERIAL_SHOOT') != '1' or not 1 <= (args.max_credits or 0) <= 100000:
+            parser.error('Explicit paid gate and --max-credits between 1 and 100000 required')
+        if args.case == 'recovery':
+            if not args.allow_service_restart:
+                parser.error('Recovery requires an exclusive window and --allow-service-restart')
+            from media_restart_proof import snapshot as service_snapshot
+            service_snapshot()
     if not args.process_log:
         sources = json.loads(os.getenv('XIAOBAI_V6_WORKFLOW_LOGS', '[]'))
         if not isinstance(sources, list) or not 1 <= len(sources) <= 24:
@@ -272,7 +290,9 @@ def main():
     failure = None
     try:
         flow.start()
-        if args.case in FOLLOWUP:
+        if paid:
+            run_generation(flow, snapshot, args.max_credits)
+        elif args.case in FOLLOWUP:
             run_analysis(flow, snapshot)
         elif args.case in WRITER_ACTIONS:
             run_writer(flow)

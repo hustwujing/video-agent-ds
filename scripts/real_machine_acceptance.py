@@ -147,7 +147,7 @@ def evaluate(case, evidence):
 # Collection is deliberately independent of suite verdicts. No final PASS line
 # substitutes for logs, identities, receipts, or a tool-path assertion.
 IDENTITY_FIELDS = ('conversation_id', 'turn_id', 'origin_turn_id', 'job_id', 'request_key', 'execution_id',
-                   'execution_revision', 'trace_id', 'request_id', 'call_id', 'gate_id', 'task_id', 'model_request_id', 'provider_task_id', 'provider_job_id', 'provider_node_id', 'run_id')
+                   'execution_revision', 'trace_id', 'request_id', 'call_id', 'gate_id', 'approval_id', 'task_id', 'model_request_id', 'provider_task_id', 'provider_job_id', 'provider_node_id', 'run_id')
 SAFE_ID = re.compile(r'[A-Za-z0-9_.:/-]{1,160}')
 MAX_SCAN_BYTES = 4 * 1024 * 1024
 MAX_OBSERVATIONS = 4096
@@ -313,6 +313,12 @@ class ProcessCollector:
         observation['data'] = {key: record[key] for key in ('http_status', 'status_code', 'status', 'exit_code',
             'attempt', 'submit_count', 'resource_count', 'timeout_ms', 'result_count', 'result_revision',
             'matched_count', 'expected_count', 'byte_limit', 'actual_bytes', 'revision', 'model_completed', 'request_sent', 'response_bytes', 'failed_attempt', 'failed_count', 'blocked_count', 'retry_limit', 'actual_rows', 'expected_rows', 'used', 'requested', 'limit', 'object_bytes', 'maximum_bytes', 'path_exists', 'total', 'rejected_total', 'rejected_429', 'rejected_503', 'window_ms') + ADMISSION_METRICS if type(record.get(key)) in (int, bool)}
+        if event == 'updream.generate.invoked':
+            if record.get('invocation_state') in {'returned', 'timeout'}:
+                observation['invocation_state'] = record['invocation_state']
+            digest = record.get('params_sha256')
+            if isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest):
+                observation['params_sha256'] = digest
         # Only the original journal cursor orders calls across Worker log files.
         # Boolean/string coercion must not manufacture a valid sequence.
         if type(record.get('sequence')) is int and 0 < record['sequence'] <= 2**63-1:

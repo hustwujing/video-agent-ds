@@ -352,6 +352,18 @@ DSH 记录实际稿件发布，未增加模型请求、队列、线程或在线 
 只读查到两个实际媒体单元。隔离 MySQL 与受控服务命令 7 项、原预算组件 28 项通过。
 三条查询 EXPLAIN 使用 ix_media_claim、uk_media_id、uk_provider_request。没有执行真实重启。
 
+### R54 从选角到交付的原任务验证
+
+源 `execution/design_stage.py:run_design_stage`、`execution/video_stage.py:run_video_stage` 及合片路径，
+在小白分别由 DSH 的 `ask_user`、`request_approval`、`run_generation` 和 `post_assemble` 接入。
+API 落原卡与审批决定，Media Worker 依原 SQL 作业执行、挂起和续办，CLI 只处理本轮请求。
+新增 [四条真机入口](V6_LIVE_WORKFLOW_ACCEPTANCE.md#定妆图拍摄与交付)，覆盖源创作流程及小白独立授权、
+持久恢复约束。逐次核对原卡、选择、报价、原提交和轮询，合片需绑定已交付视频。
+与此前三条编剧、三条视频分析入口合计登记计划中的十条，公开清单共 1370 项。
+首次本地回归有一处失败，保真度测试将四个新增 ID 计入旧集合。补充明确 ID 与依赖文件扫描，
+保留旧集合 61 项断言。最终本地 93 项通过，含隔离 MySQL、实际 PNG 文件存取和 FFmpeg 解码，
+以及受控重启与日志反例。这些结果不代表十条无 Mock 通过，未执行线上重启、付费生成或全量回归。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

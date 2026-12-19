@@ -3,6 +3,7 @@ from collections import defaultdict
 import json
 import re
 
+from live_generation_workflow import STAGES, paid_rows, inspect_paid, bind_stage
 from live_analysis_workflow import FOLLOWUP, analysis_rows, inspect_analysis
 from live_writer_workflow import WRITER_ACTIONS, inspect_writer, bind_writer
 from real_edit_acceptance import EditCapture, _save, runner_claim, log_argument
@@ -18,6 +19,9 @@ ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init', 'r
           'reference': READ_TOOLS | {'reference_discover', 'reference_analyze', 'report_progress'}}
 
 
+for name in STAGES:
+    ROUTES[name] = READ_TOOLS | {'plan_init','plan_patch','report_progress','request_approval','run_generation'}
+ROUTES['delivery'].add('post_assemble')
 for name in FOLLOWUP:
     ROUTES[name] = READ_TOOLS | {'reference_analyze', 'video_analysis_a2a', 'report_progress'}
 for name in WRITER_ACTIONS:
@@ -54,7 +58,10 @@ def snapshot(cid, uid, kind):
             rows('jobs', 'SELECT id,conversation_id,turn_id,kind,status,phase,'
                  "JSON_UNQUOTE(JSON_EXTRACT(payload,'$.ref_id')) AS ref_id FROM media_jobs FORCE INDEX(uk_media_dedupe) "
                  'WHERE conversation_id=%s AND is_deleted=0 ORDER BY dedupe_key LIMIT 5', (cid,), 4)
-            rows('providers', 'SELECT pk_id,state FROM provider_attempts FORCE INDEX(ix_provider_conversation) WHERE conversation_id=%s LIMIT 1', (cid,), 1)
+            if kind in STAGES:
+                paid_rows(rows, cid)
+            else:
+                rows('providers', 'SELECT pk_id,state FROM provider_attempts FORCE INDEX(ix_provider_conversation) WHERE conversation_id=%s LIMIT 1', (cid,), 1)
             if kind in WRITER_ACTIONS:
                 rows('writers', 'SELECT task_id,conversation_id,status,revision,artifact_version,content_hash,'
                      'confirmed_artifact_version,confirmed_hash,confirmation_gate_id,request_count FROM scriptwriter_tasks '
@@ -72,7 +79,7 @@ def snapshot(cid, uid, kind):
                          'WHERE request_id IN (' + marks + ') AND is_deleted=0 LIMIT 5', mids, 4)
             if kind in FOLLOWUP:
                 analysis_rows(rows, cid, uid)
-            elif kind != 'reference':
+            elif kind != 'reference' and kind not in STAGES:
                 rows('tasks', 'SELECT task_id,conversation_id,status,revision,request_count FROM storyboard_tasks '
                      'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 3', (cid,), 2)
                 operations = rows('operations', 'SELECT task_id,revision,conversation_id,input_id,action,state,'
@@ -84,7 +91,7 @@ def snapshot(cid, uid, kind):
                     marks = ','.join(['%s'] * len(mids))
                     rows('models', 'SELECT request_id,conversation_id,input_id,state FROM director_model_requests '
                          'WHERE request_id IN (' + marks + ') AND is_deleted=0 LIMIT 5', mids, 4)
-            else:
+            elif kind == 'reference':
                 rows('candidates', 'SELECT conversation_id,ref_id,discovery_job_id,discovery_turn_id,state,'
                      'analysis_job_id,direct_confirmed FROM reference_candidates WHERE conversation_id=%s '
                      'AND is_deleted=0 ORDER BY ref_id LIMIT 5', (cid,), 4)
@@ -116,7 +123,7 @@ def inspect_receipts(receipts, business):
         issues.add('original_work_not_completed')
     if any(row['turn_id'] not in turns for row in jobs.values()):
         issues.add('job_turn_identity_mismatch')
-    if receipts.get('providers'):
+    if receipts.get('providers') and kind not in STAGES:
         issues.add('unexpected_paid_generation')
     if any(row.get('state') != 'completed' for row in receipts.get('models', [])):
         issues.add('original_model_not_completed')
@@ -170,6 +177,8 @@ def inspect_receipts(receipts, business):
             missing.add('missing_original_discovery_requests')
     elif kind in FOLLOWUP:
         inspect_analysis(receipts, business, jobs, issues, missing)
+    elif kind in STAGES:
+        inspect_paid(receipts, business, turns, issues, missing)
     elif kind not in WRITER_ACTIONS:
         missing.add('missing_workflow_kind')
     return issues, missing
@@ -202,7 +211,7 @@ class WorkflowCapture(EditCapture):
                     for role in ('api', 'dsh', 'media', 'gateway')}
         # Storyboard executes inside DSH, without a media job or local sandbox
         # gateway. All four sources are captured; idle roles are not fabricated.
-        for role in (('api', 'dsh', 'media') if kind == 'reference' or kind in FOLLOWUP else ('api', 'dsh')):
+        for role in (('api', 'dsh', 'media') if kind == 'reference' or kind in FOLLOWUP or kind in STAGES else ('api', 'dsh')):
             if not coverage[role]:
                 missing.add('missing_' + role + '_observations')
         for identities, events in ((turns, ('turn.start', 'turn.end')), (jobs, ('job.start', 'job.end'))):
@@ -236,6 +245,10 @@ class WorkflowCapture(EditCapture):
                           **end['identities'], 'observation_ref': end['sha256'],
                           'observation_refs': [r['sha256'] for r in rows]})
         required = set()
+        if kind in STAGES:
+            required.update({'ask_user','plan_init','request_approval','run_generation'})
+            if kind == 'delivery':
+                required.add('post_assemble')
         if kind in {'storyboard', 'writer_storyboard'}:
             required.update({'director_storyboard_a2a', 'plan_init'})
         if kind in WRITER_ACTIONS:
@@ -269,6 +282,8 @@ class WorkflowCapture(EditCapture):
                         and any(r['identities'].get('call_id') == c['id'] for r in found)]
             if len(matching) != 1:
                 missing.add('missing_original_job_dispatch_call')
+            elif kind in STAGES:
+                bind_stage(job, business, found, matching[0], calls, observations, self.roles, bindings, missing)
             elif kind in FOLLOWUP:
                 commands = [r for r in observations if r['event'] in ('cli.start','cli.end')
                             and r['identities'].get('job_id') == job['id']]

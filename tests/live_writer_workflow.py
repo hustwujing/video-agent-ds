@@ -63,7 +63,7 @@ def verify_revision(before, after):
     return target['line_id']
 
 
-def compiled_lineage(flow, rid):
+def compiled_state(flow, rid):
     """Read only the selected plan. No transaction held during bounded object I/O."""
     from shared import db, run_state, storyboard_storage
     from shared.business import checked_id
@@ -84,7 +84,12 @@ def compiled_lineage(flow, rid):
         state = run_state.read(path)
     if state['conversation_id'] != flow.cid or state['run_id'] != rid:
         raise AssertionError('Wrong owner or plan in compiled workspace')
-    return {'lineage': state['script_lineage'], 'state_sha256': ref['sha256']}
+    return state, ref['sha256']
+
+
+def compiled_lineage(flow, rid):
+    state, sha256 = compiled_state(flow, rid)
+    return {'lineage': state['script_lineage'], 'state_sha256': sha256}
 
 
 def run_writer(flow):

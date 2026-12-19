@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1305,
-  "total_cases": 1366,
+  "new_cases": 1309,
+  "total_cases": 1370,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -62699,6 +62699,258 @@
         ],
         "expected_errors": [],
         "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-DESIGN-001",
+      "title": "live v6 design",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_design",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing",
+        "generation"
+      ],
+      "asserts": [
+        "real_director",
+        "original_approvals",
+        "bounded_quotes",
+        "exact_design_choice",
+        "four_role_process_logs",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "design",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-design"
+      ],
+      "evidence_scope": "owned paid API journey, requires explicit --max-credits per case; recovery also requires an exclusive window and --allow-service-restart",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-DESIGN_VIDEO-001",
+      "title": "live v6 design video",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_design_video",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing",
+        "generation"
+      ],
+      "asserts": [
+        "real_director",
+        "original_approvals",
+        "bounded_quotes",
+        "exact_design_choice",
+        "four_role_process_logs",
+        "paiwo_v7_original_input",
+        "approved_reference_bytes",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "design_video",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-design_video"
+      ],
+      "evidence_scope": "owned paid API journey, requires explicit --max-credits per case; recovery also requires an exclusive window and --allow-service-restart",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-DELIVERY-001",
+      "title": "live v6 delivery",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_delivery",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing",
+        "generation"
+      ],
+      "asserts": [
+        "real_director",
+        "original_approvals",
+        "bounded_quotes",
+        "exact_design_choice",
+        "four_role_process_logs",
+        "paiwo_v7_original_input",
+        "approved_reference_bytes",
+        "full_assembly_decode",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "delivery",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-delivery"
+      ],
+      "evidence_scope": "owned paid API journey, requires explicit --max-credits per case; recovery also requires an exclusive window and --allow-service-restart",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-RECOVERY-001",
+      "title": "live v6 recovery",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_recovery",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "media",
+        "api",
+        "mysql",
+        "storage",
+        "tool_routing",
+        "generation"
+      ],
+      "asserts": [
+        "real_director",
+        "original_approvals",
+        "bounded_quotes",
+        "exact_design_choice",
+        "four_role_process_logs",
+        "paiwo_v7_original_input",
+        "approved_reference_bytes",
+        "original_pending_task_survived_restart",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1",
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "recovery",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-recovery"
+      ],
+      "evidence_scope": "owned paid API journey, requires explicit --max-credits per case; recovery also requires an exclusive window and --allow-service-restart",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"

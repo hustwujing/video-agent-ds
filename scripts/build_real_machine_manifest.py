@@ -739,7 +739,7 @@ def build():
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
             evidence_scope='real deployed API/director/cloud dependencies; owned conversations cleaned only after verified success; failures/unknown retained; no paid generation approval')
     for name in ('storyboard', 'reference', 'writer', 'writer_revision', 'writer_storyboard',
-                 'analysis', 'analysis_query', 'analysis_refine'):
+                 'analysis', 'analysis_query', 'analysis_refine', 'design', 'design_video', 'delivery', 'recovery'):
         add(cases, 'RM-V6-LIVE-' + name.upper(), ['live_v6_' + name],
             'tests/run_real_v6_workflows.py', 'deployed API and DSH, original model and research identities',
             ['v6', 'api', 'storyboard', 'discovery', 'tool_routing', 'observability'], 'new')
@@ -750,6 +750,15 @@ def build():
             asserts=['real_director', 'original_request_identity', 'persisted_exact_selection_or_storyboard',
                      'no_generation_request', 'four_role_process_logs'],
             evidence_scope='actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review')
+        if name in {'design','design_video','delivery','recovery'}:
+            gates = ['XIAOBAI_RUN_REAL_V6_WORKFLOWS','XIAOBAI_RUN_PAID_MATERIAL_SHOOT']
+            cases[-1].update(impacts=['v6','source_todos','media','api','mysql','storage','tool_routing','generation'],
+                requires_env=gates, requires_env_values=dict.fromkeys(gates, '1'),
+                asserts=['real_director','original_approvals','bounded_quotes','exact_design_choice','four_role_process_logs']
+                        + ([] if name == 'design' else ['paiwo_v7_original_input','approved_reference_bytes'])
+                        + {'design':[], 'design_video':[], 'delivery':['full_assembly_decode'],
+                           'recovery':['original_pending_task_survived_restart']}[name],
+                evidence_scope='owned paid API journey, requires explicit --max-credits per case; recovery also requires an exclusive window and --allow-service-restart')
         if name.startswith('analysis'):
             cases[-1].update(impacts=['v6','source_todos','video_analysis','media','api','mysql','storage','tool_routing'],
                 asserts=['real_director','original_upload_sha','analysis_task_job_and_request','archived_shot_times',

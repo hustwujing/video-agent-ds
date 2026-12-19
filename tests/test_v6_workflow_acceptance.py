@@ -447,11 +447,40 @@ class WorkflowReceiptSQL(RealMySQL):
         class Connection:
             def __init__(self, connection): self.connection = connection
             def cursor(self): return Cursor(self.connection.cursor())
+            def commit(self): return self.connection.commit()
             def rollback(self): return self.connection.rollback()
         @contextmanager
         def measured(*args, **kwargs):
             with original(*args, **kwargs) as connection:
                 yield Connection(connection)
+        uid, cid, tid, _ = self.conversation()
+        with patch.object(db, 'connect', measured):
+            empty = snapshot(cid, uid, 'design')
+            self.assertFalse(any(empty[k] for k in ('providers','approvals','quotes','links','decisions','reviews','creative')))
+        from types import SimpleNamespace
+        from shared import objects
+        from live_generation_workflow import artifact, job_for
+        with tempfile.TemporaryDirectory() as folder, patch.object(objects,'DATA',Path(folder)), \
+                patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':'','XIAOBAI_S3_BUCKET':''}):
+            flow = SimpleNamespace(cid=cid, directory=Path(folder), report={'run_id':'fixture'})
+            path = Path(folder)/'robot.png'
+            subprocess.run(['ffmpeg','-v','error','-nostdin','-f','lavfi','-i','color=cyan:s=64x64',
+                            '-frames:v','1','-threads','1',str(path)],timeout=10,check=True)
+            ref = objects.ObjectStore.attachments().put(path)
+            aid, jid = db.ident(), db.ident()
+            with db.tx() as cur:
+                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,consumed_job_id,dedupe_key,"
+                            "status,summary,scope) VALUES(%s,%s,'fixture','design',%s,%s,'consumed','test','{}')",
+                            (aid,cid,jid,aid))
+                cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) "
+                            "VALUES(%s,%s,%s,'image/png',%s)", (db.ident(),cid,jid[:8]+'-0-robot.png',db.encode(ref)))
+            with patch.object(db,'connect',measured):
+                self.assertEqual(job_for(flow,aid),jid)
+                detail = artifact(flow,{'job_id':jid,'domain':'image'},'robot.png')
+                self.assertEqual(detail['sha256'],ref['sha256'])
+                self.assertTrue(detail['full_decode'])
+            with self.assertRaisesRegex(ValueError,'delivered artifact'):
+                artifact(flow,{'job_id':jid,'domain':'image'},'other.png')
         for kind in ('storyboard', 'reference', 'writer', 'analysis'):
             uid, cid, tid, gate = self.seed(kind)
             foreign, foreign_cid, _, _ = self.conversation()
@@ -484,7 +513,7 @@ class WorkflowReceiptSQL(RealMySQL):
         root = Path(os.environ.get('XIAOBAI_DATA', '.data/source-migration')) / 'v6-live-workflows-local'
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_save(root / 'sql-plans.json', {'scope':'isolated_actual_mysql_no_cloud', 'plans':plans})
-        self.assertEqual(len(plans), 36)
+        self.assertEqual(len(plans), 48)
 
     def test_overflow_sentinel_rejects_without_mutating_business_rows(self):
         from shared import db
