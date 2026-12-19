@@ -121,9 +121,12 @@ def capabilities():
     version = probe("ffmpeg", ["ffmpeg", "-version"]).splitlines()
     filters = probe("filters", ["ffmpeg", "-hide_banner", "-filters"])
     encoders = probe("encoders", ["ffmpeg", "-hide_banner", "-encoders"])
-    font = probe("cjk_font", ["fc-match", "-f", "%{file}\n%{family}\n%{lang}", ":lang=zh-cn:style=Bold"]).splitlines()
-    cjk_font = (font[1] if len(font) == 3 and Path(font[0]).is_file()
-                and any(lang.startswith("zh") for lang in font[2].split("|")) else None)
+    font = probe("cjk_font", ["fc-match", "-f", "%{file}", ":lang=zh-cn:style=Bold"])
+    face = (probe("cjk_face", ["fc-query", "--index", "0", "-f", "%{family}\n%{lang}", font]).splitlines()
+            if font and Path(font).is_file() else [])
+    cjk_font = face[0] if len(face) == 2 and any(lang.startswith("zh") for lang in face[1].split("|")) else None
+    card_filters = all(f" {name} " in filters for name in
+                       ("drawtext", "alphaextract", "bbox", "metadata", "split", "nullsink", "overlay"))
     packages = {}
     for name in sorted({name for group in TASK_TOOLS.values() for name in group["python"]}):
         if time.monotonic() >= deadline:
@@ -145,7 +148,7 @@ def capabilities():
             "encoders": [name for name in ("libx264", "libx265", "libvpx-vp9", "aac", "png", "mjpeg")
                          if f" {name} " in encoders],
             "cjk_font": cjk_font,
-            "text_renderer": "ffmpeg_drawtext" if cjk_font and " drawtext " in filters else None,
+            "text_renderer": "ffmpeg_drawtext" if cjk_font and card_filters and " png " in encoders else None,
             "python": sys.version.split()[0], "platform": sys.platform,
             "python_packages": [name for name, status in packages.items() if status == "installed"],
             "package_status": packages,

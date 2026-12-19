@@ -77,14 +77,21 @@
 | R14：源 `execution/design_stage`／`recovery.archive_design_take` 和视频 Take 保存当次实际输入 | 原 provider receipt 引用不可变输入对象 → core 恢复／归档 → 原工作区视图与历史预览；详见[Take 输入](SOURCE_TODOS_TAKE_INPUTS.md) | 已补上传前后原身份复核、冻结参数文件、冷恢复原模型／正文、旧缺失不伪造、去重保留缺失、软删除盘点。九项隔离 SQL／对象／实际 executor、七项原存储专项和 Chromium 一项完成过程验收；原供应商十项、取消接管四项回归通过 | 已补累计正文入口、批次预留和原任务恢复。37 项本地与 49 项隔离回归通过。待核对存量规模与集群负载 |
 | R15 源 `drawers.js/renderSettings` 与 `protocol.js/buildSettingsPatch` 的视频设置 | Studio 原报价卡 → DSH 原确认范围 → 原编译器 budget 与 shot_refs → 新剧本确认或同范围重新报价 | 图片与视频设置 12 项 SQL／CLI、2 项 Chromium 通过，含混合值、缺失引用阻断、刷新、断网复用原请求和零生成提交 | 入口已接入，真实供应商能力和线上卡片待验 |
 | R16 源 execution 与 recovery 的旧 Take、产物下载和失败修复 | 原 Media → core.executor 收集和原子合并，shared.provider 与 external_reconciliation 匹配同一任务号，原队列和 SQL 权威不变 | 旧工作区中断后回收、404、下载截断、额度下调、任务号冲突、兄弟回收和重复操作详见[恢复矩阵](SOURCE_TODOS_TAKE_INPUTS.md) | 生成链路统一验收 80/80 和对账等 34 项回归通过。真实付费链路另验 |
-| R17 源 orchestration/timing、shot_compiler、post_assemble、video_read 的多句台词和语音时间窗 | 原编译和修订阶段通过 core/subtitle_timing 按镜头保存每句，Media 后期复用拍摄质检与 FFmpeg，审批及工作区发布事务不变 | 时序单测 10 项，真实合片 8 项，L0 技术质检 5 项，独立本地 ASR 17 项。真实合片使用受控语音时间输入，语音模型另测，仍需实际成片验收 |
-| R18 小白新增状态的迁移、原请求恢复与发布保护 | scripts/migrate_source_todos 与原 MySQL 维护锁、备份和恢复流程 | 隔离库迁移 12 项通过，含拒绝漂移、旧回执与完整备份回灌。未操作线上库 |
-| R19 源 `script_writer.send_script_writer_a2a_message`、`load_script_artifact` 的建稿、修订和读旧稿 | DSH `Tools.call` 调用 `scriptwriter.Runtime` 与原 CLI，`shared.scriptwriters` 在对话租约内锁定版本并关联模型请求与对象回执 | 9 项生命周期、7 项工具路径通过。重复调用、存储失败恢复、并发竞争与局部编辑均核对真实 SQL 记录和请求数。云模型响应受控 |
-| R20 源 `script_confirmation.confirm_script_session`、`script_handoff.inherit_confirmation` 的原稿确认与分镜继承 | `Tools.ask_user` 与 `interactions.respond` 绑定卡片，编辑由宿主续办，DSH 分镜读取 `handoff_snapshot`，计划发布事务执行 `script_confirmation.inherit` | 6 项确认与 4 项交接通过。重复回执唯一，过时卡、交接中改稿和新视觉内容无法继承旧授权。未创建付费审批。分镜与编剧上游响应受控 |
-| R21 素材候选选用与定妆预览 | DSH 工具读取已授权候选，角色变体与别名沿原采用事务写入。预览与费用审批各自校验 | 15 项通过，核对选用结果、预览字节与审批边界 |
-| R22 导演上下文恢复与权限 | 共享中继按本次已校验路由归属拒绝事件，模型账本约束原请求，工作记忆在宿主恢复 | 25 项通过，包含重复请求不重发、恢复失败发送次数为零。模型上游受控 |
-| R23 素材编码与干净环境 | 进程内限额、失败退避，训练进程由索引父进程监管，模板加载不依赖开发机文件 | 5 项缓存并发与 8 项训练进程、模板检查通过，未覆盖云端模型 |
-| R24 子任务事件与工作区 | 沿现有子任务流和工作区快照执行，限制传输与恢复体积 | 14 项通过，真实本地套接字和文件，跨实例线上重连须另验 |
+| R17 源 orchestration/timing、shot_compiler、post_assemble、video_read 的多句台词和语音时间窗 | 原编译和修订阶段通过 core/subtitle_timing 按镜头保存每句，Media 后期复用拍摄质检与 FFmpeg，审批及工作区发布事务不变 | 时序单测 10 项，真实合片 8 项，L0 技术质检 5 项，独立本地 ASR 17 项。真实合片使用受控语音时间输入，语音模型另测，仍需实际成片验收 | 本地合片与 ASR 分项已验证 |
+| R18 小白新增状态的迁移、原请求恢复与发布保护 | scripts/migrate_source_todos 与原 MySQL 维护锁、备份和恢复流程 | 隔离库迁移 12 项通过，含拒绝漂移、旧回执与完整备份回灌。未操作线上库 | 隔离恢复已验证 |
+| R19 源 `script_writer.send_script_writer_a2a_message`、`load_script_artifact` 的建稿、修订和读旧稿 | DSH `Tools.call` 调用 `scriptwriter.Runtime` 与原 CLI，`shared.scriptwriters` 在对话租约内锁定版本并关联模型请求与对象回执 | 9 项生命周期、7 项工具路径通过。重复调用、存储失败恢复、并发竞争与局部编辑均核对真实 SQL 记录和请求数。云模型响应受控 | 编剧事务已验证 |
+| R20 源 `script_confirmation.confirm_script_session`、`script_handoff.inherit_confirmation` 的原稿确认与分镜继承 | `Tools.ask_user` 与 `interactions.respond` 绑定卡片，编辑由宿主续办，DSH 分镜读取 `handoff_snapshot`，计划发布事务执行 `script_confirmation.inherit` | 6 项确认与 4 项交接通过。重复回执唯一，过时卡、交接中改稿和新视觉内容无法继承旧授权。未创建付费审批。分镜与编剧上游响应受控 | 交接协议已验证 |
+| R21 素材候选选用与定妆预览 | DSH 工具读取已授权候选，角色变体与别名沿原采用事务写入。预览与费用审批各自校验 | 15 项通过，核对选用结果、预览字节与审批边界 | 工具与采用事务已验证 |
+| R22 导演上下文恢复与权限 | 共享中继按本次已校验路由归属拒绝事件，模型账本约束原请求，工作记忆在宿主恢复 | 25 项通过，包含重复请求不重发、恢复失败发送次数为零。模型上游受控 | 权限与中继恢复已验证 |
+| R23 素材编码与干净环境 | 进程内限额、失败退避，训练进程由索引父进程监管，模板加载不依赖开发机文件 | 5 项缓存并发与 8 项训练进程、模板检查通过，未覆盖云端模型 | 限额和本地退出已验证 |
+| R24 子任务事件与工作区 | 沿现有子任务流和工作区快照执行，限制传输与恢复体积 | 14 项通过，真实本地套接字和文件，跨实例线上重连须另验 | 本地流和快照边界已验证 |
+| R25 源 core/sandbox_kit/edit_kit.py 的字形、按宽换行、居中、多行圆角底 | 原 Media 的 agent_edit 下发 edit_kit 与 remote_worker，读取实际字体首个字面，用 FFmpeg 测字及渲染 | 11 项子进程验收通过，实际加载模块、工具次数、输出次数、PNG 像素和音轨均核验。使用逐字符宽度，字距和换行可能与源 Pillow 有像素差异 | 本地能力已验证，新包的云端能力和实际任务待验 |
+
+复验 `todos-stage2-acceptance.json` 的 272 项中 144 项通过，29 项待审，99 项未获执行证据。
+本轮未通过的 128 项都缺完整过程和路径，后续分别补证并重跑。R25 独立报告
+`kit-strict-3-acceptance.json` 不计入上述 272 项。沙箱准入首次缺可用 Harness，
+第二次缺模型配置，隔离环境启用 deepseek 并指定 controlled 后与工具包共 22 项通过。
+该轮未提交云端请求，随后改动换行测量并增加第 11 个工具包用例，复验 23 项通过。
 
 R19 至 R24 统一复验记录 `todos-strict-batch2-acceptance.json` 共 93 项通过，包含此前 26 项。
 第一轮 271 项仅 50 项通过，48 项待审、173 项未执行。发现 7 个文件缺直接执行入口，

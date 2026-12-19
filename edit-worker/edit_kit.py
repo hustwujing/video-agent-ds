@@ -12,7 +12,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import textwrap
 import time
 from threading import Thread
 from pathlib import Path
@@ -302,6 +301,128 @@ def probe(path: str | Path) -> dict[str, Any]:
     }
 
 
+def _text_font(text: str, deadline: float, cache: dict) -> Path:
+    """Check the face actually opened by drawtext, including face zero of a TTC."""
+    from remote_worker import probe_command
+
+    needed = sorted({ord(c) for c in text if not c.isspace()}, reverse=True)
+    for language in ("zh-cn", "ja", "ko", "en"):
+        if language not in cache:
+            _, name = probe_command(["fc-match", "-f", "%{file}", f":lang={language}:style=Bold"], deadline)
+            cache[language] = None
+            if name and Path(name).is_file():
+                _, charset = probe_command(["fc-query", "--index", "0", "-f", "%{charset}", name], deadline)
+                ranges = []
+                for token in charset.split():
+                    first, _, last = token.partition("-")
+                    ranges.append((int(first, 16), int(last or first, 16)))
+                cache[language] = (Path(name).resolve(), ranges)
+        candidate = cache[language]
+        if candidate is None:
+            continue
+        path, ranges = candidate
+        missing = needed.copy()
+        for start, end in ranges:
+            if missing and missing[-1] < start:
+                break
+            while missing and missing[-1] <= end:
+                missing.pop()
+            if not missing:
+                return path
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Text font lookup exceeded its deadline")
+    raise RuntimeError("No suitable Latin or CJK font covers all requested glyphs in the sandbox")
+
+
+def _card_lines(temp: Path, font: str, size: float, text: str, available: int, deadline: float) -> list[str]:
+    """Measure with the same drawtext face, size and shaping settings as the final pass."""
+    paragraphs = text.expandtabs(4).split("\n")
+    if len(paragraphs) > 64:
+        raise ValueError("Text exceeds the 64 line budget")
+    widths = {}
+    glyphs = sorted(set("".join(paragraphs)))
+    # Bound simultaneous FreeType faces and avoid user text in the filter graph.
+    batch = min(32, max(1, int(4_194_304 / size ** 2)))
+    for offset in range(0, len(glyphs), batch):
+        group = glyphs[offset:offset + batch]
+        probes = []
+        for index, char in enumerate(group):
+            name = f"measure-{index}.txt"
+            (temp / name).write_text(char, encoding="utf-8")
+            # The integer prefix identifies each measurement even if two widths match.
+            probes.append(f"drawtext=fontfile={font}:textfile={name}:expansion=none:fontsize={size}:"
+                          f"y='print({(index + 1) * 100000}+tw)'")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Text card layout exceeded its deadline")
+        run = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-v", "info", "-filter_threads", "1",
+                              "-f", "lavfi", "-i", "color=s=16x16:r=1:d=1", "-vf", ",".join(probes),
+                              "-frames:v", "1", "-f", "null", "-"], cwd=temp, capture_output=True,
+                             text=True, timeout=remaining, check=True)
+        for value in re.findall(r"^(\d+)\.0+$", run.stderr, flags=re.MULTILINE):
+            number, advance = divmod(int(value), 100000)
+            if 1 <= number <= len(group):
+                widths[group[number - 1]] = advance
+        if any(c not in widths for c in group):
+            raise RuntimeError("Unable to measure text with the selected font")
+    lines = []
+    for paragraph in paragraphs:
+        if sum(widths[c] for c in paragraph) <= available:
+            lines.append(paragraph)
+            continue
+        line, used = "", 0
+        for token in re.findall(r"[A-Za-z0-9_@#%:/.\-]+|\s+|.", paragraph):
+            advance = sum(widths[c] for c in token)
+            if used + advance > available and line:
+                lines.append(line.rstrip())
+                line, used = "", 0
+            if not line and token.isspace():
+                continue
+            for char in token:
+                if widths[char] > available:
+                    raise ValueError("Font is too large for the text card width")
+                if used + widths[char] > available:
+                    lines.append(line)
+                    line, used = "", 0
+                line += char
+                used += widths[char]
+        if line:
+            lines.append(line.rstrip())
+    return lines
+
+
+def _card_background(path: Path, width: int, height: int, bounds: dict, color: str, size: float) -> None:
+    """Write one rounded translucent plate for the measured lines, one RGBA row at a time."""
+    px, py = max(14, round(size * .46)), max(8, round(size * .26))
+    left, right = max(4, bounds["x1"] - px), min(width - 4, bounds["x2"] + 1 + px)
+    top, bottom = max(4, bounds["y1"] - py), min(height - 4, bounds["y2"] + 1 + py)
+    radius = min(12, max(4, round((bottom - top) * .22)), (right - left) // 2, (bottom - top) // 2)
+    pixel = bytes.fromhex(color[1:]) + bytes([143])
+    blank = bytes(width * 4)
+    with path.open("wb") as output:
+        for y in range(height):
+            if not top <= y < bottom:
+                output.write(blank)
+                continue
+            dy = max(0, radius - .5 - min(y - top, bottom - y - 1))
+            inset = round(radius - math.sqrt(radius ** 2 - dy ** 2))
+            output.write(blank[:4 * (left + inset)] + pixel * (right - left - 2 * inset)
+                         + blank[4 * (right - inset):])
+
+
+def _card_frame(temp: Path, inputs: list[str], filters: str, output: str, deadline: float) -> str:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Text card batch exceeded its 30 second deadline")
+    result = subprocess.run(["ffmpeg", "-y", "-v", "error", "-filter_complex_threads", "1", *inputs,
+                             "-filter_complex", filters, "-map", "[out]", "-frames:v", "1", "-threads", "1",
+                             "-pix_fmt", "rgba", output], cwd=temp, capture_output=True, text=True,
+                            timeout=remaining)
+    if result.returncode:
+        raise RuntimeError(f"Text card rendering failed ({result.returncode}): {result.stderr[-400:]}")
+    return result.stdout
+
+
 def caption_image(source: str | Path, text: str, name: str, *, position: str = "bottom") -> Path:
     """Render and validate a single PNG caption in the current sandbox."""
     if not text.strip() or position not in {"top", "center", "bottom"}:
@@ -312,10 +433,9 @@ def caption_image(source: str | Path, text: str, name: str, *, position: str = "
     info = probe(source)
     if not info["width"] or not info["height"]:
         raise ValueError("Could not determine the source image dimensions.")
-    font = subprocess.run(["fc-match", "-f", "%{file}", "Noto Sans CJK SC:style=Bold"],
-                          capture_output=True, text=True, check=True, timeout=5).stdout.strip()
-    if not font or not Path(font).is_file():
-        raise RuntimeError("No caption font is available in the sandbox.")
+    if len(text) > 4096:
+        raise ValueError("Caption exceeds 4096 characters")
+    font = _text_font(text, time.monotonic() + 5, {})
     vertical = {"top": "h*0.06", "center": "(h-th)/2", "bottom": "h-th-h*0.06"}[position]
     with tempfile.TemporaryDirectory(dir=work_dir()) as temp:
         content = Path(temp) / "caption.txt"
@@ -345,7 +465,7 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
       - strokeHex: str (default "#000000")
       - strokeWidth: float (default 4.0)
       - align: "left" | "center" | "right" (default "center")
-      - yPosition: "top" | "below_top_badge" | "top_banner" | "upper_mid" | "bottom_banner" | "bottom"
+      - yPosition: "top" | "below_top_badge" | "top_banner" | "upper_mid" | "center" | "middle" | "bottom_banner" | "bottom"
       - boxBgHex: str | None (optional translucent background hex)
     """
     if not isinstance(specs, list) or not 1 <= len(specs) <= 32:
@@ -357,8 +477,8 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
     primary = Path(os.environ["OUTPUT_PATH"]).resolve() if os.environ.get("OUTPUT_PATH") else None
     normalized, outputs = [], set()
     pixels = characters = 0
-    positions = {"top": "h*0.04", "below_top_badge": "h*0.14", "top_banner": "h*0.07",
-                 "upper_mid": "h/3-th/2", "bottom_banner": "h-th-h*0.10", "bottom": "h-th-h*0.05"}
+    positions = {"center": "(h-th)/2", "middle": "(h-th)/2", "top": "h*0.04", "below_top_badge": "h*0.14", "top_banner": "h*0.07",
+                 "upper_mid": "h*0.28", "bottom_banner": "h-th-h*0.10", "bottom": "h-th-h*0.05"}
     for sp in specs:
         out = Path(sp["output"]).resolve()
         if out != primary and not any(out.is_relative_to(root) for root in roots):
@@ -367,6 +487,8 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
         if (type(width) is not int or type(height) is not int or not 16 <= width <= 4096
                 or not 16 <= height <= 4096 or width * height > 8_388_608):
             raise ValueError("Text card dimensions exceed the supported pixel budget")
+        if isinstance(text, str) and len(text) <= 4096:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
         if (not isinstance(text, str) or not text.strip() or len(text) > 4096
                 or any(ord(c) < 32 and c not in "\n\t" for c in text)):
             raise ValueError("Text card requires 1 to 4096 characters without control codes")
@@ -389,27 +511,19 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
         if align not in {"left", "center", "right"} or position not in positions:
             raise ValueError("Unsupported text card alignment or vertical position")
         margin = max(round(width * .06), math.ceil(stroke) + 4)
-        columns = int((width - 2 * margin - 2 * stroke) / (size * 1.2))
-        if columns < 1:
-            raise ValueError("Font is too large for the text card width")
-        # Conservative character wrapping also works without Pillow or a host GUI.
-        lines = [part for line in text.expandtabs(4).split("\n")
-                 for part in (textwrap.wrap(line, columns, replace_whitespace=False, drop_whitespace=False) or [""])]
-        if len(lines) > 64 or len(lines) * size * 1.5 + 2 * stroke > height * .8:
-            raise ValueError("Text does not fit the card; reduce font size or split the text")
-        normalized.append((out, width, height, lines, size, stroke, colors, align, position, margin))
+        normalized.append((out, width, height, text, size, stroke, colors, align, position, margin))
     deadline = time.monotonic() + 30
-    font = subprocess.run(["fc-match", "-f", "%{file}\n%{lang}", ":lang=zh-cn:style=Bold"],
-                          capture_output=True, text=True, check=True, timeout=5).stdout.splitlines()
-    if len(font) < 2 or not Path(font[0]).is_file() or not any(x.startswith("zh") for x in font[1].split("|")):
-        raise RuntimeError("No CJK font is available for text cards")
+    cache = {}
+    fonts = [_text_font(item[3], deadline, cache) for item in normalized]
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         temp = Path(directory)
-        (temp / "font").symlink_to(Path(font[0]).resolve())
-        for out, width, height, lines, size, stroke, colors, align, position, margin in normalized:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("Text card batch exceeded its 30 second deadline")
+        deliveries = []
+        for card, (out, width, height, text, size, stroke, colors, align, position, margin) in enumerate(normalized):
+            (temp / f"font-{card}").symlink_to(fonts[card])
+            available = width - 2 * margin - 2 * math.ceil(stroke)
+            lines = _card_lines(temp, f"font-{card}", size, text, available, deadline)
+            if len(lines) > 64 or len(lines) * size * 1.5 + 2 * stroke > height * .8:
+                raise ValueError("Text does not fit the card; reduce font size or split the text")
             horizontal = {"left": str(margin), "center": "(w-tw)/2", "right": f"w-tw-{margin}"}[align]
             block_height = (len(lines) - 1) * size * 1.5 + size
             anchor = positions[position].replace("th", str(block_height))
@@ -420,24 +534,31 @@ def render_text_batch(specs: list[dict[str, Any]]) -> list[Path]:
                     continue
                 filename = f"text-{index}.txt"
                 (temp / filename).write_text(line, encoding="utf-8")
-                overlay = (f"drawtext=fontfile=font:textfile={filename}:expansion=none:fontsize={size}:"
+                overlay = (f"drawtext=fontfile=font-{card}:textfile={filename}:expansion=none:fontsize={size}:"
                            f"fontcolor={colors[0]}:bordercolor={colors[1]}:borderw={stroke}:"
                            f"x='{horizontal}':y='{vertical}+{index * size * 1.5}'")
-                if colors[2]:
-                    overlay += f":box=1:boxcolor={colors[2]}@0.56:boxborderw=4"
                 filters.append(overlay)
-            result = subprocess.run(["ffmpeg", "-y", "-v", "error", "-filter_threads", "1", "-f", "lavfi",
-                "-i", f"color=c=black@0:s={width}x{height}:r=1:d=1,format=rgba", "-vf", ",".join(filters),
-                "-frames:v", "1", "-threads", "1", "-pix_fmt", "rgba", "card.png"], cwd=temp,
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=remaining)
-            if result.returncode:
-                raise RuntimeError(f"Text card rendering failed ({result.returncode}): {result.stderr[-400:]}")
-            staged = temp / "card.png"
+            staged = temp / f"card-{card}.png"
+            canvas = f"color=c=black@0:s={width}x{height}:r=1:d=1,format=rgba"
+            graph = ("[0:v]" + ",".join(filters) + ",split[out][a];"
+                     "[a]alphaextract,bbox=min_val=1,metadata=mode=print:file=-,nullsink")
+            metadata = _card_frame(temp, ["-f", "lavfi", "-i", canvas], graph, staged.name, deadline)
+            bounds = {k: int(v) for k, v in re.findall(r"lavfi\.bbox\.([xy][12])=(\d+)", metadata)}
+            if len(bounds) != 4:
+                raise RuntimeError("Text card lacks visible glyphs")
+            if colors[2]:
+                _card_background(temp / "plate.rgba", width, height, bounds, colors[2], size)
+                staged.replace(temp / "letters.png")
+                _card_frame(temp, ["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", f"{width}x{height}",
+                                   "-i", "plate.rgba", "-i", "letters.png"],
+                            "[0:v][1:v]overlay=format=rgb[out]", staged.name, deadline)
             with staged.open("rb") as stream:
                 header = stream.read(26)
             if (header[:8] != b"\x89PNG\r\n\x1a\n" or len(header) != 26
                     or struct.unpack(">II", header[16:24]) != (width, height) or header[25] != 6):
                 raise RuntimeError("Text renderer did not produce the requested RGBA PNG")
+            deliveries.append((staged, out))
+        for staged, out in deliveries:
             out.parent.mkdir(parents=True, exist_ok=True)
             staged.replace(out)
     return [item[0] for item in normalized]

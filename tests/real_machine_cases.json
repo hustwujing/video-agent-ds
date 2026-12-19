@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1269,
-  "total_cases": 1330,
+  "new_cases": 1272,
+  "total_cases": 1333,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -60106,6 +60106,117 @@
         "-v"
       ],
       "evidence_scope": "real FFmpeg and persisted plan with controlled dialogue, ASR segments and timing inputs",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EDIT-KIT-009",
+      "title": "center middle and one rounded plate for multilingual lines",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_center_middle_and_one_rounded_plate_for_multilingual_lines",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EDIT-KIT-010",
+      "title": "latin only font allows latin and rejects missing glyphs before any output",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_latin_only_font_allows_latin_and_rejects_missing_glyphs_before_any_output",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EDIT-KIT-011",
+      "title": "width aware wrap keeps short latin lines and splits long tokens",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_width_aware_wrap_keeps_short_latin_lines_and_splits_long_tokens",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

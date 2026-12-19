@@ -40,3 +40,16 @@ helper_api 从实际加载的 edit_kit 提取完整函数签名、文档、源�
 11:58 线上复核：483 个跟踪文件一致，旧执行器源码不存在；工具 schema 无 run_edit_script，直接媒体提交在访问数据库前拒绝，CLI edit-script 返回无效命令。实际部署工具包生成 13 个公开 helper 的说明，共 4963 字节，哈希与进入 Agent prompt 的说明一致。11 个服务健康，同角色实际 XIAOBAI 环境一致，API 两个子进程配置一致；首页、healthz、limits、admission 均 200，素材索引 ready、revision lag=0，原失败任务仍 failed/done，重试计数仍为 0。不可变前端目录和配置哈希未变。
 
 线上复核没有创建付费验证任务，因此尚未观测新版本的真实云模型执行。后续只观察用户实际提交的任务，分别核验 Agent 执行、交付和清理；部署与隔离验证不替代该项证据。
+
+## 源项目文字卡适配
+
+待发布版本用 fc-match 和 fc-query 检查实际字体的首个字面，依次尝试中、日、韩、英候选，
+一张卡内缺字会拒绝渲染。使用原 FFmpeg 的 drawtext 测量字符宽度，按词换行，长词按字拆开。
+center 与 middle 均为整块居中，upper_mid 采用源项目 28% 锚点。透明通道经 bbox 和
+metadata 核验后按内容绘制一块圆角底，临时原始底图单张至多 32 MiB，复用同一文件。
+渲染通过后逐文件替换，多个文件之间没有文件系统事务，仍以最终宿主校验为准。
+
+发布前运行 check_edit_kit_bundle 和 check_agent_only_sandbox，发布后按新 bundle 摘要检查
+云端 profile 的 cjk_face、字体、滤镜和 PNG 编码。用原 agent_edit 做真实多行卡片，
+独立解码比对透明度、位置、音轨和交付记录。旧 profile 不证明新包可用。
+回滚时一同恢复 remote_worker.py 和 edit_kit.py，不重放用户任务。

@@ -7,8 +7,38 @@ import sys
 import tempfile
 import unittest
 
+from scripts.real_machine_hooks import DirectToolEvidence
 from shared import edit_runtime
 from shared.settings import DATA, ROOT
+
+
+# Observe the actual module loaded in the separate interpreter. No source, input
+# text, or absolute path is included in the acceptance stream.
+CHILD = r"""
+import json,os,pathlib,sys
+root = pathlib.Path(os.environ['PYTHONPATH']).resolve()
+events = []
+def observe(frame, event, arg):
+    if event != 'call':
+        return
+    code = frame.f_code
+    if code.co_name not in ('require_input','render_text_batch','run_ffmpeg','capabilities'):
+        return
+    if code.co_filename.endswith(('/edit_kit.py','/remote_worker.py')):
+        assert pathlib.Path(code.co_filename).resolve().parent == root
+        events.append(code.co_name)
+def audit(name,args):
+    if name == 'os.rename' and pathlib.Path(args[0]).name.startswith('card-'):
+        target = pathlib.Path(args[1])
+        if target.name != 'letters.png':
+            assert target.resolve().is_relative_to(pathlib.Path.cwd())
+            events.append('publish_png')
+sys.addaudithook(audit)
+sys.setprofile(observe)
+exec(compile(sys.argv[1], '<bundle case>', 'exec'), {'__name__':'__main__'})
+sys.setprofile(None)
+pathlib.Path('observations.json').write_text(json.dumps(events))
+"""
 
 
 class EditKitBundle(unittest.TestCase):
@@ -20,13 +50,70 @@ class EditKitBundle(unittest.TestCase):
         files, self.version = edit_runtime.bundle()
         for name, content in files.items(): (self.kit / name).write_bytes(content)
 
-    def execute(self, code, context, *, kit=None):
-        path = self.root / 'context.json'; path.write_text(json.dumps(context))
-        result = subprocess.run([sys.executable, '-c', code], cwd=self.root,
-            env={**os.environ, 'PYTHONPATH': str(kit or self.kit), 'EDIT_CONTEXT_JSON': str(path)},
-            capture_output=True, text=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
+        self.evidence = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id':self.root.name}))
+        self.events = []
+        self.loaded = []
+
+    def execute(self, code, context, *, kit=None, environment=None):
+        path = self.root / 'context.json'
+        path.write_text(json.dumps(context))
+        trace = self.root / 'observations.json'
+        trace.unlink(missing_ok=True)
+        def invoke():
+            result = subprocess.run([sys.executable, '-c', CHILD, code], cwd=self.root,
+                env={**os.environ, 'PYTHONPATH': str(kit or self.kit), 'EDIT_CONTEXT_JSON': str(path),
+                     **(environment or {})}, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            events = json.loads(trace.read_bytes())
+            self.assertTrue(events)
+            self.events.extend(events)
+            self.loaded.append({name:(kit or self.kit).joinpath(name).read_bytes()
+                                for name in edit_runtime.RUNNER_FILES})
+            return result.stdout
+        raw = self.evidence.call('sandbox.bundle',invoke,lambda data:{
+            'result_category':'child_completed','response_bytes':len(data.encode())})
+        return json.loads(raw) if raw.strip() else None
+
+    def tearDown(self):
+        expected, outputs = {
+            'test_agent_kit_selects_arbitrary_authorized_bytes': (['require_input'] * 6, 0),
+            'test_exact_refs_distinguish_identical_names_and_preserve_arbitrary_bytes': (['require_input'] * 4, 0),
+            'test_dynamic_unbound_roles_surface_selector_evidence_without_searching': (['require_input'], 0),
+            'test_missing_ambiguous_and_unlisted_inputs_fail_closed': (['require_input'] * 3, 0),
+            'test_width_aware_wrap_keeps_short_latin_lines_and_splits_long_tokens':
+                (['render_text_batch'], 3),
+            'test_linux_cards_are_transparent_and_keep_literal_multilingual_text': (['render_text_batch'], 4),
+            'test_card_batch_rejects_invalid_bounds_before_writing': (['render_text_batch'] * 5, 0),
+            'test_agent_helpers_overlay_five_cards_and_preserve_audio_and_canvas':
+                (['render_text_batch','require_input','run_ffmpeg','capabilities'], 5),
+            'test_missing_cjk_font_is_reported_without_delivering_a_blank_card':
+                (['capabilities','render_text_batch'], 0),
+            'test_center_middle_and_one_rounded_plate_for_multilingual_lines': (['render_text_batch'], 3),
+            'test_latin_only_font_allows_latin_and_rejects_missing_glyphs_before_any_output':
+                (['render_text_batch'] * 4, 1),
+        }[self._testMethodName]
+        def route():
+            calls = [event for event in self.events if event != 'publish_png']
+            self.assertEqual(calls, expected)
+            return {'matched_count':len(calls),'expected_count':len(expected)}
+
+        def published():
+            count = self.events.count('publish_png')
+            self.assertEqual(count, outputs)
+            self.assertEqual(len(list(self.root.rglob('*.png'))), outputs +
+                             int(self._testMethodName == 'test_agent_kit_selects_arbitrary_authorized_bytes'))
+            return {'submit_count':count,'expected_count':outputs}
+
+        def identity():
+            files, version = edit_runtime.bundle()
+            self.assertEqual(version, self.version)
+            count = 2 if 'overlay_five' in self._testMethodName else 1
+            self.assertEqual(self.loaded, [files] * count)
+            return {'matched_count':len(self.loaded),'expected_count':count}
+
+        self.evidence.assertion('dedicated_tools_first', route)
+        self.evidence.assertion('no_duplicate_side_effects', published)
+        self.evidence.assertion('original_identity_preserved', identity)
 
     def test_agent_kit_selects_arbitrary_authorized_bytes(self):
         contents = {'note.txt': b'hello', 'sample.bin': bytes(range(256)),
@@ -162,11 +249,8 @@ edit_kit.run_ffmpeg(args+['-filter_complex',';'.join(graph),'-map','[v4]','-map'
 ''')
         delivery = self.root / 'delivery'; delivery.mkdir()
         work = self.root / 'work'; work.mkdir()
-        run = subprocess.run([sys.executable, str(self.root/'script')], cwd=self.root,
-            env={**os.environ, 'PYTHONPATH': str(self.kit), 'WORK_DIR': str(work),
-                 'EDIT_CONTEXT_JSON': str(self.root/'context.json'), 'EDIT_ARTIFACT_DIR': str(delivery)},
-            capture_output=True, text=True, timeout=20)
-        self.assertEqual(run.returncode, 0, run.stderr)
+        self.execute((self.root/'script').read_text(), json.loads((self.root/'context.json').read_bytes()),
+                     environment={'WORK_DIR':str(work),'EDIT_ARTIFACT_DIR':str(delivery)})
         output = delivery / 'result.mkv'
         self.assertGreater(output.stat().st_size, 0)
         audio, frames = [], []
@@ -205,6 +289,72 @@ assert not (Path.cwd()/'missing.png').exists()
 print(json.dumps({'missing_font_reported':True}))
 '''
         self.assertEqual(self.execute(code, {}), {'missing_font_reported': True})
+
+    def test_center_middle_and_one_rounded_plate_for_multilingual_lines(self):
+        paths = self.execute(r"""import edit_kit,json,os
+from pathlib import Path
+os.environ['WORK_DIR']=str(Path.cwd())
+specs=[dict(output=Path.cwd()/f'center-{i}.png',width=320,height=240,fontSize=24,
+            text=text,yPosition=pos,boxBgHex='#902020',strokeWidth=1)
+       for i,(text,pos) in enumerate([('中文かな\r\n서울','center'),('中文かな\n서울','middle'),
+                                      ('中文カナ\n한국','center')])]
+print(json.dumps(list(map(str,edit_kit.render_text_batch(specs)))))
+""", {})
+        self.assertEqual(Path(paths[0]).read_bytes(), Path(paths[1]).read_bytes())
+        self.assertNotEqual(Path(paths[0]).read_bytes(), Path(paths[2]).read_bytes())
+        alpha = subprocess.run(['ffmpeg','-v','error','-i',paths[0],'-vf','alphaextract','-threads','1',
+                                '-f','rawvideo','-'], capture_output=True, timeout=10, check=True).stdout
+        self.assertEqual(len(alpha), 320 * 240)
+        xs = [i % 320 for i, a in enumerate(alpha) if a]
+        ys = [i // 320 for i, a in enumerate(alpha) if a]
+        self.assertLessEqual(abs(min(ys) + max(ys) - 239), 5)
+        self.assertLessEqual(abs(min(xs) + max(xs) - 319), 5)
+        self.assertEqual(alpha[min(ys) * 320 + min(xs)], 0)
+        self.assertEqual(alpha[min(ys) * 320 + 160], 143)
+        self.assertEqual(alpha[120 * 320 + 160], 143)
+        self.assertGreater(max(alpha), 200)
+
+    def test_latin_only_font_allows_latin_and_rejects_missing_glyphs_before_any_output(self):
+        font = subprocess.run(['fc-match','-f','%{file}','DejaVu Sans'],capture_output=True,
+                              text=True,check=True,timeout=5).stdout
+        fonts = self.root / 'latin'
+        fonts.mkdir()
+        (fonts/'font.ttf').symlink_to(font)
+        (self.root/'latin.conf').write_text(f'<fontconfig><dir>{fonts}</dir><cachedir>{self.root}/cache</cachedir></fontconfig>')
+        code = """import edit_kit,json,os
+from pathlib import Path
+os.environ['WORK_DIR']=str(Path.cwd())
+os.environ['FONTCONFIG_FILE']=str(Path.cwd()/'latin.conf')
+base=dict(output=Path.cwd()/'latin.png',width=320,height=240,fontSize=24,text='café')
+for missing in ['中文','カナ','한국']:
+ try:
+  edit_kit.render_text_batch([base,dict(base,output=Path.cwd()/'bad.png',text=missing)])
+ except RuntimeError as error:
+  assert 'CJK font' in str(error)
+ else:
+  raise AssertionError('Missing glyphs accepted')
+ assert not list(Path.cwd().glob('*.png'))
+print(json.dumps(edit_kit.render_text_batch([base])[0].is_file()))
+"""
+        self.assertTrue(self.execute(code, {}))
+
+    def test_width_aware_wrap_keeps_short_latin_lines_and_splits_long_tokens(self):
+        paths = self.execute(r"""import edit_kit,json,os
+from pathlib import Path
+os.environ['WORK_DIR']=str(Path.cwd())
+specs=[dict(output=Path.cwd()/f'layout-{i}.png',width=200,height=240,fontSize=24,
+            text=text,yPosition='center',strokeWidth=0)
+       for i,text in enumerate(['iiiiiiiiii','WWWWWWWWWWWW','中文\nLatin'])]
+print(json.dumps(list(map(str,edit_kit.render_text_batch(specs)))))
+""", {})
+        for path, expected in zip(paths, [1,2,2], strict=True):
+            raw = subprocess.run(['ffmpeg','-v','error','-i',path,'-vf','alphaextract','-threads','1',
+                                  '-f','rawvideo','-'], capture_output=True, timeout=10, check=True).stdout
+            self.assertEqual(len(raw), 200 * 240)
+            visible = [i for i, a in enumerate(raw) if a]
+            self.assertTrue(all(6 <= i % 200 < 194 for i in visible))
+            ys = sorted({i // 200 for i in visible})
+            self.assertEqual(1 + sum(b-a > 9 for a,b in zip(ys,ys[1:])), expected)
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)
