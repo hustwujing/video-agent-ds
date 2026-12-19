@@ -197,8 +197,12 @@ def execute_turn(runtime, bridge, conversation, turn):
                         return
                     phase = "session_restore" if conversation["checkpoint"] else "initialization"
                     report_progress(conversation, turn, phase)
+                    phase = 'context_restore'
+                    tools.context_memory(turn['id'], deadline=time.monotonic()+configured('DSH_WORKING_MEMORY_REFRESH_SECONDS'))
+                    phase = "session_restore" if conversation["checkpoint"] else "initialization"
                     session = runtime.session(sid, db.decode(conversation["checkpoint"]), store,
-                                              should_yield=tools.should_yield, input_id=turn['id'])
+                                              should_yield=tools.should_yield, input_id=turn['id'],
+                                              context_memory=tools.context_memory)
                     phase = "execution"
                     report_progress(conversation, turn, "working")
                     check()

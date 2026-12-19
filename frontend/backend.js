@@ -137,9 +137,8 @@ const BackendAdapter = {
     }
   },
 
-  async action(cid, action, args) {
+  async action(cid, action, args, requestId = uid()) {
     const base = this.conversation(cid);
-    const requestId=uid();
     const result = await this.json(base + "/studio-actions", {
       method: "POST",
       body: JSON.stringify({action, args, request_id: requestId}),

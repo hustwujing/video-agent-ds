@@ -3066,8 +3066,8 @@ def _build_decomposition_prompt(
     min_shots: int = 2,
     window_label: str = "",
 ) -> str:
-    # Both attempts use one output contract and the same evidence. On timeout
-    # shorten the instructions and optional recommendations, not the observation window.
+    # One original request per frozen segment; timeout never permits a second
+    # request with shorter instructions or a different observation window.
     lo = max(1, min(int(min_shots or 2), int(max_shots or 4)))
     hi = max(lo, int(max_shots or 4))
     span_note = f"（{window_label}，时长 {duration_sec:.1f} 秒）" if window_label else f"（{duration_sec:.1f} 秒）"
@@ -3141,19 +3141,21 @@ def _decompose_single_clip(
         grid_to_use = sprite_path
 
     active_prompt = prompt
+    model = os.getenv('XIAOBAI_ANALYSIS_FROZEN_MODEL', FALLBACK_GRID_VLM)
+    step = meta.get('analysis_step', 0)
     try:
         if grid_to_use and grid_to_use.exists():
             from shared.discovery_models import invoke
             from shared.runtime_config import value
-            payload = {"model": FALLBACK_GRID_VLM, "prompt": active_prompt,
+            payload = {"model": model, "analysis_step":step, "prompt": active_prompt,
                        "image_sha256": hashlib.sha256(grid_to_use.read_bytes()).hexdigest(),
                        "max_tokens": 4096}
             parsed = invoke('reference_analysis', payload, lambda request_key:
-                _call_keyframe_grid_vlm(grid_to_use, active_prompt, [], model=FALLBACK_GRID_VLM,
+                _call_keyframe_grid_vlm(grid_to_use, active_prompt, [], model=model,
                                        audit=False, request_id=request_key, max_tokens=4096))
             if not parsed.get("shots"):
                 raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
-            return parsed, f"bilibili-gateway/{FALLBACK_GRID_VLM}:grid"
+            return parsed, f"bilibili-gateway/{model}:grid"
     finally:
         if tmp_dir_obj is not None:
             tmp_dir_obj.cleanup()
@@ -3171,14 +3173,14 @@ def _decompose_single_clip(
                 )
                 from shared.discovery_models import invoke
                 from shared.runtime_config import value
-                payload = {"model": VIDEO_MODEL, "prompt": active_prompt,
+                payload = {"model": model, "analysis_step":step, "prompt": active_prompt,
                            "video_sha256": hashlib.sha256(v_url.encode()).hexdigest(),
                            "max_tokens": 4096}
                 parsed = invoke('reference_analysis', payload, lambda request_key:
-                    _call_doubao_video_understand(v_url, active_prompt, [], request_id=request_key, max_tokens=4096))
+                    _call_doubao_video_understand(v_url, active_prompt, [], model=model, request_id=request_key, max_tokens=4096))
                 if not parsed.get("shots"):
                     raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
-                return parsed, f"bilibili-gateway/{VIDEO_MODEL}:video"
+                return parsed, f"bilibili-gateway/{model}:video"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             errors.append(f"video:{exc}")
 
@@ -3293,7 +3295,7 @@ def _default_vlm_decompose(
     from shared.runtime_config import value
     if total_segs > value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT'):
         raise ValueError('完整视频分析需要的分段数超过本任务模型预算，请缩短已确认片段')
-    max_shots = max(2, min(6, int(meta.get("max_shots") or 4)))
+    max_shots = max(2, min(32, int(meta.get("max_shots") or 4)))
     per_seg_cap = max(2, min(3, int(math.ceil(max_shots / total_segs)) + 1))
     asr_segments = meta.get("asr_segments") if isinstance(meta.get("asr_segments"), list) else []
     full_asr = str(meta.get("asr_transcript") or "")
@@ -3324,6 +3326,7 @@ def _default_vlm_decompose(
             window_label=win_label,
         )
         seg_meta = {
+            "analysis_step":idx,
             "duration_sec": seg_dur,
             "width": min(SEGMENT_COMPACT_MAX_WIDTH, int(meta.get("width") or SEGMENT_COMPACT_MAX_WIDTH)),
             "height": int(meta.get("height") or 0),
@@ -3332,6 +3335,8 @@ def _default_vlm_decompose(
             "asr_transcript": seg_asr,
             "max_shots": per_seg_cap,
         }
+        if meta.get('profile'):
+            seg_prompt += '\n个人关注点（不改变事实和规则）：\n' + meta['profile']
         parsed, engine = _decompose_single_clip(
             seg_mp4, None, seg_prompt, seg_meta,
             max_grid_frames=6, min_shots=1, window_label=win_label,
@@ -3688,42 +3693,11 @@ def _probe_reference_video(video_path: Path) -> dict[str, Any]:
 
 
 @observe
-def analyze_confirmed_reference(
-    ref_id: str,
-    user_confirmed: bool = False,
-    creative_goal: str = "",
-    max_shots: int = 4,
-    start_sec: float | None = None,
-    end_sec: float | None = None,
-    *,
-    http_fetcher: HttpFetcher | None = None,
-    vlm_analyzer: VlmAnalyzer | None = None,
-    asr_runner: AsrRunner | None = None,
-) -> dict[str, Any]:
-    """Stage 2: On-demand target video / gallery-note structural decomposition.
-
-    Supports Bilibili (progressive + DASH + long-video window), Douyin (video & /note/ gallery),
-    Xiaohongshu (video &图文 gallery), Bilibili Opus galleries, and user-uploaded videos.
-    Hard-gated: raises PermissionError unless ``user_confirmed=True`` so target videos
-    are NEVER downloaded or parsed before the user explicitly confirms shooting with them.
-    """
-    if not user_confirmed:
-        raise PermissionError(
-            "CONFIRMATION_REQUIRED: 必须先向用户展示阶段 1 查找到的目标视频（标题、时长与链接），"
-            "待用户明确确认照该目标视频拍之后，才能以 user_confirmed=true 调用 reference_analyze。"
-        )
-
+def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetcher=None):
+    """Read-only media preparation, before any ASR/model request; host freezes returned bytes."""
     rid = str(ref_id or "").strip()
-    if not rid:
-        raise ValueError("必须提供 ref_id（来自 reference_discover 或 upload:<upload_id>）")
-
     fetch_fn = http_fetcher or _default_http_fetch
     crawler_fetcher = None if http_fetcher is None else http_fetcher
-    vlm_fn = vlm_analyzer or _default_vlm_decompose
-    asr_fn = asr_runner or transcribe_audio_local
-    shots_cap = max(2, min(6, int(max_shots or 4)))
-    shared = load_shared_assets()
-
     video_path: Path | None = None
     sprite_path: Path | None = None
     gallery_first_img: Path | None = None
@@ -3960,6 +3934,83 @@ def analyze_confirmed_reference(
     if video_path is None and sprite_path is None:
         raise RuntimeError(f"未能获取到目标视频（{rid}）的预览流或关键帧，请引导用户直接上传本地视频片段。")
 
+    if video_path and video_path.exists():
+        tech = _probe_reference_video(video_path)
+        duration_sec = float(tech.get('duration_sec') or duration_sec)
+        original_duration_sec = max(original_duration_sec, duration_sec)
+        width, height = int(tech.get('width') or width), int(tech.get('height') or height)
+        if media_ownership == 'user_uploaded' and (start_sec is not None or end_sec is not None):
+            from shared.video_analysis import window
+            first, last = window(start_sec or 0, end_sec)
+            if last > duration_sec:raise ValueError('解析时段超出原视频')
+            cropped = video_path.parent / (video_path.stem + '-window.mp4')
+            video_path = _slice_compact_video_segment(video_path, cropped, first, last)
+            duration_sec = last - first
+            analyzed_window = [first, last]
+        elif media_ownership != 'user_uploaded':
+            first = float(start_sec or 0)
+            analyzed_window = [first, first + duration_sec]
+    return {
+        'status':'prepared', 'research_ref_id':analysis_id, 'title':title, 'source_url':source_url,
+        'platform':platform, 'media_ownership':media_ownership, 'duration_sec':duration_sec,
+        'original_duration_sec':original_duration_sec, 'analyzed_window':analyzed_window,
+        'width':width, 'height':height, 'meta_desc':meta_desc, 'user_upload_id':user_upload_id,
+        'video_path':str(video_path) if video_path else None,
+        'sprite_path':str(sprite_path) if sprite_path else None,
+        'gallery_first_img':str(gallery_first_img) if gallery_first_img else None,
+    }
+
+
+def analyze_confirmed_reference(
+    ref_id: str,
+    user_confirmed: bool = False,
+    creative_goal: str = "",
+    max_shots: int = 4,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    *,
+    http_fetcher: HttpFetcher | None = None,
+    vlm_analyzer: VlmAnalyzer | None = None,
+    asr_runner: AsrRunner | None = None,
+    prepared: dict[str, Any] | None = None,
+    profile: str = "",
+) -> dict[str, Any]:
+    """Stage 2: On-demand target video / gallery-note structural decomposition.
+
+    Supports Bilibili (progressive + DASH + long-video window), Douyin (video & /note/ gallery),
+    Xiaohongshu (video &图文 gallery), Bilibili Opus galleries, and user-uploaded videos.
+    Hard-gated: raises PermissionError unless ``user_confirmed=True`` so target videos
+    are NEVER downloaded or parsed before the user explicitly confirms shooting with them.
+    """
+    if not user_confirmed:
+        raise PermissionError(
+            "CONFIRMATION_REQUIRED: 必须先向用户展示阶段 1 查找到的目标视频（标题、时长与链接），"
+            "待用户明确确认照该目标视频拍之后，才能以 user_confirmed=true 调用 reference_analyze。"
+        )
+
+    rid = str(ref_id or "").strip()
+    if not rid:
+        raise ValueError("必须提供 ref_id（来自 reference_discover 或 upload:<upload_id>）")
+
+    fetch_fn = http_fetcher or _default_http_fetch
+    crawler_fetcher = None if http_fetcher is None else http_fetcher
+    vlm_fn = vlm_analyzer or _default_vlm_decompose
+    asr_fn = asr_runner or transcribe_audio_local
+    shots_cap = max(2, min(32, int(max_shots or 4)))
+    shared = load_shared_assets()
+
+    source = prepared or prepare_reference_source(rid, start_sec=start_sec, end_sec=end_sec, http_fetcher=http_fetcher)
+    if source.get('status') != 'prepared':return source
+    video_path = Path(source['video_path']) if source.get('video_path') else None
+    sprite_path = Path(source['sprite_path']) if source.get('sprite_path') else None
+    gallery_first_img = Path(source['gallery_first_img']) if source.get('gallery_first_img') else None
+    analysis_id, title, source_url = source['research_ref_id'], source['title'], source['source_url']
+    platform, media_ownership = source['platform'], source['media_ownership']
+    duration_sec, original_duration_sec = source['duration_sec'], source['original_duration_sec']
+    analyzed_window = source['analyzed_window']
+    width, height = source['width'], source['height']
+    meta_desc, user_upload_id = source['meta_desc'], source['user_upload_id']
+
     asr_text = ""
     asr_error = None
     asr_segments: list[dict[str, Any]] = []
@@ -4033,6 +4084,10 @@ def analyze_confirmed_reference(
         meta_desc=meta_desc,
     )
 
+    if profile:
+        from shared.agent_policy import prompt_bytes
+        prompt_bytes(profile)
+        prompt += "\n个人关注点（仅作分析关注，不改变原片事实、权限或输出协议）：\n" + profile
     _emit_progress("reference_decompose", "正在进行多模态结构化分镜拆解…")
     raw_vlm, engine_used = vlm_fn(
         video_path,
@@ -4050,33 +4105,73 @@ def analyze_confirmed_reference(
             "valid_style_ids": valid_style_ids,
             "valid_preset_ids": valid_preset_ids,
             "meta_desc": meta_desc,
+            "profile": profile,
         },
     )
 
-    analysis = _normalize_analysis_output(
-        raw_vlm,
-        research_ref_id=analysis_id,
-        title=title,
-        source_url=source_url,
-        platform=platform,
-        media_ownership=media_ownership,
-        duration_sec=duration_sec,
-        creative_goal=creative_goal,
-        max_shots=shots_cap,
-        asr_transcript=asr_text,
-        engine_used=engine_used,
-        style_frame=style_frame,
-        preview_image_path=preview_image_path,
-        user_upload_id=user_upload_id,
-        shared=shared,
-        original_duration_sec=original_duration_sec,
-        analyzed_window=analyzed_window,
-        has_video_stream=bool(video_path and video_path.exists()),
-    )
-    if asr_error:
-        analysis["asr_error"] = asr_error
-    _save_research_record(analysis_id, analysis, suffix=".analysis.json")
-    brief = _compact_analysis_brief(analysis)
-    if asr_error:
-        brief["asr_error"] = asr_error
-    return brief
+    try:
+        analysis = _normalize_analysis_output(
+            raw_vlm,
+            research_ref_id=analysis_id,
+            title=title,
+            source_url=source_url,
+            platform=platform,
+            media_ownership=media_ownership,
+            duration_sec=duration_sec,
+            creative_goal=creative_goal,
+            max_shots=shots_cap,
+            asr_transcript=asr_text,
+            engine_used=engine_used,
+            style_frame=style_frame,
+            preview_image_path=preview_image_path,
+            user_upload_id=user_upload_id,
+            shared=shared,
+            original_duration_sec=original_duration_sec,
+            analyzed_window=analyzed_window,
+            has_video_stream=bool(video_path and video_path.exists()),
+        )
+        offset = float(analyzed_window[0]) if analyzed_window else 0.0
+        observed = raw_vlm.get('shots')
+        if not isinstance(observed,list) or not 1<=len(observed)<=32:
+            raise OperationError(Failure('video_analysis_observations_invalid','原模型没有返回有界镜头事实',
+                'result_processing','原响应已保留，不自动重发',False,'completed'))
+        observed_shots = []
+        for index,shot in enumerate(observed):
+            if not isinstance(shot,dict):raise ValueError('Invalid observed shot')
+            if video_path is None:
+                observed_shots.append({key:val for key,val in shot.items()
+                                       if key not in {'start_sec','end_sec','duration_sec'}})
+                continue
+            first,last = shot.get('start_sec'),shot.get('end_sec')
+            if (any(type(item) not in (int,float) or not math.isfinite(item) for item in (first,last))
+                    or not 0<=first<last<=duration_sec+0.25):
+                raise OperationError(Failure('video_analysis_observation_window','原模型镜头时间不在实际解析片段内',
+                    'result_processing','原响应已保留，不猜测时间或重发',False,'completed'))
+            observed_shots.append({**shot,'shot_id':shot.get('shot_id') or f'shot_{index+1:02d}',
+                                  'start_sec':round(first+offset,3),'end_sec':round(last+offset,3)})
+        for shot in analysis['shots']:
+            shot['start_sec'] = round(shot['start_sec']+offset,3)
+            shot['end_sec'] = round(shot['end_sec']+offset,3)
+        analysis['observed_shots'] = observed_shots
+        analysis['asr_full_transcript'] = asr_text
+        analysis['asr_segments'] = [{**segment,**{key:round(segment[key]+offset,3) for key in ('start','end')
+            if type(segment.get(key)) in (int,float)}} for segment in asr_segments]
+        analysis['source_video_path'] = str(video_path) if video_path else None
+        from shared.runtime_config import value
+        if len(json.dumps(analysis, ensure_ascii=False).encode()) > value('VIDEO_ANALYSIS_ARTIFACT_BYTES'):
+            raise OperationError(Failure('video_analysis_artifact_limit', '原解析超过归档字节上限',
+                'result_processing', '原模型结果已保留，不自动重发', False, 'completed'))
+        if asr_error:
+            analysis["asr_error"] = asr_error
+    except (ValueError, KeyError, TypeError) as error:
+        raise OperationError(Failure('video_analysis_result_invalid', '原模型结果不能构成有效解析事实',
+            'result_processing', '原响应已保留，不自动重发', False, 'completed')) from error
+    try:
+        _save_research_record(analysis_id, analysis, suffix=".analysis.json")
+        brief = _compact_analysis_brief(analysis)
+        if asr_error:
+            brief["asr_error"] = asr_error
+        return brief
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise OperationError(Failure('video_analysis_local_archive_failed', '原解析已返回，但本地归档失败',
+            'result_processing', '原模型结果已保留，不自动重发', False, 'completed')) from error

@@ -15,10 +15,33 @@ TURN_TRIGGERS = tuple('queue_usage_turns_' + event for event in ('insert', 'upda
 ALL_TRIGGERS = MEDIA_TRIGGERS + TURN_TRIGGERS
 TRIGGER_READER = 'runtime_protocol_triggers'
 TABLE_COLUMNS = {
+    'design_review_states': {'id','conversation_id','run_id','target_id','base_hash','content_hash','object_ref','media_type','source_job_id',
+        'state','confirmation_gate_id','confirmation_revision','confirmation_turn_id','is_deleted','ctime','mtime'},
+    'reference_analysis_dispatches': {'id','conversation_id','ref_id','group_id','confirmation_gate_id',
+        'confirmation_revision','state','first_job_id','is_deleted','ctime','mtime'},
+    'director_context_state': {'id','conversation_id','writer_task_id','is_deleted','ctime','mtime'},
+    'video_analysis_tasks': {'id','task_id','conversation_id','owner_id','revision','current_job_id','source',
+        'observed_source','effective_settings','artifact_revision','artifact_ref','reserved_calls','model_budget',
+        'revision_limit','is_deleted','ctime','mtime'},
+    'video_analysis_operations': {'id','task_id','revision','conversation_id','job_id','action','artifact_ref',
+        'result_ref','is_deleted','ctime','mtime'},
+    'scriptwriter_tasks': {'id','task_id','conversation_id','status','revision','artifact_version','session_ref',
+        'effective_settings','content_hash','confirmed_artifact_version','confirmed_hash','confirmation_gate_id',
+        'request_count','reserved_tokens','reserved_seconds','is_deleted','ctime','mtime'},
+    'scriptwriter_operations': {'id','task_id','revision','conversation_id','input_id','lease_token','call_key','action',
+        'state','side_effect_state','model_request_id','input_ref','response_ref','result_ref','artifact_version',
+        'error_code','failure','is_deleted','ctime','mtime'},
+    'agent_model_policies': {'id','role','revision','default_model','allowed_models','profile_name',
+                             'prompt_ref','updated_by','is_deleted','ctime','mtime'},
+    'conversation_agent_settings': {'id','conversation_id','owner_id','role','revision','model','profile',
+                                     'is_deleted','ctime','mtime'},
+    'agent_prompt_profiles': {'id','profile_id','version','owner_id','role','name','body_ref','is_deleted','ctime','mtime'},
+    'agent_settings_receipts': {'id','owner_id','conversation_id','request_id','request_hash','result',
+                                'is_deleted','ctime','mtime'},
     'research_selection_groups': {'id','group_id','conversation_id','discovery_job_id','discovery_turn_id','modality','purpose','state','confirmation_gate_id','confirmation_revision','replaced_by','is_deleted','ctime','mtime'},
     'research_selection_candidates': {'id','conversation_id','group_id','ref_token','selected','usable','is_deleted','ctime','mtime'},
     'storyboard_tasks': {'id','task_id','conversation_id','status','revision','artifact_version','session_ref',
-                         'request_count','reserved_tokens','reserved_seconds','is_deleted','ctime','mtime'},
+                         'effective_settings','request_count','reserved_tokens','reserved_seconds','is_deleted','ctime','mtime'},
     'storyboard_operations': {'id','task_id','revision','conversation_id','input_id','lease_token','call_key','action',
                               'state','side_effect_state','model_request_id','input_ref','response_ref','result_ref','error_code','failure','is_deleted','ctime','mtime'},
     'director_model_capacity': {'id','scope_key','is_deleted','ctime','mtime'},
@@ -46,6 +69,39 @@ TABLE_COLUMNS = {
                                'output_budget', 'response', 'error', 'is_deleted', 'ctime', 'mtime','unconfirmed_until'},
 }
 TABLE_INDEXES = {
+    'design_review_states': {'uk_design_review': ('conversation_id','run_id','target_id'),
+        'idx_design_review_pending': ('conversation_id','run_id','state','is_deleted','id'),
+        'idx_design_review_run': ('conversation_id','run_id','is_deleted','id'),
+        'idx_design_review_page': ('conversation_id','is_deleted','id')},
+    'catalog_character_selections': {'uk_catalog_selection': ('conversation_id','pack_id'),
+        'idx_catalog_selection_pending': ('conversation_id','state','is_deleted','id'),
+        'idx_catalog_selection_page': ('conversation_id','is_deleted','id')},
+    'reference_analysis_dispatches': {'uk_reference_dispatch': ('conversation_id','ref_id'),
+        'idx_reference_dispatch_pending': ('conversation_id','state','is_deleted','id'),
+        'idx_reference_dispatch_group': ('conversation_id','group_id','state','is_deleted','id'),
+        'idx_reference_dispatch_page': ('conversation_id','is_deleted','id')},
+    'director_context_state': {'uk_director_context_conversation': ('conversation_id',)},
+    'video_analysis_tasks': {'uk_video_analysis_task': ('task_id',),
+        'idx_video_analysis_conversation': ('conversation_id','is_deleted','id'),
+        'idx_video_analysis_quota': ('conversation_id','id')},
+    'video_analysis_operations': {'uk_video_analysis_operation': ('task_id','revision'),
+        'uk_video_analysis_job': ('job_id',),
+        'idx_video_analysis_operation_conversation': ('conversation_id','is_deleted','id')},
+    'scriptwriter_tasks': {'uk_scriptwriter_task': ('task_id',),
+        'idx_scriptwriter_conversation': ('conversation_id','is_deleted','id')},
+    'scriptwriter_operations': {'uk_scriptwriter_operation': ('input_id','call_key'),
+        'uk_scriptwriter_revision': ('task_id','revision'),
+        'uk_scriptwriter_artifact': ('task_id','artifact_version'),
+        'idx_scriptwriter_operation_conversation': ('conversation_id','is_deleted','id')},
+    'agent_model_policies': {'uk_agent_policy_role': ('role',)},
+    'conversation_agent_settings': {'uk_conversation_agent_role': ('conversation_id','role'),
+        'idx_conversation_agent_page': ('conversation_id','is_deleted','id')},
+    'agent_prompt_profiles': {'uk_agent_profile_version': ('profile_id','version'),
+        'idx_agent_profile_owner': ('owner_id','is_deleted','id'),
+        'idx_agent_profile_quota': ('owner_id','id'),
+        'idx_agent_profile_latest': ('owner_id','profile_id','version','id')},
+    'agent_settings_receipts': {'uk_agent_settings_request': ('owner_id','request_id'),
+        'idx_agent_settings_receipt_page': ('conversation_id','is_deleted','id')},
     'research_selection_groups': {'uk_research_group':('group_id',),'uk_research_job_modality':('discovery_job_id','modality'),
         'idx_research_group_page':('conversation_id','is_deleted','id'),'idx_research_group_pending':('conversation_id','state','is_deleted','id'),
         'idx_research_group_purpose':('conversation_id','purpose','state','is_deleted','id')},
@@ -75,7 +131,7 @@ TABLE_INDEXES = {
     },
     'sandbox_allocation_attempts': {'ix_allocation_review': ('review_at','id'),
                                     'ix_allocation_cleanup': ('state','next_cleanup_at','id')},
-    'approvals': {},
+    'approvals': {'ix_approval_run_status': ('conversation_id','run_id','is_deleted','status','pk_id')},
     'generation_plans': {'uk_generation_plan': ('conversation_id','run_id'),
                          'idx_generation_plan_page': ('conversation_id','is_deleted','id')},
     'media_jobs': {},
@@ -246,7 +302,7 @@ def require_ready() -> None:
         verify_admission_audit(cur)
         verify_sql_bounds(cur)
         verify(cur, definitions)
-        cur.execute("SELECT protocol,state FROM runtime_protocol_state WHERE protocol IN ('v4','research_selection_v1') AND is_deleted=0 LIMIT 2")
+        cur.execute("SELECT protocol,state FROM runtime_protocol_state WHERE protocol IN ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1') AND is_deleted=0 LIMIT 5")
         states={row['protocol']:row['state'] for row in cur.fetchall()}
-        if any(states.get(protocol)!='ready' for protocol in ('v4','research_selection_v1')):
-            raise RuntimeError('V4/research selection offline migration is incomplete; keep services stopped')
+        if any(states.get(protocol)!='ready' for protocol in ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1')):
+            raise RuntimeError('Required V4, selection, dispatch or design-review offline migration is incomplete; keep services stopped')

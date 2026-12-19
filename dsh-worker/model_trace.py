@@ -92,7 +92,7 @@ class RelayServer(ThreadingHTTPServer):
 
 
 class Relay:
-    def __init__(self, upstream, key, should_yield=None, session_route=None):
+    def __init__(self, upstream, key, should_yield=None, session_route=None, session_memory=None):
         target = urlsplit(upstream)
         if target.scheme not in {'http', 'https'} or not target.hostname or target.username or target.password or target.query or target.fragment:
             raise ValueError('Invalid director model endpoint')
@@ -195,9 +195,26 @@ class Relay:
                     if self.path == '/v1/messages' and ((should_yield and should_yield()) or routed):
                         with obs.bind(**fields): self.finish_turn(body)
                         return
+                    if session_memory:
+                        from working_memory import append_tail
+                        self.arm(self.remaining())
+                        try:
+                            memory = session_memory(self.headers.get('X-Xiaobai-Session'),
+                                                    self.headers.get('X-Xiaobai-Lease'),
+                                                    self.headers.get('X-Xiaobai-Input'), deadline=self.deadline)
+                        except Exception as error:
+                            obs.event('director.context_refresh_failed', error_code='director_context_unavailable',
+                                      error_phase='context_restore', side_effect_state='none',
+                                      error_type=type(error).__name__, **exception_details(error))
+                            self.reply(400, 'director_context_unavailable')
+                            return
+                        self.remaining()
+                        body = append_tail(payload, memory) or body
                     self.arm(self.remaining())
                     context = {}
                     if self.path == '/v1/messages':
+                        # Deduplicate the original SDK request. A derived reminder
+                        # changing must not grant a second external request identity.
                         digest = sha256((self.path + '\n' + json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False)).encode()).hexdigest()
                         context = ledger.reserve(self.headers.get('X-Xiaobai-Session'), self.headers.get('X-Xiaobai-Lease'),
                                                  self.headers.get('X-Xiaobai-Input'), digest)

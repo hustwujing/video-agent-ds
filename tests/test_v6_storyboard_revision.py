@@ -16,6 +16,26 @@ from shared import db, generation_scope, runtime_config
 
 
 class StoryboardRevision(unittest.TestCase):
+    def test_raw_prompt_revision_is_compiled_instead_of_prior_action_or_confirmation(self):
+        from core.confirmed_dialogue import freeze_confirmed_shot
+        for blueprint in ('free_create', 'owned-template'):
+            with self.subTest(blueprint=blueprint):
+                original = deepcopy(self.state)
+                original['blueprint_id'] = blueprint
+                shot = original['video_shots'][0]
+                shot['raw_prompt'] = shot['shot_spec']['raw_prompt'] = '旧动作，窗户关上了。'
+                freeze_confirmed_shot(shot, [], raw=shot['raw_prompt'], body=shot['prompt'], style_name=None)
+                orchestrator.save_run_state(original)
+                row = self.shot('a', raw_prompt='0-8s：全景，日光照向森林。',
+                    source_scene_ids=['scene_1'], dialogue_refs=[], action_refs=[],
+                    allowed_visual_texts=[], script_review_required=True)
+                result = orchestrator.replace_storyboard_revision('film', self.envelope([row], original))
+                updated = result['video_shots'][0]
+                self.assertIn('日光照向森林', updated['prompt'])
+                self.assertNotIn('窗户关上', updated['prompt'])
+                self.assertEqual(updated['raw_prompt'], updated['shot_spec']['raw_prompt'])
+                self.assertNotIn('confirmed_dialogue', updated)
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)

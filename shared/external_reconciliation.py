@@ -90,7 +90,7 @@ def claim_provider():
 
 
 def finish_provider(row, reply=None, *, lookup_error=None):
-    from .provider import SUCCESS, TERMINAL_ERROR, task_data, receipt_fields, error_code, response_reason
+    from .provider import SUCCESS, TERMINAL_ERROR, task_data, reply_matches_task, receipt_fields, error_code, response_reason
     reply = record(reply)
     data, returned_id = task_data(reply)
     task = record(data.get('task')) or data
@@ -100,7 +100,7 @@ def finish_provider(row, reply=None, *, lookup_error=None):
     # A successful lookup must identify the exact original request. Absence,
     # 404, or an error body with a tempting status is never terminal evidence.
     confirmed = (reply.get('ok') is True and expected_id is not None
-                 and str(returned_id or '') == expected_id
+                 and str(returned_id or '') == expected_id and reply_matches_task(reply, expected_id)
                  and status in SUCCESS | TERMINAL_ERROR | {'pending', 'processing', 'running', 'queued', 'creating'})
     reason = lookup_error or ('provider_lookup_identity_mismatch' if reply.get('ok') is True and not confirmed
                               else error_code(reply.get('error')) or 'provider_lookup_unavailable')

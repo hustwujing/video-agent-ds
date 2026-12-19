@@ -4,6 +4,18 @@
 
 `shared/configure.sh` 依次加载各节点本地的 `.data/mysql.env`、`.data/runtime.env`、`.data/sandbox-agent.env`、对应服务环境文件、`.data/storage.env`。后加载的同名变量覆盖前面的值。所有同类型实例使用内容相同的配置副本，但不得通过 NFS、CIFS、CephFS 等共享同一份配置文件或运行目录；跨节点只共享明确的 MySQL、Redis、Milvus 和对象存储服务。修改环境后重启对应服务。
 
+生成 Take 原输入继续使用现有 S3/BOSS 配置，不增加存储服务或公开地址。图片／视频
+Media 使用相同 `XIAOBAI_GENERATION_INPUT_MAX_BYTES`（默认 65536）与
+`XIAOBAI_GENERATION_INPUT_STORAGE_SECONDS`（默认 30）配置。配置变更随整轮停写发布
+生效，恢复旧请求只读原 receipt 引用；不执行补造历史输入或重发生成的数据迁移。
+Media 启动的生成 CLI 继承宿主校验后的状态、原输入和下载预算。生成产物逐文件遵守
+`XIAOBAI_MAX_UPLOAD_BYTES`（默认 1 GiB），每次下载总期限默认 115 秒、套接字
+超时默认 15 秒、最多 4 次跳转，分别受 `XIAOBAI_TRANSFER_SECONDS`、
+`XIAOBAI_TRANSFER_SOCKET_SECONDS`、`XIAOBAI_TRANSFER_MAX_REDIRECTS` 控制。
+该 CLI 不继承导入工具的内网可信主机配置。发布前应核对真实产物域名与大小，缩小上限
+可能阻止已有任务产物收集。回退或恢复时沿原任务重新收集，禁止重新计费生成。
+细节与回滚限制见[实际输入历史](SOURCE_TODOS_TAKE_INPUTS.md)。
+
 ## 路径、入口与日志
 
 | 参数 | 默认值／要求 | 含义与生效位置 |
@@ -80,10 +92,35 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 | --- | --- | --- |
 | `XIAOBAI_STORYBOARD_MODEL` | `hy4-flash` | 固定的分镜模型；创建后不能用修改配置的方式给同一分镜任务换模型。 |
 | `XIAOBAI_STORYBOARD_ENDPOINT` | `https://llmapi.bilibili.co/v1/chat/completions` | HTTPS 完整接口地址，禁止在地址中携带凭证、查询参数或片段。 |
+| `XIAOBAI_SCRIPT_WRITER_ENDPOINT` | `https://llmapi.bilibili.co/v1/chat/completions` | 编剧宿主 HTTPS 完整接口地址；与分镜采用相同的凭证加载、期限及单次请求约束，不开放给用户设置。 |
 | `BILIBILI_LLM_GATEWAY_API_KEY` | 必填或使用下行私有文件 | 分镜模型与可信视觉工具使用的网关凭证，不传给主导演／子 Agent 的消息或用户脚本。 |
 | `XIAOBAI_VISION_API_KEY_FILE` | `.data/vision-api-key`，0600 | 未设置上行环境变量时读取的私有凭证文件。 |
 
 调用次数、输入／输出、累计保守 token、累计预留秒数与反问轮数见 [配置参考](CONFIGURATION.md)。这些是准入预算，不冒充上游实际用量或费用；未知请求不自动重发。发布验收必须包含真实网关能力及全局占位检查。
+
+### TODOs 迁移的模型设置（实施中）
+
+以下为新版本部署登记，完整迁移验收前不得单独切换线上。四个产品开关与资源预算
+见数值配置；设置写入 SQL、提示词正文写入不可变对象。配置改变只影响新任务解析，
+原任务继续按冻结的模型、Profile 版本及正文引用恢复。
+
+图片/视频模型同时要求内置适配及部署登记；管理员不能仅靠模型字符串增加未知能力。
+新方案和下一次生成确认前使用当前选择编译路由，再把准确模型存入确认范围与任务；
+已受理原请求继续恢复原身份。细节见[生成设置契约](SOURCE_TODOS_GENERATION.md)。
+
+| 参数 | 默认值／要求 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_MODEL_SETTINGS_ADMIN_IDS` | 空，不授予全局写权限 | 明确管理员账号 ID，以逗号分隔；不使用素材馆默认管理员权限。所有 API 实例一致。 |
+| `XIAOBAI_SCRIPT_WRITER_MODEL` | `hy4-flash` | 编剧部署默认模型。 |
+| `XIAOBAI_VIDEO_ANALYSIS_MODEL` | 依次使用 `XIAOBAI_VIDEO_REVIEW_MODEL`、`XIAOBAI_VISION_MODEL`、`qwen3.8-flash` | 解析部署默认模型，必须通过对应视觉输入能力验证。 |
+| `XIAOBAI_IMAGE_MODEL` | `seedream-5.0-pro` | 图片部署默认；不会自动扩展供应商已验证能力。 |
+| `XIAOBAI_VIDEO_MODEL` | `paiwo-v7` | 视频部署默认，本轮保持 paiwo-v7。 |
+| `XIAOBAI_SCRIPT_WRITER_ALLOWED_MODELS` / `XIAOBAI_STORYBOARD_ALLOWED_MODELS` / `XIAOBAI_VIDEO_ANALYSIS_ALLOWED_MODELS` / `XIAOBAI_IMAGE_ALLOWED_MODELS` / `XIAOBAI_VIDEO_ALLOWED_MODELS` | 对应角色的部署默认模型 | 运维先核验能力再登记的逗号分隔模型集合；无重复、必须包含部署默认。管理员仅能在此集合中维护全局允许清单和默认值；用户只能选择其子集。 |
+
+模型名称不是地址，用户不能提交 endpoint、供应商凭证或对象引用。个人 Profile
+归档不释放保留版本额度，也不删除原正文；读取原正文按协议最大 256 KiB 有界，
+降低新建正文上限不会阻断已有正文恢复。传输名额按 API 部署实例数向下均分，
+无空位立即 503，单进程最多 512 MiB 地址空间；没有等待线程队列。
 
 ## 对象存储和直传
 
@@ -140,6 +177,11 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 
 ## 程序生成的上下文
 
+导演工作记忆在每轮启动及每次模型请求前核对已提交的当前方案引用，仅变化时下载；
+`XIAOBAI_DSH_WORKING_MEMORY_REFRESH_SECONDS` 默认 15 秒，小于代理总期限。
+SQL 继续遵守原连接及读写超时，存储传输使用剩余刷新预算。各 DSH 实例配置一致，
+不新增定时刷新线程；模型提交前失败关闭，具体恢复与查询成本见 [上下文迁移](SOURCE_TODOS_CONTEXT.md)。
+
 `XIAOBAI_SERVICE` 只表示服务角色；`XIAOBAI_TRACE_ID`、`XIAOBAI_MEDIA_JOB_ID`、任务租约、`XIAOBAI_MEDIA_RECOVERY_ONLY`、EDIT_CONTEXT_JSON、EDIT_REPORT_JSON、EDIT_PROGRESS_JSON、EDIT_ARTIFACT_DIR、RUN_DIR、WORK_DIR、OUTPUT_PATH 等由服务或单个任务生成，不是运维手工调整的集群额度。`XIAOBAI_SCRIPT_ISSUES` 是任务问题回传数据。不要复制旧任务的 ID、租约或执行路径来配置新实例。
 
 模板或渲染脚本还可读取工具专属参数（例如 RENDER_TEXT_BIN），其意义由对应模板定义；它们不改变 API、队列、Harness 或集群并发上限。
@@ -158,3 +200,13 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 模型网关 GATEWAY_INSTANCE_COUNT/GATEWAY_ENTRY_LIMIT/GATEWAY_INFLIGHT_LIMIT 与各 Harness 未知期限必须同类实例一致。Uvicorn 入口连接和 ASGI gate 同份额，SQL 总量不随扩容增加；详见[模型生命周期](MODEL_REQUEST_LIFECYCLE.md)。
 
 素材导出两阶段交付要求 API 和全部媒体实例使用相同 storage.env 的 BOSS bucket/prefix/public endpoint；沿用已配置 BOSS 凭证，不写入示例或日志。新增转存参数和停写加表顺序见 [MATERIAL_EXPORT_DELIVERY.md](MATERIAL_EXPORT_DELIVERY.md)。
+### 共享素材编码器
+
+`LIBRARY_SEMANTIC_*` 控制 Indexer 的冻结词表、训练页、迭代、磁盘暂存、正文和总期限。
+`LIBRARY_SEARCH_DOCUMENT_BYTES` 限制单个索引检索正文，`LIBRARY_SEARCH_PAYLOAD_BYTES` 限制一次查询正文总量；召回先取大小和身份，通过预算后才取正文。增量始终使用原 collection 的冻结编码器，环境词表/特征设置变化触发下一次候选构建，不原地改变旧向量含义。
+默认 2048 词、64 行一页、3 次子空间迭代、1 GiB 暂存、8 MiB 编码器、300 秒训练。
+LSA 使用固定 24 维源协议；API/DSH 不导入 numpy、不缓存全库文档或文档矩阵。
+同类型服务配置相同，词表／算法变化通过新基线切换生效，不能原地更换旧索引编码器。
+迁移及验证要求见 [共享检索](SOURCE_TODOS_SEARCH.md)。
+
+DSH 和 Media 共用 STORYBOARD_REVISION_STATE_BYTES 控制新方案、修订和新生成累计正文预算，默认 8 MiB。降额前核查历史，原回收与历史读取硬上限 32 MiB。详见[生成历史](SOURCE_TODOS_TAKE_INPUTS.md)。

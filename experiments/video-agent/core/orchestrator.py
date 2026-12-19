@@ -25,7 +25,8 @@ import math
 import os
 import re
 import shutil
-import threading
+from shared import run_state as state_io
+from shared.generation_settings import shot_sound_mode
 import time
 import uuid
 from contextlib import contextmanager
@@ -50,6 +51,7 @@ from .loader import (
     load_json,
     load_shared_assets,
 )
+from .subtitle_timing import MAX_SUBTITLES, _build_shot_subtitle_entries, _subtitle_origin
 from .shot_compiler import (
     _strip_multiline_speaker_prefixes,
     build_qc_rubric,
@@ -164,6 +166,26 @@ def _match_explicit_view_selector(char: dict[str, Any], selector: str) -> dict[s
         if len(sel_low) >= 2 and sel_low in hay:
             return v
     return None
+
+
+def _bound_locked_view(char: dict[str, Any] | None, bound: dict[str, Any]) -> dict[str, Any] | None:
+    """Restore the selected variant before matching view names shared by outfits."""
+    if not char:
+        return None
+    variant = bound.get("selected_variant_id") or "default"
+    available = char.get("all_views") or char.get("views") or []
+    if not available and variant == "default":
+        return None
+    views = [view for view in available
+             if (view.get("variant_id") or "default") == variant]
+    if not views:
+        raise ValueError(f"角色 {char['pack_id']} 的原造型 {variant} 没有可恢复视角")
+    for field, selected in (("path", "selected_view_path"), ("view_id", "selected_view_id")):
+        if bound.get(selected):
+            matches = [view for view in views if view.get(field) == bound[selected]]
+            if len(matches) == 1:
+                return matches[0]
+    return next((view for view in views if view.get("is_primary") or view.get("is_variant_primary")), views[0])
 
 
 def _select_locked_view(
@@ -304,6 +326,8 @@ def _pick_views(char: dict[str, Any], rec_tags: list[str] | None = None, max_vie
     if char.get("schema_version") == "template.character/user-upload" and len(views) > 1 and max_views > 1:
         return list(views[:max_views])
     locked = _ensure_locked_view(char)
+    from .catalog_adoptions import record
+    record(char, locked or views[0])
     if not locked:
         return [views[0]]
     if max_views <= 1:
@@ -321,10 +345,21 @@ def _pick_views(char: dict[str, Any], rec_tags: list[str] | None = None, max_vie
 
 
 def _bound_char_summary(c: dict[str, Any]) -> dict[str, Any]:
+    # These are normalized loader/upload/research/adhoc outputs, never raw tool
+    # arguments. Uploaded characters have pack_dir too; it cannot prove catalog
+    # origin. The library loader independently rejects non-v2 manifests.
+    origin = c.get("schema_version")
+    if origin not in {"template.character/v2", "template.character/user-upload",
+                      "template.character/research-image", "template.character/adhoc"}:
+        raise ValueError("角色缺少已校验的规范化来源")
     locked = _ensure_locked_view(c)
+    from .catalog_adoptions import record
+    record(c, locked)
     ready_auds = sum(1 for a in c.get("preloaded_audio", []) if a.get("local_path") or a.get("uploaded_url"))
     all_views = c.get("all_views") or c.get("views", [])
     return {
+        "catalog_ref_token": ("char:" + c["pack_id"] + "#" + str(c.get("active_variant_id") or
+            (locked.get("variant_id") if locked else None) or "default")) if origin == "template.character/v2" else None,
         "pack_id": c["pack_id"],
         "canonical_name": c["canonical_name"],
         "visual_domain": c["visual_domain"],
@@ -463,6 +498,8 @@ def _resolve_video_routes(
     # Wan 3.0 video_edit has supports_audio_url=false & sound=false; route through Wan 3.0 ref2v
     # which supports ref_videos + ref_images + audio_urls + sound=true cleanly!
     swap_with_audio = gen_mode == "原片视觉换角" and sound_mode in ("用角色预装干声说新台词", "原生配音")
+    from .generation_models import require_video_capability
+    require_video_capability(policy, gen_mode, duration_sec, resolution, aspect_ratio)
     route_mode = "定妆图生视频" if gen_mode == "文生视频" else gen_mode
     mode_routes = policy["video_routes"][route_mode]
     risk_bucket = "high_risk" if safety_tier in ("high_tactical_ip", "high_copyright_ip", "medium_live_action") else "standard"
@@ -1793,7 +1830,7 @@ def _set_shot_design_deps(shot: dict[str, Any], deps: list[str]) -> None:
 
 
 def estimate_plan_credits(state: dict[str, Any], policy: dict[str, Any] | None = None) -> dict[str, Any]:
-    policy = policy or load_adapter_policy()
+    policy = policy or load_adapter_policy(state.get('generation_settings'))
     ce = policy.get("credit_estimates", {})
     img_cost = int(ce.get("image_per_task", 25))
     vid_per_sec = ce.get("video_per_sec_by_resolution", {"480p": 75, "720p": 140, "1080p": 240})
@@ -1945,11 +1982,31 @@ def _sync_script(state: dict[str, Any], edits: dict[str, Any]) -> None:
 def _set_shot_dialogue(shot: dict[str, Any], dialogue: str) -> None:
     old = str(shot.get("dialogue_text") or "")
     shot["dialogue_text"] = dialogue
-    if not old or old == dialogue:
-        return
     spec = shot.get("shot_spec") or {}
-    if spec.get("dialogue_goal") == old:
+    if not old or spec.get("dialogue_goal") in (None, '', old):
         spec["dialogue_goal"] = dialogue
+    if old == dialogue:
+        return
+    raw = spec.get('raw_prompt') or shot.get('raw_prompt')
+    if raw and dialogue:
+        spec['dialogue_patched'] = True
+    if 'dialogue_refs' in shot or 'confirmed_dialogue' in shot:
+        source = shot.get('prompt') if shot.get('custom_prompt_override') else raw
+        if source:
+            from .confirmed_dialogue import rewrite_dialogue
+            updated = rewrite_dialogue(shot, source, old, dialogue)
+            if shot.get('custom_prompt_override'):
+                shot['prompt'] = updated
+            else:
+                _set_shot_directing_fields(shot, {'raw_prompt':updated})
+            for name in ('motion_and_camera', 'visual_action_override'):
+                if spec.get(name) == source:spec[name] = updated
+            if shot.get('visual_summary') == source:shot['visual_summary'] = updated
+            return
+    if not old:
+        return
+    if raw and not shot.get('custom_prompt_override'):
+        _set_shot_directing_fields(shot, {'raw_prompt':replace_dialogue_cues(raw, old, dialogue, sound_only=False)})
     for key in ("voice_direction", "prompt"):
         if key == "prompt" and not shot.get("custom_prompt_override"):
             continue
@@ -2004,6 +2061,18 @@ def _set_shot_directing_fields(shot: dict[str, Any], values: dict[str, Any]) -> 
             if isinstance(shot.get("shot_spec"), dict):
                 shot["shot_spec"]["beats"] = list(bts)
         mutated = True
+    if 'raw_prompt' in values:
+        from shared.runtime_config import value
+        raw = values['raw_prompt']
+        if raw is not None and (not isinstance(raw, str) or len(raw.encode()) > value('SCRIPT_WRITER_FIELD_BYTES')):
+            raise ValueError('分镜原文类型无效或超过字节上限')
+        raw = (raw or '').strip()
+        for target in (shot, shot.get('shot_spec')):
+            if not isinstance(target, dict):continue
+            if raw:target['raw_prompt'] = raw
+            else:target.pop('raw_prompt', None)
+        if not raw:shot.pop('raw_prompt_binding', None)
+        mutated = True
     return mutated
 
 
@@ -2016,12 +2085,15 @@ def _set_voice_direction(shot: dict[str, Any], values: dict[str, Any]) -> None:
         shot["prompt"] = shot["prompt"].replace(old, new)
     if new:
         shot["voice_direction"] = new
+    if isinstance(shot.get('shot_spec'), dict):
+        shot['shot_spec']['voice_direction_patched'] = True
 
 
 def _edit_script_dialogue(state: dict[str, Any], rows: list[dict[str, Any]]) -> None:
     # Only copy dialogue by shot ID. Ignore changes to routes, timing and references.
     shots = {sh["shot_id"]: sh for sh in state["video_shots"]}
     original = {r["shot_id"]: r["dialogue"] for r in (state.get("script_doc") or {}).get("shots_outline", [])}
+    subtitle_updates = {}
     for row in rows:
         if "dialogue" not in row:
             continue
@@ -2061,15 +2133,49 @@ def _edit_script_dialogue(state: dict[str, Any], rows: list[dict[str, Any]]) -> 
         if isinstance(shot.get('shot_spec'), dict):
             shot['shot_spec']['dialogue_lines'] = lines
         shot.pop('dialogue_timing', None)
-        for sub in state.get("subtitles") or []:
-            if sub.get("shot_id") == sid and sub.get("text") == original.get(sid):
-                sub["text"] = dialogue
+        current = [cue.get("text") for cue in state.get("subtitles") or [] if cue.get("shot_id") == sid]
+        previous_text = [cue["text"] for cue in _build_shot_subtitle_entries(sid, previous, 0, 60000)]
+        if not current or current == [previous] or current == previous_text:
+            subtitle_updates[sid] = lines
         if shot.get("shot_spec") and not shot.get("custom_prompt_override"):
             recompile_shot(shot, state)
         if shot.get('status') == 'completed' or shot.get('takes'):
             shot['status'] = 'pending_repair'
             shot['needs_regen'] = True
             shot['stale_reason'] = '剧本台词已修改，原成品保留为历史版本，需确认后重拍或明确选择旧版'
+
+
+    if subtitle_updates:
+        _sync_shot_subtitles(state, subtitle_updates)
+
+
+def _sync_shot_subtitles(state, updates, *, previous_windows=None):
+    """Preserve all untouched cues and move them by the shot time offset."""
+    windows = _shot_windows(state)
+    grouped = {}
+    for cue in state.get('subtitles') or []:
+        grouped.setdefault(cue.get('shot_id'), []).append(cue)
+    result = []
+    for shot in state['video_shots']:
+        sid = shot['shot_id']
+        if sid not in windows and sid not in (previous_windows or {}):
+            result.extend(grouped.get(sid, []))
+            continue
+        start, end = windows[sid] if sid in windows else (0, round(1000 * float(shot["duration_sec"])))
+        if sid in updates:
+            beats = shot.get('beats') or (shot.get('shot_spec') or {}).get('beats')
+            pad = min(250, (end - start) // 4)
+            result.extend(_build_shot_subtitle_entries(sid, updates[sid], start + pad, end - pad, beats))
+            continue
+        old = (previous_windows or {}).get(sid)
+        group = grouped.get(sid, [])
+        if previous_windows is not None and not old and group:
+            old = (0, end - start)
+        result.extend(_move_subtitles(group, old, (start, end)) if old else group)
+    result.extend(grouped.get(None, []))
+    if len(result) > MAX_SUBTITLES:
+        raise ValueError("字幕条数超出合片处理上限，请分段处理")
+    state['subtitles'] = result
 
 
 def _shot_windows(state: dict[str, Any]) -> dict[str, tuple[int, int]]:
@@ -2102,20 +2208,38 @@ def _sync_edited_durations(state: dict[str, Any], before: dict[str, tuple[int, i
             row["target_duration_ms"] = after[sid][1] - after[sid][0]
     # Newly rebuilt cues already use the edited timeline.
     previous_ids = {id(cue) for cue in previous_subs}
+    groups = {}
     for cue in state.get("subtitles") or []:
-        if id(cue) not in previous_ids:
-            continue
         sid = cue.get("shot_id")
-        if sid not in before or sid not in after or "start_ms" not in cue or "end_ms" not in cue:
-            continue
-        old_start, old_end = before[sid]
-        start, end = after[sid]
-        if (cue["start_ms"], cue["end_ms"]) == (old_start + 250, old_end - 250):
-            cue.update(start_ms=start + 250, end_ms=end - 250)
-        elif old_end > old_start:
-            scale = (end - start) / (old_end - old_start)
+        if id(cue) in previous_ids and sid in before and sid in after:
+            groups.setdefault(sid, []).append(cue)
+    for sid, group in groups.items():
+        for cue, moved in zip(group, _move_subtitles(group, before[sid], after[sid])):
+            cue.update(moved)
+
+
+def _move_subtitles(group, old, new):
+    """Retain authored offsets, gaps and the default edge padding after timeline edits."""
+    start, end = new
+    duration = old[1] - old[0]
+    if not group or duration <= 0:
+        return group
+    timed = [cue for cue in group if cue.get("start_ms") is not None and cue.get("end_ms") is not None]
+    origin = _subtitle_origin(timed, old[0], duration)
+    if origin is None:
+        origin = old[0]
+    result = []
+    for cue in group:
+        moved = dict(cue)
+        if (cue.get("start_ms"), cue.get("end_ms")) == (origin + 250, origin + duration - 250) and end - start > 500:
+            moved.update(start_ms=start + 250, end_ms=end - 250)
+        else:
             for key in ("start_ms", "end_ms"):
-                cue[key] = start + round((cue[key] - old_start) * scale)
+                if cue.get(key) is not None:
+                    offset = max(0, min(duration, int(cue[key]) - origin))
+                    moved[key] = start + round(offset * (end - start) / duration)
+        result.append(moved)
+    return result
 
 
 def _refresh_shot_timing(state: dict[str, Any]) -> None:
@@ -2139,7 +2263,7 @@ def _refresh_shot_timing(state: dict[str, Any]) -> None:
         duration = float(shot.get("duration_sec") or 0)
         if primary and "duration_mode" not in primary and shot.get("dialogue_text"):
             # Recover duration capabilities for persisted plans created before they were stored.
-            policy = policy or load_adapter_policy()
+            policy = policy or load_adapter_policy(state.get('generation_settings'))
             refreshed = _resolve_video_routes(
                 policy, shot.get("generation_mode") or "定妆图生视频",
                 state.get("effective_safety_risk_tier", "standard"), duration,
@@ -2432,10 +2556,7 @@ def save_run_state(state: dict[str, Any]) -> Path:
     rdir = run_dir_of(state["run_id"])
     rdir.mkdir(parents=True, exist_ok=True)
     sp = rdir / "run_state.json"
-    tmp = rdir / f".run_state.{os.getpid()}.{threading.get_ident()}.tmp"
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, sp)
-    return sp
+    return state_io.write(sp, state, recovery=bool(os.getenv('XIAOBAI_MEDIA_JOB_ID')))
 
 
 def load_run_state(run_id: str) -> dict[str, Any]:
@@ -2649,7 +2770,7 @@ def _resolve_slot_character_flexible(
     # Catalog results are sometimes echoed back with an explicit entity-type
     # prefix. Treat these as the same stable ID instead of making the director
     # spend user-visible turns guessing the accepted spelling.
-    for prefix in ('catalog:character:','material:character:','character:','character/'):
+    for prefix in ('char:','catalog:character:','material:character:','character:','character/'):
         if raw_text.startswith(prefix):
             raw_text=raw_text[len(prefix):].strip()
             break
@@ -2848,6 +2969,7 @@ def init_run_plan(
     _locked_views_override: dict[str, str] | None = None,
     _persist: bool = True,
     staging_bible: dict[str, Any] | str | None = None,
+    generation_settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compile a clean, dynamic Stage-1 execution state (single blueprint, free_create, or multi-segment blend)."""
     if script_doc is not None:
@@ -2901,7 +3023,7 @@ def init_run_plan(
             )
         else:
             resolved_custom_uploads.append(get_upload(uid))
-    policy = load_adapter_policy()
+    policy = load_adapter_policy(generation_settings)
     shared = load_shared_assets()
     rid = run_id or f"run_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     norm_ar_override = ASPECT_RATIO_MAP.get(aspect_ratio.strip(), aspect_ratio.strip()) if aspect_ratio else ""
@@ -4033,6 +4155,7 @@ def init_run_plan(
         "image_scope_version": 1,
         "video_scope_version": 1,
         "run_id": rid,
+        "generation_settings": deepcopy(generation_settings),
         "conversation_id": eff_conv_id or None,
         "updream_project_id": eff_project_id or None,
         "updream_project_url": eff_project_url or None,
@@ -4103,6 +4226,8 @@ def init_run_plan(
         "post_outputs": [],
     }
     _sync_script(state, script_doc or {})
+    from .design_settings import normalize_pending
+    normalize_pending(state)
     _recompute_summary(state)
     if _persist:
         save_run_state(state)
@@ -4344,6 +4469,7 @@ def _init_blended_plan(
             _world_style_override=use_world_override,
             _borrow_structure_only=is_borrow,
             _locked_views_override=unified_char_pins,
+            generation_settings=policy.get('generation_settings'),
             _persist=False,
         )
         if not first_ar:
@@ -4450,6 +4576,7 @@ def _init_blended_plan(
     state: dict[str, Any] = {
         "schema_version": RUN_STATE_SCHEMA,
         "shooting_ruleset": SHOOTING_RULESET,
+        "generation_settings": deepcopy(policy.get('generation_settings')),
         "plan_version": 1,
         "billing_scope_version": 1,
         "image_scope_version": 1,
@@ -4525,6 +4652,8 @@ def _init_blended_plan(
         "qc_sheets": [],
         "post_outputs": [],
     }
+    from .design_settings import normalize_pending
+    normalize_pending(state)
     _recompute_summary(state)
     if _persist:
         save_run_state(state)
@@ -5070,8 +5199,8 @@ def _init_free_create_plan(
                     else dlg_text_sc
                 )
                 dur_ms = int(round(dur * 1000))
-                clean_sub_txt = _strip_multiline_speaker_prefixes(dlg_text_sc) or dlg_text_sc
-                init_subtitles.append({"shot_id": sid, "start_ms": cursor_ms + 250, "end_ms": cursor_ms + max(1200, dur_ms - 250), "text": clean_sub_txt})
+                init_subtitles.extend(_build_shot_subtitle_entries(
+                    sid, dlg_text_sc, cursor_ms + 250, cursor_ms + dur_ms - 250, sc_shot.get('beats')))
             shot_entry["visual_summary"] = vis_act
             sc_slot_bindings = {
                 slot: entries for slot, cast in slot_bindings_template.items()
@@ -5095,6 +5224,9 @@ def _init_free_create_plan(
                 **({"blocking": shot_entry["blocking"]} if shot_entry.get("blocking") else {}),
                 **({"beats": shot_entry["beats"]} if shot_entry.get("beats") else {}),
             }
+            if sc_shot.get('raw_prompt'):
+                shot_entry['raw_prompt'] = sc_shot['raw_prompt']
+                shot_entry['shot_spec']['raw_prompt'] = sc_shot['raw_prompt']
             if explicit_full_prompt:
                 # Preserve LLM's explicit shot prompt verbatim (only sync binding header & validate ref tags!)
                 shot_entry["prompt"] = explicit_full_prompt
@@ -5199,6 +5331,7 @@ def _init_free_create_plan(
     state: dict[str, Any] = {
         "schema_version": RUN_STATE_SCHEMA,
         "shooting_ruleset": SHOOTING_RULESET,
+        "generation_settings": deepcopy(policy.get('generation_settings')),
         "plan_version": 1,
         "billing_scope_version": 1,
         "image_scope_version": 1,
@@ -5286,6 +5419,8 @@ def _init_free_create_plan(
     _refresh_shot_timing(state)
     for sh in state["video_shots"]:
         _sync_shot_ref_index_block(sh, state)
+    from .design_settings import normalize_pending
+    normalize_pending(state)
     _recompute_summary(state)
     if _persist:
         save_run_state(state)
@@ -5482,9 +5617,10 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
             if not has_explicit_pin and cspec in bound_by_pid:
                 bc = bound_by_pid[cspec]
                 cpack = all_chars_map.get(cspec)
-                sel_key = bc.get("selected_view_id") or bc.get("selected_variant_id") or "default"
-                lv = (_match_explicit_view_selector(cpack, sel_key) or _canonical_primary_view(cpack)) if cpack else None
+                lv = _bound_locked_view(cpack, bc)
                 if lv and _is_concrete_ref(lv):
+                    from .catalog_adoptions import record
+                    record(cpack, lv)
                     resolved.append({"pack_id": cspec, "owner_name": bc.get("canonical_name", cspec), **lv})
                     continue
                 if bc.get("selected_view_local") and Path(str(bc["selected_view_local"])).exists():
@@ -5702,16 +5838,17 @@ def _patch_existing_storyboard(state: dict[str, Any], artifact: dict[str, Any]) 
     allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
                'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
                'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
-               'beats','dialogue_mode','enable_audio'}
-    policy = load_adapter_policy()
+               'beats','dialogue_mode','enable_audio','raw_prompt','source_scene_ids','dialogue_refs',
+               'action_refs','allowed_visual_texts','script_review_required'}
+    policy = load_adapter_policy(state.get('generation_settings'))
     for row in rows:
         sid = row['shot_id']
         shot = shots[sid]
         if set(row) - allowed:
             raise ValueError('分镜修订包含未授权字段：' + sid)
         duration = row.get('duration_sec')
-        if type(duration) not in (int, float) or not math.isfinite(duration) or not 2 <= duration <= 45:
-            raise ValueError('分镜时长必须为 2–45 秒：' + sid)
+        if type(duration) not in (int, float) or not math.isfinite(duration) or not 0 < duration <= 60:
+            raise ValueError('分镜时长必须为不超过 60 秒的正数，并符合所选模型：' + sid)
         if not isinstance(row.get('visual_action'), str) or not row['visual_action'].strip():
             raise ValueError('分镜缺少明确动作：' + sid)
         for key in (*_SHOT_OPTIONS, 'enable_audio', 'is_hero_smoke_shot'):
@@ -5754,7 +5891,9 @@ def _patch_existing_storyboard(state: dict[str, Any], artifact: dict[str, Any]) 
         if 'is_hero_smoke_shot' in row:
             shot['is_hero_smoke_shot'] = row['is_hero_smoke_shot']
         _set_shot_options(shot, row)
-        _set_shot_directing_fields(shot, row)
+        from .confirmed_dialogue import clear_confirmed_shot
+        clear_confirmed_shot(shot)
+        _set_shot_directing_fields(shot, {'raw_prompt':None, 'beats':None, **row})
         shot['adapter_routes'] = _resolve_video_routes(policy, mode,
             state.get('effective_safety_risk_tier','standard'), duration,
             state.get('resolution',DEFAULT_VIDEO_RESOLUTION), state.get('aspect_ratio','16:9'),
@@ -5769,19 +5908,8 @@ def _patch_existing_storyboard(state: dict[str, Any], artifact: dict[str, Any]) 
     for item in result.get('post_assembly', {}).get('video_sequence', []):
         if item.get('shot_id') in identities:
             item['target_duration_ms'] = round(shots[item['shot_id']]['duration_sec'] * 1000)
-    subtitles = {item['shot_id']: item for item in result.get('subtitles', [])}
-    cursor = 0
-    for shot in result['video_shots']:
-        sid = shot['shot_id']; end = cursor + round(shot['duration_sec'] * 1000)
-        if sid in identities:
-            subtitles.pop(sid, None)
-            if shot['dialogue_text']:
-                subtitles[sid] = {'shot_id':sid,'start_ms':cursor,'end_ms':end,
-                    'text':_strip_multiline_speaker_prefixes(shot['dialogue_text']) or shot['dialogue_text']}
-        elif sid in subtitles:
-            subtitles[sid].update(start_ms=cursor, end_ms=end)
-        cursor = end
-    result['subtitles'] = list(subtitles.values())
+    _sync_shot_subtitles(result, {sid: shots[sid].get('dialogue_text') or '' for sid in identities},
+                         previous_windows=_shot_windows(state))
     result['script_doc'] = build_default_script_doc(result, {**state.get('script_doc', {}), **edits})
     result['script_output'] = deepcopy(rows)
     result['script_stage'] = {**state.get('script_stage', {}), 'status':'completed'}
@@ -5842,8 +5970,9 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
     allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
                'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
                'voice_direction','qc_must_keep','present_slots','continue_from_shot','blocking',
-               'beats','dialogue_mode','enable_audio'}
-    policy = load_adapter_policy()
+               'beats','dialogue_mode','enable_audio','raw_prompt','source_scene_ids','dialogue_refs',
+               'action_refs','allowed_visual_texts','script_review_required'}
+    policy = load_adapter_policy(state.get('generation_settings'))
     result['video_shots'] = []
     result['subtitles'] = []
     result['staging_bible'] = deepcopy(artifact['staging_bible'])
@@ -5854,8 +5983,8 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
             raise ValueError('分镜修订包含未授权的镜头字段')
         sid = checked_id(row.get('shot_id'))
         duration = row.get('duration_sec')
-        if type(duration) not in (int, float) or not math.isfinite(duration) or not 2 <= duration <= 45:
-            raise ValueError('分镜时长必须为 2–45 秒')
+        if type(duration) not in (int, float) or not math.isfinite(duration) or not 0 < duration <= 60:
+            raise ValueError('分镜时长必须为不超过 60 秒的正数，并符合所选模型')
         if not isinstance(row.get('visual_action'), str) or not row['visual_action'].strip():
             raise ValueError('分镜缺少明确动作：' + sid)
         for key in (*_SHOT_OPTIONS, 'enable_audio', 'is_hero_smoke_shot'):
@@ -5925,8 +6054,8 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         sequence.append({'shot_id':sid,'target_duration_ms':round(duration*1000),
                          'transition_in':'硬切','transition_out':'硬切'})
         if dialogue:
-            result['subtitles'].append({'shot_id':sid,'start_ms':cursor,
-                'end_ms':cursor+round(duration*1000),'text':_strip_multiline_speaker_prefixes(dialogue) or dialogue})
+            result['subtitles'].extend(_build_shot_subtitle_entries(
+                sid, dialogue, cursor + 250, cursor + round(duration * 1000) - 250, shot.get('beats')))
         cursor += round(duration*1000)
     result['post_assembly']['video_sequence'] = sequence
     result['post_assembly']['sfx_cues'] = []
@@ -5967,7 +6096,7 @@ def replace_storyboard_revision(run_id: str, envelope: dict[str, Any]) -> dict[s
             original = stream.read(maximum + 1)
         if len(original) > maximum:
             raise ValueError('原计划超过历史归档字节上限')
-        state = json.loads(original)
+        state = state_io.decode(original)
         from shared.generation_scope import require_run_protocol
         require_run_protocol(state)
         if state.get('run_id') != run_id:
@@ -6031,8 +6160,10 @@ def replace_storyboard_revision(run_id: str, envelope: dict[str, Any]) -> dict[s
                 if isinstance(scope, dict):scope['stale'] = True
         result['updated_at'] = _now_iso()
         _recompute_summary(result)
-        if len(json.dumps(result,ensure_ascii=False,indent=2).encode()) > maximum:
-            raise ValueError('新计划超过字节上限，原计划已保留')
+        try:
+            state_io.measure(result, maximum)
+        except state_io.OperationError as error:
+            raise ValueError('新计划超过安全处理上限，原计划已保留') from error
         archive = path.parent / relative
         archive.parent.mkdir(parents=True,exist_ok=True)
         temporary = archive.with_name('.' + archive.name + '.' + uuid.uuid4().hex + '.tmp')
@@ -6061,6 +6192,8 @@ _META_NON_VERSIONED_STAGES = {
 
 # Stages that change paid image generation scope/cost
 _IMAGE_SCOPE_MUTATING_STAGES = {
+    "generation_models",
+    "image_settings",
     "add_ref_image",
     "add_design_image",
     "world_adapt",
@@ -6070,6 +6203,7 @@ _IMAGE_SCOPE_MUTATING_STAGES = {
 
 # Stages that change paid video generation scope/cost
 _VIDEO_SCOPE_MUTATING_STAGES = {
+    "generation_models",
     "budget",
     "add_shots",
     "shot_states",
@@ -6362,6 +6496,9 @@ def _invalidate_generation_auth_domains(
 
 def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
     state = load_run_state(run_id)
+    from .confirmed_dialogue import authored_identity, clear_confirmed_shot
+    confirmed_before = {shot['shot_id']:authored_identity(shot) for shot in state.get('video_shots', [])
+                        if 'confirmed_dialogue' in shot}
     shared = load_shared_assets()
     ops = [{"stage": stage, "payload": payload}]
     if stage == "batch":
@@ -6372,7 +6509,7 @@ def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) 
         # shot used as the insertion anchor. Materialize new shots first in such batches.
         kinds = {str(op.get("stage")) for op in ops if isinstance(op, dict)}
         if ({"add_shots", "remove_shots"} <= kinds
-                and kinds <= {"add_shots", "remove_shots", "shot_refs", "update_ref_image", "update_design_image"}
+                and kinds <= {"add_shots", "remove_shots", "shot_refs", "update_ref_image", "update_design_image", "image_settings"}
                 and all(isinstance(op, dict) for op in ops)):
             existing_ids = {s["shot_id"] for s in state["video_shots"]}
             # Preserve remove-then-recreate semantics when a caller reuses an existing ID.
@@ -6400,10 +6537,13 @@ def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) 
         stages.append(sub_stage)
         _apply_patch_stage_in_memory(state, shared, sub_stage, dict(op.get("payload") or {}))
 
+    normalized_images = False
     if any(name not in _META_NON_VERSIONED_STAGES for name in stages):
+        from .design_settings import normalize_pending
+        normalized_images = normalize_pending(state)
         state["plan_version"] = int(state.get("plan_version") or 1) + 1
     mut_img = (
-        not _IMAGE_SCOPE_MUTATING_STAGES.isdisjoint(stages)
+        normalized_images or not _IMAGE_SCOPE_MUTATING_STAGES.isdisjoint(stages)
         or before_ratio != state.get("aspect_ratio")
         or before_designs != {d["design_id"] for d in state.get("design_image_stage", [])}
     )
@@ -6411,6 +6551,9 @@ def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) 
     if mut_img or mut_vid:
         reason = f"batch:{','.join(stages)}" if stage == "batch" else f"stage:{stage}"
         _invalidate_generation_auth_domains(state, mut_img, mut_vid, reason)
+    for shot in state.get('video_shots', []):
+        if shot.get('shot_id') in confirmed_before and authored_identity(shot) != confirmed_before[shot['shot_id']]:
+            clear_confirmed_shot(shot)
     _recompute_summary(state)
     save_run_state(state)
     return state
@@ -6455,12 +6598,18 @@ def _apply_patch_stage_in_memory(
 ) -> None:
     run_id = str(state.get("run_id") or "")
 
+    timeline_edit = stage in {"reorder_shots", "add_shots", "remove_shots", "shot_states", "append_segment"}
+    initial_windows = _shot_windows(state) if timeline_edit else {}
     retime = stage in ("shot_refs", "qc_repair", "script")
     if retime:
         previous_windows = _shot_windows(state)
         previous_subs = list(state.get("subtitles") or [])
 
-    if stage == "phase":
+    if stage == 'generation_models':
+        from .generation_models import bind
+        bind(state, payload)
+
+    elif stage == "phase":
         new_phase = payload.get("phase")
         if new_phase not in VALID_PHASES:
             raise ValueError(f"Invalid phase: {new_phase}")
@@ -6477,7 +6626,7 @@ def _apply_patch_stage_in_memory(
             state["conversation_id"] = str(payload["conversation_id"]).strip() or None
 
     elif stage == "budget":
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         if payload.get("budget_cap") is not None:
             new_cap = int(payload["budget_cap"])
             if new_cap <= 0:
@@ -6493,6 +6642,10 @@ def _apply_patch_stage_in_memory(
         if payload.get("aspect_ratio"):
             ar_raw = str(payload["aspect_ratio"]).strip()
             state["aspect_ratio"] = ASPECT_RATIO_MAP.get(ar_raw, ar_raw)
+            for design in state.get('design_image_stage') or []:
+                if (design.get('uses_default_aspect_ratio') and design.get('status') != 'completed'
+                        and design.get('layer_role') not in ('lead', 'supporting')):
+                    design['aspect_ratio'] = state['aspect_ratio']
             recompute_routes = True
         if recompute_routes:
             # Re-resolve routes cleanly per model adapter spec so sed2-5 gets lowercase "1080p",
@@ -6503,7 +6656,7 @@ def _apply_patch_stage_in_memory(
                 if sh.get("shot_state") != "generate" and not sh.get("adapter_routes"):
                     continue
                 sh_mode = str(sh.get("generation_mode") or "定妆图生视频")
-                sh_snd = "用角色预装干声说新台词" if (sh.get("shot_spec") or {}).get("audio_enabled") else snd_mode
+                sh_snd = shot_sound_mode(sh, snd_mode)
                 sh["adapter_routes"] = _resolve_video_routes(
                     policy,
                     sh_mode,
@@ -6539,7 +6692,7 @@ def _apply_patch_stage_in_memory(
                 # populate them automatically when toggled to generate so execution never fails with 0 attempts.
                 if not shot.get("adapter_routes"):
                     if policy_lazy is None:
-                        policy_lazy = load_adapter_policy()
+                        policy_lazy = load_adapter_policy(state.get('generation_settings'))
                     has_clip = bool(shot.get("source_clip_local") or shot.get("source_clip_asset_id"))
                     cur_mode = shot.get("generation_mode") or ""
                     if not cur_mode or cur_mode == "直接复用原片（0 成本）":
@@ -6567,8 +6720,12 @@ def _apply_patch_stage_in_memory(
                         }
                     _sync_shot_ref_index_block(shot)
 
+    elif stage == 'image_settings':
+        from .design_settings import patch as patch_image_settings
+        patch_image_settings(state, payload)
+
     elif stage in ("add_ref_image", "add_design_image"):
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         existing_dids = {d["design_id"] for d in state.get("design_image_stage", [])}
         raw_did = str(payload.get("ref_id") or payload.get("design_id") or "").strip()
         if not raw_did:
@@ -6683,6 +6840,8 @@ def _apply_patch_stage_in_memory(
             "bind_to_shots": bind_sids,
             "adapter_routes": chosen_routes,
         }
+        from .design_settings import apply as apply_design_settings
+        apply_design_settings(design_entry, payload, state)
         state.setdefault("design_image_stage", []).append(design_entry)
 
         shot_map = {s["shot_id"]: s for s in state.get("video_shots", [])}
@@ -6724,6 +6883,8 @@ def _apply_patch_stage_in_memory(
             p_txt = str(payload["prompt"]).strip()
             design["prompt"] = _sync_design_prompt_refs(p_txt, design.get("ref_images") or [])
             changed_gen = True
+        from .design_settings import apply as apply_design_settings
+        changed_gen = apply_design_settings(design, payload, state, updating=True) or changed_gen
         if changed_gen:
             design["status"] = "pending"
             design.pop("result_url", None)
@@ -6767,7 +6928,7 @@ def _apply_patch_stage_in_memory(
             _unbind_design_from_shot(sh, did, state)
 
     elif stage == "shot_refs":
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         raw_sids = payload.get("shot_ids") or ([payload["shot_id"]] if payload.get("shot_id") else [])
         if raw_sids == "all":
             target_sids = [s["shot_id"] for s in state.get("video_shots", []) if s.get("shot_state") == "generate"]
@@ -6797,7 +6958,7 @@ def _apply_patch_stage_in_memory(
                 new_dur = round(float(payload["duration_sec"]), 2)
                 sh["duration_explicit"] = True
                 sh["duration_sec"] = new_dur
-                sh_snd_cur = "用角色预装干声说新台词" if (sh.get("shot_spec") or {}).get("audio_enabled") else state.get("sound_mode", "纯音乐后期贴回")
+                sh_snd_cur = shot_sound_mode(sh, state.get("sound_mode", "纯音乐后期贴回"))
                 sh["adapter_routes"] = _resolve_video_routes(
                     policy,
                     str(sh.get("generation_mode") or "定妆图生视频"),
@@ -6910,12 +7071,13 @@ def _apply_patch_stage_in_memory(
                     if pid in bound_by_pid and "#" not in str(cspec) and "@" not in str(cspec):
                         bc = bound_by_pid[pid]
                         cpack = all_chars_map.get(pid)
-                        sel_key = bc.get("selected_view_id") or bc.get("selected_variant_id") or "default"
-                        lv = (_match_explicit_view_selector(cpack, sel_key) or _canonical_primary_view(cpack)) if cpack else None
+                        lv = _bound_locked_view(cpack, bc)
                         if lv:
                             _apply_locked_variant_metadata(c, lv)
                     else:
                         _ensure_locked_view(c)
+                    from .catalog_adoptions import record
+                    record(c)
                     if pid not in bound_by_pid:
                         bc_sum = _bound_char_summary(c)
                         state.setdefault("bound_characters", []).append(bc_sum)
@@ -7071,7 +7233,7 @@ def _apply_patch_stage_in_memory(
         if 'script_doc' in payload:
             from shared.script_contract import validate_edits
             _sync_script(state, validate_edits(payload['script_doc']))
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         items = payload.get("items") or payload.get("scenes") or payload.get("shots") or []
         if not isinstance(items,list) or not items:
             raise ValueError('剧本提交必须包含至少一个带 shot_id 的镜头明细，不能只修改阶段状态')
@@ -7101,11 +7263,7 @@ def _apply_patch_stage_in_memory(
             except Exception:
                 pass
         # Preserve untouched shots' subtitles by merging per shot_id rather than wiping the whole film!
-        sub_text_by_shot: dict[str, str] = {
-            str(s["shot_id"]): str(s.get("text") or "")
-            for s in (state.get("subtitles") or [])
-            if isinstance(s, dict) and s.get("shot_id") and s.get("text")
-        }
+        sub_text_by_shot: dict[str, str] = {}
         vseq_by_shot: dict[str, dict[str, Any]] = {
             str(q["shot_id"]): q
             for q in ((state.get("post_assembly") or {}).get("video_sequence") or [])
@@ -7135,7 +7293,6 @@ def _apply_patch_stage_in_memory(
                 if isinstance(sh_sb.get("shot_spec"), dict) and not sh_sb.get("custom_prompt_override"):
                     recompile_shot(sh_sb, state)
 
-        touched_subs = False
         initial_state_sound_mode = state.get("sound_mode")
         for item in items:
             sid = item.get("shot_id") or item.get("beat_id") or item.get("scene_id")
@@ -7241,7 +7398,17 @@ def _apply_patch_stage_in_memory(
                     if isinstance(shot.get("shot_spec"), dict):
                         shot["shot_spec"]["dialogue_mode"] = dm_val
                 _set_shot_options(shot, item)
-                dir_fields_changed = _set_shot_directing_fields(shot, item)
+                directing = dict(item)
+                if 'beats' not in item and any(key in item for key in (
+                        'prompt', 'raw_prompt', 'visual_action', 'motion_prompt', 'dialogue', 'new_dialogue', 'dialogue_lines')):
+                    directing['beats'] = None
+                if 'raw_prompt' not in item and any(key in item for key in (
+                        'beats', 'motion_prompt', 'timeline_script', 'visual_prompt',
+                        'visual_action', 'visual_action_note', 'blocking', 'scene')):
+                    directing['raw_prompt'] = None
+                if item.get('raw_prompt') and not item.get('prompt'):
+                    shot['custom_prompt_override'] = False
+                dir_fields_changed = _set_shot_directing_fields(shot, directing)
                 _set_voice_direction(shot, item)
 
                 # Optional explicit prop_refs / add_refs binding (replaces template-specific filter_visible hack)
@@ -7487,31 +7654,13 @@ def _apply_patch_stage_in_memory(
                                 parts.append(f"{spk}{x.get('text', '')}")
                             else:
                                 parts.append(str(x))
-                        sub_text = " / ".join(parts)
+                        sub_text = "\n".join(parts)
                     else:
                         sub_text = str(dl)
-                if sub_text:
-                    sub_text_by_shot[sid] = str(sub_text)
-                    touched_subs = True
-        if touched_subs:
-            rebuilt_subs: list[dict[str, Any]] = []
-            cur_ms = 0
-            for s_ord in state.get("video_shots", []):
-                if s_ord.get("shot_state") == "skip":
-                    continue
-                s_id_ord = str(s_ord["shot_id"])
-                dur_ms_ord = int(round(float(s_ord.get("duration_sec") or 4.0) * 1000))
-                if s_id_ord in sub_text_by_shot and sub_text_by_shot[s_id_ord]:
-                    rebuilt_subs.append(
-                        {
-                            "shot_id": s_id_ord,
-                            "start_ms": cur_ms + 250,
-                            "end_ms": cur_ms + max(1200, dur_ms_ord - 250),
-                            "text": sub_text_by_shot[s_id_ord],
-                        }
-                    )
-                cur_ms += dur_ms_ord
-            state["subtitles"] = rebuilt_subs
+                if sub_text or any(key in item for key in ('dialogue_lines','dialogue','new_dialogue','subtitle_hook')):
+                    sub_text_by_shot[sid] = str(sub_text or '')
+        if sub_text_by_shot:
+            _sync_shot_subtitles(state, sub_text_by_shot)
         if state.get("script_stage"):
             required=[shot for shot in state.get('video_shots',[]) if shot.get('shot_state')=='generate']
             state["script_stage"]["status"] = "completed" if all(_shot_has_compiled_script(shot) for shot in required) else "in_progress"
@@ -7638,7 +7787,7 @@ def _apply_patch_stage_in_memory(
                     "请审片归因后显式传入消除原冲突语句的干净正向 'prompt'，或修改 'source_refs' / 'duration_sec' / 'speakers' / 'prefer_route'"
                     "（片头片尾轻微穿帮可把裁切目标与验收标准交给 run_sandbox_task，由沙箱 Agent 自行处理）。"
                 )
-            policy = load_adapter_policy()
+            policy = load_adapter_policy(state.get('generation_settings'))
             shot["shot_state"] = "generate"
             shot["status"] = "pending_repair"
             shot["repair_note"] = issue
@@ -7799,31 +7948,7 @@ def _apply_patch_stage_in_memory(
             if rep_dlg_raw is not None or rep_dlg_lines:
                 _set_shot_dialogue(shot, rep_dlg)
                 shot["prompt_needs_script_fill"] = False
-                # Keep subtitles synced for this shot whenever qc_repair updates dialogue
-                if rep_dlg:
-                    cur_subs = list(state.get("subtitles") or [])
-                    replaced_sub = False
-                    for sub_it in cur_subs:
-                        if str(sub_it.get("shot_id") or "") == target_id:
-                            sub_it["text"] = rep_dlg
-                            replaced_sub = True
-                            break
-                    if not replaced_sub:
-                        cur_ms_rep = 0
-                        dur_ms_rep = int(round(float(shot.get("duration_sec") or 4.0) * 1000))
-                        for s_ord in state.get("video_shots", []):
-                            if s_ord.get("shot_state") == "skip":
-                                continue
-                            if str(s_ord.get("shot_id") or "") == target_id:
-                                break
-                            cur_ms_rep += int(round(float(s_ord.get("duration_sec") or 4.0) * 1000))
-                        cur_subs.append({
-                            "shot_id": target_id,
-                            "start_ms": cur_ms_rep + 250,
-                            "end_ms": cur_ms_rep + max(1200, dur_ms_rep - 250),
-                            "text": rep_dlg,
-                        })
-                    state["subtitles"] = cur_subs
+                _sync_shot_subtitles(state, {target_id: rep_dlg})
             if has_explicit_rep_ref_audios and effective_rep_enable is not False:
                 shot["ref_audios"] = _resolve_audio_ref_specs(state, list(raw_rep_auds_in or []), shot=shot)
                 shot["explicit_ref_audios"] = True
@@ -7951,6 +8076,8 @@ def _apply_patch_stage_in_memory(
             old_prop = old_prop or (prev_sv or {}).get("absolute_proportions") or base_pack.get("absolute_proportions", "")
 
         _apply_locked_variant_metadata(cpack, new_view)
+        from .catalog_adoptions import record
+        record(cpack, new_view)
         new_feat = cpack.get("appearance_features", "")
         new_prop = cpack.get("absolute_proportions", "")
 
@@ -8086,6 +8213,7 @@ def _apply_patch_stage_in_memory(
             _world_style_override=world_override,
             _borrow_structure_only=is_borrow,
             _locked_views_override=run_char_pins or None,
+            generation_settings=state.get('generation_settings'),
             _persist=False,
         )
         seg_label = str(payload.get("label") or f"追加段·{seg_state['blueprint_title'][:14]}")
@@ -8120,7 +8248,7 @@ def _apply_patch_stage_in_memory(
     elif stage == "add_shots":
         # Dynamically add/insert custom shots with omni-reference (ref2v) first, automatically inheriting
         # the run's locked character reference views & preloaded audios to preserve strict character consistency.
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         raw_shots = payload.get("shots") or payload.get("items") or []
         if isinstance(raw_shots, dict):
             raw_shots = [raw_shots]
@@ -8171,8 +8299,7 @@ def _apply_patch_stage_in_memory(
             else:
                 locked_v: dict[str, Any] | None = None
                 if cpack:
-                    sel_key = bc.get("selected_view_id") or bc.get("selected_variant_id") or "default"
-                    locked_v = _match_explicit_view_selector(cpack, sel_key) or _canonical_primary_view(cpack)
+                    locked_v = _bound_locked_view(cpack, bc)
                 if locked_v and _is_concrete_ref(locked_v):
                     bound_char_refs.append({"pack_id": pid, "owner_name": bc.get("canonical_name", pid), **locked_v})
                 elif bc.get("selected_view_local") and Path(str(bc["selected_view_local"])).exists():
@@ -8567,22 +8694,6 @@ def _apply_patch_stage_in_memory(
                 if q.get("shot_id") not in {x.get("shot_id") for x in new_seq}:
                     new_seq.append(q)
             state["post_assembly"]["video_sequence"] = new_seq
-        # Recompute subtitles timeline to match the new shot order!
-        if isinstance(state.get("subtitles"), list) and state["subtitles"]:
-            sub_map = {str(x.get("shot_id")): x for x in state["subtitles"] if x.get("shot_id")}
-            new_subs: list[dict[str, Any]] = []
-            cur_ms = 0
-            for s_ord in ordered_shots:
-                if s_ord.get("shot_state") == "skip":
-                    continue
-                dur_ms_ord = int(round(float(s_ord.get("duration_sec") or 4.0) * 1000))
-                if s_ord["shot_id"] in sub_map:
-                    sc = dict(sub_map[s_ord["shot_id"]])
-                    sc["start_ms"] = cur_ms + 250
-                    sc["end_ms"] = cur_ms + max(1200, dur_ms_ord - 250)
-                    new_subs.append(sc)
-                cur_ms += dur_ms_ord
-            state["subtitles"] = new_subs
 
     elif stage == "select_take":
         target_id = str(payload.get("shot_id") or payload.get("design_id") or payload.get("target_id") or "").strip()
@@ -8666,7 +8777,7 @@ def _apply_patch_stage_in_memory(
 
     elif stage in ("world_adapt", "style_transfer"):
         # High-level declarative cross-style / world / stage / backup-dancer / crowd adaptation in ONE atomic call!
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         style_frame_refs = [str(x).strip() for x in (payload.get("style_frame_refs") or payload.get("style_refs") or []) if str(x).strip()]
         target_style_name = str(payload.get("target_style_name") or payload.get("style_name") or "").strip()
         target_style_desc = str(payload.get("target_style_desc") or payload.get("style_desc") or target_style_name).strip()
@@ -9211,7 +9322,7 @@ def _apply_patch_stage_in_memory(
 
     elif stage == "replace_slot":
         # Declaratively replace/remove/stylize any template slot across ALL shots where it appears in ONE call!
-        policy = load_adapter_policy()
+        policy = load_adapter_policy(state.get('generation_settings'))
         slot_id = str(payload.get("slot_id") or "").strip()
         mode = str(payload.get("mode") or "replace_cast").strip()
         valid_slot_modes = {
@@ -9451,6 +9562,8 @@ def _apply_patch_stage_in_memory(
     if stage in {"script", "script_doc", "shot_refs", "qc_repair", "add_shots", "remove_shots", "shot_states", "append_segment"}:
         _refresh_shot_timing(state)
 
+    if timeline_edit:
+        _sync_shot_subtitles(state, {}, previous_windows=initial_windows)
     if retime:
         _sync_edited_durations(state, previous_windows, previous_subs)
 
@@ -9621,14 +9734,15 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
             visual = _clean_human_sentence(cleaned_intro) or f"围绕「{sh.get('title') or f'第 {idx_1based} 镜'}」进行画面演绎。"
 
     dialogue = str(sh.get("dialogue_text") or "").strip()
-    sub_entry = next((x for x in (state.get("subtitles") or []) if x.get("shot_id") == sh.get("shot_id") and x.get("text")), None)
+    subtitle_text = "\n".join(str(x["text"]).strip() for x in (state.get("subtitles") or [])
+                              if x.get("shot_id") == sh.get("shot_id") and x.get("text"))
     if not dialogue:
         if inline_dialogue:
             dialogue = inline_dialogue
         elif sections.get("动态回填剧本与台词"):
             dialogue = _clean_human_sentence(sections["动态回填剧本与台词"])
-        elif sub_entry:
-            dialogue = str(sub_entry["text"]).strip()
+        elif subtitle_text:
+            dialogue = subtitle_text
         elif sections.get("台词与情绪"):
             dialogue = _clean_human_sentence(sections["台词与情绪"])
         elif sections.get("台词"):
@@ -9851,6 +9965,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "local_path": tk.get("local_path"),
                     "url": tk.get("result_url"),
                     "status": "archived",
+                    "take_history": {key: tk[key] for key in ('model', 'prompt', 'submitted_prompt', 'input_history_status') if key in tk},
                 }
             )
 
@@ -9897,6 +10012,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "local_path": tk.get("local_path"),
                     "url": tk.get("result_url"),
                     "status": "archived",
+                    "take_history": {key: tk[key] for key in ('model', 'prompt', 'submitted_prompt', 'input_history_status') if key in tk},
                 }
             )
 

@@ -2,7 +2,7 @@
 import os
 
 from . import db
-from .runtime_config import value
+from .runtime_config import OPTIONS
 from .generation_dag import ready_wave
 
 
@@ -34,7 +34,7 @@ class WaveControl:
                     return
                 # Cancellation is monotone for a job. Once observed, cache this
                 # bounded original-identity set for all subsequent waves.
-                maximum = 3 * value('GENERATION_SCOPE_TARGET_LIMIT')
+                maximum = 3 * OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2]
                 cur.execute('SELECT request_key,media_kind,item_id,task_id,state,receipt FROM provider_attempts '
                             'WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s',
                             (self.job, maximum + 1))

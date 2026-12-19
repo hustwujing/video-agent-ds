@@ -29,7 +29,7 @@ class ImageDependencies(unittest.TestCase):
         job, _ = self.fixture(state=None, running=True)
         names = ['parent', 'child', 'sibling']
         items = [{'design_id': name, 'status': 'pending', 'prompt': name, 'ref_images': [],
-                  'adapter_routes': {'primary': {'model': 'fixture', 'params': {}}}} for name in names]
+                  'adapter_routes': {'primary': {'model': 'seedream-5.0-pro', 'params': {}}}} for name in names]
         if explicit:
             items[1]['depends_on_design_ids'] = ['parent']
         else:
@@ -44,7 +44,8 @@ class ImageDependencies(unittest.TestCase):
                  'design_image_stage': items, 'video_shots': [], 'summary': {}, 'budget': {}}
         targets = ['child'] if external else names
         with db.tx() as cur:
-            authorize(cur, job['id'], targets, domain='image', phase='repair' if repair else 'design', state=state)
+            frozen = authorize(cur, job['id'], targets, domain='image', phase='repair' if repair else 'design', state=state)
+            self.assertEqual(frozen['generation_settings']['model'], 'seedream-5.0-pro')
         barrier = Barrier(2, timeout=8)
         seen = Counter(); lock = Lock(); context = ContextVar('owned_material_marker'); context.set('owned')
 
@@ -89,6 +90,11 @@ class ImageDependencies(unittest.TestCase):
             if external:
                 self.assertFalse(result['ok']);self.assertFalse(seen)
                 self.assertEqual(result['error']['code'], 'DESIGN_DEPENDENCY_NOT_READY')
+                self.dependency_process_facts = {
+                    'submissions': dict(seen), 'child_status': by_id['child']['status'],
+                    'parent_take_ids': [t['task_id'] for t in by_id['parent'].get('takes', [])],
+                    'sibling_take_ids': [t['task_id'] for t in by_id['sibling'].get('takes', [])],
+                }
                 return
             self.assertEqual(seen, Counter({'parent': 1, 'sibling': 1} if failed or crash else dict.fromkeys(names, 1)))
             self.assertEqual(result['ok'], not (failed or crash))
@@ -121,14 +127,17 @@ class ImageDependencies(unittest.TestCase):
                 'sibling_take_ids': [take['task_id'] for take in by_id['sibling'].get('takes', [])],
             }
 
+    @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_siblings_overlap_and_dependent_uses_committed_parent(self):self.exercise()
+    @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_explicit_dependency_orders_execution_without_image_reference(self):self.exercise(explicit=True)
     @dependency_evidence(attempts=2, executions=1, parent_state='rejected')
     def test_failed_parent_keeps_successful_sibling_and_blocks_child(self):self.exercise(failed=True)
     @dependency_evidence(attempts=2, executions=2, parent_state='submitting')
     def test_unknown_parent_keeps_original_ledger_and_blocks_child(self):self.exercise(crash=True)
+    @dependency_evidence(attempts=0, executions=1, parent_state=None)
     def test_external_unfinished_dependency_cannot_expand_paid_scope(self):self.exercise(external=True)
-    @dependency_evidence(attempts=3, executions=2, parent_state='completed')
+    @dependency_evidence(attempts=3, executions=2, parent_state='completed', repair=True)
     def test_repair_waits_for_new_parent_take_and_preserves_old_take(self):self.exercise(repair=True)
 
 

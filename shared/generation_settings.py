@@ -1,0 +1,131 @@
+"""Frozen generation choices; no provider submission or alternate task ledger."""
+from copy import deepcopy
+import hashlib
+import json
+import re
+
+from . import agent_policy, agent_settings, db
+from .generation_profiles import IMAGE, VIDEO
+
+
+IMAGE_SETTINGS_VERSION = 1
+
+
+def needs_image_settings(state):
+    """Host protocol check only; the existing CLI owns image compilation."""
+    from .runtime_config import value
+    designs = state.get('design_image_stage') or []
+    if len(designs) > value('GENERATION_SCOPE_TARGET_LIMIT'):
+        raise ValueError('设计图数量超过本次计划上限')
+    return any(item.get('image_settings_version') != IMAGE_SETTINGS_VERSION
+               for item in designs if item.get('enabled', True) and item.get('status') != 'completed'
+               and not item.get('active_task_id'))
+
+
+def validate(settings):
+    if not isinstance(settings, dict) or set(settings) != {'image', 'video'}:
+        raise ValueError('生成设置缺少准确图片/视频快照')
+    if len(db.encode(settings).encode()) > 8192:
+        raise ValueError('生成设置超过字节上限')
+    for role, snapshot in settings.items():
+        validate_role(role, snapshot)
+    return deepcopy(settings)
+
+
+def validate_role(role, snapshot):
+    fields = {'role', 'model', 'policy_revision', 'selection_revision', 'profile',
+              'profile_name', 'prompt_ref', 'settings_hash'}
+    if (role not in {'image', 'video'} or not isinstance(snapshot, dict) or set(snapshot) != fields
+            or snapshot['role'] != role or snapshot['profile'] is not None or snapshot['prompt_ref'] is not None
+            or not isinstance(snapshot['model'], str)
+            or snapshot['model'] not in (IMAGE if role == 'image' else VIDEO)
+            or len(db.encode(snapshot).encode()) > 4096):
+        raise ValueError('生成模型未登记适配，或设置包含不支持的提示词正文')
+    raw = json.dumps({key: val for key, val in snapshot.items() if key != 'settings_hash'},
+                     ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    if hashlib.sha256(raw.encode()).hexdigest() != snapshot['settings_hash']:
+        raise ValueError('生成设置摘要与原快照不符')
+    return deepcopy(snapshot)
+
+
+def resolve(cur, parent):
+    return validate({role: agent_settings.resolve(cur, parent, role) for role in ('image', 'video')})
+
+
+def video_capabilities(snapshot):
+    snapshot = validate_role('video', snapshot)
+    spec = VIDEO[snapshot['model']]
+    bounds = re.fullmatch(r'round_clamp_(\d+)_(\d+)', spec['duration_mode'])
+    if not bounds:
+        raise ValueError('所选视频模型缺少明确的镜头时长范围')
+    return {'model':snapshot['model'], 'min_sec':int(bounds[1]), 'max_sec':int(bounds[2]),
+            'max_prompt_length':spec['max_prompt_length'], 'aspect_ratios':list(spec['aspect_ratios'])}
+
+
+def allowed(cur, role, snapshot):
+    current = agent_settings.read_policy(cur, role)
+    _, registered = agent_policy.registered_models(role)
+    if snapshot['model'] not in current['allowed_models'] or snapshot['model'] not in registered:
+        raise agent_policy.rejected('generation_model_removed', '原方案模型已停止接受新请求，请更新方案并重新确认')
+
+
+def provider_model(cur, job, role, command):
+    """Fresh requests only; original receipts must be handled before this guard."""
+    settings = (db.decode(job['payload']) or {}).get('_generation_settings')
+    snapshot = validate_role(role, settings)
+    if command.count('--model') != 1:
+        raise ValueError('供应商请求缺少唯一模型参数')
+    index = command.index('--model') + 1
+    if index >= len(command) or command[index] != snapshot['model']:
+        raise ValueError('供应商模型与原批准方案不一致')
+    allowed(cur, role, snapshot)
+
+
+def shot_sound_mode(shot, default):
+    # A silent shot is explicit even in a film with native dialogue.
+    enabled = (shot.get('shot_spec') or {}).get('audio_enabled')
+    if type(enabled) is not bool:
+        enabled = shot.get('enable_audio')
+    if type(enabled) is not bool:
+        enabled = (shot.get('adapter_routes') or {}).get('primary', {}).get('params', {}).get('sound')
+    if type(enabled) is bool:
+        return '用角色预装干声说新台词' if enabled else '纯音乐后期贴回'
+    return default
+
+
+def video_options(snapshot, modes=()):
+    capabilities = video_capabilities(snapshot)
+    spec = VIDEO[snapshot['model']]
+    durations = [n for n in (5, 10, 15, 20) if capabilities['min_sec'] <= n <= capabilities['max_sec']]
+    for mode in set(modes):
+        rule = spec.get('duration_mode_by_gen', {}).get(mode, spec['duration_mode'])
+        bounds = re.fullmatch(r'round_clamp_(\d+)_(\d+)', rule)
+        durations = [n for n in durations if bounds and int(bounds[1]) <= n <= int(bounds[2])]
+    return {
+        'duration_sec': durations,
+        'aspect_ratio': [r for r in ('1:1', '9:16', '16:9') if r in capabilities['aspect_ratios']],
+        'resolution': [r for r in ('480p','720p','1080p')
+                       if spec.get('resolution_map', {}).get(r,r).lower() == r],
+        'enable_audio': [True, False],
+    }
+
+
+def video_settings_patch(scope, updates, modes=()):
+    """Only SQL decides which shots the user is revising."""
+    if scope.get('domain') != 'video' or scope.get('phase') not in ('smoke', 'batch'):
+        raise ValueError('仅支持修改待拍视频确认卡的规格')
+    if not scope.get('generation_settings'):
+        raise ValueError('历史确认缺少模型快照，请重新获取报价')
+    options = video_options(scope['generation_settings'], modes)
+    if (not isinstance(updates, dict) or not updates or any(
+            key not in options or not any(type(v) is type(choice) and v == choice for choice in options[key])
+            for key, v in updates.items())):
+        raise ValueError('请使用当前视频确认卡支持的时长、画幅、分辨率和声音设置')
+    operations = []
+    for stage, keys in (('budget', ('aspect_ratio','resolution')), ('shot_refs', ('duration_sec','enable_audio'))):
+        fields = {key:updates[key] for key in keys if key in updates}
+        if fields:
+            if stage == 'shot_refs':
+                fields['shot_ids'] = scope['shot_ids']
+            operations.append({'stage':stage, 'payload':fields})
+    return {'stage':'batch', 'payload':{'operations':operations}}

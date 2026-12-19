@@ -45,7 +45,8 @@ def storage_evidence(*, actions):
                     def duplicates():
                         case.assertLessEqual(len(requests),1)
                         for calls in requests:case.assertEqual(len(calls),1)
-                        case.assertLessEqual(observed.count('put'),1)
+                        case.assertLessEqual(sum(call['name']=='storyboard_storage.put' and call['outcome']=='completed'
+                                                 for call in evidence.calls),1)
                         return {'submit_count':sum(map(len,requests)),'expected_count':len(requests)}
                     evidence.assertion('no_duplicate_side_effects',duplicates)
                     def identities():

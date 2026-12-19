@@ -11,6 +11,13 @@ TABLES=(
  ('media_jobs','pk_id'),('asset_uploads','pk_id'),('assets','pk_id'),('turns','sequence_id'),('conversation_activity_state','id'),
  ('storyboard_tasks','id'),('storyboard_operations','id'),
  ('research_selection_groups','id'),('research_selection_candidates','id'),
+ ('conversation_agent_settings','id'),('agent_settings_receipts','id'),
+ ('scriptwriter_tasks','id'),('scriptwriter_operations','id'),
+ ('director_context_state','id'),
+ ('reference_analysis_dispatches','id'),
+ ('catalog_character_selections','id'),
+ ('design_review_states','id'),
+ ('video_analysis_tasks','id'),('video_analysis_operations','id'),
 )
 
 
@@ -92,7 +99,17 @@ def process_one():
         if index is None:raise RuntimeError('Unknown conversation deletion table')
         table,key=TABLES[index]
         page_index={'research_selection_groups':'idx_research_group_page',
-                    'research_selection_candidates':'idx_research_candidate_page'}.get(table)
+                    'director_context_state':'uk_director_context_conversation',
+                    'reference_analysis_dispatches':'idx_reference_dispatch_page',
+                    'catalog_character_selections':'idx_catalog_selection_page',
+                    'design_review_states':'idx_design_review_page',
+                    'research_selection_candidates':'idx_research_candidate_page',
+                    'conversation_agent_settings':'idx_conversation_agent_page',
+                    'agent_settings_receipts':'idx_agent_settings_receipt_page',
+                    'scriptwriter_tasks':'idx_scriptwriter_conversation',
+                    'video_analysis_tasks':'idx_video_analysis_conversation',
+                    'video_analysis_operations':'idx_video_analysis_operation_conversation',
+                    'scriptwriter_operations':'idx_scriptwriter_operation_conversation'}.get(table)
         hint=f' FORCE INDEX({page_index})' if page_index else ''
         cur.execute(f'SELECT {key} AS pk FROM {table}{hint} WHERE conversation_id=%s AND is_deleted=0 AND {key}>%s ORDER BY {key} LIMIT %s',
                     (job['conversation_id'],job['last_pk'],batch));rows=cur.fetchall();ids=[row['pk'] for row in rows]

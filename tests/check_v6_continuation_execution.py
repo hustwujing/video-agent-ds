@@ -44,7 +44,7 @@ class ContinuationExecution(unittest.TestCase):
                      'design_image_stage': [], 'summary': {}, 'budget': {}, 'video_shots': [
                          {'shot_id': name, 'shot_state': 'generate', 'duration_sec': 4, 'status': 'pending',
                           'prompt': '教室里自然移动', 'ref_images': [], 'generation_mode': '文生视频',
-                          'adapter_routes': {'primary': {'model': 'happywan-2.6', 'params': {'generate_type': 't2v'}}}}
+                          'adapter_routes': {'primary': {'model': 'paiwo-v7', 'params': {'generate_type': 't2v'}}}}
                          for name in names]}
             state['video_shots'][1]['continue_from_shot'] = 'first'
             state['video_shots'][3]['continue_from_shot'] = 'second'
@@ -52,7 +52,9 @@ class ContinuationExecution(unittest.TestCase):
             orchestrator.authorize_run_generation('relay', 'batch', names)
             state = executor.load_run_state('relay')
             with db.tx() as cur:
-                authorize(cur, job['id'], names, state=state)
+                frozen = authorize(cur, job['id'], names, state=state)
+                self.assertEqual(frozen['generation_settings']['model'], 'paiwo-v7')
+            executor.save_run_state(state)
             calls = Counter(); submitted = []; downloads = []; uploads = []; lock = threading.Lock()
 
             def upstream(command):

@@ -69,9 +69,12 @@ def record_completion(cur, job, result):
     for modality, tokens in groups:
         if not tokens:continue
         group_id = db.fingerprint([job['id'], modality])[:32]
+        # A supplied URL is not a system-searched batch requiring a decision.
+        # Keep its exact membership for an optional card; this grants no consent.
+        state = 'available' if modality == 'video' and result.get('mode') == 'url' else 'pending'
         cur.execute('INSERT INTO research_selection_groups(group_id,conversation_id,discovery_job_id,discovery_turn_id,modality,purpose,state) '
-                    "VALUES(%s,%s,%s,%s,%s,%s,'pending')", (group_id,job['conversation_id'],job['id'],job['turn_id'],modality,
-                    args.get('task_type') or ('character_art' if result.get('status')=='character_needs_confirmation' else '')))
+                    'VALUES(%s,%s,%s,%s,%s,%s,%s)', (group_id,job['conversation_id'],job['id'],job['turn_id'],modality,
+                    args.get('task_type') or ('character_art' if result.get('status')=='character_needs_confirmation' else ''),state))
         cur.executemany('INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token) VALUES(%s,%s,%s)',
                         [(job['conversation_id'],group_id,token) for token in tokens])
         projected.append({'group_id':group_id,'modality':modality,'candidate_tokens':tokens})
@@ -122,7 +125,7 @@ def bind_card(cur, cid, content, *, previous=None, refresh_selected=()):
         if len(candidates)>MAX_CANDIDATES:raise ValueError('搜索组候选超过上限')
     else:candidates,groups=_matching(cur,cid,sorted(search_tokens))
     membership={group['group_id']:{item['ref_token'] for item in candidates if item['group_id']==group['group_id']}
-                for group in groups if group['state'] in {'pending','selected'} and group['modality']==content['media_modality']}
+                for group in groups if group['state'] in {'available','pending','selected'} and group['modality']==content['media_modality']}
     eligible=[key for key,values in membership.items() if search_tokens<=values and (not requested or key==requested)]
     if len(eligible)!=1:raise ValueError('请按实际搜索组分别展示候选，并传入准确 research_group_id')
     group_id=eligible[0]
@@ -139,8 +142,10 @@ def bind_card(cur, cid, content, *, previous=None, refresh_selected=()):
         if additions:cur.executemany('INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token) VALUES(%s,%s,%s)',
                                     [(cid,group_id,token) for token in sorted(additions)])
     if old_group and old_group!=group_id:
+        from .reference_dispatch import withdraw
+        withdraw(cur,cid,old_group)
         cur.execute("UPDATE research_selection_groups SET state='replaced',replaced_by=%s,mtime=NOW(6) "
-                    "WHERE conversation_id=%s AND group_id=%s AND state IN ('pending','selected') AND is_deleted=0",
+                    "WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected') AND is_deleted=0",
                     (group_id,cid,old_group))
         cur.execute('UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0',(cid,old_group))
     content['research_group_id']=group_id
@@ -153,7 +158,7 @@ def decide(cur, cid, content, action, selected_ids, gate_id, revision):
             and str(item.get('ref_token','')).startswith(('research_img:','research_ref:'))]
     state='selected' if action=='select' and tokens else 'skipped'
     changed=cur.execute('UPDATE research_selection_groups SET state=%s,confirmation_gate_id=%s,confirmation_revision=%s,mtime=NOW(6) '
-                        "WHERE conversation_id=%s AND group_id=%s AND state IN ('pending','selected','skipped') AND is_deleted=0",
+                        "WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected','skipped') AND is_deleted=0",
                         (state,gate_id,revision,cid,group))
     if changed!=1:raise ValueError('搜索组已被替换，请读取新的候选卡片')
     cur.execute('UPDATE research_selection_candidates SET selected=0,usable=0,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0',(cid,group))
@@ -163,6 +168,10 @@ def decide(cur, cid, content, action, selected_ids, gate_id, revision):
         changed=cur.execute('UPDATE research_selection_candidates SET selected=1,usable=1,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s '
                             'AND ref_token IN ('+marks+') AND is_deleted=0',(cid,group,*tokens))
         if changed!=len(set(tokens)):raise ValueError('所选引用不属于实际搜索组')
+    if content.get('media_modality')=='video':
+        from .reference_dispatch import selected
+        selected(cur,cid,group,gate_id,revision,
+                 [token[len('research_ref:'):] for token in tokens if token.startswith('research_ref:')])
 
 
 def authorize_video_analysis(cur, cid, ref_id, discovery_job_id):
@@ -170,10 +179,11 @@ def authorize_video_analysis(cur, cid, ref_id, discovery_job_id):
     token='research_ref:'+ref_id
     group=db.fingerprint([discovery_job_id,'video'])[:32]
     changed=cur.execute("UPDATE research_selection_groups SET state='selected',mtime=NOW(6) WHERE conversation_id=%s "
-                        "AND group_id=%s AND state IN ('pending','selected') AND is_deleted=0",(cid,group))
+                        "AND group_id=%s AND state IN ('available','pending','selected') AND is_deleted=0",(cid,group))
     if not changed:return
     cur.execute('UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND ref_token=%s AND selected=1 AND usable=1 AND is_deleted=0',(cid,token))
-    cur.execute('UPDATE research_selection_candidates SET selected=(ref_token=%s),usable=(ref_token=%s),mtime=NOW(6) WHERE conversation_id=%s '
+    cur.execute('UPDATE research_selection_candidates SET selected=(ref_token=%s OR (selected=1 AND usable=1)),'
+                'usable=(ref_token=%s OR (selected=1 AND usable=1)),mtime=NOW(6) WHERE conversation_id=%s '
                 'AND group_id=%s AND is_deleted=0',(token,token,cid,group))
 
 

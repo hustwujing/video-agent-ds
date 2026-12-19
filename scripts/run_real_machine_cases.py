@@ -20,6 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import real_machine_acceptance as acceptance
 from shared.process import kill_group
+from scripts import ultimate_session
 
 
 def selector_result(selector, suite):
@@ -135,6 +136,13 @@ def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, proce
     if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
         raise ValueError('Evidence root must be an owned private directory')
     directory=Path(tempfile.mkdtemp(prefix='suite-',dir=root))
+    session = None
+    if unit['command'] == ultimate_session.COMMAND:
+        if len(process_logs) + len(ultimate_session.NAMES) > 31:
+            raise ValueError('Capacity suite requires six service log slots')
+        session, sources = ultimate_session.prepare(environment)
+        environment = {**environment, ultimate_session.SESSION: session.name}
+        process_logs = [*sources, *process_logs]
     sink=RawEvidence(directory/'process_output.raw.log',output_limit)
     logs=None
     try:
@@ -150,6 +158,11 @@ def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, proce
         collector.finish_source('process_output',False)
         collector.missing.add('raw_process_output_incomplete')
         run['output_complete']=False
+    if session is not None:
+        claim = collector.claims.get('ultimate_100k_arrival_turnover') or {}
+        if (not isinstance(claim, dict)
+                or acceptance._identities(claim.get('identities', {})).get('execution_id') != session.name):
+            collector.missing.add('capacity_session_identity_mismatch')
     finished_clock=time.time();combined=run['output']
     row={**run, 'passed':run['returncode']==0 and not run['timed_out'], 'started_at':started.isoformat(),
                 'finished_at':datetime.now(timezone.utc).isoformat(),'started_epoch':started_clock,'finished_epoch':finished_clock,
@@ -279,7 +292,10 @@ def main():
         if case.get('execution_class')=='exclusive':unit['execution_class']='exclusive'
     # Reserve the run before any suite can create external side effects.
     from scripts.process_evidence_files import reserve_run_directory
-    reserve_run_directory(evidence_root,len(units),args.suite_output_bytes,bool(args.process_log))
+    capacity = any(unit['command'] == ultimate_session.COMMAND for unit in units.values())
+    if capacity and len(args.process_log) + len(ultimate_session.NAMES) > 31:
+        raise ValueError('Capacity suite requires six service log slots')
+    reserve_run_directory(evidence_root,len(units),args.suite_output_bytes,bool(args.process_log) or capacity)
     overall_started=datetime.now(timezone.utc);results={};environment={**os.environ,'PYTHONPATH':str(ROOT)}
     normal=[item for item in units.items() if item[1]['execution_class']!='exclusive']
     exclusive=[item for item in units.items() if item[1]['execution_class']=='exclusive']

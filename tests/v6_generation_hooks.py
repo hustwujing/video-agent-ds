@@ -16,7 +16,7 @@ def observed_logs(case, *args, **kwargs):
         telemetry.log.handle(record)
 
 
-def generation_evidence(*, submissions, calls, states=None):
+def generation_evidence(*, submissions, calls, states=None, drained=False):
     """Exact predeclared admissions, original receipts and executed tool route."""
     def decorate(method):
         @wraps(method)
@@ -47,7 +47,13 @@ def generation_evidence(*, submissions, calls, states=None):
                             cur.execute('SELECT cancel_requested FROM media_jobs WHERE id=%s',(job['id'],))
                             stopped=cur.fetchone()['cancel_requested'] is not None
                         category='generation_completed' if result['ok'] else 'generation_cancelled' if stopped else 'generation_pending'
-                        if not result['ok'] and not stopped:
+                        if drained and len(results) == calls:
+                            case.assertFalse(result['ok'])
+                            case.assertFalse(stopped)
+                            case.assertEqual([row['state'] for row in accepted], ['completed'])
+                            case.assertEqual(sorted(row['status'] for row in result['design_results']), ['completed','halted'])
+                            category='generation_original_collected'
+                        elif not result['ok'] and not stopped:
                             case.assertTrue(any(row['state']=='accepted' for row in accepted),
                                             'incomplete execution has neither cancellation nor original accepted work')
                         return {'result_category':category, 'submit_count':len(accepted), 'result_count':len(results)}

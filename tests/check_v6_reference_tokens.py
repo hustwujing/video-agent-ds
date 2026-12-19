@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from scripts.real_machine_hooks import DirectToolEvidence
 from check_v4_interactions import Interactions
-from shared import db, interactions, interaction_media, media, media_queue, turns, research_selection
+from shared import db, interactions, interaction_media, media, media_queue, turns, research_selection, workspace_projection
+from shared.objects import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'experiments/video-agent'))
@@ -42,11 +43,13 @@ class ReferenceTokens(unittest.TestCase):
                 'media_modality': 'video', 'options': options}
         base = ROOT / '.data/source-migration/tmp'
         base.mkdir(parents=True, exist_ok=True)
+        manifest = {}
         with tempfile.TemporaryDirectory(dir=base) as temporary, patch.object(
                 web_research, 'RESEARCH_DIR', Path(temporary)):
             for ref in refs:
                 (Path(temporary) / (ref + '.json')).write_text(json.dumps({
                     'ref_id': ref, 'title': ref, 'url': 'https://www.bilibili.com/video/BVTEST'}))
+                manifest['runs/_research/'+ref+'.json'] = digest(Path(temporary)/(ref+'.json'))
             raw = gate_resolver.resolve_assets(spec, conversation_id=actor[0])
             # Source-only cards make no object-store/network calls.
             resolved = interaction_media.freeze(raw, spec, {}, None)
@@ -59,12 +62,14 @@ class ReferenceTokens(unittest.TestCase):
                     {'id': 'missing', 'label': 'missing', 'ref_token': 'research_ref:ref_missing'}]},
                     conversation_id=actor[0])
         with db.tx() as cur:
+            cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s',(db.encode(manifest),actor[0]))
+            workspace_projection.replace(cur,actor[0],manifest)
             cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1', (actor[0],))
             fixture = cur.fetchone()
             research_selection.record_completion(cur, {**fixture, 'kind':'reference_discover'},
                 {'mode':'search','requires_user_confirmation':True,'video_candidates':result['video_candidates']})
             card = interactions.create(cur, actor[0], actor[2], actor[3], spec,
-                workspace=db.fingerprint({}), resolved=resolved)
+                workspace=db.fingerprint(manifest), resolved=resolved)
             cur.execute("UPDATE media_jobs SET status='completed' WHERE id=%s", (fixture['id'],))
             media_queue.cancel_queued(cur, fixture)
             cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (actor[2],))

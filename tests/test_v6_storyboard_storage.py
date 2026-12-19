@@ -28,6 +28,19 @@ class StorageBoundary(unittest.TestCase):
     def transfer(self, action, path, **kwargs):
         return storage.run(self.store, action, path, deadline=time.monotonic() + 10, **kwargs)
 
+    @storage_evidence(actions=['put', 'get'])
+    def test_director_memory_child_file_limit_matches_configured_archive_limit(self):
+        source = self.root / 'large-history.snapshot'
+        with source.open('wb') as stream:
+            for _ in range(9): stream.write(b'x' * 1024**2)
+        with patch.dict(os.environ, {'XIAOBAI_STORYBOARD_REVISION_STATE_BYTES':str(16 * 1024**2)}):
+            ref = self.transfer('put', source, purpose='director_memory')
+            target = self.root / 'restored.snapshot'
+            self.transfer('get', target, ref=ref, purpose='director_memory')
+        from shared.objects import digest
+        self.assertEqual(digest(target), ref)
+        self.assertEqual(target.stat().st_size, 9 * 1024**2)
+
     @storage_evidence(actions=['put', 'get', 'get'])
     def test_immutable_roundtrip_and_corruption_are_checked_in_child(self):
         source = self.root / 'session.json'
@@ -45,8 +58,9 @@ class StorageBoundary(unittest.TestCase):
     @storage_evidence(actions=['get'])
     def test_oversize_reference_does_not_create_output(self):
         target = self.root / 'too-big'
-        with self.assertRaises(OperationError):
+        with self.assertRaises(OperationError) as caught:
             self.transfer('get', target, ref={'sha256': 'a' * 64, 'size': storage.MAX_OBJECT_BYTES + 1})
+        self.assertEqual(caught.exception.failure.code, 'storyboard_object_size_invalid')
         self.assertFalse(target.exists())
 
     @storage_evidence(actions=['get'])
@@ -125,6 +139,22 @@ class StorageBoundary(unittest.TestCase):
                           ref={'sha256': 'b' * 64, 'size': 100000})
         self.assertTrue(disconnected.wait(1))
         self.assertEqual(len(calls), 1)
+
+    @storage_evidence(actions=['put', 'put', 'get', 'get'])
+    def test_catalog_encoder_uses_its_own_bound_and_keeps_storyboard_limit(self):
+        source=self.root/'encoder.json'
+        source.write_bytes(b'x'*(storage.MAX_OBJECT_BYTES+1))
+        with self.assertRaises(OperationError) as initial:
+            self.transfer('put',source)
+        self.assertEqual(initial.exception.failure.code, 'storyboard_object_size_invalid')
+        with patch.dict(os.environ,{'XIAOBAI_LIBRARY_SEMANTIC_MODEL_BYTES':str(10*1024**2)}):
+            ref=self.transfer('put',source,purpose='catalog_encoder')
+            target=self.root/'encoder-restored.json'
+            self.transfer('get',target,ref=ref,purpose='catalog_encoder')
+            self.assertEqual(target.stat().st_size,source.stat().st_size)
+        with self.assertRaises(OperationError) as lowered:
+            self.transfer('get',self.root/'over-budget',ref=ref,purpose='catalog_encoder')
+        self.assertEqual(lowered.exception.failure.code, 'catalog_encoder_object_size_invalid')
 
 
 if __name__ == '__main__':

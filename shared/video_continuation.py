@@ -1,11 +1,12 @@
 """Bounded continuation graph and exact selected Take; no SQL or I/O."""
 from .business import checked_id
-from .runtime_config import value
+from .runtime_config import OPTIONS, value
 import re
 
 
-def graph(shots):
-    if len(shots) > value('GENERATION_SCOPE_TARGET_LIMIT'):
+def graph(shots, *, retained=False):
+    limit = OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2] if retained else value('GENERATION_SCOPE_TARGET_LIMIT')
+    if len(shots) > limit:
         raise ValueError('接续镜头数量超过计划上限')
     indexed = {}
     for shot in shots:

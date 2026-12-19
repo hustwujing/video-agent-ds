@@ -2,7 +2,7 @@ import os
 import re
 import time
 
-from . import db, telemetry as obs, turns, workflow,media_queue
+from . import db, telemetry as obs, turns, workflow,media_queue,media_workspace
 from .business import MEDIA, checked_id
 from .runtime_config import value as configured
 from .errors import Failure, OperationError
@@ -80,13 +80,19 @@ def pause(job, delay, phase=None, workspace=None, *, collection_retry=False, eve
         if event_stage:
             cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (job["conversation_id"],))
         row = owned(cur, job, lock=True)
-        if event_stage and not row["cancel_requested"]:
-            _event_progress(cur, row, event_stage)
-        cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND,"
-                    "phase=%s,draft_workspace=COALESCE(%s,draft_workspace),collection_retries=collection_retries+%s "
-                    "WHERE id=%s AND is_deleted=0", (delay, phase or row["phase"], db.encode(workspace) if workspace is not None else None,
-                                    int(collection_retry), job["id"]))
-        cur.execute('SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0',(job['id'],));media_queue.pause(cur,row,cur.fetchone()['next_at'],phase or row['phase'])
+        pause_owned(cur, row, delay, phase, workspace, collection_retry=collection_retry, event_stage=event_stage)
+
+
+def pause_owned(cur, row, delay, phase=None, workspace=None, *, collection_retry=False, event_stage=None):
+    """Caller holds the original media lease; events also require its parent lock."""
+    if event_stage and not row['cancel_requested']:
+        _event_progress(cur, row, event_stage)
+    cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND,"
+                "phase=%s,draft_workspace=COALESCE(%s,draft_workspace),collection_retries=collection_retries+%s "
+                "WHERE id=%s AND is_deleted=0", (delay, phase or row['phase'],
+                db.encode(workspace) if workspace is not None else None, int(collection_retry), row['id']))
+    cur.execute('SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0', (row['id'],))
+    media_queue.pause(cur, row, cur.fetchone()['next_at'], phase or row['phase'])
 
 
 def active_media(cur, cid):
@@ -126,7 +132,16 @@ def artifact_names(names):
         raise ValueError("交付清单须为不重复的文件名")
 
 
-def submit(cid, lease, turn, kind, selected, args):
+def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
+    if not isinstance(args, dict) or any(not isinstance(key,str) or key.startswith('_') for key in args):
+        raise ValueError('媒体参数不能覆盖宿主协议字段')
+    args = dict(args)
+    if analysis_operation is not None and kind != 'reference_analyze':
+        raise ValueError('解析操作不能提交到其他媒体类别')
+    if kind == 'reference_analyze':
+        from . import video_analysis
+        analysis_operation = analysis_operation or {'action':'create', **args}
+        video_analysis.validate(analysis_operation)
     if kind not in MEDIA | {"agent_edit"}:
         raise ValueError("该任务入口已移除；自定义处理请用 run_sandbox_task 交给沙箱 Agent")
     if kind in media_queue.DISCOVERY_KINDS:
@@ -156,23 +171,38 @@ def submit(cid, lease, turn, kind, selected, args):
         artifact_names(args.get("expected_artifacts", []))
     if kind == "video_read" and sum(bool(args.get(field)) for field in ("asset_id", "path", "source")) != 1:
         raise ValueError("请指定一个视频素材 ID、工作区路径或镜头")
-    if kind=='reference_analyze' and not args.get('user_confirmed'):
+    if kind=='reference_analyze' and analysis_operation['action']=='create' and not args.get('user_confirmed'):
         raise ValueError('只有用户在后续消息或参考选择卡片中明确确认后才能解析参考视频')
     key = db.fingerprint([turn, kind, selected, args])
+    if analysis_operation and analysis_operation['action'] != 'create':
+        key = db.fingerprint([turn, kind, selected, args, analysis_operation])
     with db.tx() as cur:
         turns.assert_running(cur, cid, turn, lease)
         row = db.fence(cur, cid, lease)
+        cur.execute("SELECT id,status,JSON_UNQUOTE(JSON_EXTRACT(payload,'$._analysis.task_id')) AS analysis_task_id,"
+                    "JSON_EXTRACT(payload,'$._analysis.revision') AS analysis_revision "
+                    "FROM media_jobs WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0", (cid, key))
+        existing = cur.fetchone()
+        if existing:
+            return {"job_id": existing["id"], "status": existing["status"],
+                    **({'task_id':existing['analysis_task_id'], 'revision':int(existing['analysis_revision'])}
+                       if existing['analysis_task_id'] else {})}
         if kind == "video_read":
             review = completed_review_followup(cur, cid, turn, selected, args)
             if review:
                 return review
         candidate=None
-        if kind=='reference_analyze':
+        analysis_prepared = None
+        analysis_source = None
+        if kind == 'reference_analyze':
+            analysis_prepared = video_analysis.prepare(cur,row,analysis_operation,args)
+            args = analysis_prepared['args']
+        if kind=='reference_analyze' and analysis_prepared['action']=='create':
             ref_id=str(args.get('ref_id') or '')
             asset_id=args.get('asset_id')
             if bool(ref_id)==bool(asset_id):raise ValueError('请选择一个联网参考候选或当前对话视频附件')
             if asset_id:
-                cur.execute('SELECT media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',(asset_id,cid));asset=cur.fetchone()
+                cur.execute('SELECT media_type,name,object_ref FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',(asset_id,cid));asset=cur.fetchone()
                 if not asset or not asset['media_type'].startswith('video/'):raise ValueError('参考分析附件必须是当前对话的视频')
             elif not re.fullmatch(r'[A-Za-z0-9:_-]{1,100}',ref_id):raise ValueError('参考候选编号无效')
             cur.execute('SELECT source,origin_turn_id,created_at,dedupe_key,payload FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0',(turn,cid));source_turn=cur.fetchone()
@@ -186,10 +216,14 @@ def submit(cid, lease, turn, kind, selected, args):
                 if not candidate:raise ValueError('当前对话没有这个参考候选，请先重新查找')
                 later_user=bool(source_turn and source_turn['source']=='user' and source_turn['created_at']>candidate['ctime'])
                 direct_followup=bool(source_turn and source_turn['source']=='media' and candidate['direct_confirmed'] and source_turn['origin_turn_id']==candidate['discovery_turn_id'])
-                if not (later_user or direct_followup or selected_reference):
+                from .reference_dispatch import allows
+                persistent_selection = allows(cur,cid,ref_id)
+                if not (later_user or direct_followup or selected_reference or persistent_selection):
                     raise ValueError('请先把候选展示给用户，获得后续消息或参考选择卡片的明确确认再分析')
                 if candidate['state']=='analyzing':raise ValueError('这个参考候选已经在分析中')
         manifest = db.decode(row["workspace"]) or {}
+        if analysis_prepared and analysis_prepared['action']=='create':
+            analysis_source = video_analysis.source_record(args,manifest,asset if args.get('asset_id') else None)
         if kind == "agent_edit":
             from .task_inputs import resolve
             resolve(args, cid, manifest)
@@ -204,17 +238,16 @@ def submit(cid, lease, turn, kind, selected, args):
             if asset and not asset["media_type"].startswith("video/"):
                 raise OperationError(Failure("video_input_type_unsupported", "该附件是图片、音频或文档，视频验收只接受视频",
                                              "input_validation", "验收请选择视频；图片可直接选为方案参考素材"))
-        cur.execute("SELECT id,status FROM media_jobs WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0", (cid, key))
-        existing = cur.fetchone()
-        if existing:
-            return {"job_id": existing["id"], "status": existing["status"]}
-        if active_media(cur, cid):
-            raise ValueError("当前对话已有媒体任务在运行")
+        media_workspace.admit(cur, cid, kind)
         if kind in {'image_search','reference_discover'}:
             from .research_selection import available_budget
             available_budget(cur,cid)
         generation_domain='video'
         jid=db.ident()
+        if kind in media_workspace.KINDS:
+            args['_workspace'] = media_workspace.capture(jid, cid, manifest)
+        if analysis_prepared:
+            args['_analysis'] = video_analysis.bind(cur,row,jid,analysis_prepared,analysis_operation,analysis_source)
         if kind in {"run_generation","post_assemble"}:
             approval_phase=args["phase"] if kind=="run_generation" else "post"
             cur.execute("SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 "
@@ -229,10 +262,15 @@ def submit(cid, lease, turn, kind, selected, args):
                 generation_domain=scope['domain']
                 if generation_domain not in {'image','video'} or sorted(set(args.get('shot_ids',[])))!=scope['shot_ids']:
                     raise ValueError('生成对象与本次明确确认范围不一致')
+                from .generation_settings import validate_role
+                args['_generation_settings'] = validate_role(generation_domain, scope.get('generation_settings'))
             elif scope['domain']!='post':raise ValueError('后期合片需要独立确认')
             if scope['domain']!='image':
                 from .script_confirmation import require_confirmed
                 require_confirmed(cur,cid,selected)
+            if scope['domain']=='video':
+                from .design_reviews import require_reviewed
+                require_reviewed(cur,cid,selected)
             cur.execute("UPDATE approvals SET status='consumed',consumed_job_id=%s WHERE id=%s AND is_deleted=0",(jid,approval['id']))
             from .materials import release
             release(cur,'approval',approval['id'])
@@ -250,8 +288,10 @@ def submit(cid, lease, turn, kind, selected, args):
         cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         if candidate:
             from .research_selection import authorize_video_analysis
+            from .reference_dispatch import accepted
             authorize_video_analysis(cur,cid,ref_id,candidate['discovery_job_id'])
             cur.execute("UPDATE reference_candidates SET state='analyzing',analysis_job_id=%s,mtime=NOW(6) WHERE pk_id=%s",(jid,candidate['pk_id']))
+            accepted(cur,cid,ref_id,jid)
         if kind == "agent_edit":
             cur.execute("INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
                         (jid,cid, configured("SANDBOX_REQUEST_BUDGET"), configured("SANDBOX_TOKEN_BUDGET")))
@@ -265,7 +305,8 @@ def submit(cid, lease, turn, kind, selected, args):
         obs.event("job.enqueued",conversation_id=cid,turn_id=turn,job_id=jid,kind=kind,queued_at=metadata.get("queued_at"),**context)
         db.event(cur, cid, "job.queued", {**context,"job_id": jid, "kind": kind, "run_id": selected, "title": args.get("title"),
                                         "queued_at": metadata.get("queued_at"), "harness": args.get("harness")}, turn)
-        return {"job_id": jid, "status": "queued"}
+        return {"job_id": jid, "status": "queued", **({'task_id':analysis_prepared['task_id'],
+                'revision':analysis_prepared['revision']} if analysis_prepared else {})}
 
 
 def claim(role=None, *, admission=None):
@@ -456,15 +497,16 @@ def publish(cur, job, outcome, result, assets, *, script_diagnostic=None):
 
 
 def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False, revision=None,
-           script_diagnostic=None, plan_metadata=None):
+           script_diagnostic=None, plan_metadata=None, analysis_result=None):
     cid, jid = job["conversation_id"], job["id"]
     outcome = "failed" if failed else "completed"
     if script_diagnostic:
         from .edit_diagnostics import continuation
         script_diagnostic = continuation(script_diagnostic)
     with db.tx() as cur:
-        cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
-        parent_exists=cur.fetchone() is not None
+        cur.execute("SELECT id,workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
+        parent=cur.fetchone()
+        parent_exists=parent is not None
         current = owned(cur, job, lock=True)
         if current["kind"] == "agent_edit" and revision is not None and not current["cancel_requested"]:
             cur.execute("SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE", (jid,))
@@ -484,6 +526,39 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             )}
         if current["kind"] in {"agent_edit", "edit_script"}:
             result = {**result, "execution": execution_summary(cur, job, outputs)}
+        workspace_changes = None
+        retained_manifest = None
+        if current['kind']=='reference_analyze':
+            from . import video_analysis
+            if analysis_result is not None:
+                video_analysis.validate_result(current,analysis_result)
+            elif outcome=='completed':
+                error = video_analysis.failure('video_analysis_result_missing',
+                    '解析归档尚未完成，原模型请求不会重发',effect='completed').failure
+                result = {**result,'error':error.public(),'message':error.message}
+                outcome = 'failed'
+        if current['kind'] in media_workspace.KINDS:
+            if not parent_exists:outputs = ()
+            if manifest is not None:
+                try:
+                    if parent_exists:
+                        base = media_workspace.original((db.decode(current['payload']) or {}).get('_workspace'), jid, cid)
+                        manifest, workspace_changes = media_workspace.merge(base, manifest, db.decode(parent['workspace']) or {})
+                    else:
+                        media_workspace.bounded(manifest)
+                        retained_manifest, manifest = manifest, None
+                except media_workspace.Conflict as error:
+                    retained_manifest, manifest = manifest, None
+                    try:media_workspace.bounded(retained_manifest)
+                    except media_workspace.Conflict:retained_manifest=None
+                    failure = Failure(error.code, '工作区发生冲突或超出发布边界，未覆盖现有文件；原请求记录保留',
+                                      'workspace_publish', '请查看原任务结果；不会重新请求模型', False, 'completed')
+                    # A local publishing error never erases an original unknown
+                    # request fact or changes the billing status of that call.
+                    result = {**result, 'publication_error': failure.public()}
+                    if not result.get('error'):
+                        result.update(message=failure.message, error=failure.public())
+                    if outcome != 'cancelled':outcome = 'failed'
         if parent_exists and current['kind'] in {'image_search','reference_discover'} and outcome=='completed':
             from .research_selection import record_completion
             result=record_completion(cur,current,result)
@@ -495,11 +570,17 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                 if re.fullmatch(r'[A-Za-z0-9:_-]{1,100}',ref_id):
                     args=db.decode(current['payload']) or {}
                     cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,direct_confirmed,state) VALUES(%s,%s,%s,%s,%s,'available') "
-                                "ON DUPLICATE KEY UPDATE discovery_job_id=VALUES(discovery_job_id),discovery_turn_id=VALUES(discovery_turn_id),direct_confirmed=VALUES(direct_confirmed),state='available',analysis_job_id=NULL,is_deleted=0,mtime=NOW(6)",
+                                "ON DUPLICATE KEY UPDATE discovery_job_id=IF(state='analyzing',discovery_job_id,VALUES(discovery_job_id)),"
+                                "discovery_turn_id=IF(state='analyzing',discovery_turn_id,VALUES(discovery_turn_id)),"
+                                "direct_confirmed=IF(state='analyzing',direct_confirmed,VALUES(direct_confirmed)),"
+                                "analysis_job_id=IF(state='analyzing',analysis_job_id,NULL),"
+                                "state=IF(state='analyzing',state,'available'),is_deleted=0,mtime=NOW(6)",
                                 (cid,ref_id,jid,current['turn_id'],int(bool(args.get('direct_analyze')))))
         if current['kind']=='reference_analyze':
+            if parent_exists and analysis_result is not None:
+                video_analysis.publish(cur,current,analysis_result,advance=outcome=='completed')
             original_reference=(db.decode(current['payload']) or {}).get('ref_id')
-            if original_reference:
+            if parent_exists and original_reference:
                 # Submit binds one exact original reference. Attachment-only
                 # analysis has no candidate; late completion cannot settle a
                 # candidate that has since been bound to another job.
@@ -509,9 +590,10 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         if final_phase == 'cleanup':
             cur.priority_cleanup.add(jid)
         if not cur.execute("UPDATE media_jobs SET status=%s,phase=%s,result=%s,lease=NULL,lease_until=NULL,finished_at=NOW(6), "
-                           "next_at=NOW(6) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
+                           "next_at=NOW(6),draft_workspace=COALESCE(%s,draft_workspace) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
                            (outcome, final_phase,
-                            db.encode(result), jid, job["lease"])):
+                            db.encode(result), db.encode(retained_manifest) if retained_manifest is not None else None,
+                            jid, job["lease"])):
             raise db.LeaseLost()
         media_queue.finish(cur,current,cleanup=final_phase=='cleanup')
         if current["kind"] == "agent_edit":
@@ -519,13 +601,21 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             revoke(cur,jid)
         if manifest is not None:
             cur.execute("UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0", (db.encode(manifest), cid))
-            from .workspace_projection import replace as replace_workspace_projection
-            replace_workspace_projection(cur,cid,manifest)
+            from . import workspace_projection
+            if workspace_changes is not None:workspace_projection.apply_changes(cur, cid, workspace_changes)
+            else:workspace_projection.replace(cur, cid, manifest)
             if plan_metadata is not None:
                 from . import script_confirmation, generation_scope
                 creative,generation=plan_metadata
                 if creative:script_confirmation.sync(cur,cid,creative)
-                generation_scope.sync(cur,cid,generation)
+                review_targets=[]
+                if current['kind']=='run_generation' and current['generation_domain']=='image':
+                    completed_designs=result.get('design_results') or []
+                    if not isinstance(completed_designs,list) or len(completed_designs)>100:
+                        raise ValueError('设计图发布结果超过协议边界')
+                    review_targets=[item['design_id'] for item in completed_designs
+                                    if isinstance(item,dict) and item.get('status')=='completed' and item.get('design_id')]
+                generation_scope.sync(cur,cid,generation,source_job_id=jid,source_targets=review_targets)
         assets = []
         for name, media_type, ref in outputs:
             asset_id = db.ident()
@@ -534,7 +624,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                            "url": f"./api/conversations/{cid}/assets/{asset_id}"})
         # A deleted discovery parent retains its original result and releases
         # the original slot, but cannot publish events or schedule a new turn.
-        if parent_exists or current['kind'] not in {'image_search','reference_discover'}:
+        if parent_exists or current['kind'] not in media_workspace.KINDS:
             publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic)
         from .materials import release
         release(cur,'media',jid)

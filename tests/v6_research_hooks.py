@@ -11,7 +11,7 @@ from unittest.mock import patch
 import redis
 from scripts.real_machine_hooks import DirectToolEvidence
 from shared import db, interactions, media, research_selection as research
-from shared.errors import safe_reason
+from shared.errors import Cancelled, OperationError, safe_reason
 
 
 class OwnedRedis:
@@ -24,8 +24,13 @@ class OwnedRedis:
         client=redis.Redis.from_url(cls.redis_url,socket_connect_timeout=1,socket_timeout=1)
         try:
             for _ in range(100):
+                if cls.redis_process.poll() is not None:
+                    raise RuntimeError('Owned Redis exited during startup')
                 try:
-                    if client.ping():break
+                    if client.ping():
+                        if client.info('server').get('process_id') != cls.redis_process.pid:
+                            raise RuntimeError('Redis port belongs to another process')
+                        break
                 except redis.RedisError:time.sleep(.02)
             else:raise RuntimeError('Owned Redis failed to start')
         except BaseException:
@@ -50,7 +55,9 @@ def research_evidence(expected):
                             original=args[0];jobs[original['id']]=(original['conversation_id'],original['turn_id'])
                         if name=='interactions.respond':gates[args[3]]=args[1]
                         def failure(error):
-                            if isinstance(error,ValueError):code,phase='invalid_input','input_validation'
+                            if isinstance(error,OperationError):code,phase=error.failure.code,error.failure.phase
+                            elif isinstance(error,Cancelled):code,phase='cancelled','cancellation'
+                            elif isinstance(error,ValueError):code,phase='invalid_input','input_validation'
                             elif isinstance(error,db.LeaseLost):code,phase='lease_lost','ownership'
                             elif isinstance(error,RuntimeError) and 'owned_finish_rollback' in str(error):code,phase='injected_finish_rollback','persistence'
                             elif isinstance(error,RuntimeError) and 'preservation failed' in str(error):code,phase='migration_preservation_failed','migration_verification'
@@ -78,7 +85,7 @@ def research_evidence(expected):
                         return evidence.call(name.removeprefix('tools.'),lambda:actual(*args,**kwargs),summarize,failure=failure,
                                              injection_point=case._testMethodName)
                     return invoke
-                owners={'media':media,'interactions':interactions,'research':research,'process':subprocess}
+                owners={'media':media,'interactions':interactions,'research':research,'process':subprocess,'queue':db}
                 for label,module in (('historical','migrate_final_protocol'),('v4','migrate_v4'),('storyboards','migrate_storyboards')):
                     if any(name.startswith(label+'.') for name in expected):
                         import importlib
@@ -104,6 +111,9 @@ def research_evidence(expected):
                     def tool(*args,**kwargs):
                         instance=original_tool(*args,**kwargs);call=instance.call
                         instance.call=lambda name,data:wrapper('tools.'+name,call)(name,data)
+                        for method_name in ('studio_action', 'refresh_generation_settings'):
+                            if 'tools.'+method_name in expected:
+                                setattr(instance,method_name,wrapper('tools.'+method_name,getattr(instance,method_name)))
                         return instance
                     case.tool=tool
                 try:

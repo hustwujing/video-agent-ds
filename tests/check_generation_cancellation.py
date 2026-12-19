@@ -25,7 +25,7 @@ class GenerationCancellation(unittest.TestCase):
     close_database = check_provider_deletion.ProviderDeletion.close_database
     fixture = check_provider_deletion.ProviderDeletion.fixture
 
-    def exercise_image_cancellation(self, *, takeover=False):
+    def exercise_image_cancellation(self, *, takeover=False, capacity=False):
         job, _ = self.fixture(state=None, running=True)
         calls = Counter()
         with ExitStack() as stack:
@@ -41,14 +41,16 @@ class GenerationCancellation(unittest.TestCase):
                      'aspect_ratio': '16:9', 'updream_project_id': 'owned', 'credits_spent': 0,
                      'video_shots': [], 'summary': {}, 'budget': {}, 'design_image_stage': [
                          {'design_id': name, 'status': 'pending', 'prompt': '固定教室参考图', 'ref_images': [],
-                          'adapter_routes': {'primary': {'model': 'fixture', 'params': {}}}}
+                          'adapter_routes': {'primary': {'model': 'seedream-5.0-pro', 'params': {}}}}
                          for name in ('B', 'A')]}
             state['design_image_stage'][1]['depends_on_design_id'] = 'B'
             executor.save_run_state(state)
             orchestrator.authorize_run_generation('cancel-dag', 'design', ['B', 'A'])
+            state = executor.load_run_state('cancel-dag')
             with db.tx() as cur:
                 authorize(cur, job['id'], ['B', 'A'], domain='image', phase='design',
-                          state=executor.load_run_state('cancel-dag'))
+                          state=state)
+            executor.save_run_state(state)
 
             def upstream(command):
                 if 'generate' in command:
@@ -58,8 +60,12 @@ class GenerationCancellation(unittest.TestCase):
                     return {'ok': True, 'data': {'task_id': 'original-B'}}
                 self.assertEqual(command[-1], 'original-B')
                 calls['query_B'] += 1
-                with db.tx() as cur:
-                    cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s', (job['id'],))
+                if capacity:
+                    if calls['query_B'] == 1:
+                        return {'ok': True, 'data': {'task_id': 'original-B', 'status': 'running'}}
+                else:
+                    with db.tx() as cur:
+                        cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s', (job['id'],))
                 # Late success from already accepted B after cancellation.
                 return {'ok': True, 'data': {'task_id': 'original-B', 'status': 'completed',
                                            'result_url': 'https://owned.invalid/B.png'}}
@@ -80,13 +86,31 @@ class GenerationCancellation(unittest.TestCase):
             with redirect_stderr(sys.stderr):
                 result = executor.run_generation('cancel-dag', 'design', ['B', 'A'], runner=upstream, max_concurrency=1)
             self.assertFalse(result['ok'], result)
-            self.assertEqual(calls, Counter(submit_B=1, query_B=1, download_B=1))
+            if capacity:
+                snapshot = executor.load_run_state('cancel-dag')
+                snapshot['history'] = 'x' * 990000
+                executor.save_run_state(snapshot)
+                preprocess.side_effect = AssertionError('recovery must skip all new uploads')
+                with patch.dict(os.environ, XIAOBAI_STORYBOARD_REVISION_STATE_BYTES='1048576'):
+                    resumed = executor.run_generation('cancel-dag', 'design', ['B','A'], runner=upstream, max_concurrency=1)
+                self.assertFalse(resumed['ok'])
+                statuses = {row['design_id']: row for row in resumed['design_results']}
+                self.assertEqual(statuses['B']['status'], 'completed')
+                self.assertEqual(statuses['A']['error']['code'], 'GENERATION_NOT_SUBMITTED')
+                with db.tx() as cur:
+                    cur.execute('SELECT cancel_requested FROM media_jobs WHERE id=%s', (job['id'],))
+                    self.assertIsNone(cur.fetchone()['cancel_requested'])
+            self.assertEqual(calls, Counter(submit_B=1, query_B=2 if capacity else 1, download_B=1))
             upload.assert_not_called()
             with db.tx() as cur:
                 cur.execute('SELECT item_id,task_id,state FROM provider_attempts WHERE job_id=%s LIMIT 3', (job['id'],))
                 self.assertEqual(cur.fetchall(), [{'item_id': 'B', 'task_id': 'original-B', 'state': 'completed'}])
             saved = executor.load_run_state('cancel-dag')['design_image_stage']
             self.assertEqual(saved[0]['takes'][0]['task_id'], 'original-B')
+            self.assertEqual(saved[0]['takes'][0]['prompt'], '固定教室参考图')
+            self.assertEqual(saved[0]['takes'][0]['model'], 'seedream-5.0-pro')
+            self.assertEqual(saved[0]['takes'][0]['input_history_status'], 'recorded')
+            self.assertGreater(saved[0]['takes'][0]['generation_input_ref']['size'], 0)
             self.assertTrue(Path(saved[0]['takes'][0]['local_path']).is_file())
             self.assertFalse(saved[1].get('takes'))
             if takeover:
@@ -111,6 +135,10 @@ class GenerationCancellation(unittest.TestCase):
                 with db.tx() as cur:
                     cur.execute('SELECT item_id,task_id,state FROM provider_attempts WHERE job_id=%s LIMIT 3', (job['id'],))
                     self.assertEqual(cur.fetchall(), [{'item_id': 'B', 'task_id': 'original-B', 'state': 'completed'}])
+
+    @generation_evidence(submissions=1, calls=2, states=['completed'], drained=True)
+    def test_state_capacity_drains_original_without_cancellation_or_new_sibling(self):
+        self.exercise_image_cancellation(capacity=True)
 
     @generation_evidence(submissions=1, calls=1, states=['completed'])
     def test_image_dependency_late_completion_cannot_reopen_cancelled_dag(self):

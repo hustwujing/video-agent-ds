@@ -8,6 +8,8 @@ import secrets
 import sqlite3
 import tempfile
 import time
+import sys
+from pathlib import Path
 from threading import Event
 
 from . import db,material_search,materials,telemetry as obs
@@ -236,12 +238,15 @@ class Indexer:
         return not pending
 
     def write_projection(self,name,projection,*,incremental=False):
+        from .catalog_encoder_store import get
+        encoder = get(name, deadline=time.monotonic()+value('LIBRARY_INDEX_OPERATION_SECONDS'))
         written=0
         write=material_search.upsert if incremental else material_search.insert
         for projected_batch in projection.batches(value('LIBRARY_INDEX_BUILD_PAGE_SIZE')):
             batch=[];used=0;budget=value('LIBRARY_INDEX_DESCRIPTOR_BYTES')
             for documents in self.documents_for_projection(projected_batch):
                 for document in documents:
+                    document = material_search.encode_document(encoder, document)
                     size=len(db.encode(document).encode('utf-8'))
                     if size>budget:raise RuntimeError('Material search document exceeds write byte budget')
                     if batch and (len(batch)>=value('LIBRARY_INDEX_WRITE_BATCH_SIZE') or used+size>budget):
@@ -249,6 +254,63 @@ class Indexer:
                     batch.append(document);used+=size
             if batch:write(name,batch);written+=len(batch);self.renew()
         return written
+
+    def build_encoder(self, name, projection):
+        from .catalog_training import Spool
+        from .catalog_encoder import Encoder
+        from .objects import ObjectStore
+        from .storyboard_storage import run as transfer
+        from . import process
+        from .settings import ROOT
+
+        deadline = time.monotonic()+value('LIBRARY_SEMANTIC_TRAIN_SECONDS')
+        next_renew = 0.
+        def check():
+            nonlocal next_renew
+            if self.stop.is_set():
+                raise LeaseLost()
+            if time.monotonic() >= deadline:
+                raise TimeoutError('Material encoder build deadline exceeded')
+            if time.monotonic() >= next_renew:
+                self.renew()
+                next_renew = time.monotonic()+min(10., value('LIBRARY_INDEX_LEASE_SECONDS')/4)
+
+        spool = Spool(projection.path)
+        try:
+            for batch in projection.batches(value('LIBRARY_INDEX_BUILD_PAGE_SIZE')):
+                for documents in self.documents_for_projection(batch):
+                    for document in documents:
+                        check()
+                        spool.add(document['payload'])
+                    spool.commit()
+                    check()
+        finally:
+            spool.close()
+        with tempfile.TemporaryDirectory(prefix='catalog-train-', dir=DATA/'tmp') as folder:
+            output = Path(folder) / 'encoder.json'
+            check()
+            result = process.run([sys.executable, '-m', 'shared.catalog_training', str(os.getpid()),
+                                  str(projection.path), str(output)], cwd=ROOT,
+                env={**os.environ, 'PYTHONPATH':str(ROOT), 'TMPDIR':str(DATA/'tmp'),
+                     'SQLITE_TMPDIR':str(DATA/'tmp'), 'OPENBLAS_NUM_THREADS':'1',
+                     'OMP_NUM_THREADS':'1', 'MKL_NUM_THREADS':'1'},
+                timeout=max(.001,deadline-time.monotonic()), check=check,
+                on_stderr=lambda _:None, output_limit=65536)
+            if result.returncode or not output.is_file():
+                raise RuntimeError('Material encoder training process failed')
+            with output.open('rb') as stream:
+                Encoder.from_bytes(stream.read(value('LIBRARY_SEMANTIC_MODEL_BYTES')+1))
+            ref = transfer(ObjectStore(), 'put', output, check=check, purpose='catalog_encoder',
+                           deadline=deadline)
+        with db.tx() as cur:
+            cur.execute("SELECT id FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s "
+                        "AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE", (self.token,))
+            if not cur.fetchone():
+                raise LeaseLost()
+            cur.execute("UPDATE material_search_index_builds SET encoder_ref=%s WHERE collection_name=%s "
+                        "AND state='building' AND encoder_ref IS NULL AND is_deleted=0", (db.encode(ref), name))
+            if not cur.rowcount:
+                raise LeaseLost()
 
     def apply_active(self):
         state=self.renew();name=state.get('active_collection')
@@ -280,7 +342,7 @@ class Indexer:
         finally:projection.close()
 
     def should_rebuild(self,state):
-        if not state.get('active_collection') or state['schema_version']!=material_search.SCHEMA_VERSION or state['analyzer_version']!=material_search.ANALYZER_VERSION:return True
+        if not state.get('active_collection') or state['schema_version']!=material_search.SCHEMA_VERSION or state['analyzer_version']!=material_search.analyzer_version():return True
         if state['rebuild_requested']:return True
         if self.due('last_full_rebuild_at',value('LIBRARY_INDEX_FULL_REBUILD_SECONDS')):return True
         return False
@@ -291,7 +353,7 @@ class Indexer:
             cur.execute('INSERT INTO material_search_index_builds(collection_name,schema_version,analyzer_version,base_revision,applied_revision,document_count,checksum,state) '
                         "VALUES(%s,%s,%s,%s,0,0,'0000000000000000','building') ON DUPLICATE KEY UPDATE schema_version=VALUES(schema_version),analyzer_version=VALUES(analyzer_version),"
                         "base_revision=VALUES(base_revision),applied_revision=0,document_count=0,checksum='0000000000000000',state='building',error=NULL,ready_at=NULL,retired_at=NULL,is_deleted=0,mtime=NOW(6)",
-                        (name,material_search.SCHEMA_VERSION,material_search.ANALYZER_VERSION,base['current_revision']))
+                        (name,material_search.SCHEMA_VERSION,material_search.analyzer_version(),base['current_revision']))
             cur.execute("UPDATE material_search_index_state SET state='building',error=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",(self.token,))
             if not cur.rowcount:raise LeaseLost()
 
@@ -300,6 +362,7 @@ class Indexer:
         base,projection=self.snapshot();name=f'xiaobai_materials_s{material_search.SCHEMA_VERSION}_r{base["current_revision"]}_{secrets.token_hex(12)}'
         try:
             self.start_build(name,base);self.report('building',index={**self.renew(),'active_collection':name})
+            self.build_encoder(name,projection)
             material_search.create_collection(name)
             inserted=self.write_projection(name,projection)
             material_search.flush(name);self.renew()
@@ -318,14 +381,14 @@ class Indexer:
                 if not authority:raise LeaseLost()
                 previous=authority['active_collection']
                 if previous and previous!=name:cur.execute("UPDATE material_search_index_builds SET state='retired',retired_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='ready' AND is_deleted=0",(previous,))
-                cur.execute("UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='building' AND is_deleted=0",
+                cur.execute("UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='building' AND encoder_ref IS NOT NULL AND is_deleted=0",
                         (target['current_revision'],target['search_document_count'],target['search_checksum'],name))
                 if not cur.rowcount:raise LeaseLost()
                 cur.execute("UPDATE material_search_index_state SET active_collection=%s,schema_version=%s,analyzer_version=%s,base_revision=%s,applied_revision=%s,"
                         "base_change_id=%s,applied_change_id=%s,document_count=%s,checksum=%s,changes_since_rebuild=0,deletes_since_rebuild=0,state='ready',"
                         "rebuild_requested=0,error=NULL,last_reconcile_at=NOW(6),last_full_rebuild_at=NOW(6),ready_at=NOW(6),mtime=NOW(6) "
                         "WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
-                        (name,material_search.SCHEMA_VERSION,material_search.ANALYZER_VERSION,base['current_revision'],target['current_revision'],
+                        (name,material_search.SCHEMA_VERSION,material_search.analyzer_version(),base['current_revision'],target['current_revision'],
                          base['change_id'],target['change_id'],target['search_document_count'],target['search_checksum'],self.token))
                 if not cur.rowcount:raise LeaseLost()
             self.current=self.renew();obs.event('material.index.rebuilt',collection=name,base_revision=base['current_revision'],applied_revision=target['current_revision'],documents=target['search_document_count'])

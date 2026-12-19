@@ -45,6 +45,7 @@ class Pool(Runtime):
         self.ready = threading.Event()
         self.thread = None
         self.handoffs = {}
+        self.memories = {}
         self.owners = {}
         self.quarantined = {}
         self.blocked = threading.Event()
@@ -71,7 +72,7 @@ class Pool(Runtime):
             self.ready.clear()
             super().stop()
             self.generation += 1
-            super().start(session_route=self.should_yield)
+            super().start(session_route=self.should_yield, session_memory=self.context_memory)
             try:
                 install_notification_spool(self.harness.client,self.directory)
                 self.harness.start()
@@ -87,6 +88,13 @@ class Pool(Runtime):
                       tool_timeout_seconds=caps['toolTimeoutSeconds'])
             self.ready.set()
             return self.harness, self.generation
+
+    def context_memory(self, sid, lease, input_id=None, *, deadline=None):
+        with self.lock:
+            if (sid, lease) not in self.handoffs:
+                raise ValueError('Stale director context route')
+            callback = self.memories.get((sid, lease))
+        return callback(input_id, deadline=deadline) if callback else ''
 
     def reap_sessions(self):
         # At most one uncertain close per supervisor tick. Keep only identity,
@@ -178,7 +186,7 @@ class Turn:
         self.closed = False
         self.inbox_lock = threading.RLock()
 
-    def session(self, sid, manifest, store, *, should_yield=None, input_id=None):
+    def session(self, sid, manifest, store, *, should_yield=None, input_id=None, context_memory=None):
         if sid != self.sid:
             raise ValueError('Session identity mismatch')
         self.harness, self.generation = self.pool.ensure()
@@ -191,6 +199,8 @@ class Turn:
             with self.pool.lock:
                 self.pool.owners[sid] = self.route_token
                 self.pool.handoffs[sid,self.route_token] = should_yield or (lambda *args:False)
+                if context_memory is not None:
+                    self.pool.memories[sid,self.route_token] = context_memory
             if manifest:
                 store.hydrate({self.pool.session_path(sid,name):ref for name,ref in manifest.items()}, self.pool.home)
                 session = self.harness.resume_session(sid)
@@ -259,6 +269,7 @@ class Turn:
             finally:
                 with self.pool.lock:
                     self.pool.handoffs.pop((self.sid,self.route_token),None)
+                    self.pool.memories.pop((self.sid,self.route_token),None)
                     owns_files=self.pool.owners.get(self.sid)==self.route_token
                     if owns_files:self.pool.owners.pop(self.sid,None)
                     if not confirmed:

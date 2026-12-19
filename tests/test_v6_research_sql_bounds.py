@@ -6,7 +6,8 @@ import unittest
 
 import pymysql
 import check_v4_discovery_queue as fixtures
-from shared import db, media, research_selection as research, conversation_deletion
+from shared import db, media, video_analysis, research_selection as research, conversation_deletion
+from check_video_analysis_lifecycle import publication
 from v6_research_hooks import research_evidence
 
 
@@ -20,6 +21,11 @@ class ResearchSQLBounds(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT * FROM media_jobs WHERE id=%s',(jid,));job=cur.fetchone()
             payload={'asset_id':db.ident()} if asset_only else {'ref_id':'original'}
+            cur.execute('SELECT * FROM conversations WHERE id=%s FOR UPDATE',(job['conversation_id'],))
+            parent=cur.fetchone()
+            operation={'action':'create',**payload,'user_confirmed':True}
+            prepared=video_analysis.prepare(cur,parent,operation,payload)
+            payload['_analysis']=video_analysis.bind(cur,parent,jid,prepared,operation,dict(payload))
             cur.execute('UPDATE media_jobs SET payload=%s WHERE id=%s',(db.encode(payload),jid))
             cur.executemany("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,analysis_job_id,state) VALUES(%s,%s,%s,%s,%s,'analyzing')",
                             [(job['conversation_id'],ref,jid,job['turn_id'],jid) for ref in ('original','other')])
@@ -41,7 +47,7 @@ class ResearchSQLBounds(unittest.TestCase):
                                 [(cid,'history-'+str(i),job['id'],job['turn_id']) for i in range(start,start+500)])
         # Caller metadata is not authority; owned() reloads the persisted payload.
         job['payload']=db.encode({'ref_id':'other'})
-        self.assertEqual(media.finish(job,result={}), 'completed')
+        self.assertEqual(media.finish(job,result={},analysis_result=publication(job)), 'completed')
         self.assertEqual(self.states(job),{'original':('analyzed',job['id']),'other':('analyzing',job['id'])})
         with db.tx() as cur:
             cur.execute('EXPLAIN FORMAT=JSON UPDATE reference_candidates SET state=%s,mtime=NOW(6) WHERE conversation_id=%s AND ref_id=%s AND analysis_job_id=%s AND is_deleted=0',
@@ -57,7 +63,7 @@ class ResearchSQLBounds(unittest.TestCase):
     @research_evidence({'media.finish':1})
     def test_asset_only_completion_does_not_settle_an_unrelated_reference(self):
         job=self.analysis(asset_only=True);before=self.states(job)
-        self.assertEqual(media.finish(job,result={}), 'completed')
+        self.assertEqual(media.finish(job,result={},analysis_result=publication(job)), 'completed')
         self.assertEqual(self.states(job),before)
 
     @research_evidence({'media.finish':1,'media.cancel':1})

@@ -30,10 +30,13 @@ class StoryboardTools(lab.RealMySQL):
             'script_shots': [{'shot_id': 'shot_01', 'duration_sec': 5, 'visual_action': action,
                               'blocking': '桌前站立', 'beats': [{'t': '0-5s', 'action': action}]}]}}
 
-    def model(self, response):
-        def complete(messages, *, request_id, configuration, check, observation):
+    def model(self, response, *, output_progress=False):
+        def complete(messages, *, request_id, configuration, check, observation, progress=None):
             if check:
                 check()
+            if output_progress:
+                self.assertTrue(callable(progress))
+                progress(128)
             ledger.finish(request_id, 'completed')
             observation.update(side_effect_state='completed')
             return json.dumps(response, ensure_ascii=False)
@@ -42,11 +45,20 @@ class StoryboardTools(lab.RealMySQL):
     @storyboard_success(operations=('director_storyboard_a2a','director_storyboard_a2a','plan_init'), requests=1)
     def test_create_replay_and_direct_injection_preserve_exact_artifact(self):
         args = {'action': 'create', 'brief': '清晨进入教室', 'context': {'topic': '清晨'}}
-        with library_paths.bound(self.folder / 'templates'), self.model(self.response()) as model:
+        with library_paths.bound(self.folder / 'templates'), self.model(self.response(), output_progress=True) as model:
             result = self.tool('create').call('director_storyboard_a2a', args)
             repeated = self.tool('repeat').call('director_storyboard_a2a', args)
             self.assertEqual(repeated, result)
             self.assertEqual(model.call_count, 1)
+            with db.tx() as cur:
+                cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s "
+                            "AND kind='turn.progress' ORDER BY seq LIMIT 16", (self.cid,))
+                events = [db.decode(row['payload']) for row in cur.fetchall()]
+            events = [row for row in events if row.get('stage') == 'storyboard_responding']
+            self.assertEqual(len(events), 1)
+            self.assertEqual((events[0]['child_task_id'], events[0]['child_revision'], events[0]['output_bytes']),
+                             (result['task_id'], result['revision'], 128))
+            self.assertNotIn('content', events[0])
             self.assertNotIn('artifact', result)
             plan = self.tool('inject').call('plan_init', {'blueprint': 'free_create', 'topic': '教室',
                 'storyboard_task_id': result['task_id'], 'storyboard_revision': result['revision']})
@@ -141,7 +153,7 @@ class StoryboardTools(lab.RealMySQL):
     def test_completed_transport_failure_keeps_original_error_after_replay(self):
         from shared import storyboards
         args = {'action': 'create', 'brief': '模型输出超限'}
-        def incomplete(messages, *, request_id, configuration, check, observation):
+        def incomplete(messages, *, request_id, configuration, check, observation, progress=None):
             ledger.finish(request_id, 'completed', 'storyboard_output_incomplete')
             observation.update(side_effect_state='completed', http_status=200, response_bytes=78)
             raise storyboards.failed('storyboard_output_incomplete',
@@ -213,7 +225,7 @@ class StoryboardTools(lab.RealMySQL):
     def test_cancel_before_and_after_send_preserves_original_outcome(self):
         for sent in (False, True):
             args = {'action': 'create', 'brief': '取消边界' + str(sent)}
-            def cancelled(messages, *, request_id, configuration, check, observation):
+            def cancelled(messages, *, request_id, configuration, check, observation, progress=None):
                 outcome = 'unknown' if sent else 'none'
                 observation.update(side_effect_state=outcome, request_sent=sent)
                 ledger.finish(request_id, 'unknown' if sent else 'rejected', 'cancelled')

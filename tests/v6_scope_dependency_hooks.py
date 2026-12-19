@@ -36,7 +36,7 @@ EXPECTED_ERRORS = {
 }
 
 
-def dependency_evidence(*, attempts, executions, parent_state):
+def dependency_evidence(*, attempts, executions, parent_state, repair=False):
     def decorate(method):
         @wraps(method)
         def run(case):
@@ -97,7 +97,11 @@ def dependency_evidence(*, attempts, executions, parent_state):
                         case.assertEqual(len(rows), attempts)
                         case.assertEqual(len({row['request_key'] for row in rows}), attempts)
                         case.assertEqual({r['item_id'] for r in rows}, set(measured['submissions']))
-                        case.assertEqual(next(r['state'] for r in rows if r['item_id'] == 'parent'), parent_state)
+                        if attempts:
+                            case.assertEqual(next(r['state'] for r in rows if r['item_id'] == 'parent'), parent_state)
+                        else:
+                            case.assertEqual(outputs[0]['error']['code'], 'DESIGN_DEPENDENCY_NOT_READY')
+                            case.assertFalse(rows)
                         return {'submit_count': sum(measured['submissions'].values()), 'resource_count': len(rows),
                                 'expected_count': attempts}
                     evidence.assertion('no_duplicate_side_effects', duplicates)
@@ -109,10 +113,10 @@ def dependency_evidence(*, attempts, executions, parent_state):
                             if row['state'] == 'completed':
                                 case.assertEqual(row['task_id'], row['item_id'])
                         if parent_state == 'completed':
-                            case.assertEqual(measured['parent_take_ids'], ['old-parent', 'parent'])
+                            case.assertEqual(measured['parent_take_ids'], ['old-parent', 'parent'] if repair else ['parent'])
                         else:
                             case.assertFalse(measured['parent_take_ids'])
-                        case.assertEqual(measured['sibling_take_ids'], ['sibling'])
+                        case.assertEqual(measured['sibling_take_ids'], ['sibling'] if attempts else [])
                         return {'matched_count': len(rows) + 1, 'expected_count': attempts + 1}
                     evidence.assertion('original_identity_preserved', identities)
                 finally:
@@ -243,3 +247,152 @@ def scope_evidence(*, concurrent=False):
                     setattr(case, target, original_context)
         return run
     return decorate
+
+
+def admission_evidence(*expected, jobs):
+    """Cross-check approval identity, actual calls, and SQL effects per conversation."""
+    def decorate(method):
+        @wraps(method)
+        def run(case):
+            from shared import admission
+            from provider_outcome_evidence import validation_error
+            with ExitStack() as stack:
+                e = stack.enter_context(DirectToolEvidence(case._testMethodName, {'execution_id': db.ident()}))
+                contexts, accepted, polls = {}, {}, []
+                original = case.approval_context
+
+                def fixture(*args, **kwargs):
+                    actor, params = original(*args, **kwargs)
+                    case.assertNotIn(actor[0], contexts)
+                    contexts[actor[0]] = actor, params['approval_id']
+                    return actor, params
+
+                def classify(error):
+                    if isinstance(error, admission.Overloaded):
+                        case.assertEqual(error.status, 503)
+                        return {'error_phase':'admission', 'error_code':'queue_full', 'reason':'owned_image_queue_full',
+                                'side_effect_state':'none', 'data':{'result_count':0}}
+                    return validation_error(error)
+
+                def watch(module, name):
+                    actual = getattr(module, name)
+                    def observe(*args, **kwargs):
+                        def invoke():
+                            if name == 'submit':
+                                actor, aid = contexts[args[0]]
+                                case.assertEqual(args[:5], (actor[0], actor[3], actor[2], 'run_generation', 'scope_run'))
+                                case.assertEqual(args[5]['approval_id'], aid)
+                                if (e.selector == 'test_full_image_queue_rolls_back_consumption_then_accepts_after_release'
+                                        and len(e.calls) == 1):
+                                    with telemetry.bind(error_code='queue_full', error_phase='admission'):
+                                        result = actual(*args, **kwargs)
+                                else:
+                                    result = actual(*args, **kwargs)
+                                case.assertNotIn(aid, accepted)
+                                accepted[aid] = result['job_id']
+                                return result
+                            if name == 'stage_execution':
+                                job = args[0]
+                                case.assertIn(job['id'], accepted.values())
+                            if name == 'submit_and_wait':
+                                def query(argv):
+                                    polls.append(argv)
+                                    return args[3](argv)
+                                return actual(*args[:3], query, **kwargs)
+                            return actual(*args, **kwargs)
+                        return e.call(name, invoke, lambda result: {'result_category': name + '_returned',
+                                      'result_count': int(result is not None)},
+                                      failure=classify, injection_point=e.selector)
+                    stack.enter_context(patch.object(module, name, observe))
+
+                stack.enter_context(patch.object(case, 'approval_context', fixture))
+                watch(media, 'submit')
+                watch(generation_scope, 'stage_execution')
+                watch(provider, 'submit_and_wait')
+                method(case)
+                persisted, attempts = {}, []
+                with db.tx() as cur:
+                    for cid, (actor, aid) in contexts.items():
+                        cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s AND conversation_id=%s',
+                                    (aid, cid))
+                        row = cur.fetchone()
+                        cur.execute("SELECT id,turn_id FROM media_jobs WHERE conversation_id=%s "
+                                    "AND kind='run_generation' AND run_id='scope_run' LIMIT 2", (cid,))
+                        rows = list(cur.fetchall())
+                        if row['status'] == 'consumed':
+                            case.assertEqual(rows, [{'id': row['consumed_job_id'], 'turn_id': actor[2]}])
+                            persisted[aid] = row['consumed_job_id']
+                        else:
+                            case.assertEqual(row, {'status': 'approved', 'consumed_job_id': None})
+                            case.assertFalse(rows)
+                        cur.execute('SELECT job_id,request_key,task_id,state FROM provider_attempts '
+                                    'WHERE conversation_id=%s LIMIT 2', (cid,))
+                        attempts.extend(cur.fetchall())
+
+                def routing():
+                    case.assertEqual(tuple(c['name'] for c in e.calls), expected)
+                    return {'result_count': len(e.calls), 'expected_count': len(expected)}
+                e.assertion('dedicated_tools_first', routing)
+
+                def duplicates():
+                    case.assertEqual(len(persisted), jobs)
+                    case.assertEqual(len(set(accepted.values())), jobs)
+                    case.assertEqual(len(attempts), int('submit_and_wait' in expected))
+                    return {'submit_count': len(accepted), 'resource_count': len(attempts)}
+                e.assertion('no_duplicate_side_effects', duplicates)
+
+                def identities():
+                    case.assertEqual(persisted, accepted)
+                    case.assertEqual(len(contexts), max(1, jobs))
+                    if attempts:
+                        jid = next(iter(accepted.values()))
+                        case.assertEqual(attempts, [{'job_id': jid, 'task_id': 'original-paid-task',
+                            'request_key': provider.request_key(jid, 'image', 'image_a', 'primary'), 'state': 'accepted'}])
+                        case.assertEqual([cmd[-3:] for cmd in polls], [['task', 'get', attempts[0]['task_id']]])
+                    else:
+                        case.assertFalse(polls)
+                    return {'matched_count': len(persisted), 'expected_count': jobs}
+                e.assertion('original_identity_preserved', identities)
+        return run
+    return decorate
+
+
+def release_evidence(method):
+    @wraps(method)
+    def run(case):
+        from shared import materials
+        release = materials.release_approvals
+        observed = []
+        with DirectToolEvidence(case._testMethodName, {'execution_id': db.ident()}) as e:
+            def watch(cur, cid, ids):
+                def invoke():
+                    result = release(cur, cid, ids)
+                    cur.execute("SELECT task_id,conversation_id,active FROM material_task_refs "
+                                "WHERE ref_type='approval' AND task_id IN (%s,%s,%s) ORDER BY task_id LIMIT 4", tuple(ids))
+                    observed.append((cid, tuple(ids), list(cur.fetchall())))
+                    return result
+                return e.call('release_approvals', invoke, lambda _: {'result_category':'scoped_release',
+                    'resource_count':len(observed[-1][2])})
+            with patch.object(materials, 'release_approvals', watch):
+                method(case)
+
+            def routing():
+                case.assertEqual([c['name'] for c in e.calls], ['release_approvals'] * 3)
+                return {'result_count': len(observed), 'expected_count': 3}
+            e.assertion('dedicated_tools_first', routing)
+
+            def duplicates():
+                case.assertEqual(observed[0], observed[1])
+                case.assertEqual(observed[1], observed[2])
+                case.assertEqual(len(observed[2][2]), 3)
+                return {'resource_count': len(observed[2][2]), 'expected_count': 3}
+            e.assertion('no_duplicate_side_effects', duplicates)
+
+            def identities():
+                cid, ids, rows = observed[-1]
+                case.assertEqual({r['task_id'] for r in rows}, set(ids))
+                case.assertEqual({r['task_id'] for r in rows if r['conversation_id'] == cid}, set(ids[:2]))
+                case.assertEqual([r['task_id'] for r in rows if r['active']], [ids[2]])
+                return {'matched_count': len(rows), 'expected_count': len(ids)}
+            e.assertion('original_identity_preserved', identities)
+    return run

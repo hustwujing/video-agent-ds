@@ -10,6 +10,7 @@ from time import monotonic
 from shared import db, storyboards, director_model_requests as ledger, telemetry as obs
 from shared import storyboard_transport as transport
 from shared import storyboard_storage
+from shared.child_progress import Progress
 from shared.documents import parse
 from shared.errors import Cancelled, OperationError, from_exception, safe_reason
 from shared.objects import ObjectStore
@@ -23,12 +24,25 @@ def validate(args):
     if action == 'create':
         if args.get('task_id') or 'expected_revision' in args or not args.get('brief', '').strip():
             raise ValueError('创建分镜须提供 brief，不得指定已有任务或版本')
+        if ('script_task_id' in args) != ('script_version' in args):
+            raise ValueError('编剧任务编号与稿件版本必须同时提供')
+        if 'script_task_id' in args and (not isinstance(args['script_task_id'], str)
+                or not re.fullmatch(r'[0-9a-f]{32}', args['script_task_id'])
+                or type(args['script_version']) is not int or not 1 <= args['script_version'] <= 256):
+            raise ValueError('编剧任务或稿件版本无效')
+        context = args.get('context', {})
+        if not isinstance(context, dict) or any(key.startswith('_') or key in {
+                'approved_script', 'script_lineage', 'generation_settings', 'generation_capabilities',
+                'script_confirmed', 'reference_analysis'} for key in context):
+            raise ValueError('分镜上下文不能声明剧本确认或覆盖宿主快照')
+        if args.get('script_task_id') and context:
+            raise ValueError('编剧交接使用冻结创作条件，不同时手写 context')
     else:
         if not re.fullmatch(r'[0-9a-f]{32}', args.get('task_id', '')):
             raise ValueError('请提供准确的分镜任务编号')
         if action != 'get' and (type(args.get('expected_revision')) is not int or args['expected_revision'] < 1):
             raise ValueError('修改分镜须提供读取结果中的 expected_revision')
-        if any(key in args for key in ('context', 'reference_images', 'brief')):
+        if any(key in args for key in ('context', 'reference_images', 'brief', 'script_task_id', 'script_version')):
             raise ValueError('上下文与参考图在创建时固定；修改请用反馈说明')
     if action in {'reply', 'revise'} and not any(args.get(k) for k in ('message', 'answers', 'feedback')):
         raise ValueError('请提供补充回答或修改意见')
@@ -68,14 +82,15 @@ class Runtime:
             path.write_bytes(encoded(data))
             return storyboard_storage.run(self.store, 'put', path, check=self.check, deadline=self.deadline)
 
-    def get(self, ref):
+    def get(self, ref, *, text=False):
         ref = db.decode(ref)
-        if not isinstance(ref, dict) or not 0 < ref.get('size', 0) <= value('STORYBOARD_SESSION_BYTES'):
+        maximum = 262144 if text else value('STORYBOARD_SESSION_BYTES')
+        if not isinstance(ref, dict) or type(ref.get('size')) is not int or not 0 < ref['size'] <= maximum:
             raise storyboards.failed('storyboard_context_invalid', '分镜上下文对象引用缺失或大小超界')
         with tempfile.TemporaryDirectory(prefix='storyboard-', dir=self.tools.root) as folder:
             path = Path(folder) / 'context.json'
             storyboard_storage.run(self.store, 'get', path, ref=ref, check=self.check, deadline=self.deadline)
-            return json.loads(path.read_bytes())
+            return path.read_text(encoding='utf-8') if text else json.loads(path.read_bytes())
 
     def images(self, sources):
         result = []
@@ -164,15 +179,33 @@ class Runtime:
                         'error': failure.public(), 'side_effect_state': failure.side_effect_state,
                         'message': failure.message}
             return self.view(self.get(task['session_ref']))
-        configuration = transport.settings()  # Fail before accepting a task if unavailable.
+        settings = prepared['effective_settings']
+        configuration = transport.settings(model=settings['model'])
         if task and task['session_ref']:
             session = self.get(task['session_ref'])
         else:
-            session = {'model': configuration[0], 'context_bundle': args.get('context', {}),
+            session = {'model': settings['model'], 'settings_hash': settings['settings_hash'],
+                       'profile_text': self.get(settings['prompt_ref'], text=True) if settings.get('prompt_ref') else None,
+                       'context_bundle': dict(args.get('context', {})),
                        'clarification_limit': value('STORYBOARD_CLARIFICATION_LIMIT'), 'messages': [],
                        'images': self.images(prepared['images'])}
-        if task and session['model'] != configuration[0]:
-            raise storyboards.failed('storyboard_model_changed', '分镜模型配置已变化，须核对原任务后继续')
+            if prepared.get('analysis_snapshot'):
+                snapshot = prepared['analysis_snapshot']
+                artifact = self.get(snapshot['artifact_ref'])
+                from shared.video_analysis_facts import bound
+                session['context_bundle'].update(reference_analysis=bound(artifact,snapshot),_reference_snapshot=snapshot)
+            if prepared.get('writer_task'):
+                from scriptwriter import Runtime as WriterRuntime
+                from shared.script_confirmation import handoff_snapshot
+                source = prepared['writer_task']
+                snapshot = handoff_snapshot(tools.cid, source, WriterRuntime(tools).current_session(source))
+                session['_script_snapshot'] = snapshot
+                session['context_bundle'] = self.protocol('handoff', {'snapshot': snapshot})
+            from shared.generation_settings import video_capabilities
+            session['context_bundle']['generation_settings'] = prepared['generation_settings']
+            session['context_bundle']['generation_capabilities'] = video_capabilities(prepared['generation_settings'])
+        if session['model'] != settings['model'] or session.get('settings_hash') != settings['settings_hash']:
+            raise storyboards.failed('storyboard_model_changed', '分镜对象与原冻结模型设置不一致')
         messages = self.protocol('prepare', {'session': session, 'operation': args})['messages']
         # Reserve conservative input bytes, including images and protocol overhead.
         request_bytes = len(transport.request_payload(session['model'], messages))
@@ -180,6 +213,7 @@ class Runtime:
             raise storyboards.failed('storyboard_input_limit',
                                      f"分镜请求 {request_bytes} 字节，超过上限 {value('STORYBOARD_INPUT_BYTES')}")
         input_ref = self.put({'session': session, 'messages': messages})
+        prepared['script_snapshot'] = session.get('_script_snapshot')
         # Do not start a paid step when preprocessing has used its response and
         # publication budget. This refusal precedes both SQL budget reservations.
         required = value('STORYBOARD_STEP_SECONDS') + 2 * value('STORYBOARD_STORAGE_SECONDS') + 105
@@ -205,7 +239,8 @@ class Runtime:
             started = True
             phase = 'model_request'
             answer = transport.complete(messages, request_id=request_id, configuration=configuration,
-                                        check=self.check, observation=observation)
+                                        check=self.check, observation=observation,
+                                        progress=Progress(operation, request_id, role='storyboard'))
             model_completed = True
             phase = 'response_storage'
             response_ref = self.put({'task_id': operation['task_id'], 'revision': operation['revision'],
@@ -264,3 +299,9 @@ class Runtime:
         if result['revision'] != task['revision'] or result['task_id'] != task['task_id']:
             raise storyboards.failed('storyboard_context_mismatch', '分镜对象与任务版本不一致，已拒绝注入')
         return result['artifact']
+
+    def handoff(self, task):
+        result = self.get(task['session_ref'])
+        if result['revision'] != task['revision'] or result['task_id'] != task['task_id']:
+            raise storyboards.failed('storyboard_context_mismatch', '分镜交接与原任务修订不一致')
+        return result.get('_script_snapshot')

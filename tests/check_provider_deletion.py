@@ -73,7 +73,7 @@ class ProviderDeletion(unittest.TestCase):
         self.fail('Deletion did not converge within bounded batches')
 
     def submit(self,item,runner):
-        return provider.submit_and_wait(['updream','generate','video','--idempotency-key','placeholder','--wait'],item,'standard',runner)
+        return provider.submit_and_wait(['updream','generate','video','--model','paiwo-v7','--idempotency-key','placeholder','--wait'],item,'standard',runner)
 
     def test_api_preserves_pending_requests_and_authorization(self):
         for state in ('submitting','unknown','accepted'):

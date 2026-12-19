@@ -39,7 +39,7 @@ class ExternalReconciliation(unittest.TestCase):
             return cur.fetchone()
 
     def installed_query_server(self, task, *, result=None):
-        binary=fixtures.ROOT/'.data/bin/updream'
+        binary=Path(os.getenv('XIAOBAI_TEST_UPDREAM_BINARY', str(fixtures.ROOT/'.data/bin/updream')))
         self.assertTrue(binary.is_file(),'Installed UpDream CLI required')
         calls=[]
         class Handler(BaseHTTPRequestHandler):
@@ -114,6 +114,17 @@ class ExternalReconciliation(unittest.TestCase):
         self.assertNotIn('terminal_reason',event.call_args.kwargs)
         self.assertEqual(event.call_args.kwargs['reason'],'provider_lookup_identity_mismatch')
         self.assertEqual(len(calls),1)
+
+    def test_wrong_nested_terminal_cannot_close_original(self):
+        job, _, task = self.pending()
+        for conflict in ({'data': {'task_id': task, 'task': {'id': 'other', 'status': 'failed'}}},
+                         {'data': {'task_id': task, 'status': 'completed'}, 'error': {'data': {'task_id': 'other'}}}):
+            with db.tx() as cur:
+                cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6) WHERE job_id=%s', (job['id'],))
+            self.assertTrue(recovery.reconcile_provider(lambda cmd: {'ok': True, **conflict}))
+            row = self.read(job)
+            self.assertEqual(row['state'], 'unknown')
+            self.assertIsNone(row['task_id'])
 
     def test_query_ignores_inherited_operator_cli_configuration(self):
         job,_,task=self.pending();environment,calls=self.installed_query_server(task)

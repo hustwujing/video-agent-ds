@@ -13,6 +13,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from . import director_model_requests as ledger, telemetry as obs
+from .agent_stream import ChatStream
 from .errors import OperationError
 from .runtime_config import value
 from .settings import DATA
@@ -62,15 +63,25 @@ def interruptible(client, deadline, check):
         watcher.join(timeout=1)
 
 
-def settings():
-    model = os.getenv('XIAOBAI_STORYBOARD_MODEL', 'hy4-flash').strip()
+def role_options(role):
+    if role == 'storyboard':
+        return 'STORYBOARD', 'storyboard', '分镜', failed
+    if role == 'script_writer':
+        from .scriptwriters import failed as writer_failed
+        return 'SCRIPT_WRITER', 'scriptwriter', '编剧', writer_failed
+    raise ValueError('Unsupported host agent role')
+
+
+def settings(*, role='storyboard', model=None):
+    prefix, code_prefix, label, failure = role_options(role)
+    model = model if model is not None else os.getenv('XIAOBAI_' + prefix + '_MODEL', 'hy4-flash').strip()
     if not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,120}', model):
-        raise ValueError('Invalid XIAOBAI_STORYBOARD_MODEL')
-    endpoint = urlsplit(os.getenv('XIAOBAI_STORYBOARD_ENDPOINT',
+        raise ValueError('Invalid XIAOBAI_' + prefix + '_MODEL')
+    endpoint = urlsplit(os.getenv('XIAOBAI_' + prefix + '_ENDPOINT',
                                   'https://llmapi.bilibili.co/v1/chat/completions'))
     if (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username is not None
             or endpoint.password is not None or endpoint.query or endpoint.fragment):
-        raise ValueError('Storyboard endpoint must be an HTTPS URL without credentials or query')
+        raise ValueError('Host agent endpoint must be an HTTPS URL without credentials or query')
     key = os.getenv('BILIBILI_LLM_GATEWAY_API_KEY', '')
     if not key:
         path = Path(os.getenv('XIAOBAI_VISION_API_KEY_FILE', str(DATA / 'vision-api-key')))
@@ -78,26 +89,28 @@ def settings():
             with path.open() as stream:
                 key = stream.read(8193).strip()
     if not key or len(key) > 8192 or '\n' in key or '\r' in key:
-        raise failed('storyboard_unconfigured', '分镜模型凭证未配置或格式不正确')
+        raise failure(code_prefix + '_unconfigured', label + '模型凭证未配置或格式不正确')
     return model, endpoint, key
 
 
-def request_payload(model, messages):
+def request_payload(model, messages, *, role='storyboard'):
     """Use identical wire bytes for admission and the single actual POST."""
-    return json.dumps({'model': model, 'messages': messages, 'stream': False,
+    prefix, _, _, _ = role_options(role)
+    return json.dumps({'model': model, 'messages': messages, 'stream': bool(value('CHILD_MODEL_STREAM_ENABLED')),
                        'response_format': {'type': 'json_object'},
-                       'max_tokens': value('STORYBOARD_OUTPUT_TOKENS')}, ensure_ascii=False).encode()
+                       'max_tokens': value(prefix + '_OUTPUT_TOKENS')}, ensure_ascii=False).encode()
 
 
-def complete(messages, *, request_id, configuration, check=None, observation=None):
+def complete(messages, *, request_id, configuration, check=None, observation=None, role='storyboard', progress=None):
     """Caller has reserved both task and global budgets. Never retry this call."""
+    prefix, code_prefix, label, failure = role_options(role)
     model, endpoint, key = configuration
-    payload = request_payload(model, messages)
-    maximum = value('STORYBOARD_INPUT_BYTES')
+    payload = request_payload(model, messages, role=role)
+    maximum = value(prefix + '_INPUT_BYTES')
     if len(payload) > maximum:
-        ledger.finish(request_id, 'rejected', 'storyboard_input_limit')
-        raise failed('storyboard_input_limit', f'分镜请求 {len(payload)} 字节，超过上限 {maximum}')
-    duration = value('STORYBOARD_STEP_SECONDS')
+        ledger.finish(request_id, 'rejected', code_prefix + '_input_limit')
+        raise failure(code_prefix + '_input_limit', f'{label}请求 {len(payload)} 字节，超过上限 {maximum}')
+    duration = value(prefix + '_STEP_SECONDS')
     deadline = monotonic() + duration
     sent = False
     outcome = 'rejected'
@@ -132,24 +145,47 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                 if response.status != 200:
                     if response.status in {400, 401, 403, 404, 422, 429}:
                         outcome = 'rejected'
-                    code = 'storyboard_http_rejected' if outcome == 'rejected' else 'storyboard_outcome_unknown'
-                    raise failed(code, f'分镜模型请求返回 HTTP {response.status}；原请求 {request_id}',
+                    code = code_prefix + '_http_rejected' if outcome == 'rejected' else code_prefix + '_outcome_unknown'
+                    raise failure(code, f'{label}模型请求返回 HTTP {response.status}；原请求 {request_id}',
                                  side_effect='none' if outcome == 'rejected' else 'unknown')
                 probe.phase = 'read'
                 chunks = bytearray()
-                limit = value('STORYBOARD_RESPONSE_BYTES')
+                limit = value(prefix + '_RESPONSE_BYTES')
+                content_type = (response.getheader('Content-Type') or '').split(';', 1)[0].strip().lower()
+                stream = (ChatStream(maximum_event_bytes=value('CHILD_MODEL_STREAM_EVENT_BYTES'),
+                    maximum_events=value('CHILD_MODEL_STREAM_EVENT_LIMIT'), maximum_output_bytes=limit)
+                    if content_type == 'text/event-stream' else None)
                 while True:
                     if check:
                         check()
                     _remaining(client, deadline, response)
-                    chunk = response.read1(min(16384, limit - len(chunks) + 1))
+                    chunk = response.read1(min(16384, limit - response_bytes + 1))
                     if not chunk:
                         break
-                    chunks.extend(chunk)
-                    response_bytes = len(chunks)
-                    if len(chunks) > limit:
-                        code = 'storyboard_response_limit'
-                        raise failed(code, f'分镜响应超过 {limit} 字节；原请求 {request_id}', side_effect='unknown')
+                    response_bytes += len(chunk)
+                    if response_bytes > limit:
+                        code = code_prefix + '_response_limit'
+                        raise failure(code, f'{label}响应超过 {limit} 字节；原请求 {request_id}', side_effect='unknown')
+                    if stream is not None:
+                        probe.phase = 'sse_frame'
+                        try:
+                            stream.feed(chunk)
+                        finally:
+                            if stream.finish_reason is not None:
+                                outcome = 'completed'
+                        if progress and stream.output:
+                            progress(len(stream.output))
+                        if stream.finish_reason is not None:
+                            break
+                    else:
+                        chunks.extend(chunk)
+                if stream is not None:
+                    probe.phase = 'sse_terminal'
+                    if stream.finish_reason in {'length', 'content_filter'}:
+                        code = code_prefix + '_output_incomplete'
+                        raise failure(code, f'{label}模型已结束但方案不完整：finish_reason={stream.finish_reason}；原请求 {request_id}',
+                                     side_effect='completed')
+                    return stream.answer()
                 result = probe.require(probe.decode(chunks), dict, 'root')
                 choices = probe.require(result.get('choices'), list, 'choices')
                 probe.phase = 'first_choice'
@@ -160,8 +196,8 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                     raise ValueError('missing terminal finish_reason')
                 outcome = 'completed'
                 if reason != 'stop':
-                    code = 'storyboard_output_incomplete'
-                    raise failed(code, f'分镜模型已结束但方案不完整：finish_reason={reason}；原请求 {request_id}',
+                    code = code_prefix + '_output_incomplete'
+                    raise failure(code, f'{label}模型已结束但方案不完整：finish_reason={reason}；原请求 {request_id}',
                                  side_effect='completed')
                 message = probe.require(choice.get('message'), dict, 'message')
                 probe.phase = 'content'
@@ -177,8 +213,8 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
         diagnostic = probe.snapshot(error)
         from .errors import Cancelled
         from .db import LeaseLost
-        code = 'storyboard_outcome_unknown' if sent and outcome != 'completed' else 'storyboard_request_failed'
-        obs.event('storyboard.request_failed', level=logging.ERROR, model_request_id=request_id, error_code=code,
+        code = code_prefix + '_outcome_unknown' if sent and outcome != 'completed' else code_prefix + '_request_failed'
+        obs.event(role + '.request_failed', level=logging.ERROR, model_request_id=request_id, error_code=code,
                   diagnostic=diagnostic, error_phase='model_request', reason='model_transport_'+type(error).__name__,
                   side_effect_state='none' if outcome == 'rejected' else outcome,
                   model_completed=outcome == 'completed',
@@ -186,7 +222,7 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                   response_bytes=response_bytes, timeout_seconds=duration, request_sent=sent)
         if isinstance(error, (Cancelled, LeaseLost)):
             raise
-        raise failed(code, f'分镜模型请求未完成：{type(error).__name__}；原请求 {request_id}，'
+        raise failure(code, f'{label}模型请求未完成：{type(error).__name__}；原请求 {request_id}，'
                           f'请求 {len(payload)} 字节、已接收 {response_bytes} 字节、期限 {duration} 秒',
                      side_effect='unknown' if outcome == 'unknown' else outcome if outcome == 'completed' else 'none') from error
     finally:
@@ -195,7 +231,7 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                                request_sent=sent, http_status=http_status, response_bytes=response_bytes,
                                request_bytes=len(payload))
         ledger.finish(request_id, outcome, code)
-        obs.event('storyboard.request_result', level=logging.ERROR if code else logging.INFO,
+        obs.event(role + '.request_result', level=logging.ERROR if code else logging.INFO,
                   model_request_id=request_id, model=model, status=outcome,
                   error_phase='model_request' if code else None,
                   reason='model_request_'+outcome if code else None,

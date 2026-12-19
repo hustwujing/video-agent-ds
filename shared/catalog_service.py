@@ -1,9 +1,10 @@
-"""Milvus BM25 recall plus deterministic business Fit Check ranking."""
+"""Shared hybrid recall, relevance gates and bounded source score fusion."""
 
 import sys
 from .settings import BUSINESS
 from .runtime_config import value
 from . import material_search
+from .catalog_results import Results
 
 if str(BUSINESS) not in sys.path:sys.path.insert(0,str(BUSINESS))
 from core.catalog import LocalCatalogProvider
@@ -34,14 +35,65 @@ def add_preview_urls(rows,documents):
             row['preview_url']='./api/library/items/'+item['item_key']+'/preview'
 
 
+def add_slots(rows, documents):
+    """Enrich the returned browse page from exact immutable SQL versions."""
+    from . import db
+    if len(rows)>value('LIST_MAX_PAGE_SIZE')+1:
+        raise ValueError('Catalog slot page exceeds configured bound')
+    locations={(doc['entity_type'],doc['id']):(doc['_material_item_id'],doc['_material_item_version'])
+               for doc in documents if '_material_item_id' in doc and '_material_item_version' in doc}
+    wanted={}
+    for row in rows:
+        if row['entity_type']!='blueprint' or row.get('is_index_only'):
+            continue
+        identity=locations.get((row['entity_type'],row['id']))
+        if not identity:
+            raise ValueError('Catalog template version identity missing')
+        wanted[identity]=row
+    if not wanted:
+        return
+    pairs=tuple(sorted(wanted))
+    clause=' FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN %s AND is_deleted=0 LIMIT %s'
+    slots="COALESCE(JSON_EXTRACT(descriptor,'$.metadata.slots'),JSON_ARRAY())"
+    with db.tx() as cur:
+        # Preflight before receiving bodies, using the same immutable keys.
+        cur.execute('SELECT item_id,item_version,OCTET_LENGTH('+slots+') AS bytes'+clause,(pairs,len(pairs)))
+        sizes={(item['item_id'],item['item_version']):item['bytes'] for item in cur.fetchall()}
+        if sizes.keys()!=wanted.keys():
+            raise ValueError('Catalog template version unavailable')
+        if (any(size>value('LIBRARY_SEARCH_DOCUMENT_BYTES') for size in sizes.values())
+                or sum(sizes.values())>value('LIBRARY_SEARCH_PAYLOAD_BYTES')):
+            raise ValueError('Catalog slot page exceeds byte budget')
+        cur.execute('SELECT item_id,item_version,CASE WHEN OCTET_LENGTH('+slots+')<=%s THEN '+slots+' END AS slots'+clause,
+                    (value('LIBRARY_SEARCH_DOCUMENT_BYTES'),pairs,len(pairs)))
+        found=cur.fetchall()
+    if len(found)!=len(pairs):
+        raise ValueError('Catalog template version changed during read')
+    for item in found:
+        identity=(item['item_id'],item['item_version'])
+        raw=item['slots']
+        if not isinstance(raw,str) or len(raw.encode())!=sizes[identity]:
+            raise ValueError('Catalog immutable slot projection changed')
+        source=db.decode(raw)
+        if source is None:source=[]
+        if not isinstance(source,list) or any(not isinstance(slot,dict) for slot in source):
+            raise ValueError('Catalog template slots must be objects')
+        wanted[identity]['slots']=[{key:slot.get(key) for key in ('slot_id','layer_kind','role_name')} for slot in source]
+
+
 def search(query,entity_types=None,filters=None,top_k=5,offset=0,*,include_previews=False):
-    docs=material_search.candidates(query,entity_types or ['blueprint','character'],filters or {},value('LIBRARY_SEARCH_CANDIDATES'),0)
-    result=LocalCatalogProvider(documents=docs).search(query,entity_types=entity_types,filters=filters,top_k=top_k,offset=offset)
+    requested=entity_types or ['blueprint','character']
+    recall=['blueprint','character','style','editing_preset'] if query.strip() else requested
+    docs=material_search.candidates(query,recall,filters or {},value('LIBRARY_SEARCH_CANDIDATES'),0,
+                                    filter_entity_types=requested)
+    signals={(doc['entity_type'],doc['id']):doc.pop('_shared_rank') for doc in docs if '_shared_rank' in doc}
+    result=Results(docs,signals).search(query,entity_types=entity_types,filters=filters,top_k=top_k,offset=offset)
+    if not query.strip():add_slots(result.get('results',[]),docs)
     if include_previews:add_preview_urls(result.get('results',[]),docs)
     for row in result.get('results',[]):
         for key in tuple(row):
             if key.startswith('_material_'):row.pop(key,None)
-    if len(docs)>=value('LIBRARY_SEARCH_CANDIDATES'):result.pop('total',None)
+    if len(docs)>=value('LIBRARY_SEARCH_CANDIDATES'):result.pop('total_matched',None)
     return result
 
 

@@ -2,6 +2,55 @@
 from shared.runtime_config import GROUPS, OPTIONS
 
 TEXT = '''
+VIDEO_ANALYSIS_TASK_LIMIT|每会话最多保留8个视频解析任务；包含历史任务，不按实例放大或自动删除原结果。
+VIDEO_ANALYSIS_REVISION_LIMIT|每个解析任务最多保留16次操作；追问、精查均绑定准确版本与原媒体任务。
+VIDEO_ANALYSIS_MODEL_BUDGET|每个解析任务累计最多预留16次原模型请求；创建/精查预留分段上限，追问一次，失败不自动退还。
+VIDEO_ANALYSIS_ARTIFACT_BYTES|单份不可变完整解析结果默认最多1MiB，硬上限8MiB；正文存对象，不随历史无界累积。
+VIDEO_ANALYSIS_QUERY_BYTES|一次解析追问默认最多8192个UTF-8字节，不能通过拆字节或附加历史绕过边界。
+VIDEO_ANALYSIS_QUERY_CONTEXT_BYTES|一次追问的原片事实与输入总计最多512KiB；超界明确拒绝，不无声截断证据。
+VIDEO_ANALYSIS_QUERY_RESPONSE_BYTES|一次追问的可见响应默认最多64KiB；严格JSON校验失败不重发原模型请求。
+VIDEO_ANALYSIS_EVIDENCE_LIMIT|一次追问最多8条有界证据；精查时段仅为建议，不自动调用或产生授权。
+VIDEO_ANALYSIS_STORAGE_SECONDS|解析原输入/结果每次不可变对象传输默认30秒总墙钟；包含慢响应，取消或超时回收传输进程。
+MEDIA_RESEARCH_PARALLEL_ENABLED|默认允许同会话一个视频解析与一个独立素材搜索并行；仍占原editing/discovery和账号总名额，关闭不影响原任务合并与取消。
+MEDIA_WORKSPACE_MANIFEST_BYTES|研究任务不可变工作区基线、结果及合并清单各最多4MiB；硬上限8MiB，不允许无界复制历史目录。
+MEDIA_WORKSPACE_WRITE_LIMIT|单个解析或搜索结果最多修改256个路径；逐路径校验原引用并原子更新文件投影，不覆盖并行任务的新文件。
+CHILD_MODEL_STREAM_ENABLED|子 Agent 默认请求流式输出；同一次请求可解析服务端返回的 JSON，不为切协议重发。
+CHILD_MODEL_STREAM_EVENT_BYTES|子 Agent 单条 SSE 行及事件的字节上限，默认256KiB；整条响应仍受角色总字节预算约束。
+CHILD_MODEL_STREAM_EVENT_LIMIT|单次子 Agent 响应最多8192个数据事件，防止微小分块放大处理开销。
+CHILD_PROGRESS_INTERVAL_MS|子 Agent 持久进度至少间隔2000毫秒，仅输出阶段和可见输出量，不存私有推理。
+CHILD_PROGRESS_EVENT_LIMIT|每个子 Agent 模型步骤最多32条输出进度；达到上限后继续读取原响应，不继续写事件。
+SCRIPT_WRITER_ENABLED|编剧默认开启；关闭只拒绝新生成和改稿，原任务读取、取消和恢复仍可用。
+CONVERSATION_MODEL_OVERRIDES_ENABLED|默认允许用户在管理员清单内选择本会话模型；关闭后新任务采用全局默认，旧任务快照不变。
+USER_PROMPT_PROFILES_ENABLED|默认允许个人提示词版本创建和选择，按账号隔离；关闭不删除已引用正文。
+SCRIPT_CONFIRM_INHERIT_ENABLED|默认允许严格等价校验后的创作确认继承；不能绕过校验或替代图片、视频付费授权。
+AGENT_ALLOWED_MODEL_LIMIT|每个角色的已登记模型清单上限，默认16；模型实际能力需独立验证。
+AGENT_SETTINGS_ADMIN_LIMIT|全局模型设置管理员明确账号ID数量上限，默认64；空清单不给任何普通用户写权限。
+AGENT_PROFILE_BYTES|每份不可变提示词正文UTF-8字节上限，默认64KiB；超过拒绝，不截断。
+AGENT_PROFILE_VERSION_LIMIT|每账号保留的个人提示词版本总上限，默认256，包含归档；满额不删除被任务引用的旧正文。
+AGENT_SETTINGS_PAGE_LIMIT|提示词版本列表每页上限，默认32；服务端按稳定游标读取。
+AGENT_PROFILE_TRANSFER_SECONDS|个人或全局提示词每次正文传输的总墙钟期限，默认30秒；超时回收传输进程，SQL事务外执行。
+CLUSTER_AGENT_PROFILE_TRANSFERS|全部API实例的提示词传输子进程预算，默认4；每实例向下均分，零份额不启动传输，不等待排队。
+SCRIPT_WRITER_TASK_LIMIT|每对话编剧任务总上限，默认8，包含已完成任务。
+SCRIPT_WRITER_SCENE_LIMIT|单份剧本场景数上限，默认128；超限拒绝，不截断作品。
+SCRIPT_WRITER_CAST_LIMIT|单份剧本角色槽位上限，默认32；包括旁白角色。
+SCRIPT_WRITER_LINE_LIMIT|单份剧本全片对白行总上限，默认512；局部改词不绕过总界。
+SCRIPT_WRITER_FIELD_BYTES|剧本每个文本字段UTF-8字节上限，默认16KiB；标识另按固定协议限制。
+SCRIPT_WRITER_REVISION_LIMIT|每编剧任务受理操作总上限，默认64，包含确定性改词和转拍摄。
+SCRIPT_WRITER_REQUEST_LIMIT|每编剧任务累计模型步骤上限，默认8；失败不退回预留，不自动重发。
+SCRIPT_WRITER_CLARIFICATION_LIMIT|编剧反问上限，默认2；仅主导演向用户提问，等待期间释放执行资源。
+SCRIPT_WRITER_STEP_SECONDS|编剧单次模型请求总墙钟秒数，默认180，覆盖连接及完整响应。
+SCRIPT_WRITER_STORAGE_SECONDS|每次编剧不可变对象传输总墙钟秒数，默认30；取消和超时回收子进程。
+CLUSTER_SCRIPT_PAGE_TRANSFERS|长剧本单页读取的集群传输并发，默认4；所有API按部署数向下均分，零份额拒绝，繁忙不排队；与原API入口预算同时生效。
+SCRIPT_PAGE_BYTES|新剧本预览每页编码字节上限，默认512KiB；降低后不影响原冻结页面读取。
+SCRIPT_PAGE_ROWS|新剧本预览每页最多展示字段数，默认64；浏览器只缓存当前一页及有界编辑目录。
+SCRIPT_PAGE_COUNT_LIMIT|新剧本预览最多页数，默认128；超限保留原稿并明确拒绝，不截断全文。
+SCRIPT_PREVIEW_BYTES|新剧本预览包总字节上限，默认8MiB；按内容寻址一次归档，每次只读所选页范围。
+SCRIPT_WRITER_EXECUTION_SECONDS|每编剧任务累计预留模型墙钟秒数，默认1440；等待用户不计入。
+SCRIPT_WRITER_TOKEN_BUDGET|每编剧任务累计保守token预留，按输入字节加输出token上限计，不冒充实际费用。
+SCRIPT_WRITER_OUTPUT_TOKENS|编剧模型单步输出token上限，默认16384；输出截断明确失败。
+SCRIPT_WRITER_INPUT_BYTES|编剧完整模型请求JSON字节上限，默认1MiB；发送前检查。
+SCRIPT_WRITER_RESPONSE_BYTES|编剧完整上游响应字节上限，默认1MiB，包含协议开销，推理正文不持久化。
+SCRIPT_WRITER_SESSION_BYTES|编剧输入、原响应或结果对象单份字节上限，默认4MiB；SQL只存不可变引用。
 LIBRARY_INDEX_OBSOLETE_SCAN_SECONDS|增量正常写入会立即按版本清旧行；另每隔默认60秒按素材主键有界扫描一批，回收迟到旧写带来的行。每批最多 CHANGE_BATCH_SIZE 项，不每两秒扫描全库。
 LIBRARY_SEARCH_SCAN_LIMIT|检索为排除旧版本最多扫描的 Milvus 物理行数，默认8192；同时受总查询超时约束。达到上限仍不足目标页则明确稍后重试，不返回旧版本或假称空结果。
 LIBRARY_INDEX_DESCRIPTOR_BYTES|索引器先批查长度，再按累计字节分批读取不可变 descriptor，逐版本解码；单批与单条默认16MiB，超限保留原版本和当前索引并明确失败，不截断。
@@ -20,7 +69,7 @@ REFERENCE_ANALYSIS_MODEL_CALL_LIMIT|单个参考视频理解任务最多持久�
 REFERENCE_ANALYSIS_TIMEOUT_SECONDS|参考视频分析从原任务started_at起累计的总时限，默认900秒，包含素材准备、ASR和最多4段模型请求；接管不重新计时。普通素材检索仍沿原120秒期限。
 STORYBOARD_TASK_LIMIT|每个对话的分镜任务总上限，包含已完成任务；由会话锁下的有界索引查询执行，不按实例放大。
 STORYBOARD_REVISION_HISTORY_LIMIT|单方案最多归档完整分镜修订数，默认100；达到上限拒绝新修订，不删除历史Take或原付费身份。
-STORYBOARD_REVISION_STATE_BYTES|每份归档方案状态JSON最大字节，默认8MiB；超过则在修改当前方案前拒绝。
+STORYBOARD_REVISION_STATE_BYTES|新方案、修订归档和生成前累计正文预算，默认 8 MiB。已有方案和原任务回收按 32 MiB 硬上限处理。
 STORYBOARD_REVISION_HISTORY_BYTES|单方案分镜历史状态累计最大字节，默认128MiB；旧原件保留，满额不自动清理。当前状态仅保留有界定位信息。
 STORYBOARD_REQUEST_LIMIT|每个分镜任务累计模型步骤上限；反问、修改和失败均消耗预留，不自动退款或重发。
 STORYBOARD_CLARIFICATION_LIMIT|子 Agent 最多反问轮数；问题交给主导演，等待用户时不保留模型请求或执行名额。
@@ -62,6 +111,8 @@ CONVERSATION_MATERIAL_REF_LIMIT|单个对话或任务可固定的精确素材版
 CONVERSATION_DELETE_BATCH_SIZE|后台软删除一个对话时每个短事务处理的子记录数，默认 500；删除作业按主键游标续跑，不在 API 请求中锁住整段历史。
 GENERATION_SCOPE_TARGET_LIMIT|单个计划内每个生成域及单张审批的最大对象数；所有目标必须明确展开，不能用空列表动态授权全部。
 GENERATION_SCOPE_MAX_BYTES|单个计划的生成范围 SQL 摘要字节上限；超限拒绝整次修改，不截断目标。
+GENERATION_INPUT_MAX_BYTES|新生成请求实际模型、提示词与参数的不可变输入字节上限，默认 64 KiB；超限在付费提交前拒绝。旧输入按 256 KiB 硬上限读取，不因调低创建限额丢失历史。
+GENERATION_INPUT_STORAGE_SECONDS|生成原输入的单次对象传输绝对秒数，默认 30 秒；复用原隔离传输进程及媒体准入，超时回收进程，不能重发生成请求。
 APPROVAL_ACTIVE_LIMIT|单个对话当前方案最多保留的待确认或已确认卡片数，默认 64；达到上限时要求先修改方案使旧确认失效，避免一次方案提交无界遍历历史确认。
 VISION_STREAM_ENABLED|图片与视频识别是否请求流式返回，默认 1；根据实际推理／结果片段切换阶段。0 时仅显示识别处理中直到完整结果返回；不把等待响应称为系统排队，不采集或推断外部队列。
 VISION_MAX_OUTPUT_TOKENS|单次图片识别的输出额度，默认 2048 token；部分模型把推理消耗也算入该额度。达到上限且结果未完成会明确失败，不自动重复调用，也不把残缺答案当成功。
@@ -203,7 +254,7 @@ CLUSTER_SUBMIT_RATE_BURST|提交类额外立即放行的集群突发量，默认
 CLUSTER_WRITE_RATE_BURST|普通写类额外立即放行的集群突发量，默认 32；按 API 进程数向下均分后加 1 个基础令牌。双 API 时各 17，覆盖最多 8 个附件的申请/完成连续请求；持续速率仍由 CLUSTER_WRITE_RPS 控制，普通并发与控制预留不变。0 只保留基础令牌。
 CLUSTER_API_RATE_BURST|登录、注册和 SSE 握手额外立即放行的集群突发量（查询/资源/控制、提交与普通写入另有配置）；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
 MAX_INPUT_FILES|每条消息或剪辑请求最多附带的文件数。
-MAX_UPLOAD_BYTES|单个上传文件的最大字节数；仍受入口 client_max_body_size 限制。
+MAX_UPLOAD_BYTES|单个上传文件或生成产物下载的最大字节数。上传另受入口 client_max_body_size 限制。
 MAX_MESSAGE_CHARS|单条用户消息允许的最大字符数。
 LOGIN_SESSION_SECONDS|登录 Cookie 和数据库会话的有效秒数。
 EVENT_BATCH_SIZE|一次 MySQL 事件查询最多读取的记录数；历史接口分页和 SSE 补历史共用。
@@ -313,6 +364,7 @@ GATEWAY_CACHE_READ_PERCENT|缓存读取输入 token 折算为预算 token 时使
 GATEWAY_CACHE_WRITE_PERCENT|缓存写入 token 折算为预算 token 时使用的百分比。
 DSH_PROXY_ENTRY_LIMIT|集群所有导演 Harness 的 HTTP 连接预算；每进程按 Harness 部署数向下均分，读取请求头之前准入。
 DSH_PROXY_BODY_SECONDS|导演请求头和正文的总接收期限，慢字节不能续期。
+DSH_WORKING_MEMORY_REFRESH_SECONDS|每轮启动及模型请求前刷新已提交工作记忆的预算，默认 15 秒；仅对象引用变化时下载，模型提交前失败关闭，SQL 同时沿用连接和读写超时。
 DSH_PROXY_TOTAL_SECONDS|导演模型调用的总墙钟，覆盖请求接收、慢响应头、流式心跳及下游传输。
 DSH_PROXY_MAX_RESPONSE_BYTES|导演模型响应的最大字节数。
 DSH_MODEL_INFLIGHT_LIMIT|集群导演模型请求占位上限；已归档但未确认的原请求仍占位。
@@ -336,7 +388,7 @@ OBJECT_TRANSFER_IO_QUEUE|S3 传输内部允许缓冲的数据块数量。
 BOS_CONNECT_TIMEOUT|对象存储 SDK 的连接超时秒数。
 BOS_READ_TIMEOUT|对象存储 SDK 的读取超时秒数。
 BOS_RETRIES|对象存储 SDK 的最大重试参数；不改变任务准入额度。
-TRANSFER_SECONDS|一次外部文件导入或导出的总时限秒数。
+TRANSFER_SECONDS|一次外部文件导入、导出或生成产物下载的总时限秒数。
 TRANSFER_SOCKET_SECONDS|外部文件传输 socket 的超时秒数。
 TRANSFER_MAX_REDIRECTS|外部文件下载最多跟随的 HTTP 重定向次数。
 DOCUMENT_TEXT_BYTES|文档解析允许输出的最大文本字节数。
@@ -345,6 +397,18 @@ DOCUMENT_TIMEOUT_SECONDS|单个文档解析任务的超时秒数。
 HEIF_TIMEOUT_SECONDS|HEIF 图片预览转换的超时秒数。
 '''
 DESCRIPTIONS=dict(line.split('|',1) for line in TEXT.strip().splitlines())
+DESCRIPTIONS.update({
+    'LIBRARY_SEARCH_CANDIDATES':'每次共享混合召回交给相关性校验和排序的候选上限，不加载全库。',
+    'LIBRARY_SEARCH_PAYLOAD_BYTES':'查询先召回身份与大小，正文总量在远程读取之前受此预算限制。',
+    'LIBRARY_SEARCH_DOCUMENT_BYTES':'单个索引检索正文的字节上限；超限拒绝构建，保留源素材和旧索引。',
+    'LIBRARY_SEMANTIC_VOCAB_LIMIT':'每份共享语义编码器的冻结词表上限。',
+    'LIBRARY_SEMANTIC_FEATURE_BYTES':'每篇语义训练文档的可搜索字段总字节上限。',
+    'LIBRARY_SEMANTIC_BATCH_SIZE':'分块 LSA 每次读取的文档数，不加载整库矩阵。',
+    'LIBRARY_SEMANTIC_PASSES':'全量基线中确定性子空间迭代次数。',
+    'LIBRARY_SEMANTIC_STAGING_BYTES':'派生训练 SQLite 及索引的磁盘预算。',
+    'LIBRARY_SEMANTIC_MODEL_BYTES':'不可变共享语义编码器的正文大小上限。',
+    'LIBRARY_SEMANTIC_TRAIN_SECONDS':'单次特征暂存、LSA 索引计算和编码器归档的不可延长总期限。',
+})
 
 
 def scope(name, group):
@@ -362,7 +426,7 @@ def scope(name, group):
         'LOGIN_SESSION_SECONDS':'每个登录会话',
         'MAX_INPUT_FILES':'每条消息／每次剪辑请求',
         'MAX_MESSAGE_CHARS':'每条消息',
-        'MAX_UPLOAD_BYTES':'单个上传文件',
+        'MAX_UPLOAD_BYTES':'单个上传或生成产物文件',
         'GENERATION_CONCURRENCY':'单个生成任务内部',
         'DSH_SUPERVISOR_SECONDS':'每个原生 Harness',
         'DSH_RESTART_MAX_SECONDS':'每个原生 Harness',
@@ -411,7 +475,7 @@ def render():
          '', '同类型服务发布完全相同的配置。计数以集群进程或入口实例为单位；本地份额向下取整，余数不分配。新增参数必须同时补充本表解释，生成器会检查遗漏。',
          '', '时间参数的单位见说明；字节数为原始字节，token 不是字符数。环境文件变更后重启受影响的服务；Nginx 参数需要重新生成配置、执行 nginx -t 并重载。浏览器间隔由 API 下发，页面刷新后生效。',
          '', '配置加载顺序见 shared/configure.sh：MySQL 基础文件 → runtime.env → sandbox-agent.env → 对应服务 env → storage.env，后加载的同名变量覆盖前面的值。不要给同类型实例设置不同控制额度。', '']
-    titles={'Local speech recognition':'离线语音与参考分析','Storyboard director':'分镜子 Agent','Admission audit':'准入独立对账','Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
+    titles={'Agent policies and script writer':'子 Agent 配置与编剧','Local speech recognition':'离线语音与参考分析','Storyboard director':'分镜子 Agent','Admission audit':'准入独立对账','Maintenance bounds':'维护边界','Material library':'集中素材库','Deployment':'部署拓扑','API and browser':'API 与浏览器','Scheduling':'调度与会话生命周期',
             'API rates and legacy ingress':'API 速率与旧入口兼容项','Sandbox and model gateway':'沙箱与模型网关','Database and storage':'数据库、存储与解析'}
     for group, entries in GROUPS.items():
         out += ['## '+titles[group],'','| 参数（省略 XIAOBAI_） | 代码默认值 | 合法范围 | 作用范围 | 含义 |','| --- | ---: | --- | --- | --- |']

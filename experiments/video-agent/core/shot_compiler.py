@@ -174,24 +174,123 @@ def format_ref_audio_binding(auds: list[dict[str, Any]]) -> str:
 
 
 _NON_SPEAKER_COLON_PREFIXES = {
+    "时间", "地点", "日期", "人物", "原因", "结果", "步骤", "目标", "主题", "场景",
     "记住", "注意", "提示", "警告", "说明", "重点", "提醒", "总结", "结论", "比如", "例如", "听着", "听好了", "看好了", "老实说",
+    "出厂日期", "生产日期", "保质期", "保修期", "有效期", "配料表", "价格", "售价", "原价", "现价",
+    "型号", "规格", "编号", "产地", "地址", "电话", "密码", "口令", "答案", "理由", "问题", "办法",
+    "秘诀", "真相", "事实", "消息", "通知", "声明", "条件", "规则",
 }
 
 
-def _strip_multiline_speaker_prefixes(raw: str) -> str:
-    """Strip speaker labels (e.g. '豆包：', '老板：') on EVERY line without eating non-speaker imperatives like '记住：'."""
+_NON_SPEAKER_SUBTITLE_PREFIXES = {
+    *_NON_SPEAKER_COLON_PREFIXES,
+    "画面", "旁白", "画外音", "内心独白", "字幕", "标题",
+    "http", "https", "ftp", "mailto",
+}
+
+_SLOT_ID_PREFIX_RE = re.compile(r"^Slot_[A-Za-z0-9_]+$", re.IGNORECASE)
+_NON_SPEAKER_NOUN_SUFFIX_RE = re.compile(
+    r"(?:日期|时间|地点|地址|电话|编号|型号|规格|价格|售价|原价|单价|总价|产地|成分|配料|配料表|"
+    r"保质期|保修期|有效期|密码|口令|规则|条件|原因|理由|结果|结论|总结|重点|提示|警告|说明|步骤|"
+    r"方法|办法|目标|主题|标题|字幕|答案|真相|消息|通知|清单|名单|指标|参数|评分|等级|年限|版本|"
+    r"批次|货号|品名|名称|[的是为叫])$"
+)
+
+
+def _is_non_speaker_colon_prefix(prefix: str) -> bool:
+    p = str(prefix or "").strip()
+    if not p:
+        return True
+    return p.lower() in _NON_SPEAKER_SUBTITLE_PREFIXES or bool(_NON_SPEAKER_NOUN_SUFFIX_RE.search(p))
+
+
+def _subtitle_segment(text: str, depth: int = 0) -> tuple[str, bool]:
+    """Return the spoken text and whether the segment had a speaker label."""
+    text = text.strip()
+    match = re.match(r"^([^：:\n]{1,24})[：:]\s*(.+)$", text)
+    if match:
+        name = re.sub(r"[（(][^）)]*[）)]\s*$", "", match[1]).strip()
+        if name and _SLOT_ID_PREFIX_RE.match(name):
+            # Strip raw slot IDs recursively if chained (e.g. Slot_Host：...)
+            if depth >= 4:
+                raise ValueError("字幕说话人标识嵌套过深，请检查原台词")
+            inner_text, _ = _subtitle_segment(match[2].strip(), depth + 1)
+            return inner_text, True
+        if (
+            name and len(name) <= 14
+            and not re.fullmatch(r"[\d\s.\-]+", name)
+            and not any(ch in name for ch in "，。！？!?,.、/／\\")
+            and not _is_non_speaker_colon_prefix(name)
+        ):
+            rest = match[2].strip()
+            # Also peel a chained raw slot ID right after character name (e.g. 钟离：Slot_Host：台词)
+            m_slot = re.match(r"^(Slot_[A-Za-z0-9_]+)[：:]\s*(.+)$", rest, re.IGNORECASE)
+            if m_slot:
+                rest = m_slot.group(2).strip()
+            return rest, True
+    return text, False
+
+
+def _subtitle_turns(text: str) -> list[str]:
+    """Keep line wraps and ordinary slashes unless a separator marks a new turn."""
+    raw = str(text or "")
+    if len(raw) > 16384 or sum(raw.count(ch) for ch in "\n/／") > 2048:
+        raise ValueError("单条字幕内容过长或分隔过多，请分段处理")
+    raw = "\n".join(line.strip() for line in raw.splitlines() if line.strip())
+    # Start a whitespace run only once, even on long captions with no slash.
+    parts = re.split(r"(\n|(?<![^\S\n])[^\S\n]*[/／][^\S\n]*|[/／][^\S\n]*)", raw)
+    previous, labelled = _subtitle_segment(parts[0])
+    turns = [previous]
+    endings = tuple("。！？!?")
+    for separator, part in zip(parts[1::2], parts[2::2]):
+        body, next_labelled = _subtitle_segment(part)
+        both_spoken = previous.endswith(endings) and body.endswith(endings)
+        # A bare full-width slash may be part of a ratio such as 16／9.
+        spaced_slash = separator.strip() in ("/", "／") and len(separator) > 1
+        new_turn = next_labelled or (spaced_slash and labelled) or (separator != "\n" and both_spoken)
+        ratio = separator != "\n" and previous[-1:].isdigit() and part.strip()[:1].isdigit()
+        if new_turn and not ratio and previous and body:
+            turns.append(body)
+        else:
+            turns[-1] += separator + body
+        previous, labelled = body, next_labelled
+    return [turn for turn in turns if turn]
+
+
+def _strip_multiline_speaker_prefixes(
+    raw: str,
+    *,
+    known_speakers: set[str] | list[str] | tuple[str, ...] | None = None,
+    strict_known_only: bool = False,
+) -> str:
+    """Strip speaker/slot labels (e.g. '豆包：', 'Slot_Host：') without eating non-speaker colon phrases like '出厂日期：昨天。'."""
+    known_low = {str(x).strip().casefold() for x in (known_speakers or ()) if str(x).strip()}
     out_lines: list[str] = []
     for line in str(raw or "").splitlines():
         s = line.strip()
         if not s:
             continue
-        m = re.match(r"^([^：:\n]{1,10})[：:]\s*(.*)$", s)
-        if m:
+        for _ in range(3):
+            m = re.match(r"^([^：:\n]{1,24})[：:]\s*(.*)$", s)
+            if not m:
+                break
             prefix = m.group(1).strip()
             rest = m.group(2).strip()
-            # Keep imperative / rhetorical non-speaker words (e.g. "记住：这卡绝对保真！") as spoken text
-            if prefix not in _NON_SPEAKER_COLON_PREFIXES and not any(ch in prefix for ch in "，。！？!?,. "):
+            if not rest:
+                break
+            is_slot = bool(_SLOT_ID_PREFIX_RE.match(prefix))
+            is_known = bool(known_low and prefix.casefold() in known_low)
+            looks_like_speaker = (
+                not strict_known_only
+                and len(prefix) <= 12
+                and not re.fullmatch(r"[\d\s.\-]+", prefix)
+                and not any(ch in prefix for ch in "，。！？!?,.、/／\\ ")
+                and not _is_non_speaker_colon_prefix(prefix)
+            )
+            if is_slot or is_known or looks_like_speaker:
                 s = rest
+                continue
+            break
         if s:
             out_lines.append(s)
     return "\n".join(out_lines)
@@ -1050,6 +1149,11 @@ def recompile_shot(shot: dict[str, Any], state: dict[str, Any] | None = None) ->
 
     if shot.get("custom_prompt_override"):
         _sync_manual_binding_header(shot, concrete_refs, auds, has_clip, designs_by_id)
+        return shot
+
+    if spec.get('raw_prompt') or shot.get('raw_prompt'):
+        from .raw_prompt import thin_bind_raw_prompt
+        shot['prompt'], shot['raw_prompt_binding'] = thin_bind_raw_prompt(shot, state)
         return shot
 
     world = (state or {}).get("world_adaptation") or {}

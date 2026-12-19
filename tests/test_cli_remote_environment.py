@@ -15,6 +15,13 @@ from shared.errors import OPERATIONS
 
 
 class RemoteCliEnvironment(unittest.TestCase):
+    def job(self, kind):
+        job = {'id':'a'*32, 'lease':'b'*32, 'kind':kind}
+        if kind == 'reference_analyze':
+            job['payload'] = {'_analysis':{'action':'create', 'model_call_limit':2, 'slots':{},
+                'effective_settings':{'model':'frozen-analysis-model'}}}
+        return job
+
     def test_reference_detail_http_failure_keeps_safe_status_and_host_identity(self):
         import json
         from shared import telemetry as obs
@@ -146,7 +153,7 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                      patch('shared.business.process.run',side_effect=timeout) as execute:
                     with self.assertRaises(OperationError) as raised:
                         _run_cli([kind.replace('_','-')],Path(folder),editing=True,
-                                 job={'id':'a'*32,'lease':'b'*32,'kind':kind})
+                                 job=self.job(kind))
                 failure=raised.exception.failure
                 self.assertEqual(failure.code,'cli_timeout')
                 self.assertEqual(failure.phase,'execution')
@@ -164,7 +171,7 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                 def execute(*args,**kwargs):
                     captured.update(kwargs['env'])
                     return SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
-                job={'id':'a'*32,'lease':'b'*32,'kind':kind}
+                job=self.job(kind)
                 environment={
                     'BILIBILI_LLM_GATEWAY_API_KEY':'real-test-credential',
                     'XIAOBAI_VISION_MODEL':'qwen3.8-flash',
@@ -178,6 +185,8 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                 self.assertEqual(captured['XIAOBAI_SERVICE'],'edit-cli')
                 self.assertEqual(captured['XIAOBAI_MEDIA_JOB_ID'],job['id'])
                 self.assertEqual(captured['XIAOBAI_MEDIA_JOB_LEASE'],job['lease'])
+                if kind == 'reference_analyze':
+                    self.assertEqual(captured['XIAOBAI_ANALYSIS_FROZEN_MODEL'],'frozen-analysis-model')
                 self.assertEqual(captured['BILIBILI_LLM_GATEWAY_API_KEY'],'real-test-credential')
                 self.assertEqual(captured['XIAOBAI_VISION_MODEL'],'qwen3.8-flash')
                 self.assertEqual(captured['XIAOBAI_DB_HOST'],'mysql.test')
@@ -201,7 +210,7 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                      patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'owned-fixture'}),\
                      patch('shared.business.process.run',side_effect=child) as execute:
                     received=_run_cli([kind.replace('_','-')],Path(folder),editing=True,
-                                      job={'id':'a'*32,'lease':'b'*32,'kind':kind})
+                                      job=self.job(kind))
                     self.assertEqual(received,{name:value(name) for name in names})
                     self.assertEqual(received,{name:budgets[name] for name in names})
                     self.assertEqual(execute.call_count,1)

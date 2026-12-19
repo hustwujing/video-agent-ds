@@ -7,6 +7,54 @@ from shared.settings import DATA
 
 
 class Forwarding(unittest.TestCase):
+    def test_supervised_leaf_inherits_group_and_enforces_both_budgets(self):
+        result = process.run_child([sys.executable, '-c', 'import os;print(os.getpgrp())'],
+                                   timeout=3, output_limit=1024)
+        self.assertEqual(int(result.stdout), os.getpgrp())
+        with self.assertRaises(process.OutputLimitExceeded):
+            process.run_child([sys.executable, '-c', 'import sys;sys.stderr.write("x"*2048)'],
+                              timeout=3, output_limit=1024)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.run_child([sys.executable, '-c', 'import time;time.sleep(10)'],
+                              timeout=.2, output_limit=1024)
+
+    def test_media_cli_cancellation_reaps_real_ffmpeg_in_its_original_group(self):
+        worker = """
+from shared import process
+process.run_child(['ffmpeg','-v','error','-re','-f','lavfi','-i','sine=duration=12',
+                   '-f','null','-'], timeout=15, output_limit=65536)
+"""
+        children = []
+        def cancel_when_ffmpeg_starts(line):
+            if line.startswith(b"worker="):
+                pid = int(line.split(b"=")[1])
+                children.append(pid)
+
+        def check():
+            if not children:
+                return
+            pid = children[0]
+            child_list = Path(f'/proc/{pid}/task/{pid}/children')
+            for child in child_list.read_text().split():
+                if Path(f"/proc/{child}/comm").read_text().strip() == "ffmpeg":
+                    self.assertEqual(os.getpgid(int(child)), pid)
+                    children.append(int(child))
+                    raise RuntimeError("lease lost")
+
+        script = "import os,sys;print('worker='+str(os.getpid()),file=sys.stderr,flush=True)\n" + worker
+        with self.assertRaisesRegex(RuntimeError, "lease lost"):
+            process.run([sys.executable, "-c", script], timeout=5, check=check,
+                        on_stderr=cancel_when_ffmpeg_starts, output_limit=65536)
+        self.assertEqual(len(children), 2)
+        for pid in children:
+            for _ in range(50):
+                stat = Path(f'/proc/{pid}/stat')
+                if not stat.exists() or stat.read_text().rsplit(')', 1)[1].split()[0] == 'Z':
+                    break
+                time.sleep(.02)
+            else:
+                self.fail("media child survived loss of its CLI lease")
+
     def test_stderr_is_forwarded_before_process_finishes(self):
         received=[]
         start=time.monotonic()

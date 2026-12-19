@@ -70,7 +70,7 @@ class JSONArgumentParser(argparse.ArgumentParser):
         super().error(message)
 
 
-def _emit_plan(state: dict[str, Any]) -> None:
+def _emit_plan(state: dict[str, Any], *, catalog_adoptions=None) -> None:
     image_bindings = {
         sh["shot_id"]: format_shot_ref_images(sh)
         for sh in state["video_shots"]
@@ -85,6 +85,7 @@ def _emit_plan(state: dict[str, Any]) -> None:
     }
     _emit({
         **state,
+        **({'catalog_adoptions':catalog_adoptions} if catalog_adoptions is not None else {}),
         "available_voices": collect_available_voices(state),
         "shot_ref_images": image_bindings,
         "shot_ref_videos": video_bindings,
@@ -105,8 +106,12 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_storyboard = sub.add_parser("storyboard-protocol")
-    p_storyboard.add_argument("--action", choices=["prepare", "apply", "view"], required=True)
+    p_storyboard.add_argument("--action", choices=["prepare", "apply", "view", "handoff", "slots", "verify"], required=True)
     p_storyboard.add_argument("--input", required=True)
+
+    p_writer = sub.add_parser('scriptwriter-protocol')
+    p_writer.add_argument('--action', choices=['initialize', 'prepare', 'apply', 'edit', 'view'], required=True)
+    p_writer.add_argument('--input', required=True)
 
     p_search = sub.add_parser("catalog-search")
     p_search.add_argument("--query", default="")
@@ -155,6 +160,10 @@ def main() -> None:
     p_rana.add_argument("--end-sec", type=float, default=None)
     p_rana.add_argument("--asset-path", default="")
     p_rana.add_argument("--conversation-id", default="")
+    p_rana.add_argument('--prepare-only', action='store_true')
+    p_rana.add_argument('--prepared-input', default='')
+    p_analysis_query = sub.add_parser('video-analysis-query')
+    p_analysis_query.add_argument('--input', required=True)
 
     p_presets = sub.add_parser("editing-presets")
     p_presets.add_argument("--category", default="")
@@ -201,6 +210,7 @@ def main() -> None:
     p_auth_gen.add_argument("--plan-version", type=int, default=None)
 
     p_init = sub.add_parser("plan-init")
+    p_init.add_argument('--generation-settings-json', default='', help=argparse.SUPPRESS)
     p_init.add_argument("--blueprint", default="")
     p_init.add_argument("--variant", default="")
     p_init.add_argument("--slots-json", default="{}")
@@ -347,12 +357,18 @@ def main() -> None:
                 enable_site_guided=args.enable_site_guided == 'true', enable_vlm_filter=args.enable_vlm_filter == 'true',
             ))
         elif args.cmd == "reference-analyze":
+            from core.video_analysis_protocol import control_file
+            control = control_file(args.prepared_input) if args.prepared_input else {}
             ref_id=args.ref_id
             if args.asset_path:
                 uploaded=register_upload_file(args.asset_path,filename=Path(args.asset_path).name,role_tag='参考视频',
                                               conversation_id=args.conversation_id)
                 ref_id='upload:'+uploaded['upload_id']
-            _emit(
+            if args.prepare_only:
+                if not args.user_confirmed:raise ValueError('视频准备需要原用户确认')
+                from core.web_research import prepare_reference_source
+                _emit(prepare_reference_source(ref_id,start_sec=args.start_sec,end_sec=args.end_sec))
+            else:_emit(
                 analyze_confirmed_reference(
                     ref_id=ref_id,
                     user_confirmed=bool(args.user_confirmed),
@@ -360,8 +376,12 @@ def main() -> None:
                     max_shots=args.max_shots,
                     start_sec=args.start_sec,
                     end_sec=args.end_sec,
+                    prepared=control.get('prepared'), profile=control.get('profile',''),
                 )
             )
+        elif args.cmd == 'video-analysis-query':
+            from core.video_analysis_protocol import query_file
+            _emit(query_file(args.input))
         elif args.cmd == "editing-presets":
             if os.getenv("XIAOBAI_SERVICE") == "edit-cli":
                 from shared.catalog_service import presets
@@ -420,6 +440,9 @@ def main() -> None:
         elif args.cmd == "storyboard-protocol":
             from core.storyboard_director import protocol_file
             _emit(protocol_file(args.action, Path(args.input)))
+        elif args.cmd == 'scriptwriter-protocol':
+            from core.script_writer import protocol_file
+            _emit(protocol_file(args.action, Path(args.input)))
         elif args.cmd == "plan-init":
             en_aud = True if args.enable_audio == "true" else (False if args.enable_audio == "false" else None)
             segs = json.loads(args.segments_json) if args.segments_json else None
@@ -451,6 +474,7 @@ def main() -> None:
                     script_doc=json.loads(args.script_doc_json) if args.script_doc_json else None,
                     staging_bible=json.loads(args.staging_bible_json) if args.staging_bible_json else None,
                     hero_smoke_shot=args.hero_smoke_shot,
+                    generation_settings=json.loads(args.generation_settings_json) if args.generation_settings_json else None,
                 )
             )
         elif args.cmd == "extract-style-frame":
@@ -485,10 +509,13 @@ def main() -> None:
                 }
             )
         elif args.cmd == "plan-patch":
-            _emit_plan(patch_run_stage(args.run_id, args.stage, _load_json_arg(args.payload_json)))
+            from core.catalog_adoptions import compile_patch
+            payload = _load_json_arg(args.payload_json)
+            state, adoptions = compile_patch(args.run_id, args.stage, payload)
+            _emit_plan(state,catalog_adoptions=adoptions)
         elif args.cmd == "plan-storyboard-replace":
             from core.orchestrator import replace_storyboard_revision
-            _emit_plan(replace_storyboard_revision(args.run_id, _load_json_arg(args.payload_json)))
+            _emit_plan(replace_storyboard_revision(args.run_id, _load_json_arg(args.payload_json)),catalog_adoptions=[])
         elif args.cmd == "media-preprocess":
             shots = [s.strip() for s in args.shots.split(",") if s.strip()] or None
             _emit(

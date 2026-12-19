@@ -111,16 +111,17 @@ class SearchMigration(unittest.TestCase):
         self.assertEqual(result['images'], [])
 
     def test_asr_failure_visible_and_cancel_not_swallowed(self):
+        observed = {'shots': [{'start_sec':0, 'end_sec':3, 'action':'挥手'}]}
         original = {'code':'asr_model_missing','phase':'reference_asr','retryable':False,'side_effect_state':'none'}
         with patch.object(web, 'get_upload', return_value={'kind':'video','local_path':__file__,'upload_id':'fixture'}), \
              patch.object(web, 'load_shared_assets', return_value={}), \
              patch.object(web, '_probe_reference_video', return_value={'has_audio':True,'duration_sec':3}), \
              patch.object(web, 'extract_run_style_frame', return_value=None), \
-             patch.object(web, '_normalize_analysis_output', return_value={}), \
+             patch.object(web, '_normalize_analysis_output', return_value={'shots':[dict(observed['shots'][0])]}), \
              patch.object(web, '_compact_analysis_brief', return_value={}), \
              patch.object(web, '_save_research_record'):
             result = web.analyze_confirmed_reference('upload:fixture', user_confirmed=True,
-                asr_runner=lambda _: {'ok':False,'error':original}, vlm_analyzer=lambda *args: ({}, 'fixture'))
+                asr_runner=lambda _: {'ok':False,'error':original}, vlm_analyzer=lambda *args: (observed, 'fixture'))
             self.assertEqual(result['asr_error'], original)
             with self.assertRaises(Cancelled):
                 web.analyze_confirmed_reference('upload:fixture', user_confirmed=True,

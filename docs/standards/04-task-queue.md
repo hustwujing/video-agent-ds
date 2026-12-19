@@ -1,5 +1,11 @@
 # 4. 任务、队列与状态机
 
+直接 URL 发现的视频组初态为 available，只保留准确候选，不构成待确认搜索批次或
+用户授权。系统搜索仍为 pending；实际卡片选择、跳过、替换以及原解析受理分别
+沿原围栏进入 selected/skipped/replaced。available 不进入 pending 预算、工作记忆
+待选提示或无关立项阻断，采用素材仍独立校验原确认。迁移与故障矩阵见
+[直接 URL 状态修正](../../deploy/SOURCE_TODOS_CONTEXT.md#直接-url-的待选状态修正编码前)。
+
 ## 准入层次
 
 1. API 本地速率/并发门在鉴权查库前执行，保护 HTTP 线程和 SQL 连接。
@@ -63,6 +69,8 @@
 - 生成、剪辑与素材发现使用不同 admission pool；观察已提交远端任务使用 poll pool，不能占满新任务提交线程。
 - 每次 pause 释放租约并设置 `next_at`；恢复者使用原 provider task ID 或 sandbox execution ID。
 - 完成事务同时写结果、assets、conversation event、workspace、引用释放和能力撤销。
+- 视频解析临时归档失败可在原任务、次数与总期限内进入 recover_analysis；原子保存仅回收标记并退避释放租约。恢复只能读取完整请求指纹匹配的原 completed 模型响应，禁止新请求；终态、取消、unknown 和工作区冲突不自动重开，见[解析协议](../../deploy/SOURCE_TODOS_ANALYSIS.md)。
+- 原片准备明确只有页面文字时，原媒体执行以待补素材结果结束并释放名额，业务为 input-required；无模型请求、无原片事实产物。冻结澄清的归档临时失败亦可沿原 recover_analysis 续办，只读取原 prepared，副作用仍为 none；不得重抓链接或调用模型。用户补充新素材后走新的实际授权，不重开原终态。
 - cleanup 是资源回收状态，不等于业务仍未完成；但未清理沙箱继续计入容量。
 - 同一对话的“修改当前 agent_edit”使用 revision fence 更新原任务；独立新媒体任务仍受当前单活动任务约束。
 - 离线重建只归档没有 queued/running 权威任务的媒体账号／类别投影。首次再次入队必须原子恢复归档 key，清除其旧计数、可领取标记及队首；有效账号和类别的计数／队首不得被重复初始化清零，尤其不得丢失另一类别的运行占用。恢复与任务入队同事务，保持账号全局 usage → 类别投影 → 任务投影的锁顺序；归档 key 仍关联活动权威任务属于协议违例，必须对账，不能借恢复初始化掩盖漂移。

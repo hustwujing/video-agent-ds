@@ -1,7 +1,7 @@
 """V6 storyboard authority. Caller owns the DSH turn; no separate queue or polling."""
 import logging
 
-from . import db, telemetry as obs
+from . import agent_policy, agent_settings, db, telemetry as obs
 from .errors import Cancelled, Failure, OperationError, safe_reason
 from .runtime_config import value
 
@@ -87,13 +87,23 @@ def fence(cur, cid, input_id, lease):
 
 def read(cur, cid, task_id, *, lock=False):
     cur.execute("SELECT task_id,status,revision,artifact_version,session_ref,request_count,"
-                "reserved_tokens,reserved_seconds FROM storyboard_tasks "
+                "reserved_tokens,reserved_seconds,effective_settings FROM storyboard_tasks "
                 "WHERE task_id=%s AND conversation_id=%s AND is_deleted=0" + (" FOR UPDATE" if lock else ""),
                 (task_id, cid))
     row = cur.fetchone()
     if not row:
         raise failed("storyboard_not_found", "当前对话没有该分镜任务")
+    row['effective_settings'] = db.decode(row['effective_settings'])
     return row
+
+
+def require_model_allowed(cur, settings):
+    if not settings:
+        raise failed('storyboard_settings_missing', '原分镜模型快照缺失，保留原任务供迁移核查')
+    policy = agent_settings.read_policy(cur, 'storyboard')
+    _, registered = agent_policy.registered_models('storyboard')
+    if settings['model'] not in policy['allowed_models'] or settings['model'] not in registered:
+        raise failed('storyboard_model_removed', '原分镜模型已停止接受新请求；原任务仍可读取和恢复')
 
 
 def prepare(cid, input_id, lease, args):
@@ -109,6 +119,12 @@ def prepare(cid, input_id, lease, args):
             if prior:
                 return {"prior": prior, "call_key": key, "session_id": parent["session_id"]}
         task = read(cur, cid, args["task_id"]) if args.get("task_id") else None
+        writer_task = None
+        if args['action'] == 'create' and args.get('script_task_id'):
+            from .scriptwriters import read as read_writer
+            writer_task = read_writer(cur, cid, args['script_task_id'])
+            if writer_task['status'] != 'completed' or writer_task['artifact_version'] != args['script_version']:
+                raise ValueError('请读取当前已完成的准确编剧稿件版本')
         completed = None
         if task and args['action'] == 'get' and task['status'] in {'working', 'unknown', 'failed'}:
             cur.execute('SELECT state,side_effect_state,result_ref,response_ref,input_ref,error_code,failure,lease_token,model_request_id FROM storyboard_operations '
@@ -171,22 +187,51 @@ def prepare(cid, input_id, lease, args):
                 raise failed("storyboard_version_conflict", f"分镜版本已变化：当前 {task['revision']}，提交 {args.get('expected_revision')}")
             if task["status"] in {"working", "unknown"}:
                 raise failed("storyboard_outcome_unknown", "原分镜步骤尚未取得可复用结果", side_effect="unknown")
+        settings = task['effective_settings'] if task else agent_settings.resolve(cur, parent, 'storyboard')
+        if args['action'] != 'get':
+            require_model_allowed(cur, settings)
+        analysis = None
+        generation = None
+        if args['action']=='create':
+            from .generation_settings import validate_role
+            generation = validate_role('video', agent_settings.resolve(cur, parent, 'video'))
+            context = args.get('context') or {}
+            if context.get('research_ref_id') or context.get('research_revision') is not None:
+                from . import video_analysis
+                analysis = video_analysis.snapshot(cur,parent,context.get('research_ref_id'),context.get('research_revision'))
         return {"task": task, "call_key": key, "session_id": parent["session_id"],
                 "images": reference_inputs(cur, parent, args) if args['action'] == 'create' else [],
-                "original_operation": completed}
+                "original_operation": completed, 'writer_task': writer_task, 'effective_settings': settings,
+                'analysis_snapshot':analysis, 'generation_settings':generation}
 
 
 def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
     duration = value("STORYBOARD_STEP_SECONDS")
     with db.tx() as cur:
-        fence(cur, cid, input_id, lease)
+        parent = fence(cur, cid, input_id, lease)
         cur.execute("SELECT task_id,revision,state,side_effect_state,result_ref,error_code,failure FROM storyboard_operations "
                     "WHERE input_id=%s AND call_key=%s AND conversation_id=%s AND is_deleted=0",
                     (input_id, prepared["call_key"], cid))
         prior = cur.fetchone()
         if prior:
             return {"prior": prior}
+        if prepared.get('script_snapshot'):
+            from .script_confirmation import validate_handoff
+            validate_handoff(cur, cid, prepared['script_snapshot'])
+        if prepared.get('analysis_snapshot'):
+            from . import video_analysis
+            original = prepared['analysis_snapshot']
+            if video_analysis.snapshot(cur,parent,original['task_id'],original['revision']) != original:
+                raise failed('storyboard_analysis_changed','准备期间原解析引用变化，未请求新模型')
+        if prepared['call_key'] != db.fingerprint(args):
+            raise ValueError('分镜预检与提交参数不一致')
+        settings = prepared['effective_settings']
+        require_model_allowed(cur, settings)
         if args["action"] == "create":
+            if agent_settings.resolve(cur, parent, 'storyboard') != settings:
+                raise failed('storyboard_settings_changed', '分镜设置在准备期间变化，请重新读取')
+            if agent_settings.resolve(cur, parent, 'video') != prepared['generation_settings']:
+                raise failed('storyboard_settings_changed', '视频模型在分镜准备期间变化，请重新读取')
             limit = value("STORYBOARD_TASK_LIMIT")
             cur.execute("SELECT id FROM storyboard_tasks FORCE INDEX(idx_storyboard_conversation) "
                         "WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s", (cid, limit))
@@ -194,10 +239,12 @@ def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
                 raise failed("storyboard_task_limit", f"本对话分镜任务已达到 {limit} 个，请修改已有任务")
             task = {"task_id": db.ident(), "revision": 0, "request_count": 0,
                     "reserved_tokens": 0, "reserved_seconds": 0}
-            cur.execute("INSERT INTO storyboard_tasks(task_id,conversation_id,status) VALUES(%s,%s,'working')",
-                        (task["task_id"], cid))
+            cur.execute("INSERT INTO storyboard_tasks(task_id,conversation_id,status,effective_settings) VALUES(%s,%s,'working',%s)",
+                        (task["task_id"], cid, db.encode(settings)))
         else:
             task = read(cur, cid, args["task_id"], lock=True)
+            if task['effective_settings'] != settings:
+                raise failed('storyboard_settings_changed', '原分镜模型快照在准备期间变化')
             if task["revision"] != prepared["task"]["revision"] or task["status"] in {"working", "unknown"}:
                 raise failed("storyboard_version_conflict", f"分镜步骤已变化，当前修订 {task['revision']}；请读取最新任务")
         budgets = (("request_count", 1, "STORYBOARD_REQUEST_LIMIT"),

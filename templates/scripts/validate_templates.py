@@ -667,9 +667,15 @@ def validate_all() -> list[str]:
 
     _validate_adapter_policy(errors)
 
+    # Source supports clean clones without local media packs. Xiaobai's live
+    # material catalog is SQL/Milvus, so this offline check neither requires
+    # nor rebuilds a local catalog_index.json, and cannot certify readiness.
+    if not CHARS_DIR.exists() and not BLUEPRINTS_DIR.exists():
+        return errors
+
     # 1. Validate ALL character & squad packs
     char_packs: dict[str, dict] = {}
-    for cdir in sorted(CHARS_DIR.iterdir()):
+    for cdir in sorted(CHARS_DIR.iterdir()) if CHARS_DIR.is_dir() else []:
         if not cdir.is_dir():
             continue
         mp = cdir / "manifest.json"
@@ -775,7 +781,7 @@ def validate_all() -> list[str]:
     # 2. Validate ALL blueprints against strict v3 contract
     sub_positions = {s["style_id"]: s["position"] for s in _load_json(SHARED_DIR / "subtitles.json")["styles"]}
     v3_bp_count = 0
-    for bdir in sorted(BLUEPRINTS_DIR.iterdir()):
+    for bdir in sorted(BLUEPRINTS_DIR.iterdir()) if BLUEPRINTS_DIR.is_dir() else []:
         if not bdir.is_dir():
             continue
         mp = bdir / "manifest.json"
@@ -917,7 +923,10 @@ def main() -> None:
         for e in errs:
             print("  -", e)
         sys.exit(1)
-    print("VALIDATION PASSED: 0 errors across all hard rules, incremental schema contracts, adapter policy, and regression checks.")
+    if not CHARS_DIR.exists() and not BLUEPRINTS_DIR.exists():
+        print("VALIDATION PASSED: shared assets and adapter policy; local packs and centralized material index not checked.")
+    else:
+        print("VALIDATION PASSED: 0 errors across all hard rules, incremental schema contracts, adapter policy, and regression checks.")
 
 
 if __name__ == "__main__":

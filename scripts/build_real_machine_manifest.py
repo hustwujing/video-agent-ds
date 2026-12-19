@@ -33,6 +33,9 @@ V6_VIDEO_POLICY=literal_policy('tests/v6_video_acceptance.py','POLICY')
 MILVUS_EXPECTED_ERRORS=literal_policy('tests/v6_milvus_hooks.py','EXPECTED_ERRORS')
 V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES')
 V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
+MEDIA_PLAN_FENCE_ERRORS=literal_policy('tests/check_media_plan_fencing.py','EXPECTED_ERRORS')
+IMAGE_SETTINGS_ERRORS=literal_policy('tests/check_image_settings_tools.py','EXPECTED_ERRORS')
+GENERATION_INPUT_ERRORS=literal_policy('tests/check_generation_input_history.py','EXPECTED_ERRORS')
 BOUNDARY_RESPONSE_ERRORS=literal_policy('tests/test_error_boundary_diagnostics.py','EXPECTED_ERRORS')
 ASSET_DIAGNOSTIC_ERRORS=literal_policy('tests/test_provider_asset_diagnostics.py','EXPECTED_ERRORS')
 REFERENCE_RESPONSE_ERRORS=literal_policy('tests/test_v6_reference_response_diagnostics.py','EXPECTED_ERRORS')
@@ -105,6 +108,78 @@ def add(cases,prefix,names,command,source,impacts,origin):
                   'real_dependency')
         cases.append({'id':f'{prefix}-{start+offset:03d}','title':title(name),'origin':origin,'source':source,'selector':name,'fidelity':fidelity,
                       'suite_command':command,'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+
+
+def source_todos_cases(cases):
+    """Register actual dependency suites; pure unit tests stay separate.
+
+    Registration is not acceptance. The ordinary evidence gate continues to
+    reject missing per-case process/tool observations and unexplained errors.
+    These component cases do not replace the ten planned live end-to-end cases.
+    """
+    specs = (
+        ('SETTINGS', 'check_agent_settings', 'AgentSettings', ['settings','permissions','mysql','migration']),
+        ('SETTINGS-API', 'check_agent_settings_api', 'AgentSettingsAPI', ['settings','permissions','api','storage']),
+        ('ENCODER-CACHE', 'check_catalog_encoder_cache', 'EncoderCache', ['catalog','storage','capacity']),
+        ('CATALOG-CONSENT', 'check_catalog_selection', 'CatalogSelection', ['catalog','approval','mysql']),
+        ('CATALOG-TOOLS', 'check_catalog_selection_tools', 'CatalogSelectionTools', ['catalog','approval','tool_routing','storage']),
+        ('CATALOG-SLOTS', 'check_catalog_slot_versions', 'CatalogSlotVersions', ['catalog','materials','mysql']),
+        ('CHILD-PROGRESS', 'check_child_progress', 'ChildProgress', ['director_scheduler','observability','mysql']),
+        ('DESIGN-TOOLS', 'check_design_review_tools', 'DesignReviewTools', ['approval','tool_routing','api','storage']),
+        ('DESIGN-REVIEW', 'check_design_reviews', 'DesignReviews', ['approval','provider','mysql']),
+        ('PERMISSIONS', 'check_director_permissions', 'DirectorPermissions', ['approval','context','mysql']),
+        ('GENERATION-SETTINGS', 'check_generation_settings', 'GenerationSettings', ['settings','provider','approval']),
+        ('GENERATION-TOOLS', 'check_generation_settings_tools', 'GenerationSettingsTools', ['settings','plan','approval','storage']),
+        ('IMAGE-SETTINGS', 'check_image_settings_tools', 'ImageSettingsTools', ['settings','plan','approval','api','recovery']),
+        ('TAKE-INPUTS', 'check_generation_input_history', 'GenerationInputHistory', ['provider','storage','recovery','capacity']),
+        ('WORKSPACE', 'check_media_workspace', 'MediaWorkspace', ['media_scheduler','workspace','mysql','redis']),
+        ('MEDIA-PLAN-FENCING', 'check_media_plan_fencing', 'MediaPlanFencing', ['media_scheduler','workspace','plan','tool_routing']),
+        ('WORKSPACE-CONVERSION', 'check_media_workspace_conversion', 'MediaWorkspaceConversion', ['media_scheduler','workspace','migration']),
+        ('REFERENCE-DISPATCH', 'check_reference_dispatch', 'ReferenceDispatch', ['approval','media_scheduler','migration']),
+        ('REFERENCE-PROGRESS', 'check_reference_progress', 'ReferenceProgressSQL', ['media_scheduler','observability','mysql']),
+        ('RUNTIME-STREAMS', 'check_runtime_streams', 'RuntimeStreams', ['director_scheduler','runtime','capacity']),
+        ('HANDOFF', 'check_script_handoff', 'ScriptHandoff', ['writer','storyboard','approval','plan']),
+        ('WRITER-LIFECYCLE', 'check_scriptwriter_lifecycle', 'WriterLifecycle', ['writer','settings','mysql','recovery']),
+        ('WRITER-TOOLS', 'check_scriptwriter_tools', 'WriterTools', ['writer','tool_routing','settings','storage']),
+        ('SUBTITLES', 'check_post_subtitle_timing', 'PostSubtitleTiming', ['post_assembly','media_scheduler','technical_audio']),
+        ('MIGRATION', 'check_source_todos_migration', 'TodosMigration', ['mysql','migration','recovery']),
+        ('STORYBOARD-CONVERSION', 'check_storyboard_settings_conversion', 'Conversion', ['storyboard','migration','storage']),
+        ('ANALYSIS-LIFECYCLE', 'check_video_analysis_lifecycle', 'VideoAnalysisLifecycle', ['analysis','media_scheduler','mysql','recovery']),
+        ('ANALYSIS-WORKER', 'check_video_analysis_worker', 'VideoAnalysisWorker', ['analysis','tool_routing','storage','recovery']),
+        ('MEMORY', 'check_working_memory_restore', 'WorkingMemoryRestore', ['context','director_scheduler','mysql','storage']),
+        ('WRITER-CONSENT', 'check_writer_confirmation', 'WriterConfirmation', ['writer','approval','tool_routing']),
+        ('WRITER-PAGES', 'check_writer_pages', 'WriterPages', ['writer','api','storage','deletion']),
+        ('TRAINING-PROCESS', 'test_catalog_training_process', 'TrainingProcess', ['catalog','indexer','capacity','recovery']),
+        ('STREAM-SOCKET', 'test_child_stream_socket', 'Socket', ['observability','model_transport','capacity']),
+        ('PLAN-UPLOADS', 'test_plan_uploads', 'UploadRestoration', ['uploads','storage','recovery']),
+        ('CLEAN-CHECKOUT', 'test_template_clean_checkout', 'TemplateCleanCheckout', ['materials','validation']),
+        ('ANALYSIS-PREPARATION', 'test_video_analysis_preparation', 'VideoAnalysisPreparation', ['analysis','storage','media_scheduler']),
+        ('SNAPSHOT-BOUNDS', 'test_workspace_snapshot_bounds', 'SnapshotBounds', ['workspace','storage','capacity']),
+    )
+    for prefix, module, klass, impacts in specs:
+        path = 'tests/' + module + '.py'
+        names = methods(path, klass)
+        if not names:
+            raise ValueError('Missing TODOs dependency cases: ' + path + ':' + klass)
+        add(cases, 'RM-TODOS-' + prefix, names, path, klass,
+            ['source_todos', *impacts], 'new')
+        for case in cases[-len(names):]:
+            case.update(suite_args=[klass, '-v'], fidelity='real_dependency_with_fault_injection',
+                evidence_scope='owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance')
+            if module == 'check_post_subtitle_timing':
+                case.update(evidence_scope='real FFmpeg and persisted plan with controlled dialogue, ASR segments and timing inputs')
+    for selector, impacts in (
+        ('child_progress_revision_history', ['observability','browser','recovery']),
+        ('agent_settings_builtin_drafts', ['settings','browser','permissions','recovery']),
+        ('image_settings_original_request_and_requote', ['settings','browser','approval','recovery']),
+        ('take_history_original_inputs', ['provider','browser','recovery']),
+        ('video_settings_original_request_and_requote', ['settings','browser','approval','recovery']),
+    ):
+        add(cases, 'RM-TODOS-BROWSER', [selector], 'tests/run_v6_browser_contracts.py',
+            'actual Chromium and owned static server; intercepted loopback API',
+            ['source_todos', *impacts], 'new')
+        cases[-1].update(suite_args=[selector], fidelity='browser_contract',
+            evidence_scope='bounded original subprocess output and executed browser assertions; no real SQL/model/cloud claim')
 
 
 def build():
@@ -1009,6 +1084,7 @@ def build():
     cases[-1].update(spec)
 
     # Apply the same acceptance contract to every historical and new identity.
+    source_todos_cases(cases)
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
         case['acceptance_policy']={'schema_version':1,
@@ -1040,6 +1116,16 @@ def build():
             case['acceptance_policy'].update(V6_BROWSER_POLICIES[case['selector']])
         if case['suite_command']=='tests/test_v6_search_error_publication.py':
             case['acceptance_policy']['expected_errors']=V6_SEARCH_ERRORS[case['selector']]
+        if case['suite_command']=='tests/check_media_plan_fencing.py':
+            case['acceptance_policy']['expected_errors']=MEDIA_PLAN_FENCE_ERRORS[case['selector']]
+        if case['suite_command'] in {'tests/check_generation_settings_tools.py', 'tests/check_generation_batch.py',
+                                     'tests/check_generation_settings.py', 'tests/check_provider_outcomes.py',
+                                     'tests/check_generation_scope.py', 'tests/check_source_todos_migration.py'}:
+            case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
+        if case['suite_command']=='tests/check_image_settings_tools.py':
+            case['acceptance_policy']['expected_errors']=IMAGE_SETTINGS_ERRORS[case['selector']]
+        if case['suite_command']=='tests/check_generation_input_history.py':
+            case['acceptance_policy']['expected_errors']=GENERATION_INPUT_ERRORS[case['selector']]
         if (case['suite_command']=='tests/test_error_boundary_diagnostics.py'
                 and case['selector']=='test_real_model_diagnostics_cross_process_boundary'):
             case['acceptance_policy']['expected_errors']=BOUNDARY_RESPONSE_ERRORS

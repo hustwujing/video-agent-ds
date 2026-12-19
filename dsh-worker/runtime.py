@@ -8,6 +8,7 @@ from pathlib import Path
 from deepseek_harness import DeepSeekHarness
 from deepseek_harness_runtime import resolve_bundled_launch_args
 from model_trace import Relay
+from runtime_streams import install as install_runtime_streams
 
 from shared import telemetry as obs
 from shared.process import kill_group
@@ -66,7 +67,7 @@ class Runtime:
                                             "args": [str(ROOT / "dsh-worker/mcp.py"), str(socket_path)]}}]})
         self.patch.write_text(json.dumps(patch))
 
-    def start(self, should_yield=None, session_route=None):
+    def start(self, should_yield=None, session_route=None, session_memory=None):
         if self.harness:
             return
         self.home.mkdir(exist_ok=True)
@@ -75,7 +76,8 @@ class Runtime:
         base_url = os.getenv("DEEPSEEK_BASE_URL")
         api_key = setting("DEEPSEEK_API_KEY")
         if base_url and (should_yield or session_route or obs.debug_enabled()):
-            self.relay = Relay(base_url, api_key, should_yield=should_yield, session_route=session_route)
+            self.relay = Relay(base_url, api_key, should_yield=should_yield, session_route=session_route,
+                               session_memory=session_memory)
             base_url, api_key = self.relay.url, self.relay.key
         self.harness = DeepSeekHarness(
             profile="sdk-minimal", patches=(str(self.patch),), dsh_home=str(self.home),
@@ -98,6 +100,7 @@ class Runtime:
                 "BILIBILI_LLM_GATEWAY_API_KEY": "",
             },
         )
+        install_runtime_streams(self.harness.client)
 
     def stop(self):
         if self.harness is not None:

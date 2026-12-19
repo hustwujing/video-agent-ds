@@ -95,7 +95,7 @@
 - `conversations.workspace` 仍是权威 JSON，但浏览使用同事务维护的 `conversation_workspace_files` 稳定游标投影；任何新 workspace 写路径都必须同时更新投影。
 - 所有可浏览列表已统一稳定游标；禁止重新增加页码／OFFSET 兼容分支。
 - 沙箱 SDK、Milvus 等外部系统可能出现迟到返回。任何修复都必须保留 attempt/execution 身份隔离，不能只依靠“当前租约还在”。
-- `deploy/DB_STANDARDIZATION_AUDIT.md` 保留首轮发现；后续状态以 `deploy/DB_RISK_REMEDIATION.md`、最终逐条 SQL 清单和实际发布验收为准。不可变 collection 的构建成本及外部程序占用磁盘的限制仍需遵守，不能把规范当作容量证明。
+- `deploy/DB_STANDARDIZATION_AUDIT.md` 保留首轮发现；后续状态以 `deploy/DB_RISK_REMEDIATION.md`、最终逐条 SQL 清单和实际发布验收为准。候选 collection 的构建成本、旧索引卸载宽限及外部程序占用磁盘的限制仍需遵守，不能把规范当作容量证明。
 
 ## 当前数据库与恢复契约
 
@@ -103,7 +103,7 @@
 - 用户确认：允许停服，不要求旧运行协议兼容；现有数据必须保留。停写后迁移最终结构，不增加长期双写／双读兼容分支。
 - `queue_admission_usage` 由 6 个数据库触发器随权威任务事务更新；原始状态和计数必须一起提交或回滚。后台对账发现漂移、超限或查询失败只记录含原因和有界数字明细的 ERROR，不设置或读取准入阻断标记，不在线修复。正常容量及请求内负数计数保护仍生效，禁止在线清零蒙混通过。
 - `sandbox_allocation_attempts` 的 allocation token 必须在远程创建前提交；迟到回执、查询和清理都绑定原 attempt。未知原分配保留容量直到确认清理或期限结束。
-- 物理 collection 发布后不可修改；新变更使用唯一候选，通过完整校验和 SQL lease CAS 后发布。alias 不能作为业务权威。
+- 活跃 collection 支持增删改增量；物理行按逻辑键/item/version 不可变，删除带版本上界，查询按 SQL 当前版本/hash 过滤迟到旧写。已处理游标只在远端确认后以原 lease/collection/cursor CAS 写入公共 MySQL。默认七天全量使用唯一候选，先固定一致性增量位置、校验并切换，再追增量并按宽限释放旧索引；alias 不能作为业务权威。
 - 维护必须同时停止全部写服务、取得本机文件排他锁、MySQL 集群维护屏障与数据库 advisory lock，并等待其他 SQL 客户端退出。绕过 `shared.db` 的外部写者必须另外停止或冻结凭证。
 - 备份与恢复包含时间字段、JSON、二进制、原列名和触发器；只能排除真正的 STORED/VIRTUAL GENERATED 列，不能漏掉 DEFAULT_GENERATED 时间列。恢复演练只写空隔离库。
 

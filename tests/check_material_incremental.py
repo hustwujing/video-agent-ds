@@ -2,7 +2,7 @@
 import os
 import unittest
 from unittest.mock import patch
-from shared import db, materials, material_indexer, material_search
+from shared import db, materials, material_indexer, material_search, catalog_encoder_store, catalog_service
 
 
 class MaterialIncremental(unittest.TestCase):
@@ -12,6 +12,7 @@ class MaterialIncremental(unittest.TestCase):
             raise RuntimeError('Owned incremental database required')
 
     def setUp(self):
+        catalog_encoder_store.reset()
         self.created=[]
         self.alias='xiaobai_incremental_test_'+db.ident()[:12]
         env=patch.dict(os.environ,{'XIAOBAI_MILVUS_ALIAS':self.alias});env.start();self.addCleanup(env.stop)
@@ -39,7 +40,7 @@ class MaterialIncremental(unittest.TestCase):
                 if material_search.has_collection(name):material_search.drop_collection(name)
             material_search.reset_client();material_search._state_cache=None
 
-    def release(self,item=None,keys=('hero',),title='新版中文素材',deleted=False):
+    def release(self,item=None,keys=('hero',),title='新版中文素材',deleted=False,documents=None,metadata=None):
         with db.tx() as cur:
             state=materials.locked_state(cur);revision=state['current_revision']+1
             if item is None:
@@ -51,8 +52,9 @@ class MaterialIncremental(unittest.TestCase):
                 cur.execute('SELECT current_version FROM material_items WHERE id=%s',(item,))
                 version=cur.fetchone()['current_version']+(0 if deleted else 1)
             cur.execute('UPDATE material_items SET current_version=%s,revision=%s,is_deleted=%s WHERE id=%s',(version,revision,deleted,item))
-            descriptor={'kind':'character','title':title,'description':'测试素材','tags':[],'readiness':'ready','metadata':{},'file_index':[],
-                'package_ref':{},'search_documents':[{'entity_type':'character','id':key,'title':title} for key in keys]}
+            descriptor={'kind':'character','title':title,'description':'测试素材','tags':[],'readiness':'ready','metadata':metadata or {},'file_index':[],
+                'package_ref':{},'search_documents':documents if documents is not None else
+                [{'entity_type':'character','id':key,'title':title} for key in keys]}
             materials.record_item_version(cur,descriptor,item,version,revision,'delete' if deleted else 'upsert')
             materials.update_search_projection(cur,state,item,version,None if deleted else descriptor)
             materials.record_release(cur,revision)
@@ -68,6 +70,24 @@ class MaterialIncremental(unittest.TestCase):
         state=self.state();self.assertTrue(self.indexer.reconcile(state))
         target=self.indexer.target()
         self.assertEqual((state['applied_change_id'],state['applied_revision']),(target['change_id'],target['current_revision']))
+
+    def test_real_browse_restores_exact_template_slots_outside_milvus_payload(self):
+        slots=[{'slot_id':'actor','layer_kind':'primary_cast','role_name':'演员','private':'not returned'},
+               {'slot_id':'prop','layer_kind':'prop','role_name':'花束'}]
+        doc={'entity_type':'blueprint','id':'slot-template','title':'双人舞台','required_slots':['actor','prop'],
+             'full_metadata':{'slots':slots}}
+        self.release(documents=[doc],metadata={'slots':slots})
+        self.indexer.full_rebuild()
+        material_search._state_cache=None
+        raw=material_search.candidates('',['blueprint'],limit=5)
+        self.assertEqual(len(raw),1)
+        self.assertNotIn('full_metadata',raw[0])
+        result=catalog_service.search('',['blueprint'])
+        self.assertEqual(result['results'][0]['slots'],[
+            {'slot_id':'actor','layer_kind':'primary_cast','role_name':'演员'},
+            {'slot_id':'prop','layer_kind':'prop','role_name':'花束'}])
+        self.assertNotIn('private',str(result))
+        self.assert_reconciled()
 
     def test_add_modify_delete_recreate_and_late_old_writes(self):
         item,old_docs=self.release(keys=('hero','removed-child'),title='旧版中文素材')
@@ -168,6 +188,98 @@ class MaterialIncremental(unittest.TestCase):
         self.assertFalse(self.indexer.should_rebuild(self.state()))
         with db.tx() as cur:cur.execute("UPDATE material_search_index_state SET last_full_rebuild_at=NOW(6)-INTERVAL 8 DAY WHERE scope_key='global'")
         self.assertTrue(self.indexer.should_rebuild(self.state()))
+
+    def test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes(self):
+        documents = [
+            {'entity_type':'blueprint','id':'argument','title':'办公室质问','summary':'打工人当面对质，愤怒互怼。'},
+            {'entity_type':'blueprint','id':'dance','title':'热舞卡点','summary':'双人跳舞，跟随鼓点快速切镜。'},
+            {'entity_type':'blueprint','id':'rain','title':'雨中告白','summary':'浪漫唯美，情侣追爱。'},
+        ]
+        self.release(documents=documents)
+        # A fresh owned alias deliberately does not exist. Assert that this is
+        # the sole expected SDK error; successful output cannot hide another RPC failure.
+        with self.assertLogs('pymilvus.decorators',level='ERROR') as first_alias:
+            self.indexer.full_rebuild()
+        self.assertEqual(len(first_alias.records),1)
+        self.assertIn('alias not found',first_alias.records[0].getMessage())
+        self.assertIn(self.alias,first_alias.records[0].getMessage())
+        original = self.state()['active_collection']
+        material_search._state_cache = None
+        reply = catalog_service.search('社畜向甲方讨说法',['blueprint'])
+        self.assertEqual(reply['results'][0]['id'],'argument')
+        self.assertTrue(any('语义' in reason for reason in reply['results'][0]['match_reasons']))
+        self.assertEqual(catalog_service.search('量子发动机保险精算建筑招标',['blueprint'])['results'],[])
+        with db.tx() as cur:
+            cur.execute('SELECT encoder_ref FROM material_search_index_builds WHERE collection_name=%s',(original,))
+            ref = db.decode(cur.fetchone()['encoder_ref'])
+        self.release(documents=[{'entity_type':'blueprint','id':'new','title':'全新独特素材名称'}])
+        self.indexer.apply_active()
+        catalog_encoder_store.reset()  # force a second process-equivalent immutable download
+        self.assertEqual(catalog_service.search('全新独特素材名称',['blueprint'])['results'][0]['id'],'new')
+        self.assertEqual(self.state()['active_collection'],original)
+        with db.tx() as cur:
+            cur.execute('SELECT encoder_ref FROM material_search_index_builds WHERE collection_name=%s',(original,))
+            self.assertEqual(db.decode(cur.fetchone()['encoder_ref']),ref)
+
+    def test_payload_budget_rejects_before_body_fetch_and_preserves_active_cursor(self):
+        docs=[{'entity_type':'character','id':str(i),'title':'大字段素材','unused':'x'*40000} for i in range(2)]
+        self.release(documents=docs)
+        self.indexer.full_rebuild()
+        before=self.state()
+        material_search._state_cache=None
+        query=material_search.client().query
+        outputs=[]
+        def inspect(*args,**kwargs):
+            outputs.append(kwargs.get('output_fields',[]))
+            return query(*args,**kwargs)
+        with patch.dict(os.environ,{'XIAOBAI_LIBRARY_SEARCH_PAYLOAD_BYTES':'65536'}), \
+                patch.object(material_search.client(),'query',side_effect=inspect):
+            with self.assertRaisesRegex(RuntimeError,'payload byte budget'):
+                material_search.candidates('',limit=20)
+        self.assertTrue(outputs)
+        self.assertTrue(all('payload' not in fields for fields in outputs))
+        self.assertEqual(self.state()['applied_change_id'],before['applied_change_id'])
+        self.assertEqual(self.state()['active_collection'],before['active_collection'])
+
+    @unittest.skipUnless(os.environ.get('XIAOBAI_TEST_CATALOG_CORPUS'), 'Explicit private corpus fixture required')
+    def test_published_corpus_quality_through_real_shared_search(self):
+        import json
+        import time
+        from pathlib import Path
+        fixture=Path(os.environ['XIAOBAI_TEST_CATALOG_CORPUS'])
+        if fixture.stat().st_size>64*1024**2:
+            raise RuntimeError('Quality corpus fixture exceeds byte bound')
+        documents=[]
+        for line in fixture.open():
+            documents.append(json.loads(line))
+            if len(documents)>10000:
+                raise RuntimeError('Quality corpus fixture exceeds document bound')
+        expected=json.loads(Path(os.environ['XIAOBAI_TEST_CATALOG_REFERENCE']).read_text())
+        self.assertEqual(len(documents),expected['documents'])
+        for start in range(0,len(documents),128):
+            self.release(documents=documents[start:start+128])
+            self.indexer.renew()
+        started=time.monotonic()
+        self.indexer.full_rebuild()
+        elapsed=time.monotonic()-started
+        material_search._state_cache=None
+        comparisons=[]
+        for case in expected['results']:
+            started=time.monotonic()
+            reply=catalog_service.search(case['query'],[case['kind']],top_k=5)
+            actual=[row['id'] for row in reply['results']]
+            comparisons.append({'kind':case['kind'],'source':case['source'],'actual':actual,
+                'top1_equal':case['source'][:1]==actual[:1],
+                'seconds':round(time.monotonic()-started,4)})
+        report={'documents':len(documents),'build_seconds':round(elapsed,3),'queries':len(comparisons),
+                'top1_equal':sum(row['top1_equal'] for row in comparisons),'results':comparisons}
+        from shared.settings import DATA
+        (DATA/'source-review/catalog-milvus-quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+        self.assertEqual(report['top1_equal'],report['queries'])
+        expected_count=sum(len(row['source']) for row in comparisons)
+        retained=sum(len(set(row['source'])&set(row['actual'])) for row in comparisons)
+        self.assertGreaterEqual(retained/max(1,expected_count),.9)
+        self.assert_reconciled()
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

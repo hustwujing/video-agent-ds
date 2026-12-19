@@ -65,10 +65,24 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
     await result('cancelled','reference_discover',{partial_result:true,user_message:unavailable,message:'任务已取消'},'job.cancelled');
     assert((await page.locator('[data-job-card="cancelled"]').innerText()).includes('任务已取消'));
     assert(!(await page.locator('[data-job-card="cancelled"]').innerText()).includes(unavailable));
+    await result('missing-video','reference_analyze',{a2a_state:'input-required',summary:'SOURCE_TEXT_NOT_FOR_CARD'});
+    const assertMissingVideo=async()=>{
+      const card=page.locator('[data-job-card="missing-video"]');
+      assert((await card.locator('.eyebrow').innerText()).includes('需要补充素材'));
+      assert((await card.innerText()).includes('尚未取得可观看的原片'));
+      assert.equal(await card.locator('[role="alert"]').count(),0);
+      assert(!(await card.innerText()).includes('SOURCE_TEXT_NOT_FOR_CARD'));
+    };
+    await assertMissingVideo();
+    await result('cancelled-analysis','reference_analyze',{a2a_state:'input-required',message:'任务已取消'},'job.cancelled');
+    assert(!(await page.locator('[data-job-card="cancelled-analysis"]').innerText()).includes('需要补充素材'));
+    await result('other-input','agent_edit',{a2a_state:'input-required'});
+    assert(!(await page.locator('[data-job-card="other-input"]').innerText()).includes('需要补充素材'));
     await result('failed','reference_discover',{partial_result:true,user_message:unavailable,error:{code:'reference_request_failed',phase:'reference_research',
       message:'参考检索未能完成',guidance:'请补充参考链接或上传素材',retryable:false,side_effect_state:'none'}},'job.failed');
     assert((await page.locator('[data-job-card="failed"] [role="alert"]').innerText()).includes('参考检索未能完成'));
     const assertNoRaw=async()=>{
+      await assertMissingVideo();
       const text=await page.locator('#chat').innerText();
       for(const marker of ['DO_NOT_RENDER_PROVIDER_BODY','UNRELATED_NOTICE','NORMAL_NOTICE','INVALID_NOTICE','COERCED_NOTICE'])assert(!text.includes(marker));
     };
@@ -92,7 +106,7 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
     console.log(JSON.stringify({case:'v6_reference_source_notice_browser_contract',passed:true,fidelity:'browser_contract',
       model_calls:0,sql_calls:0,writes,reads,blocked_external_requests:external,
       covered:['partial_website_refusal','partial_image_notice','plain_text_and_bound','normal_and_empty_not_refusal',
-        'main_director_empty_message','cancelled_and_failed_unchanged','history_restore','mobile_layout'],
+        'main_director_empty_message','analysis_input_required','cancelled_and_failed_unchanged','history_restore','mobile_layout'],
       not_covered:['upstream_availability','llm_message_compliance']}));
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

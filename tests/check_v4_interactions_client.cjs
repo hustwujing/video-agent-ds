@@ -6,7 +6,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
   const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
   try {
     const page = await browser.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
-    const cid='a'.repeat(32), gate='b'.repeat(32), requests=[]; let fail=true, imageRequests=0, snapshot=null, activityRequests=0;
+    const cid='a'.repeat(32), gate='b'.repeat(32), requests=[],pageRequests=[]; let fail=true, imageRequests=0, snapshot=null, activityRequests=0,scriptPages=[];
     const card={id:gate,revision:1,status:'pending',title:'选择参考',description:'选一个你喜欢的方向',schema:'ask_user/v1',
       gate_type:'reference_select',media_modality:'image',selection_mode:'single',allow_custom:true,allow_upload:true,allow_refresh:true,
       options:[{id:'one',label:'图一',media:[{kind:'image',url:'./fixture.png'}]}, {id:'two',label:'图二',media:[]}]};
@@ -17,6 +17,9 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
       else if(url.pathname.endsWith('/history')) json={events:[],more:false,cursor:0,
         ...(snapshot && url.searchParams.has('tail') ? {state:{turns:[],jobs:[],approvals:[],interactions:[snapshot]}} : {})};
       else if(url.pathname.endsWith('/activity')) { activityRequests++; json={running:false,queued:false,cursor:0}; }
+      else if(url.pathname.includes('/script-pages/')) {
+        const index=Number(url.pathname.split('/').at(-1));pageRequests.push(index);json=scriptPages[index];
+      }
       else if(url.pathname.endsWith('/responses')) {
         requests.push(route.request().postDataJSON());
         if(fail) return route.abort('failed');
@@ -93,6 +96,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await page.getByRole('heading',{name:'小店的相遇'}).waitFor();
     await page.getByRole('button',{name:'修改剧本',exact:true}).click();
     await page.locator('[data-script-field="title"]').fill('小店重逢');
+    await page.locator('[data-script-field="highlight"]').fill('重逢带来反转');
     await page.locator('[data-script-field="dialogue"]').fill('角色甲：好久不见');
     await page.evaluate(()=>{window.scriptInput=document.querySelector('[data-script-field="dialogue"]');renderChatStream();});
     assert(await page.evaluate(()=>scriptInput===document.activeElement),'script editor lost focus on rerender');
@@ -100,14 +104,123 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await page.getByRole('button',{name:'保存修改，重新确认'}).click();
     await page.waitForFunction(()=>activeTab().interactions.values().next().value.status==='answered');
     assert.equal(requests.at(-1).action,'edit');
-    assert.deepEqual(requests.at(-1).script_edits,{title:'小店重逢',shots_outline:[{shot_id:'s1',dialogue:'角色甲：好久不见'}]});
+    assert.deepEqual(requests.at(-1).script_edits,{title:'小店重逢',highlights:['重逢带来反转'],shots_outline:[{shot_id:'s1',dialogue:'角色甲：好久不见'}]});
     await page.evaluate(()=>{const tab=activeTab(),previous=tab.interactions.values().next().value;
       applyStudioEvent(tab,{seq:23,kind:'interaction.required',payload:{...previous,id:'e'.repeat(32),status:'pending',response:null,
         script_doc:{...previous.script_doc,title:'小店重逢'}}});});
     await page.getByRole('button',{name:'确认这版内容'}).click();
     await page.waitForFunction(()=>activeTab().interactions.get('e'.repeat(32)).status==='answered');
     assert.equal(requests.at(-1).action,'confirm');assert.deepEqual(requests.at(-1).selected_ids,[]);
+    const writerCard={...card,id:'f'.repeat(32),revision:1,status:'pending',response:null,
+      gate_type:'script_confirm',media_modality:'script',selection_mode:'confirm',options:[],allow_refresh:false,
+      script_task_id:'1'.repeat(32),script_version:2,script_revision:3,script_hash:'2'.repeat(64),
+      script_doc:{title:'编剧原稿',concept_direction:'道别',highlights:['人物关系'],video_specs:{enable_audio:true}},
+      script_artifact:{characters_bible:[{slot_id:'A',name:'小安',persona:'谨慎',role:'主角',key_props:['雨伞']},{slot_id:'B',name:'小白'}],
+        scenes:[{scene_id:'s1',title:'出门',action_beat:'小安合上门。',present_slots:['A'],
+          dialogue_lines:[{line_id:'l1',slot_id:'A',text:'明天见。',delivery:'spoken',emotion:'不舍',subtext:'等你回来'},
+            {line_id:'l2',slot_id:'A',text:'再见。',delivery:'spoken'}]}]}};
+    snapshot=writerCard;
+    await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:24,kind:'interaction.required',payload:card}),writerCard);
+    await page.getByRole('heading',{name:'编剧原稿',exact:true}).waitFor();
+    assert.equal(await page.getByText('不舍 · 等你回来',{exact:false}).count(),1);
+    await page.getByRole('button',{name:'修改剧本',exact:true}).click();
+    const replacement='<img src=x onerror=alert(1)>再见。';
+    await page.locator('textarea[data-line-id="l1"]').fill(replacement);
+    assert(await page.getByRole('button',{name:'确认这版内容'}).isDisabled());
+    await page.reload();await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
+    assert.equal(await page.locator('textarea[data-line-id="l1"]').inputValue(),replacement,'writer draft lost on reload');
+    assert.equal(await page.locator('.interaction-script-editor img').count(),0);
+    await page.locator('[data-line-id="l1"][data-writer-field="slot_id"]').selectOption('B');
+    await page.locator('[data-line-id="l1"][data-writer-field="delivery"]').selectOption('inner_monologue');
+    await page.locator('[data-writer-field="title"]').fill('新标题');
+    await page.locator('[data-writer-field="concept_direction"]').fill('新方向');
+    await page.locator('[data-writer-field="highlights"]').fill('新亮点');
+    await page.locator('[data-a="interactionDeleteLine"][data-v$="|l2"]').click();
+    await page.getByRole('button',{name:'添加台词',exact:true}).click();
+    const inserted=page.locator('textarea[data-writer-field="text"]').last();
+    const newLineId=await inserted.getAttribute('data-line-id');
+    await inserted.fill('等等我。');
+    await page.locator('[data-line-id="'+newLineId+'"][data-writer-field="delivery"]').selectOption('voiceover');
+    await page.reload();await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
+    assert.equal(await page.locator('textarea[data-line-id="'+newLineId+'"]').inputValue(),'等等我。');
+    assert.equal(await page.locator('textarea[data-line-id="l2"]').count(),0);
+    assert.equal(await page.locator('[data-line-id="l1"][data-writer-field="slot_id"]').inputValue(),'B');
+    assert.equal(await page.locator('[data-writer-field="title"]').inputValue(),'新标题');
+    await page.getByRole('button',{name:'保存修改，重新确认'}).click();
+    await page.waitForFunction(()=>activeTab().interactions.get('f'.repeat(32)).status==='answered');
+    assert.equal(requests.at(-1).action,'edit');
+    assert.deepEqual(requests.at(-1).script_edits,{title:'新标题',concept_direction:'新方向',highlights:['新亮点'],dialogue_ops:[
+      {op:'update',line_id:'l1',text:replacement,slot_id:'B',delivery:'inner_monologue'},
+      {op:'delete',line_id:'l2'},
+      {op:'insert',scene_id:'s1',line_id:newLineId,slot_id:'A',delivery:'voiceover',text:'等等我。'}]});
+    const paged={...writerCard,id:'3'.repeat(32),title:'长稿确认',script_pages:{count:2},script_artifact:undefined,script_doc:{title:'长稿'}};
+    scriptPages=[{index:0,count:2,catalog:{script_doc:{title:'长稿原名',concept_direction:'跨页核对'},enable_audio:true,line_count:2,
+      characters:[{slot_id:'A',name:'小安'},{slot_id:'B',name:'小白'}],scenes:[{scene_id:'s1',title:'第一场',present_slot:'A'}]},
+      rows:[{path:['script_doc','highlights',0],value:'原亮点'},
+        {path:['scenes',0,'dialogue_lines',0,'text'],value:'第一页台词。',line_id:'p1',line:{slot_id:'A',delivery:'spoken'}}]},
+      {index:1,count:2,rows:[{path:['scenes',0,'dialogue_lines',1,'text'],value:'第二页台词。',line_id:'p2',line:{slot_id:'A',delivery:'spoken'}}]}];
+    await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:30,kind:'interaction.required',payload:card}),paged);
+    const pagedBox=page.locator('[data-interaction-id="'+paged.id+'"]');
+    assert.deepEqual(pageRequests,[],'page read must be user initiated');
+    await pagedBox.getByRole('button',{name:'打开完整剧本',exact:true}).click();
+    await pagedBox.getByRole('button',{name:'修改剧本',exact:true}).click();
+    await pagedBox.locator('textarea[data-line-id="p1"]').fill('第一页已修改。');
+    await pagedBox.locator('[data-line-id="p1"][data-writer-field="slot_id"]').selectOption('B');
+    await pagedBox.locator('[data-writer-field="highlight_patch"]').fill('完整的新亮点');
+    await pagedBox.getByRole('button',{name:'添加台词',exact:true}).click();
+    const pagedNew=pagedBox.locator('textarea[data-writer-field="text"]').last();
+    const pagedNewId=await pagedNew.getAttribute('data-line-id');await pagedNew.fill('新加的话。');
+    await pagedBox.getByRole('button',{name:'下一页',exact:true}).click();
+    await pagedBox.locator('textarea[data-line-id="p2"]').waitFor();
+    assert.equal(await pagedBox.locator('textarea[data-line-id="p1"]').count(),0,'previous page DOM retained');
+    await pagedBox.locator('[data-a="interactionDeleteLine"][data-v$="|p2"]').click();
+    await pagedBox.getByRole('button',{name:'上一页',exact:true}).click();
+    await pagedBox.locator('textarea[data-line-id="p1"]').waitFor();
+    assert.equal(await pagedBox.locator('textarea[data-line-id="p1"]').inputValue(),'第一页已修改。');
+    assert.equal(await pagedBox.locator('textarea[data-line-id="'+pagedNewId+'"]').inputValue(),'新加的话。');
+    assert.equal(await pagedBox.locator('[data-writer-field="highlight_patch"]').inputValue(),'完整的新亮点');
+    assert.deepEqual(pageRequests,[0,1,0]);
+    await page.evaluate(()=>{for(let i=0;i<8;i++)renderChatStream();});
+    assert.deepEqual(pageRequests,[0,1,0],'ordinary render fetched pages');
+    await page.setViewportSize({width:320,height:720});
+    assert(await pagedBox.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'paged editor overflow at 320px');
+    await page.setViewportSize({width:1280,height:720});
+    fail=true;await pagedBox.getByRole('button',{name:'保存修改，重新确认'}).click();
+    await pagedBox.getByRole('button',{name:'核对并继续提交上次选择',exact:true}).waitFor();
+    const unknown=structuredClone(requests.at(-1));fail=false;
+    await pagedBox.getByRole('button',{name:'核对并继续提交上次选择',exact:true}).click();
+    await page.waitForFunction(()=>activeTab().interactions.get('3'.repeat(32)).status==='answered');
+    assert.deepEqual(requests.at(-1),unknown,'paged edit changed unknown request');
+    assert.deepEqual(unknown.script_edits.highlight_edits,[{index:0,text:'完整的新亮点'}]);
+    assert.deepEqual(unknown.script_edits.dialogue_ops,[
+      {op:'update',line_id:'p1',text:'第一页已修改。',slot_id:'B'},
+      {op:'insert',scene_id:'s1',line_id:pagedNewId,slot_id:'A',delivery:'spoken',text:'新加的话。'},
+      {op:'delete',line_id:'p2'}]);
+    assert.equal(await page.evaluate(()=>activeTab().interactions.get('3'.repeat(32)).script_artifact),undefined,'local page leaked into card history');
+    assert.equal(await page.getByRole('button',{name:'跳过验图，继续',exact:true}).count(),0);
+    const review={...card,id:'1'.repeat(32),title:'设计图审看',gate_type:'design_review',selection_mode:'multi',
+      allow_upload:false,allow_refresh:false,allow_custom:false,run_id:'review_run'};
+    await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:2000,kind:'interaction.required',payload:card}),review);
+    await page.getByRole('button',{name:'跳过验图，继续',exact:true}).click();
+    await page.waitForFunction(()=>activeTab().interactions.get('1'.repeat(32)).status==='answered');
+    assert.equal(requests.at(-1).action,'skip_review');
+    assert.deepEqual(requests.at(-1).selected_ids,[]);
+    assert(await page.getByText('已按你的选择跳过本批设计图验图；视频生成仍需单独确认。',{exact:true}).isVisible());
+    await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:2001,kind:'interaction.required',payload:card}),
+      {...review,id:'2'.repeat(32)});
+    await page.getByRole('button',{name:'暂不确认',exact:true}).click();
+    await page.waitForFunction(()=>activeTab().interactions.get('2'.repeat(32)).status==='answered');
+    assert.equal(requests.at(-1).action,'decline');
+    const sent=requests.length;
+    await page.evaluate(card=>{
+      applyStudioEvent(activeTab(),{seq:2002,kind:'interaction.required',payload:card});
+      applyStudioEvent(activeTab(),{seq:2003,kind:'interaction.updated',payload:{id:card.id,revision:card.revision,
+        status:'answered',response:{action:'text_confirm',selected_ids:['a'],input_id:'4'.repeat(32)}}});
+    }, {...review,id:'3'.repeat(32)});
+    assert(await page.getByText('已根据你的回复处理所选设计图；视频生成仍需单独确认。',{exact:true}).isVisible());
+    assert.equal(await page.getByRole('button',{name:'跳过验图，继续',exact:true}).count(),0);
+    assert.equal(requests.length,sent,'receiving text confirmation sent another response');
     assert.deepEqual(errors,[]);
-    console.log('PASS: media/focus preserved, reload reuses unknown request, stale events fenced, single refresh, arbitrary upload, 202 survives storage failure, tail restores card, script confirmation');
+    console.log('PASS: media/focus preserved, unknown requests replayed, structural writer edits persist across reload, bounded pages preserve edits and original receipt at 320px, no page prefetch, local pages excluded from history, design-review skip differs from decline');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

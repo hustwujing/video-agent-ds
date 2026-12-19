@@ -1,0 +1,89 @@
+"""Exact source ordering, dialogue slices and conservative equivalence proof."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
+from core import script_handoff as handoff, storyboard_director as storyboard
+from core.script_validation import validate_script_artifact
+from core.script_writer_context import _cast
+from test_generation_settings import settings
+
+
+class Handoff(unittest.TestCase):
+    def setUp(self):
+        self.script, _ = validate_script_artifact({
+            'script_doc': {'title': '道别', 'concept_direction': '窗前道别',
+                           'video_specs': {'duration_sec': 10, 'aspect_ratio': '9:16'}},
+            'characters_bible': [{'slot_id': 'A', 'name': '小安'}],
+            'scenes': [{'scene_id': 's1', 'action_beat': '小安挥手。', 'present_slots': ['A'],
+                        'dialogue_lines': [{'line_id': 'l1', 'slot_id': 'A', 'text': '明天见。', 'delivery': 'spoken'}]},
+                       {'scene_id': 's2', 'action_beat': '门关上了。', 'present_slots': [], 'dialogue_lines': []}]},
+            {'production_mode': 'video', 'duration_sec': 10, 'aspect_ratio': '9:16'})
+        self.raw = {'script_shots': [
+            {'shot_id': 's1', 'duration_sec': 5, 'source_scene_ids': ['s1'], 'present_slots': ['A'],
+             'raw_prompt': '中景，{{action:s1}} {{l1}}', 'dialogue_refs': [{'line_id': 'l1'}]},
+            {'shot_id': 's2', 'duration_sec': 5, 'source_scene_ids': ['s2'], 'present_slots': [],
+             'raw_prompt': '固定镜头。{{action:s2}}', 'dialogue_refs': []}]}
+
+    def test_exact_dialogue_actions_and_silent_ending_cover_original(self):
+        bound = handoff.bind_script_references(self.raw, self.script)
+        self.assertTrue(handoff._actions_match(bound['script_shots'], self.script))
+        self.assertEqual(bound['script_shots'][0]['dialogue_lines'][0]['text'], '明天见。')
+        self.assertIn('小安说「明天见。」', bound['script_shots'][0]['raw_prompt'])
+        self.assertEqual(self.raw['script_shots'][0]['raw_prompt'], '中景，{{action:s1}} {{l1}}')
+
+    def test_missing_reordered_extra_or_wrong_speaker_cannot_bind(self):
+        for kind in ('missing', 'reorder', 'duplicate', 'unknown_speaker', 'invented_quote'):
+            raw = deepcopy(self.raw)
+            if kind == 'missing':raw['script_shots'].pop()
+            if kind == 'reorder':raw['script_shots'].reverse()
+            if kind == 'duplicate':raw['script_shots'][1]['dialogue_refs'] = [{'line_id': 'l1'}]
+            if kind == 'unknown_speaker':raw['script_shots'][0]['present_slots'] = ['B']
+            if kind == 'invented_quote':raw['script_shots'][0]['raw_prompt'] += '小安说「新台词」'
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                handoff.bind_script_references(raw, self.script)
+
+    def test_action_changes_are_reviewed_and_cannot_claim_equivalence(self):
+        self.raw['script_shots'][0]['raw_prompt'] += '突然出现陌生人。'
+        bound = handoff.bind_script_references(self.raw, self.script)
+        self.assertFalse(handoff._actions_match(bound['script_shots'], self.script))
+        normalized, _ = storyboard._normalize_and_validate_artifact(bound, {})
+        handoff.check_normalized_shots(normalized, bound, self.script)
+        self.assertTrue(all(shot['script_review_required'] for shot in normalized['script_shots']))
+        self.assertIn('陌生人', normalized['script_shots'][0]['visual_action'])
+
+    def test_contiguous_slices_cannot_drop_or_duplicate_characters(self):
+        shot = self.raw['script_shots'][0]
+        shot['duration_sec'] = 2
+        shot['dialogue_refs'] = [{'line_id': 'l1', 'start': 0, 'end': 2}]
+        split = deepcopy(shot)
+        split.update(shot_id='s1b', duration_sec=3, raw_prompt='{{l1}}')
+        split['dialogue_refs'] = [{'line_id': 'l1', 'start': 2, 'end': 4}]
+        self.raw['script_shots'].insert(1, split)
+        handoff.bind_script_references(self.raw, self.script)
+        split['dialogue_refs'][0]['start'] = 1
+        with self.assertRaisesRegex(ValueError, '连续切分'):
+            handoff.bind_script_references(self.raw, self.script)
+
+    def test_normalization_and_context_do_not_accept_private_authority(self):
+        snapshot = {'artifact': self.script, 'production': {'_material_refs': [], 'generation_settings': settings()['video']},
+                    'script_task_id': 'a'*32, 'script_version': 1, 'content_sha256': 'b'*64, 'conversation_id': 'c'*32}
+        session = {'model': 'hy4-flash', 'context_bundle': handoff.director_brief(snapshot),
+                   '_script_snapshot': snapshot, 'clarification_limit': 2, 'task_id': 'd'*32, 'revision': 1}
+        messages = storyboard.prepare_messages(session, {'action': 'create', 'brief': '转分镜'}, 'system')
+        self.assertNotIn('_material_refs', json.dumps(messages))
+        self.assertNotIn('generation_settings', json.dumps(messages))
+        result = storyboard.apply_reply(session, messages, json.dumps({'a2a_state': 'completed', 'artifact': self.raw}))
+        self.assertEqual(result['artifact']['script_lineage']['script_task_id'], 'a'*32)
+        self.assertNotIn('script_confirmed', result['artifact'])
+        self.assertFalse(result['artifact']['script_shots'][0]['script_review_required'])
+
+    def test_cast_materials_hydrate_without_shadowing_runtime_configuration(self):
+        with patch('core.script_writer_context.load_character_pack', return_value={'canonical_name': '小安'}):
+            self.assertEqual(_cast([{'slot_id': 'A', 'pack_id': 'char_a'}])[0]['ref_token'], 'char:char_a')
+        with self.assertRaises(ValueError):
+            _cast([{'slot_id': 'A', 'name': '小安', 'ref_token': '../private'}])

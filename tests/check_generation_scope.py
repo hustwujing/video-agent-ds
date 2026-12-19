@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import check_v4_discovery_queue as fixtures
 from shared import db, generation_scope
-from v6_scope_dependency_hooks import scope_evidence
+from v6_scope_dependency_hooks import scope_evidence, admission_evidence, release_evidence
 
 
 class GenerationScope(unittest.TestCase):
@@ -20,7 +20,9 @@ class GenerationScope(unittest.TestCase):
     job = fixtures.DiscoveryQueue.job
 
     def state(self):
+        from test_generation_settings import settings
         return {'schema_version':generation_scope.RUN_STATE_SCHEMA,'shooting_ruleset':generation_scope.SHOOTING_RULESET,
+                'generation_settings':settings(),
                 'run_id':'scope_run','plan_version':1,'aspect_ratio':'16:9','resolution':'720p',
                 'design_image_stage':[{'design_id':'image_a','prompt':'blue room'},
                                       {'design_id':'image_b','prompt':'red room'}],
@@ -33,6 +35,19 @@ class GenerationScope(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT conversation_id FROM media_jobs WHERE id=%s',(jid,))
             return cur.fetchone()['conversation_id']
+
+    def test_raw_binding_diagnostics_are_not_new_authored_input(self):
+        state = self.state()
+        shot = state['video_shots'][0]
+        shot.update(raw_prompt='原始动作', raw_prompt_binding={'concrete_img_count': 0})
+        frozen = generation_scope.freeze(generation_scope.prepare(state, {}), 'video', 'smoke', ['shot_01'])
+        shot['raw_prompt_binding'] = {'concrete_img_count': 1, 'appended_guardrails': ['绑定说明']}
+        self.assertTrue(generation_scope.matches(generation_scope.prepare(state, {}), frozen))
+        shot['raw_prompt'] = '不同动作'
+        self.assertFalse(generation_scope.matches(generation_scope.prepare(state, {}), frozen))
+        shot['raw_prompt'] = '原始动作'
+        shot['prompt'] = '不同的实际提交正文'
+        self.assertFalse(generation_scope.matches(generation_scope.prepare(state, {}), frozen))
 
     def test_unrelated_domain_edits_preserve_scope_but_dependencies_invalidate(self):
         from shared import generation_scope as scope
@@ -264,6 +279,7 @@ class GenerationScope(unittest.TestCase):
             cur.execute('SELECT admission_category FROM media_jobs WHERE id=%s',(rows[0]['job_id'],))
             self.assertEqual(cur.fetchone()['admission_category'],'image_generation')
 
+    @admission_evidence('submit', 'submit', jobs=0)
     def test_video_requires_script_consent_and_bad_scope_never_consumes(self):
         actor,args=self.approval_context('video')
         for bad in ({**args,'shot_ids':['image_a']},args):
@@ -272,6 +288,7 @@ class GenerationScope(unittest.TestCase):
             cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(args['approval_id'],))
             self.assertEqual(cur.fetchone(),{'status':'approved','consumed_job_id':None})
 
+    @admission_evidence('submit', 'submit', 'submit', jobs=2)
     def test_full_image_queue_rolls_back_consumption_then_accepts_after_release(self):
         from shared import admission, media, media_queue
         first,first_args=self.approval_context();second,args=self.approval_context()
@@ -286,6 +303,7 @@ class GenerationScope(unittest.TestCase):
                 cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(original['job_id'],))
             self.assertEqual(self.submit(second,args)['status'],'queued')
 
+    @admission_evidence('submit', 'stage_execution', 'stage_execution', 'stage_execution', jobs=1)
     def test_private_execution_projection_ignores_forged_json_and_survives_progress(self):
         from shared import generation_scope as scope, media
         actor,args=self.approval_context();submitted=self.submit(actor,args)
@@ -308,6 +326,7 @@ class GenerationScope(unittest.TestCase):
             target.write_text(json.dumps(staged))
             with self.assertRaises(ValueError):scope.stage_execution(job,root,{})
 
+    @release_evidence
     def test_batch_material_release_is_scoped_idempotent_and_transactional(self):
         from shared import materials
         from check_material_refs import descriptor
@@ -339,6 +358,7 @@ class GenerationScope(unittest.TestCase):
                 rows={row['task_id']:(row['active'],row['is_deleted']) for row in cur.fetchall()}
                 self.assertEqual(rows,{a:(0,0),b:(0,0),c:(1,0)})
 
+    @admission_evidence('submit', 'submit_and_wait', 'submit_and_wait', 'stage_execution', 'submit_and_wait', jobs=1)
     def test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target(self):
         from shared import generation_scope as scope, media, provider
         actor,args=self.approval_context();self.submit(actor,args)
@@ -362,7 +382,12 @@ class GenerationScope(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);target=root/'runs'/'scope_run'/'run_state.json'
             target.parent.mkdir(parents=True);target.write_text(json.dumps(state))
-            scope.stage_execution(job,root,{})
+            with patch.dict(os.environ, XIAOBAI_GENERATION_SCOPE_TARGET_LIMIT='1'):
+                with self.assertRaises(ValueError):
+                    scope.prepare(state, {}, root)
+                scope.stage_execution(job,root,{})
+                restored = json.loads(target.read_text())
+                self.assertEqual(len(scope.prepare(restored, {}, root, retained=True)['targets']['image']), 2)
             self.assertTrue(job['recovery_only'])
             with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
                                        'XIAOBAI_MEDIA_RECOVERY_ONLY':'1'}):

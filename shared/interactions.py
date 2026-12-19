@@ -15,7 +15,7 @@ MAX_OPTIONS = 12
 MAX_PAYLOAD_BYTES = 65536
 MAX_REFRESHES = 5
 TTL_SECONDS = 86400
-KINDS = {'catalog_assets', 'reference_select', 'style_select', 'script_confirm', 'clarify_choice'}
+KINDS = {'catalog_assets', 'reference_select', 'style_select', 'script_confirm', 'clarify_choice', 'design_review'}
 ACTIVE = ('pending', 'refreshing')
 OPTION_SCHEMA = {
     'type': 'object',
@@ -50,7 +50,8 @@ def _id(value):
 def normalize(spec, resolved=None):
     """Whitelist model presentation inputs; never accept model-provided URLs."""
     allowed = {'gate_type', 'title', 'description', 'media_modality', 'selection_mode', 'options',
-               'allow_custom', 'allow_upload', 'allow_refresh', 'run_id', 'refresh_of', 'expected_revision', 'research_group_id'}
+               'allow_custom', 'allow_upload', 'allow_refresh', 'run_id', 'refresh_of', 'expected_revision', 'research_group_id',
+               'script_task_id', 'script_version'}
     if not isinstance(spec, dict) or set(spec) - allowed:
         raise ValueError('选择卡片参数无效')
     kind = spec.get('gate_type')
@@ -69,6 +70,9 @@ def normalize(spec, resolved=None):
         if type(spec.get(flag, False)) is not bool:
             raise ValueError('卡片开关须为布尔值')
         content[flag] = spec.get(flag, False)
+    if kind=='design_review' and (modality!='image' or mode!='multi' or not spec.get('run_id')
+            or content['allow_refresh'] or content['allow_upload']):
+        raise ValueError('设计图审看须指定 run_id，使用 image/multi；换图请先修改方案或生成')
     if content['allow_upload'] and not content['allow_custom']:
         raise ValueError('允许上传时必须允许自定义输入')
     resolved = resolved or {}
@@ -105,10 +109,30 @@ def normalize(spec, resolved=None):
         content['research_group_id'] = _id(spec['research_group_id'])
     if modality == 'script':
         doc = resolved.get('script_doc')
-        version = resolved.get('plan_version')
+        writer = 'script_task_id' in spec
+        version = resolved.get('script_hash' if writer else 'plan_version')
         if not isinstance(doc, dict) or not doc or not isinstance(version, str) or not re.fullmatch(r'[a-f0-9]{64}', version):
             raise ValueError('剧本确认必须绑定当前方案和剧本版本')
-        content.update(script_doc=doc, plan_version=version, run_id=_text(spec.get('run_id'), 80, '方案编号'))
+        if writer:
+            if ('run_id' in spec or type(spec.get('script_version')) is not int or spec['script_version'] < 1
+                    or spec['script_version'] != resolved.get('script_version') or content['allow_refresh']
+                    or not isinstance(resolved.get('script_artifact'), dict) and not isinstance(resolved.get('script_pages'), dict)):
+                raise ValueError('编剧确认须指定准确稿件版本，不能混用方案或刷新')
+            content.update(script_task_id=_id(spec['script_task_id']), script_version=spec['script_version'],
+                script_revision=resolved['script_revision'], script_hash=version, script_doc=doc)
+            if resolved.get('script_pages'):
+                from .script_pages import range_for, line_keys
+                range_for(resolved['script_pages'], 0)
+                line_keys(resolved)
+                content.update(script_pages=resolved['script_pages'], script_line_keys=resolved['script_line_keys'])
+            else:
+                content['script_artifact'] = resolved['script_artifact']
+        else:
+            if 'script_version' in spec:
+                raise ValueError('编剧版本必须与编剧任务一起提供')
+            content.update(script_doc=doc, plan_version=version, run_id=_text(spec.get('run_id'), 80, '方案编号'))
+    elif 'script_task_id' in spec or 'script_version' in spec:
+        raise ValueError('编剧稿件只能用于剧本确认卡')
     elif spec.get('run_id'):
         content['run_id'] = _text(spec['run_id'], 80, '方案编号')
     if len(db.encode(content).encode()) > MAX_PAYLOAD_BYTES:
@@ -128,7 +152,10 @@ def _public(row):
                                 '/media/' + quote(option['id'], safe='') + '/' + str(index) + '?revision=' + str(row['revision']))
             media.append(entry)
         options.append({**option, 'media': media})
-    return {**content, 'options': options, 'id': row['gate_id'], 'revision': row['revision'],
+    public = {key:value for key,value in content.items() if key not in {'catalog_versions','design_versions','script_pages','script_line_keys'}}
+    if content.get('script_pages'):
+        public['script_pages'] = {'count': len(content['script_pages']['pages'])}
+    return {**public, 'options': options, 'id': row['gate_id'], 'revision': row['revision'],
             'status': row['state'], 'expires_at': int(row['expires_ms']),
             'refresh_count': row['refresh_count'], 'response': db.decode(row.get('response'))}
 
@@ -154,6 +181,11 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
     conversation = db.fence(cur, cid, lease)
     if db.fingerprint(db.decode(conversation['workspace']) or {}) != workspace:
         raise ValueError('工作区已更新，请重新读取后展示卡片')
+    if content.get('script_task_id'):
+        from .script_confirmation import current_writer
+        current_writer(cur, cid, content)
+    from .design_reviews import bind_card as bind_design
+    bind_design(cur,cid,content)
     dedupe = db.fingerprint([tid, spec, content])
     cur.execute('SELECT gate_id FROM interaction_gates WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 1', (cid, dedupe))
     duplicate = cur.fetchone()
@@ -176,6 +208,8 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
             content['options'] = [replacements.get(item['id'], item) for item in original['options']]
         from .research_selection import bind_card
         bind_card(cur,cid,content,previous=original,refresh_selected=selected)
+        from .catalog_selection import bind_card as bind_catalog
+        bind_catalog(cur,cid,content,previous=original)
         if len(db.encode(content).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError('刷新后的卡片内容超过大小上限')
         cur.execute("UPDATE interaction_gates SET state='pending',content=%s,response=NULL,workspace_version=%s,turn_id=%s,dedupe_key=%s,"
@@ -194,6 +228,10 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
         _terminal(cur, cid, _read(cur, cid, previous['gate_id'], lock=True), 'superseded')
     from .research_selection import bind_card
     bind_card(cur,cid,content)
+    from .catalog_selection import bind_card as bind_catalog
+    bind_catalog(cur,cid,content)
+    if len(db.encode(content).encode())>MAX_PAYLOAD_BYTES:
+        raise ValueError('卡片与素材版本信息超过大小上限')
     gate_id = db.ident()
     cur.execute('INSERT INTO interaction_gates(gate_id,conversation_id,turn_id,dedupe_key,content,workspace_version,expires_at) '
                 'VALUES(%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)',
@@ -221,7 +259,7 @@ def respond(cur, cid, owner, gate_id, request):
     if type(revision) is not int or not 1 <= revision <= MAX_REFRESHES + 1:
         raise ValueError('卡片版本无效')
     action = request.get('action')
-    if action not in {'select', 'confirm', 'decline', 'custom', 'refresh', 'edit'}:
+    if action not in {'select', 'confirm', 'decline', 'custom', 'refresh', 'edit', 'skip_review'}:
         raise ValueError('卡片操作无效')
     if len(db.encode(request).encode()) > MAX_PAYLOAD_BYTES:
         raise ValueError('卡片回复过大')
@@ -250,13 +288,18 @@ def respond(cur, cid, owner, gate_id, request):
         from .script_confirmation import read
         if content['gate_type'] != 'script_confirm':
             raise ValueError('只有剧本卡片可以修改剧本')
-        validate_edits(edits)
-        current = read(cur, cid, content['run_id'])
-        if current['plan_version'] != content['plan_version']:
-            raise ValueError('剧本版本已变化，请读取最新剧本后修改')
-        shot_ids = {item['shot_id'] for item in current['script_doc'].get('shots_outline', [])}
-        if any(item['shot_id'] not in shot_ids for item in edits.get('shots_outline', [])):
-            raise ValueError('修改的镜头不属于当前剧本')
+        if content.get('script_task_id'):
+            from .script_confirmation import current_writer, validate_writer_edits
+            current_writer(cur, cid, content)
+            validate_writer_edits(content, edits)
+        else:
+            validate_edits(edits)
+            current = read(cur, cid, content['run_id'])
+            if current['plan_version'] != content['plan_version']:
+                raise ValueError('剧本版本已变化，请读取最新剧本后修改')
+            shot_ids = {item['shot_id'] for item in current['script_doc'].get('shots_outline', [])}
+            if any(item['shot_id'] not in shot_ids for item in edits.get('shots_outline', [])):
+                raise ValueError('修改的镜头不属于当前剧本')
     elif edits != {}:
         raise ValueError('此操作不能携带剧本修改')
     selected = request.get('selected_ids', [])
@@ -293,8 +336,11 @@ def respond(cur, cid, owner, gate_id, request):
         if {item['id'] for item in attachments} != set(assets):
             raise ValueError('附件不属于当前对话或已删除')
     if content['gate_type'] == 'script_confirm' and action == 'confirm':
-        from .script_confirmation import record_confirmation
-        record_confirmation(cur, cid, content, conversation, gate_id)
+        from .script_confirmation import record_confirmation, record_writer_confirmation
+        if content.get('script_task_id'):
+            record_writer_confirmation(cur, cid, content, gate_id)
+        else:
+            record_confirmation(cur, cid, content, conversation, gate_id)
     if action == 'refresh':
         if not content['allow_refresh'] or row['refresh_count'] >= MAX_REFRESHES:
             raise ValueError('此卡片不可刷新或已达到刷新上限')
@@ -307,7 +353,11 @@ def respond(cur, cid, owner, gate_id, request):
                'origin_turn_id': row['turn_id'], 'selected': [public_options[key] for key in selected],
                'text': text, 'attachments': attachments}
     if action == 'edit':
-        payload.update(run_id=content['run_id'], script_version=content['plan_version'], script_edits=edits)
+        if content.get('script_task_id'):
+            payload.update(script_task_id=content['script_task_id'], script_version=content['script_version'],
+                script_revision=content['script_revision'], script_edits=edits)
+        else:
+            payload.update(run_id=content['run_id'], script_version=content['plan_version'], script_edits=edits)
     if action == 'refresh':
         payload['refresh_spec'] = {key: content[key] for key in ('gate_type', 'title', 'description', 'media_modality',
                                   'selection_mode', 'allow_custom', 'allow_upload', 'allow_refresh', 'options')}
@@ -317,6 +367,10 @@ def respond(cur, cid, owner, gate_id, request):
             payload['refresh_spec']['run_id'] = content['run_id']
     from .research_selection import decide as decide_research
     decide_research(cur,cid,content,action,selected,gate_id,revision)
+    from .catalog_selection import decide as decide_catalog
+    decide_catalog(cur,cid,content,action,selected,gate_id,revision)
+    from .design_reviews import decide as decide_design
+    decide_design(cur,cid,content,action,selected,gate_id,revision)
     turn_id = db.enqueue(cur, cid, 'interaction:' + request_id, 'interaction', payload)
     response = {'action': action, 'selected_ids': selected, 'text': text, 'attachments': attachments}
     if action == 'edit':
@@ -341,6 +395,32 @@ def _refreshing(cur, cid):
     if len(rows) > 1:
         raise RuntimeError('Interaction active-card invariant violated')
     return rows[0] if rows else None
+
+
+def finish_design_input(cur,cid,run_id,turn_id,confirmed):
+    """An actual user input closes only its matching current design card."""
+    cur.execute('SELECT gate_id,revision,CASE WHEN OCTET_LENGTH(content)<=65536 THEN content END AS content '
+        "FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s "
+        "AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 2",(cid,))
+    rows=cur.fetchall()
+    if len(rows)>1:raise RuntimeError('Interaction active-card invariant violated')
+    if not rows:return
+    row=rows[0];content=db.decode(row['content'])
+    if not isinstance(content,dict):raise RuntimeError('Interaction card exceeds protocol bound')
+    if content.get('gate_type')!='design_review' or content.get('run_id')!=run_id:return
+    versions=content.get('design_versions') or {}
+    relevant={key for key in confirmed if key in versions}
+    if not relevant:return
+    if any(versions[key]!=confirmed[key] for key in relevant):
+        _terminal(cur,cid,row,'superseded')
+        return
+    selected=[item['id'] for item in content['options'] if item['ref_token'][7:] in relevant]
+    response={'action':'text_confirm','selected_ids':selected,'text':'','attachments':[],'input_id':turn_id}
+    cur.execute('UPDATE interaction_gates SET response=%s WHERE gate_id=%s AND is_deleted=0',
+                (db.encode(response),row['gate_id']))
+    _terminal(cur,cid,row,'answered',notify=False)
+    db.event(cur,cid,'interaction.updated',{'id':row['gate_id'],'revision':row['revision'],'status':'answered',
+        'response':response,'action':'text_confirm','selected_ids':selected,'text':'','attachments':[]},turn_id)
 
 
 def bind_refresh_job(cur, cid, tid, jid):

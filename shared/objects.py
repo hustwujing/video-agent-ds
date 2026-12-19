@@ -164,12 +164,14 @@ class ObjectStore:
             ExpiresIn=DOWNLOAD_URL_TTL,
         )
 
-    def put(self, path, *, previous=None):
+    def put(self, path, *, previous=None, expected=None):
         ref = digest(path)
         if self.profile:
             ref["storage"] = self.profile
         if self.prefix:
             ref["prefix"] = self.prefix
+        if expected is not None and ref != expected:
+            raise ValueError('Workspace snapshot changed during publication')
         if ref == previous:
             return ref
         key = self.key(ref)
@@ -272,27 +274,85 @@ class ObjectStore:
             finally:
                 stream.close()
 
-    def snapshot(self, root, *, portable=False, previous=None, progress=None):
+    def snapshot(self, root, *, portable=False, previous=None, progress=None, max_files=None,
+                 max_changes=None, change_base=None, check=None):
         result = {}
-        paths=sorted(root.rglob("*"))
-        total=sum(path.is_file() and not path.name.startswith('.') for path in paths)
+        maximum = value('CONVERSATION_WORKSPACE_MAX_FILES')
+        maximum = maximum if max_files is None else min(maximum,max_files)
+        if type(maximum) is not int or maximum<1:raise ValueError('Invalid workspace snapshot bound')
+        if max_changes is not None and (type(max_changes) is not int or max_changes<1):
+            raise ValueError('Invalid workspace change bound')
+        previous = previous or {}
+        if len(previous)>value('CONVERSATION_WORKSPACE_MAX_FILES'):
+            raise ValueError('Workspace snapshot prior file limit exceeded')
+        paths, pending = [], [Path(root)]
+        entries, directories = 0, 0
+        # scandir is incremental; rglob + sorted used to materialize the entire
+        # generated tree before discovering that the publication was too large.
+        while pending:
+            if check:check()
+            with os.scandir(pending.pop()) as children:
+                for entry in children:
+                    entries+=1
+                    if entries>3*maximum+32:raise ValueError('Workspace snapshot entry limit exceeded')
+                    if entry.is_symlink():raise ValueError('Symbolic links are not workspace files')
+                    if entry.is_dir(follow_symlinks=False):
+                        directories+=1
+                        if directories>2*maximum+16:raise ValueError('Workspace snapshot directory limit exceeded')
+                        pending.append(Path(entry.path))
+                    elif entry.is_file(follow_symlinks=False) and not entry.name.startswith('.'):
+                        paths.append(Path(entry.path))
+                        if len(paths)>maximum:raise ValueError('Workspace snapshot file limit exceeded')
+        paths.sort()
+        @contextmanager
+        def content(path, relative):
+            if portable and portable_json(relative):
+                with tempfile.TemporaryDirectory(dir=root.parent) as temp:
+                    normalized = Path(temp) / 'object.json'
+                    rewrite_file(path, normalized, str(root), WORKSPACE, str(ROOT), REPOSITORY)
+                    yield normalized
+            else:
+                yield path
+
+        prepared = {}
+        if max_changes is not None:
+            base = previous if change_base is None else change_base
+            if not isinstance(base, dict) or len(base)>value('CONVERSATION_WORKSPACE_MAX_FILES'):
+                raise ValueError('Workspace snapshot base file limit exceeded')
+            # Only bounded identities survive preflight. Portable JSON uses the
+            # identical normalization as upload; unchanged hydrated inputs do
+            # not consume the per-job write budget. No upload occurs yet.
+            for path in paths:
+                if check:check()
+                if path.is_symlink():raise ValueError('Symbolic links are not workspace files')
+                relative = path.relative_to(root).as_posix()
+                with content(path, relative) as source:
+                    ref = digest(source)
+                if self.profile:ref['storage'] = self.profile
+                if self.prefix:ref['prefix'] = self.prefix
+                prepared[relative] = ref
+            candidate = previous | prepared
+            if len(candidate)>value('CONVERSATION_WORKSPACE_MAX_FILES'):
+                raise ValueError('Workspace snapshot merged file limit exceeded')
+            if sum(base.get(name)!=candidate.get(name) for name in base.keys()|candidate.keys())>max_changes:
+                raise ValueError('Workspace snapshot change limit exceeded')
+        total=len(paths)
         current=0
         for path in paths:
+            if check:check()
             if path.is_symlink():
                 raise ValueError("Symbolic links are not workspace files")
             if not path.is_file() or path.name.startswith("."):
+                if max_changes is not None:
+                    raise ValueError('Workspace snapshot changed during publication')
                 continue
             current+=1
             if progress: progress(current,total)
             relative = path.relative_to(root).as_posix()
-            original = (previous or {}).get(relative)
-            if portable and portable_json(relative):
-                with tempfile.TemporaryDirectory(dir=root.parent) as temp:
-                    normalized = Path(temp) / "object.json"
-                    rewrite_file(path, normalized, str(root), WORKSPACE, str(ROOT), REPOSITORY)
-                    result[relative] = self.put(normalized, previous=original)
-            else:
-                result[relative] = self.put(path, previous=original)
+            original = previous.get(relative)
+            with content(path, relative) as source:
+                options = {'expected':prepared[relative]} if max_changes is not None else {}
+                result[relative] = self.put(source, previous=original, **options)
         return result
 
     def hydrate(self, manifest, root, *, portable=False):

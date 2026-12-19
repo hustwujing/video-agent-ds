@@ -1,4 +1,5 @@
 """Durable submission receipts for UpDream generation."""
+from contextlib import ExitStack
 import hashlib
 import os
 import re
@@ -7,7 +8,7 @@ from time import monotonic
 
 from . import db, media, telemetry as obs
 from .errors import record,Failure,OperationError,safe_reason,exception_site
-from .runtime_config import value
+from .runtime_config import OPTIONS, value
 
 # UpDream CLI error contracts, not a generic rule for arbitrary providers or HTTP 4xx.
 # Unknown/new codes must not silently authorize another paid submission.
@@ -26,6 +27,35 @@ def task_data(reply):
     data = record(reply.get("data"))
     task = record(data.get("task"))
     return data, data.get("task_id") or task.get("task_id") or task.get("id")
+
+
+def matches_task(data, expected):
+    # The CLI accepts flat and nested receipts. Check every explicit identity,
+    # including nested fields when the flat task number looks correct.
+    task = record(data.get('task'))
+    return all(value is None or type(value) in (str, int) and str(value) == str(expected)
+               for value in (data.get('task_id'), task.get('task_id'), task.get('id')))
+
+
+def reply_matches_task(reply, expected):
+    error = record(reply.get('error'))
+    return all(matches_task(part, expected) for part in (
+        record(reply.get('data')), error, record(error.get('data'))))
+
+
+def submission_task(reply):
+    """A conflicting or malformed identity cannot prove acceptance or refusal."""
+    error = record(reply.get('error'))
+    for part in (record(reply.get('data')), record(error.get('data')), error):
+        task = record(part.get('task'))
+        for value in (part.get('task_id'), task.get('task_id'), task.get('id')):
+            if value is None:
+                continue
+            if (type(value) not in (str, int) or not str(value).strip() or len(str(value)) > 128
+                    or not reply_matches_task(reply, value)):
+                return {}, None, True
+            return part, str(value), False
+    return record(error.get('data')), None, False
 
 
 def error_code(error):
@@ -208,11 +238,16 @@ def remember(job, key, *, task_id=None, state, error=None, receipt=None):
 
 
 def attempts(job):
+    maximum = 3 * OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2]
     with db.tx() as cur:
         media.owned(cur, job)
-        cur.execute("SELECT item_id,media_kind,task_id,state,error_code,receipt FROM provider_attempts "
-                    "WHERE job_id=%s AND is_deleted=0 ORDER BY item_id, request_key", (job["id"],))
-        return [{**row, "receipt": db.decode(row["receipt"]) or {}} for row in cur.fetchall()]
+        cur.execute("SELECT request_key,item_id,media_kind,task_id,state,error_code,receipt FROM provider_attempts "
+                    "WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s", (job["id"], maximum + 1))
+        rows = cur.fetchall()
+        if len(rows) > maximum:
+            raise ValueError('原生成请求数量超过回收边界，保留原任务供核查')
+        return [{**row, "receipt": db.decode(row["receipt"]) or {}}
+                for row in sorted(rows, key=lambda row: (row['item_id'], row['request_key']))]
 
 
 def remember_partial(job,key,receipt):
@@ -243,145 +278,174 @@ def pending_attempts(job):
         return {row["state"]: row["n"] for row in cur.fetchall()}
 
 
-def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_only=False):
+def _request_intent(job, key, kind, item_id, cmd, project, continuation, existing_only, input_ref=None):
+    """Short original-lock transaction; object I/O happens between two checks."""
+    capacity = None
+    with db.tx() as cur:
+        row = media.owned(cur, job, lock=True)
+        cur.execute("SELECT task_id,state,error_code,project_id,receipt,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS attempt_age_ms FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0",
+                    (job["id"], key))
+        recorded = cur.fetchone()
+        if recorded is not None:
+            return recorded, None
+        if existing_only:
+            obs.event('provider.original_missing', level=40, media_kind=kind, item_id=item_id,
+                      error_code='provider_submission_unknown', error_phase='reconciliation',
+                      side_effect_state='unknown',
+                      reason='Original request ledger is missing; recovery cannot create a new request',
+                      expected_rows=1, actual_rows=0)
+            return None, response('SUBMISSION_UNKNOWN')
+        if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
+            return None, response("GENERATION_NOT_SUBMITTED")
+        from .generation_scope import require_provider_target
+        from .generation_settings import provider_model
+        from .provider_capacity import blocked
+        require_provider_target(cur, row, kind, item_id)
+        provider_model(cur, row, kind, cmd)
+        capacity = blocked(cur, kind)
+        if not capacity and input_ref is not None:
+            from .external_reconciliation import lookup_identity, release_seconds
+            identity = lookup_identity(kind, key, cmd)
+            identity['generation_input_ref'] = input_ref
+            if continuation is not None:
+                from .video_continuation import receipt_binding
+                identity['continuation'] = receipt_binding(continuation, job['id'])
+            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id,"
+                        "receipt,reconcile_at,unconfirmed_until) VALUES (%s,%s,%s,%s,%s,%s,%s,"
+                        "NOW(6)+INTERVAL 30 SECOND,NOW(6)+INTERVAL %s SECOND)",
+                        (job['id'],key,kind,item_id,project,row['conversation_id'],db.encode(identity),release_seconds(kind)))
+    if capacity:
+        reason, current, limit = capacity
+        obs.event('provider.capacity_wait',media_kind=kind,item_id=item_id,reason=reason,current=current,limit=limit)
+        media.progress(job,'provider_capacity_wait',item_id=item_id,message='正在等待生成名额')
+        return None, response('PROVIDER_CAPACITY')
+    return None, None
+
+
+def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_only=False, take_input=None):
     job = {"id": os.environ["XIAOBAI_MEDIA_JOB_ID"], "lease": os.environ["XIAOBAI_MEDIA_JOB_LEASE"]}
     kind = cmd[cmd.index("generate") + 1]
     project = cmd[cmd.index("--project") + 1] if "--project" in cmd else None
-    # UpDream accepts at most 64 characters in an idempotency key.
     key = request_key(job['id'],kind,item_id,tier)
     with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"],request_key=key,
-                  tier=str(tier)[:100],provider_project_id=project):
-        capacity_reason=None;capacity_count=None;capacity_limit=None
-        with db.tx() as cur:
-            row = media.owned(cur, job, lock=True)
-            cur.execute("SELECT task_id,state,error_code,project_id,receipt,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS attempt_age_ms FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0",
-                        (job["id"], key))
-            recorded = cur.fetchone()
-            if recorded is None:
-                if existing_only:
-                    obs.event('provider.original_missing', level=40, media_kind=kind, item_id=item_id,
-                              error_code='provider_submission_unknown', error_phase='reconciliation',
-                              side_effect_state='unknown',
-                              reason='Original request ledger is missing; recovery cannot create a new request',
-                              expected_rows=1, actual_rows=0)
-                    return response('SUBMISSION_UNKNOWN')
-                if row["cancel_requested"] or os.getenv("XIAOBAI_MEDIA_RECOVERY_ONLY"):
-                    return response("GENERATION_NOT_SUBMITTED")
-                from .generation_scope import require_provider_target
-                require_provider_target(cur,row,kind,item_id)
-                from .provider_capacity import blocked
-                capacity = blocked(cur, kind)
-                if capacity:
-                    capacity_reason, capacity_count, capacity_limit = capacity
-                if not capacity_reason:
-                    from .external_reconciliation import lookup_identity,release_seconds
-                    identity=lookup_identity(kind,key,cmd)
-                    if continuation is not None:
-                        from .video_continuation import receipt_binding
-                        identity['continuation']=receipt_binding(continuation, job['id'])
-                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id,"
-                                "receipt,reconcile_at,unconfirmed_until) VALUES (%s,%s,%s,%s,%s,%s,%s,"
-                                "NOW(6)+INTERVAL 30 SECOND,NOW(6)+INTERVAL %s SECOND)",
-                                (job['id'],key,kind,item_id,project,row['conversation_id'],db.encode(identity),release_seconds(kind)))
-        if capacity_reason:
-            obs.event('provider.capacity_wait',media_kind=kind,item_id=item_id,reason=capacity_reason,current=capacity_count,limit=capacity_limit)
-            media.progress(job,'provider_capacity_wait',item_id=item_id,message='正在等待生成名额')
-            return response('PROVIDER_CAPACITY')
-        if recorded:
-            if recorded['state'] in {'closed_unknown','expired_unknown'}:
-                return response('SUBMISSION_UNKNOWN')
-            if not recorded["task_id"]:
-                return response(recorded["error_code"] or "SUBMISSION_UNKNOWN")
-            if recorded["state"] == "failed":
-                return response(recorded["error_code"] or "TASK_FAILED", recorded["task_id"])
-            task_id = recorded["task_id"]
-            project = recorded["project_id"]
-            acceptance = db.decode(recorded["receipt"]) or {}
-        else:
-            submission = list(cmd)
-            submission.remove("--wait")
-            if "--wait-timeout" in submission:
-                offset = submission.index("--wait-timeout")
-                del submission[offset:offset+2]
-            submission[submission.index("--idempotency-key") + 1] = key
-            submission_started=monotonic()
-            obs.event("provider.submit.start",provider="updream",media_kind=kind,item_id=item_id)
-            reply = invoke(runner,submission,'submit',media_kind=kind,item_id=item_id)
-            acceptance, task_id = task_data(reply)
-            if not task_id:
-                details = record(record(reply.get("error")).get("data"))
-                acceptance, task_id = task_data({"data": details})
-            if type(task_id) not in (str, int) or not str(task_id).strip() or len(str(task_id)) > 128:
-                task_id = None
-            if not task_id:
-                upstream_code = error_code(reply.get("error"))
-                code,evidence = submission_error(reply)
-                # A response carrying no definitive rejection cannot authorize another submit.
-                unknown = code is None
-                submission_receipt={**receipt_fields(record(reply.get('data'))),
-                                    **receipt_fields(acceptance)}
-                if evidence:submission_receipt['submission_error']=evidence
-                obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                          status="unknown" if unknown else "rejected",error_code=code or upstream_code,
-                          upstream_error_code=upstream_code,backend_code=evidence.get('backend_code'),
-                          http_status=evidence.get('http_status'),
-                          request_key=key,provider_node_id=submission_receipt.get('node_id'),
-                          reason=response_reason(reply),
-                          duration_ms=round((monotonic()-submission_started)*1000))
-                try:
-                    persist_receipt(job, key, project_id=project,state="unknown" if unknown else "rejected",
-                             error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
-                except db.LeaseLost:
-                    remember_partial(job,key,submission_receipt)
-                    raise
-                if unknown:return response("SUBMISSION_UNKNOWN")
-                try:
-                    media.progress(job, 'provider_rejected', item_id=item_id)
-                except db.LeaseLost:
-                    # The original refusal remains settled after takeover, but
-                    # a stale worker must not publish progress for its successor.
-                    pass
-                return {**reply,'error':{**record(reply.get('error')),'code':code}}
+                  tier=str(tier)[:100],provider_project_id=project), ExitStack() as resources:
+        recorded, refusal = _request_intent(job,key,kind,item_id,cmd,project,continuation,existing_only)
+        if refusal is not None:
+            return refusal
+        input_ref = None
+        if recorded is None:
+            from .generation_inputs import prepared
+            try:
+                input_ref, cmd = resources.enter_context(prepared(cmd,job['id'],key,kind,item_id,tier,take_input=take_input))
+            except (ValueError, OSError) as error:
+                raise OperationError(Failure('generation_input_invalid', '生成输入未能冻结，尚未提交生成',
+                                            'generation_input', '检查输入格式、大小及原参数文件后重试',
+                                            False, 'none')) from error
+            recorded, refusal = _request_intent(job,key,kind,item_id,cmd,project,continuation,existing_only,input_ref)
+            if refusal is not None:
+                return refusal
+        return _submit_or_collect(job,key,kind,item_id,cmd,project,runner,recorded,input_ref)
+
+
+def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, input_ref):
+    if recorded:
+        if recorded['state'] in {'closed_unknown','expired_unknown'}:
+            return response('SUBMISSION_UNKNOWN')
+        if not recorded["task_id"]:
+            return response(recorded["error_code"] or "SUBMISSION_UNKNOWN")
+        if recorded["state"] == "failed":
+            return response(recorded["error_code"] or "TASK_FAILED", recorded["task_id"])
+        task_id = recorded["task_id"]
+        project = recorded["project_id"]
+        acceptance = db.decode(recorded["receipt"]) or {}
+        input_ref = acceptance.get("generation_input_ref")
+    else:
+        submission = list(cmd)
+        submission.remove("--wait")
+        if "--wait-timeout" in submission:
+            offset = submission.index("--wait-timeout")
+            del submission[offset:offset+2]
+        submission[submission.index("--idempotency-key") + 1] = key
+        submission_started=monotonic()
+        obs.event("provider.submit.start",provider="updream",media_kind=kind,item_id=item_id)
+        reply = invoke(runner,submission,'submit',media_kind=kind,item_id=item_id)
+        acceptance, task_id, conflict = submission_task(reply)
+        if not task_id:
+            upstream_code = error_code(reply.get("error"))
+            code,evidence = (None, {}) if conflict else submission_error(reply)
+            # A response carrying no definitive rejection cannot authorize another submit.
+            unknown = code is None
+            submission_receipt={} if conflict else {**receipt_fields(record(reply.get('data'))),
+                                **receipt_fields(acceptance)}
+            if evidence:submission_receipt['submission_error']=evidence
             obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
-                      status="accepted",provider_job_id=task_id,provider_node_id=receipt_fields(acceptance).get('node_id'),
+                      status="unknown" if unknown else "rejected",error_code=code or upstream_code,
+                      upstream_error_code=upstream_code,backend_code=evidence.get('backend_code'),
+                      http_status=evidence.get('http_status'),
+                      request_key=key,provider_node_id=submission_receipt.get('node_id'),
+                      reason=('conflicting provider identities' if conflict else response_reason(reply)
+                              or 'provider returned no submission detail'),
                       duration_ms=round((monotonic()-submission_started)*1000))
-            persist_receipt(job, key, project_id=project,task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
-            media.progress(job, "provider_accepted", item_id=item_id)
-        # Accepted work is polled even after cancellation because UpDream has no cancel endpoint.
-        poll = ["updream", *([] if not project else ["--project", project])]
-        poll_started=monotonic();attempt_age_ms=int(recorded.get('attempt_age_ms') or 0) if recorded else round((monotonic()-submission_started)*1000)
-        obs.event('provider.wait.start',provider_project_id=project,provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
-        collected = bool(recorded and recorded["state"] == "completed")
-        reply = invoke(runner,[*poll, "task", "get", str(task_id)],'wait',provider_project_id=project,
-                       provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
-        data, _ = task_data(reply)
-        outer_error = record(reply.get("error"))
-        details = record(outer_error.get("data"))
-        task = record(data.get("task")) or record(details.get("task")) or data or details
-        status = str(task.get("status") or "").lower()
-        outer_code = error_code(outer_error)
-        code = error_code(task.get("error")) or error_code({"code": task.get("error_code")}) or outer_code
-        upstream_code=code
-        if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
-            if status in {"cancelled", "canceled"}:
-                code = "TASK_CANCELLED"
-            elif not code or code in QUERY_UNKNOWN:
-                code = "TASK_FAILED"
-            obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
-            persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))
-            return response(code, str(task_id))
-        if reply.get("ok") is not True or status not in SUCCESS:
-            obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="accepted",reason=response_reason(reply) if code or reply.get('ok') is not True else '',
-                      error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
-            percent = task.get("progress")
-            unavailable = not status or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
-            media.progress(job, "provider_status_unavailable" if unavailable else "provider_waiting", item_id=item_id,
-                           percent=percent if type(percent) in (int, float) and 0 <= percent <= 100 else None)
-            return response("COLLECTION_FAILED" if collected else "PROVIDER_PENDING", str(task_id))
-        obs.event("provider.wait.end",provider_project_id=project,provider_job_id=task_id,status="completed",media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
-        persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="completed", receipt=receipt_fields(data))
-        media.progress(job, "artifact_downloading", item_id=item_id)
-        return {**reply, "data": {**acceptance, **data, "task_id": str(task_id)}}
+            try:
+                persist_receipt(job, key, project_id=project,state="unknown" if unknown else "rejected",
+                         error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
+            except db.LeaseLost:
+                remember_partial(job,key,submission_receipt)
+                raise
+            if unknown:return response("SUBMISSION_UNKNOWN")
+            try:
+                media.progress(job, 'provider_rejected', item_id=item_id)
+            except db.LeaseLost:
+                # The original refusal remains settled after takeover, but
+                # a stale worker must not publish progress for its successor.
+                pass
+            return {**reply,'error':{**record(reply.get('error')),'code':code}}
+        obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
+                  status="accepted",provider_job_id=task_id,provider_node_id=receipt_fields(acceptance).get('node_id'),
+                  duration_ms=round((monotonic()-submission_started)*1000))
+        persist_receipt(job, key, project_id=project,task_id=str(task_id), state="accepted", receipt=receipt_fields(acceptance))
+        media.progress(job, "provider_accepted", item_id=item_id)
+    # Accepted work is polled even after cancellation because UpDream has no cancel endpoint.
+    poll = ["updream", *([] if not project else ["--project", project])]
+    poll_started=monotonic();attempt_age_ms=int(recorded.get('attempt_age_ms') or 0) if recorded else round((monotonic()-submission_started)*1000)
+    obs.event('provider.wait.start',provider_project_id=project,provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
+    collected = bool(recorded and recorded["state"] == "completed")
+    reply = invoke(runner,[*poll, "task", "get", str(task_id)],'wait',provider_project_id=project,
+                   provider_job_id=task_id,media_kind=kind,item_id=item_id,attempt_age_ms=attempt_age_ms)
+    data, _ = task_data(reply)
+    outer_error = record(reply.get("error"))
+    details = record(outer_error.get("data"))
+    if not reply_matches_task(reply, task_id):
+        obs.event('provider.wait.end', provider_job_id=task_id, status='accepted',
+                  reason='task_identity_mismatch', media_kind=kind, item_id=item_id)
+        media.progress(job, 'provider_status_unavailable', item_id=item_id)
+        return response('COLLECTION_FAILED' if collected else 'PROVIDER_PENDING', str(task_id))
+    task = record(data.get("task")) or record(details.get("task")) or data or details
+    status = str(task.get("status") or "").lower()
+    outer_code = error_code(outer_error)
+    code = error_code(task.get("error")) or error_code({"code": task.get("error_code")}) or outer_code
+    upstream_code=code
+    if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
+        if status in {"cancelled", "canceled"}:
+            code = "TASK_CANCELLED"
+        elif not code or code in QUERY_UNKNOWN:
+            code = "TASK_FAILED"
+        obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+        persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))
+        return response(code, str(task_id))
+    if reply.get("ok") is not True or status not in SUCCESS:
+        obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="accepted",reason=response_reason(reply) if code or reply.get('ok') is not True else '',
+                  error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+        percent = task.get("progress")
+        unavailable = not status or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
+        media.progress(job, "provider_status_unavailable" if unavailable else "provider_waiting", item_id=item_id,
+                       percent=percent if type(percent) in (int, float) and 0 <= percent <= 100 else None)
+        return response("COLLECTION_FAILED" if collected else "PROVIDER_PENDING", str(task_id))
+    obs.event("provider.wait.end",provider_project_id=project,provider_job_id=task_id,status="completed",media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+    persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="completed", receipt=receipt_fields(data))
+    media.progress(job, "artifact_downloading", item_id=item_id)
+    return {**reply, "data": {**acceptance, **data, "task_id": str(task_id),
+                              "generation_input_ref": input_ref}}
 
 
 def poll_existing(item_id,tier,kind,runner):

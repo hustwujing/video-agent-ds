@@ -34,6 +34,26 @@ def encode(rows):
 
 
 class BrowserContractRunner(unittest.TestCase):
+    def test_todos_browser_evidence_requires_actual_restore_and_original_identity(self):
+        for selector, fields, writes in (
+            ('child_progress_revision_history', {'conversation_id':'child-progress','child_task_id':'task-b',
+                'child_revision':1,'latest_sample_restore':True,'terminal_ignored_late':True}, 0),
+            ('agent_settings_builtin_drafts', {'conversation_id':'a'*32,'builtin_count':4,
+                'replay_count':2,'server_restore_checked':True,'copy_only':True}, 8),
+        ):
+            rows = sample()
+            for row in rows:row['case'] = selector
+            rows[1]['submit_count'] = writes
+            rows[2].update(fields)
+            rows[-1]['writes'] = writes
+            checks, summary = read_transcript(encode(rows), selector, EXECUTION)
+            for name in checks:verify_check(name, checks, summary, selector)
+            for key in fields:
+                bad = copy.deepcopy(checks)
+                bad['original_identity_preserved'][key] = None
+                with self.subTest(selector=selector, key=key), self.assertRaises(AssertionError):
+                    verify_check('original_identity_preserved',bad,summary,selector)
+
     def test_preview_original_scope_cannot_be_replaced_by_active_conversation(self):
         rows=sample()
         for row in rows:row['case']='library_preview_scope'

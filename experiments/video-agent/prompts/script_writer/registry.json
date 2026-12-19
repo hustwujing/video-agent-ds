@@ -1,0 +1,29 @@
+{
+  "schema_version": "updream.prompt_registry/v1",
+  "agent": "script_writer",
+  "default_profile": "default",
+  "kernel_path": "kernel.md",
+  "profiles": {
+    "default": {
+      "path": "profiles/default.md",
+      "label": "麦基故事力学默认母版",
+      "status": "prod_default"
+    },
+    "anime_comedy": {
+      "path": "profiles/anime_comedy.md",
+      "label": "二次元反差喜剧与角色团二创",
+      "status": "prod"
+    },
+    "suspense_short_drama": {
+      "path": "profiles/suspense_short_drama.md",
+      "label": "强钩子悬疑与反转短剧",
+      "status": "prod"
+    },
+    "narrative_explainer": {
+      "path": "profiles/narrative_explainer.md",
+      "label": "叙事化科普与观点口播",
+      "status": "prod"
+    }
+  },
+  "experiments": []
+}

@@ -62,7 +62,8 @@ class V3DistributedAdaptation(unittest.TestCase):
             self.assertIn('"'+name+'"',tools)
         self.assertIn('reference_candidates',media)
         self.assertIn("kind=='reference_discover'",worker)
-        self.assertIn("kind=='reference_analyze'",worker)
+        self.assertIn("if kind == 'reference_analyze':", worker)
+        self.assertIn('return video_analysis_job.run(job,workspace,store,check)', worker)
 
     def test_external_model_calls_use_xiaobai_gateways_and_ledgers(self):
         video=(ROOT/'experiments/video-agent/core/video_read.py').read_text()
@@ -128,7 +129,7 @@ class V3DistributedAdaptation(unittest.TestCase):
              patch('shared.provider.submit_and_wait',return_value={'ok':True}) as submit:
             result=executor._submit_media(command,'shot_01','primary',executor.default_updream_runner)
         self.assertTrue(result['ok']);submit.assert_called_once_with(
-            command,'shot_01','primary',executor.default_updream_runner,continuation=None)
+            command,'shot_01','primary',executor.default_updream_runner,continuation=None,take_input=None)
         pending={'code':'PROVIDER_PENDING','data':{'task_id':'task-existing'}}
         collecting={'code':'COLLECTION_FAILED','data':{'task_id':'task-existing'}}
         self.assertEqual(executor._durable_pending_task(pending),'task-existing')

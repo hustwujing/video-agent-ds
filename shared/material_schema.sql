@@ -115,6 +115,7 @@ INSERT IGNORE INTO material_search_index_state(scope_key,alias_name) VALUES('glo
 CREATE TABLE IF NOT EXISTS material_search_index_builds (
   id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', collection_name VARCHAR(160) NOT NULL COMMENT 'Milvus 物理 collection',
   schema_version INT NOT NULL COMMENT '索引结构版本', analyzer_version VARCHAR(64) NOT NULL COMMENT '中文分词配置版本', base_revision BIGINT NOT NULL COMMENT '基准 revision',
+  encoder_ref JSON DEFAULT NULL COMMENT '随物理索引冻结的不可变共享编码器对象引用',
   applied_revision BIGINT NOT NULL DEFAULT 0 COMMENT '切换前追赶到的 revision', document_count BIGINT NOT NULL DEFAULT 0 COMMENT '验证文档数',
   checksum CHAR(16) NOT NULL DEFAULT '0000000000000000' COMMENT '验证摘要', state VARCHAR(24) NOT NULL COMMENT 'building/ready/retired/error',
   error VARCHAR(1000) DEFAULT NULL COMMENT '构建错误摘要', ready_at DATETIME(6) DEFAULT NULL COMMENT '完成时间', retired_at DATETIME(6) DEFAULT NULL COMMENT '退出 alias 时间',

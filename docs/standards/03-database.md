@@ -115,6 +115,14 @@
 - `priority_cache` 所有写入在 SQL 连接释放后执行，各任务 flag、关闭版本和会话索引同 Cluster slot；任务结束仅清自身。缓存故障不得回滚已提交任务，也不得释放 SQL 额度。
 - 优先结构迁移只在停写备份副本执行，保留全部旧列及审计时间；每批最多 500 行，批量读取和应用内合并，重复运行按现有高优消息重建新增投影。详见[优先级契约](../../deploy/PRIORITY_MESSAGE_DESIGN.md)。
 
+## Agent 设置版本
+
+TODOs 设置写入使用 `账号→会话（仅会话设置）→角色策略/设置/Profile版本→原回执`
+锁序；正文传输必须在事务外，提交重验 CAS。个人 Profile 仅追加，归档仍占保留版本额度；
+会话删除仅分页归档会话设置和对应回执，不删除个人正文。新建任务解析后的设置必须冻结，
+恢复不得重新选择模型或 Profile。离线结构、查询边界及当前验证状态见
+[TODOs 迁移契约](../../deploy/SOURCE_TODOS_MIGRATION.md)。
+
 ## SQLite
 
 - SQLite 仅用于每进程缓存状态，数据库位于数据盘，启用 quick/integrity check。
@@ -168,3 +176,13 @@ V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个
 定向视频审片复用 `discovery_model_attempts` 现有业务唯一键与索引，不增加第二套模型容量。`video_read/video_review` 的原请求列表最多 2 行（协议 1 次 + 越界探测），与发现/参考分析共用全局有界 state/ctime 查询。摘要计算与 HTTPS 在 SQL 锁外；原 raw 文本回执有 256 KiB 持久化边界，解析失败不降级 completed 或清除原行。已知 V5/前一 V6 的列注释通过停写 `migrate_storyboards` 精确校验后更新，未知漂移拒绝，不在线兼容或迁移重发模型。见[审片迁移与SQL边界](../../deploy/V6_VIDEO_REVIEW_REQUESTS.md)。
 
 审片共享账本原job读取使用idx_discovery_job准确范围；会话未决检查以同一SQL中started/unknown两个等值LIMIT1分支查询，不能以state IN加LIMIT或FORCE INDEX自行宣称有界。10k实测旧IN路径扫10001行，新等值分支各读1行；证据见定向审片专项。
+
+导演当前编剧身份保存在每会话唯一的 `director_context_state.writer_task_id`，只指向原任务，不复制状态或授权。创建步骤受理、成功读取当前版本及准确稿件确认，在原父围栏事务中更新；立项成功同事务清空。历史版本查询与迟到完成不切换指针，回滚保留原值。恢复按会话唯一键和任务唯一键各至多一行，禁止遍历历史按 mtime 推测。新增表纳入离线迁移、启动结构校验和有界软删除。协议与查询证据见[上下文迁移](../../deploy/SOURCE_TODOS_CONTEXT.md)。
+
+已确认参考的首次解析投影使用 `reference_analysis_dispatches`：实际视频选择、同组撤销和媒体受理分别同原事务维护 pending/withdrawn/attempted；首次 job 不因终态、取消或迟到发现清空。准确会话/ref 唯一键是跨轮次选择校验点，不授予付费生成授权；父锁和原准入/账本不变。pending 按会话/状态索引最多三行，不能扫描全部 selected 历史。停写转换先回填原尝试，再核验不可变点击与准确组/版本，只写新投影；专用 ready 标记与软删除同步接入。详见[上下文迁移](../../deploy/SOURCE_TODOS_CONTEXT.md)。
+
+库内角色确认使用 `catalog_character_selections` 的对话/pack 唯一键；已确认造型数组最多 64 项、读取最多 16 KiB。搜索/get 不授予采用权限，实际卡片点击、精确素材版本、接续及回执原子提交。新编剧和计划发布校验实际采用角色及变体，父锁与 owner/lease/revision 围栏不变。待确认提示按 state 索引取三行，删除按原会话分页索引软删除。迁移由 `catalog_selection_v1` 阻断未完成启动；原已释放卡片素材引用可作版本证据，缺失时不得猜测授权。详见[角色确认](../../deploy/SOURCE_TODOS_CATALOG_SELECTION.md)。
+
+设计图审看以 `design_review_states` 绑定准确输入／产物与原发布任务。同一父锁下随方案发布同步，换版或新生成任务重置 pending，重复原发布保留确认；用户点击只确认冻结版本，未选项不确认，付费审批独立。当前 run 待审看索引最多三行，原在途媒体索引最多三行探测；无逐图查询。移除和对话删除分页归档，存储盘点保留原引用。停写历史转换只重建 pending，不推断已确认，design_review_v1 ready 前禁止启动。见[设计图审看](../../deploy/SOURCE_TODOS_DESIGN_REVIEW.md)。
+
+设计图自然语言确认只在 `db.enqueue` 新的真实 user 消息已通过原准入并持有父锁后执行，绑定到达时的 active_run／pending 版本及 confirmation_turn_id；重复请求先返回原 turn，不能确认后来完成的图片。普通消息不查审看表；确认句最多沿 pending 索引读101行探测、一次主键批写，匹配活动设计卡再按原事务结束并释放引用。部分引用不扩成全量，卡片版本不符则失效；原消息、确认、卡片状态和事件同时回滚，不额外接续或赋予付费权限。

@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlsplit
 from .errors import Failure, OperationError
 from .error_diagnostics import exception_details, report as diagnostic_event
 from .objects import CHUNK
+from .http_deadline import connection_deadline
 
 from .runtime_config import value
 
@@ -70,9 +71,10 @@ def connection(url, deadline):
 def download(url, dest, limit):
     deadline = monotonic() + TRANSFER_SECONDS
     for _ in range(value("TRANSFER_MAX_REDIRECTS") + 1):
-        with connection(url, deadline) as (client, path):
+        with connection(url, deadline) as (client, path), connection_deadline(client, deadline) as observed:
             client.request("GET", path, headers={"Accept-Encoding": "identity"})
             with client.getresponse() as response:
+                observed[0] = response
                 if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
                     url = urljoin(url, response.getheader("Location"))
                     continue

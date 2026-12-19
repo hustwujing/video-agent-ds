@@ -2,6 +2,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.auth import conversation, owner
@@ -16,7 +17,7 @@ class Reply(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     request_id: str = Field(pattern=r'^[a-f0-9]{32}$')
     revision: int = Field(ge=1, le=6)
-    action: Literal['select', 'confirm', 'decline', 'custom', 'refresh', 'edit']
+    action: Literal['select', 'confirm', 'decline', 'custom', 'refresh', 'edit', 'skip_review']
     selected_ids: list[str] = Field(default_factory=list, max_length=12)
     text: str = Field(default='', max_length=4000)
     asset_ids: list[str] = Field(default_factory=list, max_length=8)
@@ -41,6 +42,35 @@ def respond(cid: str, gate_id: str, body: Reply, uid: str = Depends(owner)):
             return interactions.respond(cur, cid, uid, gate_id, body.model_dump())
         except ValueError as error:
             raise HTTPException(409, str(error)) from None
+
+
+@router.get('/{cid}/interactions/{gate_id}/script-pages/{index}')
+def script_page(cid: str, gate_id: str, index: int, revision: int, uid: str = Depends(owner)):
+    from shared import script_pages
+    from shared.admission import Overloaded
+    from shared.errors import Failure, OperationError
+    with db.tx() as cur:
+        conversation(cur, cid, uid)
+        row = interactions._read(cur, cid, gate_id)
+        if not row or row['revision'] != revision:
+            raise HTTPException(409, '卡片已刷新，请读取最新剧本')
+        manifest = db.decode(row['content']).get('script_pages')
+        try:
+            script_pages.range_for(manifest, index)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    try:
+        return JSONResponse(script_pages.read(manifest, index), headers={'Cache-Control': 'private, no-store'})
+    except Overloaded:
+        raise HTTPException(503, '剧本预览繁忙，请稍后再试', headers={'Retry-After': '5'}) from None
+    except (ValueError, OperationError, OSError) as error:
+        import logging
+        from shared import telemetry
+        telemetry.event('script.page_read.failed', level=logging.ERROR,
+            error_code='script_page_unavailable', error_phase='script_preview', error_type=type(error).__name__,
+            side_effect_state='none', gate_id=gate_id, page=index)
+        raise HTTPException(503, Failure('script_page_unavailable', '这一页剧本暂时无法读取，请稍后重试',
+            'script_preview', '原稿和修改内容已保留', True, 'none'), headers={'Retry-After': '5'}) from None
 
 
 @router.api_route('/{cid}/interactions/{gate_id}/media/{option_id}/{index}', methods=['GET', 'HEAD'])

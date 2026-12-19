@@ -17,6 +17,28 @@ from scripts import run_real_machine_cases as runner
 
 
 class RealMachineRunner(unittest.TestCase):
+    def test_capacity_parent_and_child_share_only_fresh_owned_sources(self):
+        from scripts import ultimate_session as session
+        with tempfile.TemporaryDirectory(dir=runner.ROOT/'.data') as root:
+            env = {'XIAOBAI_AUDIT_OUTPUT':root}
+            work, paths = session.prepare(env)
+            child = {**env, session.SESSION:work.name}
+            self.assertEqual(session.start(child), (work, paths))
+            self.assertEqual(len(paths), 6)
+            with self.assertRaises(FileExistsError):
+                session.start(child)
+            with self.assertRaises(ValueError):
+                session.start({**env, session.SESSION:'../other'})
+            for action in ('replace','write'):
+                work, paths = session.prepare(env)
+                if action == 'replace':
+                    paths[0].unlink()
+                    paths[0].symlink_to(paths[1])
+                else:
+                    paths[0].write_text('old')
+                with self.assertRaises(ValueError):
+                    session.start({**env, session.SESSION:work.name})
+
     def test_recorded_session_reads_exact_sources_and_rejects_escape(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);session=root/'owned';session.mkdir()

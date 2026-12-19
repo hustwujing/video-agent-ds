@@ -82,7 +82,7 @@ class SessionCleanup(unittest.TestCase):
         pool=Pool.__new__(Pool)
         pool.directory=pool.home=pool.cwd=Path(directory);pool.lock=threading.RLock()
         pool.session_locks=weakref.WeakValueDictionary();pool.owners={};pool.handoffs={};pool.quarantined={}
-        pool.blocked=threading.Event();pool.generation=1
+        pool.blocked=threading.Event();pool.generation=1;pool.memories={}
         pool.harness=SimpleNamespace(client=SimpleNamespace(_proc=Mock(poll=Mock(return_value=None)),_request_raw=Mock()))
         turn=Turn(pool,'owned-session','original-lease');turn.harness=pool.harness;turn.generation=1
         turn.on_close=Mock();callback=turn.on_close
@@ -96,11 +96,12 @@ class SessionCleanup(unittest.TestCase):
                 def check(self):return False
             heavy=Heavy();reference=weakref.ref(heavy)
             pool.handoffs[turn.sid,turn.route_token]=heavy.check
+            pool.memories[turn.sid,turn.route_token]=heavy.check
             del heavy
             pool.harness.client._request_raw.side_effect=[TimeoutError(),{'status':'closed'}]
             with self.assertRaises(TimeoutError):turn.close()
             gc.collect()
-            self.assertIsNone(reference());self.assertFalse(pool.handoffs);self.assertFalse(pool.owners)
+            self.assertIsNone(reference());self.assertFalse(pool.handoffs);self.assertFalse(pool.memories);self.assertFalse(pool.owners)
             self.assertTrue(pool.blocked.is_set());callback.assert_not_called()
             turn.close();callback.assert_not_called()
             pool.reap_sessions()

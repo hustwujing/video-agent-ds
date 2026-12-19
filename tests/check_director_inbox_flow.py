@@ -20,6 +20,7 @@ from shared.errors import Failure, OperationError
 from shared_runtime import Pool, Group
 from mcp import Bridge, Handler
 from tools import REPORT_STAGES, Tools
+from v6_research_hooks import OwnedRedis
 
 
 class Model(BaseHTTPRequestHandler):
@@ -61,7 +62,25 @@ class Model(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError): pass
 
 
-class DirectorInboxFlow(lab.RealMySQL):
+class DirectorInboxFlow(OwnedRedis, lab.RealMySQL):
+    @classmethod
+    def setUpClass(cls):
+        lab.RealMySQL.setUpClass.__func__(cls)
+        try: OwnedRedis.setUpClass.__func__(cls)
+        except BaseException:
+            lab.RealMySQL.tearDownClass.__func__(cls)
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try: OwnedRedis.tearDownClass.__func__(cls)
+        finally: lab.RealMySQL.tearDownClass.__func__(cls)
+
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {
+            'XIAOBAI_REDIS_URL': self.redis_url, 'XIAOBAI_REDIS_PREFIX': 'inbox-flow:' + db.ident() + ':',
+            'XIAOBAI_SANDBOX_HARNESSES': 'deepseek', 'XIAOBAI_SANDBOX_MODEL_DEEPSEEK': 'controlled'}))
+
     def test_twelve_live_sessions_receive_append_with_one_executor_each(self):
         settings = {'XIAOBAI_LIBRARY_SYNC_ENABLED': '0', 'XIAOBAI_DSH_WORKER_COUNT': '3',
                     'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY': '12', 'XIAOBAI_CLUSTER_DSH_HARNESS_COUNT': '6',

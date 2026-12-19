@@ -26,6 +26,8 @@ from urllib.parse import urlsplit
 
 import pymysql
 
+from ultimate_memory import cgroup_location, cgroup_sample, pss_bytes
+
 ROOT=Path(__file__).resolve().parents[1]
 PYTHON=Path(sys.executable)
 
@@ -129,21 +131,26 @@ class Telemetry:
         old=self.previous.get(pid)
         cpu=(ticks-old[0])/os.sysconf('SC_CLK_TCK')/(now-old[1])*100 if old else 0
         self.previous[pid]=(ticks,now)
-        return {'cpu_percent_one_core':round(cpu,2),'rss_bytes':int(statline[21])*os.sysconf('SC_PAGE_SIZE'),
+        pss = pss_bytes(pid)
+        return {'threads':int(statline[17]), 'processes':1, 'pss_bytes':pss or 0,
+            'pss_readers':int(pss is not None), 'cpu_percent_one_core':round(cpu,2),'rss_bytes':int(statline[21])*os.sysconf('SC_PAGE_SIZE'),
             'fds':len(list(Path(f'/proc/{pid}/fd').iterdir()))}
     def run(self):
         connection=None
         try:
             connection=pymysql.connect(host=self.environment.get('XIAOBAI_DB_HOST','127.0.0.1'),port=int(self.environment.get('XIAOBAI_DB_PORT','13307')),
-                user='root',password=self.environment['XIAOBAI_DB_PASSWORD'],autocommit=True)
+                user='root',password=self.environment['XIAOBAI_DB_PASSWORD'],autocommit=True,
+                connect_timeout=3,read_timeout=3,write_timeout=3)
+            location = cgroup_location(Path('/proc/self/cgroup').read_text())
             while not self.done.is_set():
-                sample={'at':time.time(),'groups':{}}
+                sample={'at':time.time(),'groups':{},'shared_cgroup':cgroup_sample(location)}
                 seen=set()
                 for process in tuple(self.processes):
                     command=' '.join(map(str,process.args))
                     role='browser' if 'check_ultimate_arrival_client' in command else 'clients' if '--actors' in command else 'executors' if '--executor' in command else 'redis' if 'redis-server' in command else 'nginx' if 'nginx' in command else 'api'
                     pending=[process.pid]
-                    totals=sample['groups'].setdefault(role,{'cpu_percent_one_core':0,'rss_bytes':0,'fds':0})
+                    totals=sample['groups'].setdefault(role,{'cpu_percent_one_core':0,'rss_bytes':0,'fds':0,
+                        'threads':0, 'processes':0, 'pss_bytes':0, 'pss_readers':0})
                     while pending:
                         pid=pending.pop()
                         if pid in seen:
@@ -151,9 +158,9 @@ class Telemetry:
                         seen.add(pid)
                         try:
                             values=self.process(pid)
-                            pending.extend(map(int,Path(f'/proc/{pid}/task/{pid}/children').read_text().split()))
                             for key,value_ in values.items():
                                 totals[key]+=value_
+                            pending.extend(map(int,Path(f'/proc/{pid}/task/{pid}/children').read_text().split()))
                         except (OSError,ValueError,IndexError):
                             pass
                 memory={key:int(value_.split()[0])*1024 for key,value_ in (line.split(':',1) for line in Path('/proc/meminfo').read_text().splitlines())}
@@ -171,7 +178,7 @@ class Telemetry:
                 sample['redis']['ping_ms']=round((time.perf_counter()-before)*1000,3)
                 with connection.cursor(pymysql.cursors.DictCursor) as cur:
                     probe_started=time.perf_counter()
-                    cur.execute("SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Threads_running','Questions','Slow_queries','Innodb_row_lock_current_waits','Innodb_row_lock_waits','Innodb_row_lock_time','Innodb_buffer_pool_bytes_data','Innodb_buffer_pool_bytes_dirty','Connections','Aborted_connects','Max_used_connections')")
+                    cur.execute("SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Threads_running','Questions','Slow_queries','Handler_read_rnd_next','Handler_read_next','Select_scan','Innodb_row_lock_current_waits','Innodb_row_lock_waits','Innodb_row_lock_time','Innodb_buffer_pool_bytes_data','Innodb_buffer_pool_bytes_dirty','Connections','Aborted_connects','Max_used_connections')")
                     sample['mysql_global']={row['Variable_name']:int(row['Value']) for row in cur.fetchall()}
                     cur.execute('SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB=%s',(self.name,))
                     sample['mysql_test_connections']=cur.fetchone()['n']
@@ -194,6 +201,8 @@ class Telemetry:
             rows=[row['groups'][name] for row in self.samples if name in row['groups']]
             groups[name]={'baseline':rows[0],'peak':{key:max(row[key] for row in rows) for key in rows[0]},'end':rows[-1]}
         return {'samples':len(self.samples),'errors':self.errors,'process_groups':groups,'host_shared':True,'mysql_global_shared':True,
+            'shared_cgroup':{'baseline':self.samples[0]['shared_cgroup'], 'end':self.samples[-1]['shared_cgroup'],
+                'peak':{key:max(row['shared_cgroup'][key] for row in self.samples) for key in self.samples[0]['shared_cgroup']}},
             'host_cpu_peak_percent':max(row['host_cpu_percent'] for row in self.samples),
             'host_available_memory_min_bytes':min(row['host_memory']['MemAvailable'] for row in self.samples),
             'mysql_probe_peak_ms':max(row['mysql_probe_ms'] for row in self.samples),
@@ -272,7 +281,7 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
         # Publish a real current-protocol plan before any browser can discover the run.
         # This explicit approval is confined to the disposable lab, never a user grant.
         def publish_fixture():
-            from shared import script_confirmation,generation_scope,workspace_projection,materials
+            from shared import script_confirmation,generation_scope,generation_settings,workspace_projection,materials
             from shared.business import run_cli
             # The browser resolves immutable conversation pins, including the
             # two real runtime packages, even with the test Indexer disabled.
@@ -311,6 +320,9 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
                 state['video_shots']=[{'shot_id':shot,'index':1,'duration_sec':0.4,
                     'title':'容量验收视频','visual':'蓝色色块','prompt':'蓝色色块',
                     'status':'pending','shot_state':'generate','takes':[],'input_mode':'prompt_only'}]
+            with db.tx() as cur:
+                db.fence(cur,cid,lease)
+                state['generation_settings']=generation_settings.resolve(cur,conversation)
             atomic(run/'run_state.json',state)
             model=run_cli(['run-view','--run-id','ultimate'],workspace)
             assert model['run_id']=='ultimate' and model['plan_version']==1
@@ -365,8 +377,10 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
                 return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/submit',body={'key':key}))
             task=command[command.index('--task')+1] if '--task' in command else command[-1]
             return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/task/'+task))
+        snapshot=db.decode(job['payload'])['_generation_settings']
+        assert snapshot['role']==kind
         result=evidence.call('provider.submit_and_wait',lambda:provider.submit_and_wait(
-            ['updream','generate',kind,'--project','ultimate','--wait','--idempotency-key','placeholder'],'shot_01','primary',runner),
+            ['updream','generate',kind,'--model',snapshot['model'],'--prompt','蓝色色块','--project','ultimate','--wait','--idempotency-key','placeholder'],'shot_01','primary',runner),
             lambda result:{'result_category':'controlled_provider_receipt','result_count':int(bool(result.get('ok')))})
         assert result.get('ok'),result
         output=directory/('result.png' if kind=='image' else 'result.mp4')
@@ -491,7 +505,7 @@ def actors_child(directory,first,count,base,nonce,start,local_ip):
 
 
 def server_process(argv,environment,path):
-    log=path.open('w')
+    log=path.open('a')
     process=subprocess.Popen(argv,env=environment,cwd=ROOT,stdout=log,stderr=log,start_new_session=True)
     log.close()
     return process
@@ -600,10 +614,10 @@ def collect_process_evidence(collector,capture,report,work):
 def run(preflight=False):
     from shared import db,turns
     from shared.runtime_config import value
-    nonce=secrets.token_hex(6)
+    from scripts.ultimate_session import start as start_session
+    work, log_paths = start_session(os.environ)
+    nonce = work.name
     users=1000 if preflight else 100000
-    work=Path(os.environ.get('XIAOBAI_AUDIT_OUTPUT',str(ROOT/'.data/ultimate-arrival')))/nonce
-    work.mkdir(parents=True,mode=0o700)
     report={'case_id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试','users':users,
         'status':'running','preflight':preflight,'scope':'real HTTP users; sampled Chromium; controlled executors/provider; no paid cloud calls'}
     atomic(work/'report.json',report)
@@ -679,13 +693,11 @@ def run(preflight=False):
         api_ports=[port(),port()]
         from scripts.real_machine_acceptance import ProcessCollector,FileLogCapture
         process_collector=ProcessCollector()
-        log_paths=[work/f'api-{number}.log' for number in api_ports]+[work/f'executor-{index}.log' for index in range(3)]+[work/'capacity-events.log']
         report['process_log_paths']=[path.name for path in log_paths]
-        for path in log_paths:path.touch(exist_ok=False)
         process_capture=FileLogCapture(log_paths,process_collector)
-        for number in api_ports:
+        for index, number in enumerate(api_ports):
             env={**environment,'XIAOBAI_SERVICE':'api'}
-            processes.append(server_process([str(PYTHON),str(Path(__file__).resolve()),'--api',str(number)],env,work/f'api-{number}.log'))
+            processes.append(server_process([str(PYTHON),str(Path(__file__).resolve()),'--api',str(number)],env,log_paths[index]))
         def api_ready(number):
             try:
                 return json.loads(request('http://127.0.0.1:'+str(number),'/healthz'))['status']=='ok'
@@ -848,8 +860,8 @@ def run(preflight=False):
         report['active_task_flags_after_cleanup']=0
         report['cleanup']={'active_turns':0,'queue_and_resource_counters':0,'assets':3,'scope':'owned test resources only'}
         admission_events=0;admission_counts={}
-        for number in api_ports:
-            with (work/f'api-{number}.log').open('rb') as log:
+        for path in log_paths[:2]:
+            with path.open('rb') as log:
                 raw=log.read(2*1024*1024+1)
             assert len(raw)<=2*1024*1024,'API diagnostic log exceeded test read budget'
             for line in raw.decode(errors='replace').splitlines():
@@ -874,6 +886,11 @@ def run(preflight=False):
         report['telemetry']=monitor.summary()
         monitor=None
         assert report['telemetry']['samples']>0 and not report['telemetry']['errors'],'Telemetry collection incomplete'
+        for role in ('api', 'executors', 'nginx', 'redis'):
+            peak = report['telemetry']['process_groups'][role]['peak']
+            assert peak['pss_readers'] > 0 and peak['pss_bytes'] > 0, 'Process memory evidence missing'
+        group = report['telemetry']['shared_cgroup']
+        assert group['end']['oom_kills'] == group['baseline']['oom_kills'], 'Shared cgroup OOM requires investigation'
         # Actual recovery assertion, persisted before independent log capture.
         assert len(report['completed'])==3 and report['replacement'] and report['provider_requests']==2
         with (work/'capacity-events.log').open('a') as stream:

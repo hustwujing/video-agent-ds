@@ -65,7 +65,9 @@ class GenerationQuote(unittest.TestCase):
             quote = context.quote(rid, {'phase': 'repair', 'shot_ids': [design['design_id']]})
             self.assertEqual(quote['estimated_credits'], budget['image_per_task'])
             self.assertEqual(quote['items'], [{'id': design['design_id'], 'name': '参考图',
-                                               'credits': budget['image_per_task']}])
+                                               'credits': budget['image_per_task'],
+                                               'image_settings':{'aspect_ratio':'16:9','image_resolution':'2K',
+                                                                 'image_quality':'high'}}])
             self.assertEqual((root / 'runs' / rid / 'run_state.json').read_bytes(), original)
 
 

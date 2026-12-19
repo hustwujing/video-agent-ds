@@ -707,6 +707,112 @@ function computeDraftMetrics(draft, view) {
   return { total: genCount + reuseCount, genCount, reuseCount, skipCount, durationSec: Math.round(durationSec) };
 }
 
+const IMAGE_SETTING_OPTIONS = {
+  aspect_ratio: ['1:1', '3:4', '4:3', '9:16', '16:9'],
+  image_resolution: ['1K', '2K', '4K'],
+  image_quality: ['medium', 'high'],
+};
+
+function readMediaGateDrafts(tab) {
+  const raw = localStorage.getItem('xiaobai:image-settings:' + tab.id);
+  if (raw && raw.length > 8192) throw Error('规格草稿超过上限');
+  const saved = raw ? JSON.parse(raw) : {};
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw Error('无法读取规格草稿');
+  return saved;
+}
+
+function mediaGateSettings(req, tab) {
+  const draft = ensureGateDraft(req, tab.view);
+  if (draft.mediaSettings) return draft.mediaSettings;
+  const {items, domain, video_options} = req.quote;
+  const image = domain === 'image';
+  const options = image ? IMAGE_SETTING_OPTIONS : video_options || {};
+  const common = values => new Set(values).size === 1 ? values[0] : null;
+  const original = image ? Object.fromEntries(Object.keys(options).map(key =>
+    [key, common(items.map(item => item.image_settings?.[key] ?? null))])) : {
+      aspect_ratio:req.quote.aspect_ratio, resolution:req.quote.resolution,
+      duration_sec:common(items.map(item => item.seconds)), enable_audio:common(items.map(item => item.enable_audio)),
+    };
+  const settings = {original, values: {...original}, request: null, options, image,
+    available: items.length > 0 && (image ? items.every(item => item.image_settings) : Boolean(video_options)),
+    qualitySupported: image && items.every(item => item.image_settings?.image_quality)};
+  try {
+    const saved = readMediaGateDrafts(tab)[req.id];
+    if (saved) {
+      for (const key of Object.keys(options)) {
+        if (options[key].includes(saved.values?.[key])) settings.values[key] = saved.values[key];
+      }
+      if (saved.request) {
+        const request = saved.request;
+        if (typeof request.id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(request.id) ||
+            typeof request.runId !== 'string' || request.runId.length > 128 ||
+            !request.updates || Array.isArray(request.updates) ||
+            !Object.keys(request.updates).length || Object.keys(request.updates).length > Object.keys(options).length ||
+            Object.entries(request.updates).some(([key, value]) => !options[key]?.includes(value))) {
+          throw Error('规格提交记录无法恢复，请刷新对话核对原操作');
+        }
+        settings.request = request;
+      }
+    }
+  } catch (error) {
+    settings.storageError = error.message || '无法读取规格草稿';
+  }
+  draft.mediaSettings = settings;
+  return settings;
+}
+
+function saveMediaGateSettings(tab, req, settings) {
+  const drafts = readMediaGateDrafts(tab);
+  drafts[req.id] = {values: settings.values, request: settings.request};
+  const serialized = JSON.stringify(drafts);
+  if (serialized.length > 8192) throw Error('规格草稿较多，请先处理已有修改');
+  localStorage.setItem('xiaobai:image-settings:' + tab.id, serialized);
+}
+
+function clearMediaGateSettings(tab, gateId) {
+  try {
+    const key = 'xiaobai:image-settings:' + tab.id;
+    const drafts = readMediaGateDrafts(tab);
+    if (!Object.hasOwn(drafts, gateId)) return;
+    delete drafts[gateId];
+    if (Object.keys(drafts).length) localStorage.setItem(key, JSON.stringify(drafts));
+    else localStorage.removeItem(key);
+  } catch { /* An accepted operation must never become an automatic resubmission. */ }
+}
+
+function mediaGateUpdates(settings) {
+  return Object.fromEntries(Object.entries(settings.values).filter(([key, value]) =>
+    settings.options[key]?.includes(value) && value !== settings.original[key]));
+}
+
+function renderMediaGateSettings(req, tab, draft) {
+  const settings = mediaGateSettings(req, tab);
+  if (!settings.available) return '';
+  const blocked = draft.submitting || settings.request || settings.storageError || settings.completed;
+  const labels = {aspect_ratio: '画幅', image_resolution: '分辨率', image_quality: '画质',
+    duration_sec:'每镜时长', resolution:'分辨率', enable_audio:'声音'};
+  const label = (key, value) => {
+    if (key === 'duration_sec') return value + ' 秒';
+    if (key === 'enable_audio') return value ? '开启' : '关闭';
+    return value === 'high' ? '高清' : value === 'medium' ? '标准' : value;
+  };
+  const rows = Object.entries(settings.options).filter(([key]) => key !== 'image_quality' || settings.qualitySupported)
+    .map(([key, values]) => {
+      const original = settings.original[key];
+      const choices = values.includes(original) ? values : [original, ...values];
+      const buttons = choices.map(value => B(settings.image ? 'gatePickImageSetting' : 'gatePickVideoSetting',
+        esc(value == null ? (settings.image ? '各图不同' : '各镜不同') : label(key,value)),
+        settings.values[key] === value ? 'on' : '', `${req.id}|${key}|${value}`, '', blocked ? 'disabled' : '')).join('');
+      return `<div class="format-row"><b>${labels[key]}</b><div class="seg">${buttons}</div></div>`;
+    }).join('');
+  const title = settings.image ? '图片设置' : '视频设置';
+  const note = settings.image ? '修改仅作用于本卡列出的图片，保存后请确认新报价。' :
+    '全片使用所选画幅和分辨率。时长和声音只修改本卡镜头。保存后请重新确认。';
+  return `${B('toggleGateFormat', (draft.open ? '收起' : '修改') + title, 'decision-edit', req.id)}
+    ${draft.open ? `<div class="format-controls">${rows}<p class="micro">${note}</p></div>` : ''}
+    ${settings.storageError ? `<p role="alert">${esc(settings.storageError)}</p>` : ''}`;
+}
+
 function isDraftModified(draft) {
   if (draft.aspect_ratio !== draft.orig_aspect_ratio) return true;
   if (draft.resolution !== draft.orig_resolution) return true;
@@ -1078,18 +1184,23 @@ function renderGateCardHtml(req, tab) {
   if (req.quote?.domain) {
     const quote=req.quote, image=quote.domain==='image', post=quote.domain==='post';
     const title=post ? '后期合片确认' : image ? '图片生成确认' : '视频生成确认';
-    const action=post ? '确认合片' : image ? '确认生成图片' : quote.phase==='repair' ? '确认视频返修' : '确认生成视频';
-    const specs=[quote.aspect_ratio,quote.resolution,
-      quote.domain==='video' ? (quote.enable_audio ? '生成声音' : '不生成声音') : null].filter(Boolean).join(' · ');
+    const mediaSettings = post ? null : mediaGateSettings(req, tab);
+    const modified = mediaSettings && Object.keys(mediaGateUpdates(mediaSettings)).length > 0;
+    const action=post ? '确认合片' : mediaSettings.completed ? '已保存，等待新确认' :
+      mediaSettings.request ? '重试原规格修改' : modified ? '保存并重新报价' : image ? '确认生成图片' :
+      quote.phase==='repair' ? '确认视频返修' : '确认生成视频';
+    const specs=[quote.model,quote.aspect_ratio,quote.resolution,
+      quote.domain==='video' ? (quote.enable_audio == null ? '声音按镜头设置' : quote.enable_audio ? '生成声音' : '不生成声音') : null].filter(Boolean).join(' · ');
     const draft=ensureGateDraft(req,view);
     return `<article class="gate-card" id="gate-${esc(req.id)}" data-media-domain="${esc(quote.domain)}">
       <div class="card-head"><span class="eyebrow">${esc(title)}</span><h2>${esc(req.message || title)}</h2></div>
       <p class="lead">${esc(specs)}${specs ? ' · ' : ''}本次 ${quote.items.length} ${image ? '张图片' : post ? '部成片' : '个镜头'}</p>
-      <ul class="gate-items">${quote.items.map(item=>`<li><b>${esc(item.name || item.id)}</b> <small>${esc(item.id)}${item.duration_sec ? ` · ${esc(item.duration_sec)} 秒` : ''} · ${esc(item.credits)} 积分</small></li>`).join('')}</ul>
+      <ul class="gate-items">${quote.items.map(item=>`<li><b>${esc(item.name || item.id)}</b> <small>${esc(item.id)}${(item.seconds ?? item.duration_sec) ? ` · ${esc(item.seconds ?? item.duration_sec)} 秒${typeof item.enable_audio === 'boolean' ? (item.enable_audio ? ' · 有声' : ' · 无声') : ''}` : ''}${item.image_settings ? ' · ' + esc([item.image_settings.aspect_ratio, item.image_settings.image_resolution, {high:'高清',medium:'标准'}[item.image_settings.image_quality]].filter(Boolean).join(' · ')) : ''} · ${esc(item.credits)} 积分</small></li>`).join('')}</ul>
       <p>预计 ${esc(quote.estimated_credits)} 积分</p>
       <p class="micro">${image ? '本次仅生成以上图片，视频需要另行确认。' : post ? '按当前镜头和后期设置合成成片。' : '本次仅生成以上视频镜头。'}</p>
+      ${!post ? renderMediaGateSettings(req, tab, draft) : ''}
       <div class="decision-row">
-        ${B('confirmGate',draft.submitting ? '正在提交…' : action,'primary shoot-button',req.id,'',draft.submitting ? 'disabled' : '')}
+        ${B('confirmGate',draft.submitting ? '正在提交…' : action,'primary shoot-button',req.id,'',draft.submitting || mediaSettings?.storageError || mediaSettings?.completed ? 'disabled' : '')}
         ${B('rejectGate','暂缓并修改','decision-edit',req.id,'',draft.submitting ? 'disabled' : '')}
       </div></article>`;
   }
@@ -1989,6 +2100,11 @@ function renderLayer() {
   const tab = activeTab();
   const view = tab?.view;
 
+  if (m.type === 'agentSettings') {
+    AgentSettingsUI.mount(host, m.cid);
+    return;
+  }
+
   if (m.type === "textAttachment") {
     host.innerHTML = wrapSheet(m.filename, downloadLink(m.url, m.filename) + (m.error
       ? `<p class="lead">${esc(m.error)}</p>`
@@ -2085,6 +2201,8 @@ function renderLayer() {
     const isShot = String(a.id || "").startsWith("shot:") || a.target_kind === "shot";
     const isDesign = String(a.id || "").startsWith("design:") || a.target_kind === "design";
     const isArchived = a.folder === "archive";
+    const takeHistory = shownTake || a.take_history || null;
+    const takePrompt = takeHistory?.submitted_prompt ?? takeHistory?.prompt;
     const qc = a.qc_report || null;
 
     const takesHtml =
@@ -2125,7 +2243,8 @@ function renderLayer() {
             : ""
         }
         ${shownIdx === activeIdx ? renderL0Audit(a.l0_tech_audit) : ""}
-        ${a.visual || a.dialogue || a.prompt ? `<details><summary>画面与设定说明</summary><p>${esc([a.visual, a.dialogue ? `台词：「${a.dialogue}」` : "", a.prompt].filter(Boolean).join("\n\n"))}</p></details>` : ""}
+        ${takeHistory ? `<details class="take-input-history"><summary>本版本生成记录</summary><p>生成模型：${esc(takeHistory.model || "原记录未保留")}</p><p>${takePrompt ? esc(takePrompt) : "原记录未保留生成提示词"}</p>${takeHistory.submitted_prompt && takeHistory.prompt && takeHistory.prompt !== takeHistory.submitted_prompt ? `<details><summary>分镜提示词</summary><p>${esc(takeHistory.prompt)}</p></details>` : ""}</details>` :
+          a.visual || a.dialogue || a.prompt ? `<details><summary>画面与设定说明</summary><p>${esc([a.visual, a.dialogue ? `台词：「${a.dialogue}」` : "", a.prompt].filter(Boolean).join("\n\n"))}</p></details>` : ""}
       </div>
     </div>`);
     return;
@@ -2236,6 +2355,7 @@ function renderLayer() {
       `<p class="micro">${esc(modeInfo)}</p><p class="micro">固定导演模型：${esc(S.currentModel || "由服务配置")}</p>${projLine}
        ${sandboxHtml}
        <div style="margin-top:12px;display:grid;gap:8px">
+         ${S.mode === 'live' && tab ? B('openAgentSettings', '模型与创作偏好', 'outline wide') : ''}
          ${B("newChat", I("redo") + " 新建对话", "outline wide")}
          ${tab?.runId ? B("copyChat", "复制当前方案", "outline wide") : ""}
          ${B("logout", "退出登录", "outline wide")}
@@ -2841,7 +2961,8 @@ function applyStudioEvent(tab, event, batch = null) {
       if(terminal)break;
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
       const stage = row.message || (row.stage ? progressText(row.stage) : "");
-      const phaseKey=row.file_read_id ? row.file_read_id+':'+(row.display_phase || row.phase || row.stage) : stage;
+      const phaseKey=row.file_read_id ? row.file_read_id+':'+(row.display_phase || row.phase || row.stage)
+        : row.child_task_id ? JSON.stringify([row.child_task_id,row.child_revision,row.stage]) : stage;
       const phaseAt=row.display_phase_elapsed_ms!=null ? row.at-row.display_phase_elapsed_ms : row.phase_started_at || row.at;
       if (stage) {
         if (item?.activeTurnId === event.turn_id && item.stageKey !== phaseKey) {
@@ -2910,11 +3031,12 @@ function applyStudioEvent(tab, event, batch = null) {
       break;
     case "approval.required":
       if(row._approval_status && row._approval_status!=='pending') {
+        clearMediaGateSettings(tab, row.id);
         tab.history.push({kind:'receipt',id,title:row.summary,confirmed:['approved','consumed'].includes(row._approval_status),summary:['invalidated','declined'].includes(row._approval_status)?'这份确认已结束':'这份确认已处理'});break;
       }
       if (tab.pendingGates.some((gate) => gate.id === row.id)) break;
       tab.approvalOrigins.set(row.id, originMessageId(tab, event.turn_id));
-      tab.pendingGates.push({id: row.id, turnId: event.turn_id, method: "confirm", message: row.summary, quote: row.quote,
+      tab.pendingGates.push({id: row.id, runId: row.run_id, turnId: event.turn_id, method: "confirm", message: row.summary, quote: row.quote,
                              gateMeta: {title: row.summary, target_phase: row.phase.toUpperCase(),
                                         estimated_cost: row.quote?.estimated_credits,
                                         target_shots_count: row.quote?.items?.length}});
@@ -2927,6 +3049,7 @@ function applyStudioEvent(tab, event, batch = null) {
       tab.pendingGates = tab.pendingGates.filter(gate => gate.id !== row.id);
       tab.history = tab.history.filter((entry) => entry.kind !== "approval_gate" || entry.approvalId !== row.id);
       S.gateDrafts.delete(row.id);
+      clearMediaGateSettings(tab, row.id);
       if (event.kind === "approval.decided" && card) {
         const confirmed = row.status === "approved";
         tab.history.push({kind: "receipt", id, approvalId: row.id, confirmed, title: card.message,
@@ -3077,14 +3200,16 @@ function applyStudioEvent(tab, event, batch = null) {
       });
       if (items.length || failure || row.result?.execution_report || !(row.kind === "video_read" && row.result?.verdict)) {
         const trial = row.kind === "run_generation" && row.result?.phase === "smoke";
-        const status = failure ? "任务失败" : event.kind === "job.cancelled" ? "已取消" : "已完成";
+        const needsInput = event.kind === 'job.completed' && row.kind === 'reference_analyze' && row.result?.a2a_state === 'input-required';
+        const status = failure ? "任务失败" : event.kind === "job.cancelled" ? "已取消" : needsInput ? '需要补充素材' : "已完成";
         const discoveryNotice = event.kind === "job.completed" && ['reference_discover','image_search'].includes(row.kind)
           && row.result?.partial_result === true && typeof row.result.user_message === 'string'
           ? row.result.user_message.slice(0,1200) : null;
         tab.history.push({kind: "media", id, jobId: row.job_id,
                           jobStatus:status,queueWaitMs:row.queue_wait_ms,processingElapsedMs:row.processing_elapsed_ms,rootTurnId:row.root_turn_id,
                           title: trial ? "试拍结果" : row.result?.title || liveJob?.phase || mediaLabel(row.kind), items,
-                          text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure, note: event.kind === "job.cancelled" ? row.result?.message : discoveryNotice,
+                          text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure,
+                          note: event.kind === "job.cancelled" ? row.result?.message : needsInput ? '尚未取得可观看的原片，请补充视频文件或有效分享链接后继续解析。' : discoveryNotice,
                           report: row.result?.execution_report, execution: row.result?.execution});
         if (trial && items.some((item) => item.type === "video")) tab.latestTrialResult = id;
       }
@@ -3549,6 +3674,24 @@ async function confirmGateWithSchemeA(gateId) {
   renderChatStream();
   try {
     if (req.quote?.domain) {
+      if (['image','video'].includes(req.quote.domain)) {
+        const settings = mediaGateSettings(req, tab);
+        if (settings.storageError) throw Error(settings.storageError);
+        if (settings.completed) return;
+        const updates = mediaGateUpdates(settings);
+        if (settings.request || Object.keys(updates).length) {
+          if (!settings.request) settings.request = {id: uid(), runId: req.runId || tab.runId, updates};
+          saveMediaGateSettings(tab, req, settings);
+          const request = settings.request;
+          await BackendAdapter.action(tab.id, 'revise_approval', {
+            run_id: request.runId, approval_id: req.id, updates: request.updates,
+          }, request.id);
+          settings.completed = true;
+          clearMediaGateSettings(tab, req.id);
+          showToast('规格已保存，请查看新的确认卡');
+          return;
+        }
+      }
       const submission=startGenerationSubmission(tab,req,'正在发送确认…');
       submission.fromClick=true;
       await BackendAdapter.respondUi({id:req.id,confirmed:true},tab.id);
@@ -3669,6 +3812,9 @@ async function performAction(a, v = "") {
   const tab = activeTab();
   if (a.startsWith('interaction')) return interactionAction(a, v, tab);
   switch (a) {
+    case 'openAgentSettings':
+      if (tab && S.mode === 'live') { S.modal = {type:'agentSettings', cid:tab.id}; renderLayer(); }
+      return;
     case 'retryChatImage': {
       const [id,indexText]=v.split('|'),index=Number(indexText);
       const item=tab?.history.find(row=>row.id===id);
@@ -3947,6 +4093,26 @@ case "newChat": {
       const req = tab?.pendingGates.find((g) => g.id === gid);
       if (!req) return;
       ensureGateDraft(req, tab.view).aspect_ratio = ratio;
+      renderChatStream();
+      return;
+    }
+
+    case 'gatePickImageSetting':
+    case 'gatePickVideoSetting': {
+      const [gid, key, raw] = v.split('|');
+      const req = tab?.pendingGates.find(gate => gate.id === gid && ['image','video'].includes(gate.quote?.domain));
+      if (!req) return;
+      const draft = ensureGateDraft(req, tab.view);
+      const settings = mediaGateSettings(req, tab);
+      if (!settings.available || !Object.hasOwn(settings.options,key)) return;
+      const value = [settings.original[key], ...settings.options[key]].find(choice => String(choice) === raw);
+      if (value === undefined) return;
+      if (draft.submitting || settings.request || settings.storageError || settings.completed ||
+          (key === 'image_quality' && !settings.qualitySupported)) return;
+      const previous = settings.values[key];
+      settings.values[key] = value;
+      try { saveMediaGateSettings(tab, req, settings); }
+      catch (error) { settings.values[key] = previous; showToast(error.message || '无法保存规格草稿，请释放浏览器存储后重试'); }
       renderChatStream();
       return;
     }

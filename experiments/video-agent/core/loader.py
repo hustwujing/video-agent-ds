@@ -146,6 +146,9 @@ def _annotate_character_views(views: list[dict[str, Any]], default_domain: str) 
 
 
 def load_json(path: Path) -> dict[str, Any]:
+    if path.name == "run_state.json":
+        from shared.run_state import read
+        return read(path)
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -164,7 +167,7 @@ def _load_catalog_overrides() -> dict[str, Any]:
     return load_json(p) if p.exists() else {}
 
 
-def load_adapter_policy() -> dict[str, Any]:
+def load_adapter_policy(generation_settings=None) -> dict[str, Any]:
     base = _load_runtime_json(TEMPLATES_ROOT / "platform" / "model_adapter_policy.json")
     ov_path = OVERLAYS_ROOT / "adapter_overrides.json"
     ov = load_json(ov_path) if ov_path.exists() else {}
@@ -186,7 +189,8 @@ def load_adapter_policy() -> dict[str, Any]:
         merged_vid_routes = dict(base.get("video_routes") or {})
         merged_vid_routes.update(ov["video_routes"])
         merged["video_routes"] = merged_vid_routes
-    return merged
+    from .generation_models import apply
+    return apply(merged, generation_settings)
 
 
 def load_catalog_index() -> dict[str, Any] | None:

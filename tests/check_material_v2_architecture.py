@@ -21,7 +21,8 @@ def main():
     # candidate set into that ranker. It may never scan the local library.
     catalog=(ROOT/'shared/catalog_service.py').read_text()
     assert 'material_search.candidates(' in catalog
-    assert 'LocalCatalogProvider(documents=docs)' in catalog
+    assert 'Results(docs,signals)' in catalog
+    assert 'numpy' not in catalog
     assert 'pymilvus' in (ROOT/'requirements.txt').read_text()
     assert not (ROOT/'scripts/backfill_conversation_material_refs.py').exists()
     references=(ROOT/'shared/materials.py').read_text()

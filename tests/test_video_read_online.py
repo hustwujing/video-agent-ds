@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock,patch
 
@@ -9,6 +10,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'experiments'/'video-agent'))
 sys.path.insert(0,str(ROOT/'edit-worker'))
 import main as edit_main
+import video_analysis_job as analysis
+from shared.errors import OperationError
 
 
 class VideoReadOnline(unittest.TestCase):
@@ -42,21 +45,32 @@ class VideoReadOnline(unittest.TestCase):
         self.assertEqual(command[command.index('--source')+1],str(destination))
 
     def test_uploaded_reference_video_uses_same_owner_scoped_staging(self):
-        asset_id='b'*32
-        job={'id':'j'*32,'lease':'l'*32,'conversation_id':'c'*32,'kind':'reference_analyze','run_id':'',
-             'payload':'payload','phase':'queued'}
-        row={'id':asset_id,'name':'reference.mov','media_type':'video/quicktime','object_ref':'object'}
-        store=Mock()
-        with tempfile.TemporaryDirectory() as folder,patch.object(edit_main.db,'decode',side_effect=[{'asset_id':asset_id,'user_confirmed':True},{'size':1}]), \
-             patch.object(edit_main,'stage_workspace'),patch.object(edit_main.media,'inputs',return_value=[row]), \
-             patch.object(edit_main.media,'progress'),patch.object(edit_main.media,'phase'), \
-             patch.object(edit_main,'run_cli',return_value={'ok':True}) as run:
-            root=Path(folder)
-            edit_main.process(job,root,store,{})
-        destination=store.get.call_args.args[1]
+        job = {'id': 'j'*32, 'lease': 'l'*32, 'conversation_id': 'c'*32, 'kind': 'reference_analyze',
+               'run_id': '', 'payload': '{}', 'phase': 'queued'}
+        ref = {'size': 1}
+        scope = {'source': {'asset_id': 'b'*32, 'name': 'reference.mov', 'object_ref': ref},
+                 'operation': {}, 'action': 'create'}
+        with tempfile.TemporaryDirectory() as folder, patch.object(analysis.video_analysis, 'model_scope', return_value=scope), \
+             patch.object(edit_main.media, 'progress'), patch.object(analysis.storyboard_storage, 'run') as transfer, \
+             patch.object(analysis, 'run_cli', side_effect=InterruptedError) as run:
+            root = Path(folder)
+            store = Mock()
+            with self.assertRaisesRegex(OperationError, 'processing_started_at'):
+                edit_main.process(job, root, store, {})
+            transfer.assert_not_called()
+            job['processing_started_at'] = int(time.time()*1000)
+            with self.assertRaises(InterruptedError):
+                edit_main.process(job, root, store, {})
+        transfer.assert_called_once()
+        destination = transfer.call_args.args[2]
+        self.assertEqual(transfer.call_args.kwargs['ref'], ref)
+        self.assertEqual(transfer.call_args.kwargs['purpose'], 'video_analysis_media')
         self.assertTrue(destination.is_relative_to(root/'runs'/'_inputs'))
-        command=run.call_args.args[0]
-        self.assertEqual(command[command.index('--asset-path')+1],str(destination))
+        command = run.call_args.args[0]
+        self.assertIn('--prepare-only', command)
+        self.assertEqual(command[command.index('--asset-path')+1], str(destination))
+        self.assertGreater(run.call_args.kwargs['timeout'], 0)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

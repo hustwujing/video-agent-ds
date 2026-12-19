@@ -1,0 +1,170 @@
+# 源 TODOs → 小白：逐能力复核报告（实施中，禁止据此放行）
+
+本报告落实用户要求：实施结束后逐个 review 源与目标，证明源能力进入小白的实际
+架构，交付时呈现这一部分。当前记录的是范围核验、已查代码、已有专项证据和
+待补缺口，**不是最终验收报告，也不是“全部能力已落地”的结论**。
+
+## 版本和范围
+
+| 对象 | 固定版本／状态 |
+| --- | --- |
+| 上次源适配基线 | `80c7105c79b6a9b68cd95278413183d276d0e36d` |
+| 本次固定源 | `a2c51887bbfd1aecf17d42100077a1f0f34c444e` |
+| 小白实施基线 | `da121b8c93c8a13d678ffaf10956a3518238a913` |
+| 目标 | `feat/source-todos-20261219` 工作树；尚未形成最终提交 |
+| 部署验证 | 尚未执行本轮部署；不将工作树实现视作线上能力 |
+
+2026-12-19 以源仓库两固定提交的 `git diff --name-status --no-renames -z` 重新核对
+**整个仓库**，共 1232 个唯一路径：71 修改、134 新增、1027 删除。
+[完整路径清单](SOURCE_TODOS_SOURCE_FILES.tsv)包含变化类型及 M 编号归属，仅表示
+检查范围，**任何一行都不自动表示语义复核通过**。路径使用 NUL 分隔输出解析，避免
+中文路径被 Git 的引号／八进制转义误认为另一文件。
+
+原私有规划清单是 1230 项：缺根目录 `.gitignore` 和 `README.md`，并把中文
+`experiments/video-agent/视频创作Agent逆向需求与分布式合并规格书.md` 保留成转义路径。
+现已补入两项、纠正路径，保留原已规划 110 个主要变化文件的能力归属。不能仅按
+`experiments/video-agent/` 路径过滤：它只有 896 项，会漏掉根文档及 334 个
+`templates/` 变化。
+
+主要代码范围为 core 64、Pi 12、GUI 25、prompts 9，共 110 项；另外包含源测试
+57 项、实验／评测 33 项、overlays 2 项、依赖和启动脚本、模板校验、素材及文档。
+删除条目不代表授权删除线上原件、历史版本、模板或会话引用；分别核查导入、版本
+读取、恢复和数据保留。固定源的文件清单也不是功能全集：从变化入口继续追踪其
+依赖的未改文件、提示词与工具协议，不能只看新增函数。
+
+## 复核方法与结论口径
+
+每个源入口／能力拆出独立行为，记录：
+
+1. 源文件和函数、输入输出、配置与默认值、触发时机、使用时机。
+2. 小白承载服务、具体文件和函数；从用户／导演入口一直到消费者、存储、事件及
+   返回界面的实际调用链，禁止以“存在同名模块”代替接线证明。
+3. 权威数据、owner／conversation／revision／lease／attempt、授权、账本、限额、
+   取消及恢复；检查退出、重复、迟到、超时、重试、回滚和多实例，不只看成功路径。
+4. 源对应测试与小白实际测试 selector、运行环境、结果和完整证据；区分单测、
+   受控模型／HTTP、真实 SQL／存储／Milvus、真实云端到端及线上验收。
+5. 行为差异、缺口、修复和再验结论。已有等价能力可复用，但必须给出证据；
+   架构不同不是自动免除功能的依据，其他工具“可查询”不等于源自动提醒已保留。
+
+同时从目标反查所有新增／改动模块、配置、SQL、提示词、迁移和前端，识别无入口
+代码、无消费者配置、未更新的旧调用方、权限或额度旁路及未覆盖的恢复路径。
+关闭功能时已受理任务仍须可查询、取消和恢复，不能只验证开关开启。
+
+状态只使用“已验证的具体行为”“已有等价复用且有证据”“已确认的架构适配”或
+“阻断／待核查”。一个能力的部分行为通过，不得给整项标完成。所有缺证据项
+保留；不把通过的用例数相加当作 84 个专项或 10 个无 Mock 端到端的完成数。
+
+## 已逐点核对的行为与发现
+
+下表源路径除特别说明外相对 `experiments/video-agent/`，版本均为上表固定源。
+目标链接相对本仓库。证据描述限定在已执行的范围；后续目标改动后须复核影响。
+
+| 编号／源行为 | 小白实际落点与调用链 | 已有证据／差异 | 当前结论 |
+| --- | --- | --- | --- |
+| R01：`pi-extension/index.ts` 的 context hook 每次模型上下文调用 `createWorkingMemoryCache.buildCompactWorkingMemoryForActiveRun`；引用不变复用，变化重读 | [main.py](../dsh-worker/main.py) 首次 `context_restore`，以后 [model_trace.py](../dsh-worker/model_trace.py) Relay → `Pool.context_memory` → `Tools.context_memory` → [Memory.refresh](../dsh-worker/working_memory.py) → [snapshot](../shared/director_context.py) | SQL 已提交 active_run／对象引用替代源本地 stat；下载在 SQL 连接外，不覆盖未发布 CLI 草稿。11 项真实隔离 SQL／本地存储子进程／受控 HTTP 测试覆盖首次、重启、变更、缓存、回滚和切换 | 该刷新行为已验证；新增每步查询的容量验收未完成，不能据此放行整个 M08 |
+| R02：`applyTailWorkingMemory` 仅末尾临时注入，assistant prefill 不改写 | [working_memory.py](../dsh-worker/working_memory.py) `append_tail`、Relay 原请求指纹 | 新增 assistant prefill 不追加用户消息回归；7 项摘要单测、17 项真实 SQL/HTTP 专项和原生 Harness checkpoint/重启验证通过 | 注入行为已对齐；全量上下文压缩/容量验收仍待完成 |
+| R03：`formatPendingGatesTail` 提示目录角色、参考图／视频和定妆审看 | 新增 `director_context.snapshot` 同快照读取 SQL 活动卡和 pending 搜索组，`format_tasks` 每步注入 | 目录角色已接入实际点击、准确素材版本/变体、编剧和计划发布校验及每步有界提示；60 项关联回归通过，后续 17 项边界与 1 项删除通过，实际 CLI 发现并修复 char: 直传差异；设计图版本投影、实际点击/自然语言确认、视频首次受理守卫及每步提示已实现，135项回归134通过、1项旧夹具修正后相关21项通过；逐项回查撤销了误加的“全体旧角色补来源”门槛，改为本次采用与实际编译造型校验；同时修复上传误分类、冷 Worker 缺原图、旧造型同名图片恢复错误，43项实际 SQL/CLI/存储专项通过，详见角色确认契约；全链路/容量验收仍未完成 | **部分实现，仍阻断完整待确认事项等价结论** |
+| R04：`formatScriptWriterTail` 提示准确版本、待 reply、纯剧本转拍、确认后下一步 | `director_context_state` 持久当前任务指针；`director_context` 两条唯一键读，`Memory.refresh` 从准确 session_ref 恢复模式，`format_tasks` 自动注入 | 无 active_run 恢复、准确版本、缓存、重建及损坏拒绝已验证；新增创建/get/确认切换、立项清空、回滚保留和迟到不抢指针，44 项领域回归与 11 项边界专项通过 | 显式当前任务语义已实现并验证；完整 M08 与线上容量验收仍未通过 |
+| R05：`formatVideoAnalyzerTail` 与 activeJobs | `director_context` 对最多 64 个解析单批读取原媒体状态；自动附加段优先在途/unknown，保留当前任务和研究版本 | queued/running/completed/unknown/cancelled 变化、旧在途优先、原生恢复通过；实际点击未派发投影、跨轮次校验和首次受理不重发已实现，含停写历史回填与 ready 门槛；71 项关联回归中 69 项通过，2 项旧夹具缺少归档协议，修正后相关 4 项均通过；input-required已补冻结澄清、无模型的原结果恢复、get/每步提示/界面；24项含实际CLI路径专项通过，归档恢复追加验证见解析契约；复查发现直接 URL 被误登记为强制搜索待选，已补 available 状态与受限历史转换；实际卡片跨轮确认和原媒体续办验证通过，详见上下文契约 | 已修复本行已定位的提示／衔接缺口；整个解析链路的真实供应商与容量验收仍未完成 |
+| R06：`formatWorkingMemoryCompact/inspectRunAuthDomain` 展示当前授权及 phaseOverride | shared/director_permissions 从 SQL 确认单读取待确认／批准／失效／消费摘要；DSH 每次模型请求前刷新实际媒体业务阶段 | 单次四个有界索引范围；方案引用不变仍刷新；41 项关联回归通过，真实 scope 格式和缓存／阶段补充 5 项通过；已消费保留原 job，明确区别于源的可复用授权 | **组件实现及回归通过；真实流程与容量验收待完成** |
+| R07：`core/catalog.py` 加权词法、概念、LSA 及混合排名 | 原 API／导演 → [catalog_service.search](../shared/catalog_service.py) → [material_search.candidates](../shared/material_search.py)；Indexer 训练 [catalog_training](../shared/catalog_training.py) 并冻结 collection 编码器；[Results.search](../shared/catalog_results.py) 有界重排 | 9 项真实隔离 Milvus 专项通过；5340 文档、15 查询，11 个非空查询首位一致、4 个空结果一致，源前五合计 28 个结果保留 27 个，部分次序不同。源 full SVD 改为有界流式近似，不声称排序完全相同 | 主链路和该样本质量已验证；已补冷加载并发/失败退避/准确换版及真实训练超时、失租取消、父进程死亡回收；最大配置合成词频训练峰值91192 KiB，仍需完整服务资源对照、容量与索引发布故障验收 |
+| R08：源空查询返回 `_slots_summary`，便于区分主演／道具／环境槽位 | `catalog_service.add_slots` 对最终页按准确素材版本批读白名单槽位；不改变 Milvus 文档 hash | 6 项真实 SQL（追加缺省/null 槽位回归）、15 项编码/API 单测、1 项真实 Milvus→浏览链路通过；旧版/新版不混用，字段及字节预算、唯一键访问有证据 | 缺失槽位已修复；统一容量及线上验收待执行 |
+| R09：源 `gui/public/js/ops-drawer.js` 的角色设置入口迁到小白，反查新增目标草稿行为 | [agent-settings.js](../frontend/agent-settings.js) 按固定五角色保存 owner／conversation 草稿集合，切换和重新读取前持久保存；原版本与未决请求随角色恢复 | 已修复切换丢稿。真实 Chromium／受控 HTTP 验证三角色切换与刷新、原请求重试、CAS、跨 owner、管理员权限撤销、存储失败前阻止写入、合计 2 MiB UTF-8 上限、不重建活动输入；日志 `settings-role-browser.log` PASS | 此草稿缺口已修复并通过浏览器契约验证；整套设置能力及线上验收仍未完成 |
+| R10：源根 `.gitignore`、`README.md` 及根 `templates/` 的清洁克隆／素材退出 Git | 小白保留 SQL 素材版本与对象原件；`templates/scripts/validate_templates.py` 补无本地包的共享配置校验，中央索引仍由原 MySQL／Milvus 承载 | 干净克隆实际 CLI 4/4、严格逐包回归 6/6，通过且无跳过，详见[素材复核](SOURCE_TODOS_MATERIALS.md)；根 README 的模型默认、稳定工具前缀、自动后期仍分别核对 M06／M08／M13；源自动 post 与已批准的小白独立 post 确认须在最终差异表说明 | 干净克隆行为已补齐验证；各行为及数据保留的最终验收待完成 |
+| R11：源 `render-gates.js` 的 `renderScriptScenes`/`renderScript` 支持台词结构与文案编辑 | `frontend/interactions.js` 编辑器→原卡响应→`script_confirmation.validate_writer_edits`→DSH `interaction_edit`→core `edit_screenplay`→未确认新版本；长稿由 `script_pages` 冻结、API按页读取 | 此前只改词是能力缺失，现补增删、说话人/表达方式、标题/方向/亮点；同时回查补上普通方案卡亮点入口。纯协议31项、实际SQL/CLI/对象/存储故障20项及Chromium专项通过；模型与HTTP明确受控，源/目标具体证据见[长稿与编辑](SOURCE_TODOS_SCRIPT_PAGES.md) | 该缺口已补实现并完成专项回归；M01/M03/M14整项与容量/线上验收仍不能记为完成 |
+| R12：源 `prompt_registry._catalog/read_prompt_settings/save_prompt_settings` 支持四个只读内置编剧 Profile 与另存 | 原设置 API→`agent_settings` 准确 builtin/sha256→编剧任务冻结→core `script_writer.initialize`；前端选择／预览／另存沿原版本与回执 | 发现只迁文件未接选择入口，现已补齐。24项设置回归、后续26项 SQL／实际 CLI／对象与纯协议回归、Chromium选择／刷新／另存通过，详见[内置创作偏好](SOURCE_TODOS_PROFILES.md)；模型／浏览器 HTTP 明确受控 | 该入口缺口已补实现并验证；完整 M06、容量与线上验收仍待闭合 |
+| R13：源 `ref_compiler._apply_design_settings`、`registry.handle_image_settings_patch`、`route_policy.build_design_route_params` 与 GUI `renderSettings` | core `design_settings`→原 DSH plan／workspace CAS／scope→原 Studio API 与确认卡；dry-run 和实际执行共用冻结路由参数 | 补齐逐图规格、纯背景、旧待生成稿规范化、图片卡修改与重新报价；实际 SQL／CLI／API 五项和 Chromium 一项完成逐例过程验收，原故障记录保留；见[图片设置契约](SOURCE_TODOS_DESIGN_SETTINGS.md) | 该缺口已实现并专项验证；Take 输入历史已落地见 R14；完整视频规格入口及 M09/M10/M14 全链路仍待继续实现和验收 |
+| R14：源 `execution/design_stage`／`recovery.archive_design_take` 和视频 Take 保存当次实际输入 | 原 provider receipt 引用不可变输入对象 → core 恢复／归档 → 原工作区视图与历史预览；详见[Take 输入](SOURCE_TODOS_TAKE_INPUTS.md) | 已补上传前后原身份复核、冻结参数文件、冷恢复原模型／正文、旧缺失不伪造、去重保留缺失、软删除盘点。九项隔离 SQL／对象／实际 executor、七项原存储专项和 Chromium 一项完成过程验收；原供应商十项、取消接管四项回归通过 | 已补累计正文入口、批次预留和原任务恢复。37 项本地与 49 项隔离回归通过。待核对存量规模与集群负载 |
+| R15 源 `drawers.js/renderSettings` 与 `protocol.js/buildSettingsPatch` 的视频设置 | Studio 原报价卡 → DSH 原确认范围 → 原编译器 budget 与 shot_refs → 新剧本确认或同范围重新报价 | 图片与视频设置 12 项 SQL／CLI、2 项 Chromium 通过，含混合值、缺失引用阻断、刷新、断网复用原请求和零生成提交 | 入口已接入，真实供应商能力和线上卡片待验 |
+| R16 源 execution 与 recovery 的旧 Take、产物下载和失败修复 | 原 Media → core.executor 收集和原子合并，shared.provider 与 external_reconciliation 匹配同一任务号，原队列和 SQL 权威不变 | 旧工作区中断后回收、404、下载截断、额度下调、任务号冲突、兄弟回收和重复操作详见[恢复矩阵](SOURCE_TODOS_TAKE_INPUTS.md) | 生成链路统一验收 80/80 和对账等 34 项回归通过。真实付费链路另验 |
+| R17 源 orchestration/timing、shot_compiler、post_assemble、video_read 的多句台词和语音时间窗 | 原编译和修订阶段通过 core/subtitle_timing 按镜头保存每句，Media 后期复用拍摄质检与 FFmpeg，审批及工作区发布事务不变 | 时序单测 9 项，真实合片 7 项，L0 技术质检 5 项，独立本地 ASR 17 项。真实合片使用受控语音时间输入，语音模型另测，仍需实际成片验收 |
+| R18 小白新增状态的迁移、原请求恢复与发布保护 | scripts/migrate_source_todos 与原 MySQL 维护锁、备份和恢复流程 | 隔离库迁移 12 项通过，含拒绝漂移、旧回执与完整备份回灌。未操作线上库 |
+
+R17 私有记录为 `post-leaf-tests.log`、`post-timing-r3-acceptance.json` 和
+`post-timing-asr.log`。逐项检查字幕的原拍摄版本、变速、静音尾段、手工偏移、
+多说话人、独立标题、删镜头／重排以及跳过后恢复。真实合片每次校验原素材摘要、
+输出所在工作区、字幕文件、烧录路径与唯一新增发布记录。中文样本做了首中尾
+短语覆盖，人工逐字和时间精度仍需验收。
+
+R18 的 `migration-r2-acceptance.json` 按方法核对过程与工具路径。
+十万到达对照、API 内存差异及试验范围见[压测记录](SOURCE_TODOS_CAPACITY.md)。
+
+R01 的 11 项 selector 位于 [check_working_memory_restore.py](../tests/check_working_memory_restore.py)，
+包括取消、失租、跨输入拒绝、并发只下载一次、EXPLAIN 点查及刷新失败时无模型意图／
+上游请求。日志 `context-refresh-final-sql.log`：11/11，4.989 秒；
+`context-refresh-native.log`：原生四会话及恢复 PASS；
+`context-refresh-unit.log`：23/23；`context-refresh-storage-plan.log`：9/9。
+初次取消谓词错误的失败记录仍保留，修正为 `IS NULL` 后的通过不覆盖首次失败。
+这些日志均保存在私有 `.data/source-review/`，不提交账号、原始用户数据或运行日志。
+受控模型与本地存储不冒充真实云模型／BOSS 端到端。
+
+R07 的 `catalog-milvus-final.log`：9/9，106.091 秒；
+`catalog-milvus-quality.json` 记录上述样本质量和差异。离线近似模型比较、真实
+Milvus 比较及十万用户到达是三个不同层次，不能用其中一个替代其他。
+
+## M01–M16 完整验收台账
+
+回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。
+不能因7项业务测试通过就忽略：已在真实固定版本原生进程复现，并由 Runtime.start
+安装每 client 的原读线程关闭适配。四次退出 FD 均回到5，读异常／启动中断／不抢关
+活跃读线程及原生并行、取消、恢复、12会话追加均验证；最终日志无 ResourceWarning。
+原内存单测夹具补齐 memories 并增加释放断言。完整证据及初次失败见
+[资源回查](MEMORY_LIFECYCLE.md#2026-12-19-harness-输出管道回查修复前设计)；M15整项
+仍须完成其他新增对象／账本的清理、容量与线上验收。
+
+以下是尚需逐行为补齐的全范围台账，**不是逐项通过表**。每项关闭时必须增加源函数
+和目标函数级映射及证据；“已实现部分”和“存在专项测试”不改变当前未完成状态。
+
+用户2026-12-19再次明确：已批准迁移范围内的能力差异必须补实现，不能以写入报告
+替代交付。以下余项均为必须闭合的工作，不是默认接受的降级；只有用户已确认的架构
+差异（例如独立付费授权）可以保留。逐项回查此前“部分实现/差异/待补”记录，发现
+遗漏时补实现和恢复证据。编剧编辑须覆盖源的标题、方向、亮点、台词增删、说话人
+及表达方式；只改词不能记为已完成。
+
+| 能力 | 小白承载及主要落点 | 最终复核仍需闭合 |
+| --- | --- | --- |
+| M01 编剧 | DSH：`scriptwriter.py`；共享：`scriptwriters.py`；core 剧本协议／校验／上下文 | 纯剧本、澄清、改稿、确定性编辑、转拍、准确版本、未知请求恢复和真实导演触发 |
+| M02 分镜交接 | DSH `storyboard.py`；`shared/storyboards.py`；core handoff／compiler | 动作／对白无损、准确源版本、冻结设置、模型时长约束、历史任务转换及所有入口 |
+| M03 创作确认 | `shared/script_confirmation.py`、`interactions.py`、`generation_scope.py`；API／前端卡片 | 长稿完整呈现、旧卡、人物绑定、继承等价、修订失效及独立图片／视频／post 授权 |
+| M04 视频解析 | Media editing 类：`video_analysis_job.py`；共享解析任务与操作 | create/get/query/refine/cancel、准备与证据、真实长视频、归档失败只回收原响应、跨 Worker 接续 |
+| M05 受控并行 | `shared/media.py`、`media_workspace.py`；原调度器／投影 | 仅允许的任务对、写入集合并、冲突、原版本、取消兄弟、旧任务转换、真实 CLI 并发；排队／执行中任务对阻止计划修改、CLI 后才到达的任务阻止发布、取消后冷 Worker 正常修改，两项统一验收已通过，完整并行 CLI 恢复矩阵仍待完成 |
+| M06 模型／Profile | `api/agent_settings.py`；共享设置／策略／生成快照；前端设置 | 全部消费者、角色草稿、旧生成数据转换、开关关闭与原任务恢复、真实供应商能力 |
+| M07 流式进度 | `agent_stream.py`、`child_progress.py`、原传输与账本、SSE | 四链路组件接线、限频／合并、超时／取消、终帧与最终状态分离已有28项边界、25项工具及1项真实上传CLI证据；另修复阶段时钟跨任务／修订串用，18项 SQL／工具及真实 Chromium 最新采样恢复、原生图进度回归通过，见[进度专项](SOURCE_TODOS_PROGRESS.md)；完整浏览器重连、真实模型、整体容量与线上验收待完成 |
+| M08 工作记忆 | DSH 上下文／Relay；core storyboard_digest | R01–R06 所有缺口、历史图片／上下文折叠、摘要边界及新增 SQL／资源容量 |
+| M09 核心编排适配 | core orchestration／execution／research → DS 控制面 | 每个源拆分函数的实际去向；raw_prompt／确认对白／画风身份／引用编译，不遗漏原质量规则 |
+| M10 生成质量与约束 | core 编译／执行、共享 provider／scope／DAG | 时长、画幅、定妆、提示词、依赖及模型能力在所有入口一致；付费旁路与旧任务身份 |
+| M11 混合检索 | Indexer／Milvus；共享 encoder／training／results | R07 余项、增删改、全量水位／切换／追增量／清理、首次上线、原游标与故障恢复 |
+| M12 素材与模板 | `shared/materials.py`／material_v3／同步；API／素材馆 | R08、描述／筛选／预览／示例、准确版本、源删除与原件保留；离线干净克隆与严格逐包校验专项已验证，见[素材复核](SOURCE_TODOS_MATERIALS.md) |
+| M13 后期／交付 | core post_assemble／video_read／edit_kit；post_audio／ASR／Media 交付 | 字幕、真实音轨、时长、L0、原成片恢复、独立 post 确认、自动衔接差异及真实成片验收 |
+| M14 GUI | 原 `frontend/`、历史、交互／设置 API | 编剧分页、强人物确认、旧卡、草稿、进度与刷新／重连；浏览器及不可变静态发布 |
+| M15 生命周期 | 会话删除、对象盘点、缓存／临时文件和新任务清理 | 新表／新对象逐项纳入、派生引用保留、终态与未知请求、无界资源反查；已验证长稿两版本／原回执／完整分页字节在原软删除及盘点后保留；已修复删除父会话后媒体发布和清单预算绕过，研究媒体相关29项通过，见下方证据与[研究媒体契约](SOURCE_TODOS_MEDIA.md) |
+| M16 发布与总验收 | 迁移、启动检查、备份恢复、测试 manifest、部署脚本 | 84 专项／其中 10 无 Mock E2E 的准确台账、全量回归、实际十万到达同负载对照、最终双向 review、提交推送、部署与线上结果 |
+
+## 最终报告必须补齐的内容
+
+统一 manifest 已登记 37 个专项套件的 266 个依赖场景及五个浏览器场景，保留原
+Case ID；当前总数 1329（含既有套件另外增加的十项方法）。逐项按过程证据判定。
+尚缺逐例过程证据的 SQL／CLI 场景仍不能按普通 unittest 成功自动放行。两个新增
+浏览器场景已通过统一有界采集，2 passed、0 needs_review，私有报告
+`todos-browser-acceptance.json`；它们使用受控 HTTP，不充当 84 个专项中十项
+无 Mock 端到端的替代物。新增图片规格五项依赖与一项浏览器验收：首轮统一记录四项通过、一个遗漏预期 CLI 拒绝退出证据导致失败、浏览器未执行；补足准确故障声明和显式错误断言后，仅重跑失败项及未运行浏览器，两项通过、0 needs_review。原日志保留，未将首轮失败改写为通过。
+
+M15 长稿保留专项为 `check_writer_pages.WriterPages` 中
+`test_deleted_conversation_preserves_writer_versions_receipts_and_full_page_bytes`：
+实际 Tools／CLI、隔离 SQL、本地不可变对象和原删除消费者，模型明确受控。35 场长稿
+生成后确定性修改得到第二版本，删除前后以存储盘点和摘要核验原分页包及原操作对象，
+原模型账本 completed 保留，迟到工具调用被 LeaseLost 拒绝且无新事件。
+首次测试误用账本不存在的 turn_id，改为原 request_id 后 1/1 通过（5.146 秒），
+日志 `source-todos-retention-final.log` 无资源警告；测试人工 seed 租约的收尾不冒充
+真实导演完整生命周期。其余对象和完整容量验收仍未完成。
+
+- 完整逐能力结论表与证据索引；检查范围内每一文件的每一相关行为都有去向，
+  复用／不迁源运行实现的理由明确，未改依赖和反向目标审查有记录。
+- 缺口全部销项或有明确的用户决定；不能静默取消能力、以更小范围计完成或将
+  未跑的场景改成通过。当前阻断项未销项，尚不能合并发布。
+- 最终源 commit、目标 commit、目标审查快照、配置与数据库版本；审查后改动
+  必须补做受影响复核，不能用旧工作树测试为新提交背书。
+- 真实测试分层、首次失败与修复复验、源码到实际工具路径、资源与副作用证据，
+  十万到达基线／候选对照及剩余限制。日志缺失和截断明确列出。
+- GitHub 提交／推送结果、确切部署 commit、同类实例实际配置、不可变前端位置、
+  迁移／恢复和线上任务／成片验收。线上验证是最后一环，不以服务 active 替代。

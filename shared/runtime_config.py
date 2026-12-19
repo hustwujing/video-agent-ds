@@ -6,6 +6,57 @@ import os
 
 # Suffix, default, minimum, maximum, description. Names are prefixed with XIAOBAI_.
 GROUPS = {
+    "Agent policies and script writer": (
+        ("VIDEO_ANALYSIS_TASK_LIMIT", 8, 1, 64, "Maximum retained analysis tasks per conversation"),
+        ("VIDEO_ANALYSIS_REVISION_LIMIT", 16, 1, 64, "Maximum retained operations per analysis task"),
+        ("VIDEO_ANALYSIS_MODEL_BUDGET", 16, 4, 64, "Total reserved original model calls per analysis task; no failure refunds"),
+        ("VIDEO_ANALYSIS_ARTIFACT_BYTES", 1048576, 4096, 8388608, "Maximum immutable full analysis artifact bytes"),
+        ("VIDEO_ANALYSIS_QUERY_BYTES", 8192, 256, 32768, "Maximum UTF-8 bytes in one analysis follow-up question"),
+        ("VIDEO_ANALYSIS_QUERY_CONTEXT_BYTES", 524288, 4096, 524288, "Maximum bytes of analysis facts and query input"),
+        ("VIDEO_ANALYSIS_QUERY_RESPONSE_BYTES", 65536, 1024, 262144, "Maximum visible analysis follow-up response bytes"),
+        ("VIDEO_ANALYSIS_EVIDENCE_LIMIT", 8, 1, 32, "Maximum evidence entries in one analysis follow-up answer"),
+        ("VIDEO_ANALYSIS_STORAGE_SECONDS", 30, 5, 120, "Total wall-clock for one immutable analysis object transfer"),
+        ("MEDIA_RESEARCH_PARALLEL_ENABLED", 1, 0, 1, "Allow only one analysis plus one independent discovery job per conversation"),
+        ("MEDIA_WORKSPACE_MANIFEST_BYTES", 4194304, 1024, 8388608, "Maximum bytes in each research workspace base, result or merged manifest"),
+        ("MEDIA_WORKSPACE_WRITE_LIMIT", 256, 1, 4096, "Maximum changed paths published by one research media operation"),
+        ("CHILD_MODEL_STREAM_ENABLED", 1, 0, 1, "Request streaming child responses; never resend to change response protocol"),
+        ("CHILD_MODEL_STREAM_EVENT_BYTES", 262144, 1024, 1048576, "Maximum bytes per child SSE line or event; total role response budget still applies"),
+        ("CHILD_MODEL_STREAM_EVENT_LIMIT", 8192, 16, 65536, "Maximum child SSE data events in one response"),
+        ("CHILD_PROGRESS_INTERVAL_MS", 2000, 1000, 10000, "Minimum interval between persisted child output progress events"),
+        ("CHILD_PROGRESS_EVENT_LIMIT", 32, 1, 64, "Maximum output progress events per child model step"),
+        ("SCRIPT_WRITER_ENABLED", 1, 0, 1, "Admit new script-writing operations; original receipts and recovery remain available when disabled"),
+        ("CONVERSATION_MODEL_OVERRIDES_ENABLED", 1, 0, 1, "Allow owner-scoped conversation model choices within administrator policy"),
+        ("USER_PROMPT_PROFILES_ENABLED", 1, 0, 1, "Allow new private prompt versions and selections; preserve frozen task inputs"),
+        ("SCRIPT_CONFIRM_INHERIT_ENABLED", 1, 0, 1, "Allow server-verified creative confirmation inheritance; never substitutes paid approval"),
+        ("AGENT_ALLOWED_MODEL_LIMIT", 16, 1, 64, "Maximum registered models per role; defaults and user choices must belong to this set"),
+        ("AGENT_SETTINGS_ADMIN_LIMIT", 64, 1, 256, "Maximum explicit account IDs authorized to change global agent policy"),
+        ("AGENT_PROFILE_BYTES", 65536, 1024, 262144, "Maximum UTF-8 bytes per immutable prompt body; reject overflow"),
+        ("AGENT_PROFILE_VERSION_LIMIT", 256, 1, 1024, "Maximum retained private prompt versions per account, including archived versions"),
+        ("AGENT_SETTINGS_PAGE_LIMIT", 32, 1, 100, "Maximum prompt versions per server-side keyset page"),
+        ("AGENT_PROFILE_TRANSFER_SECONDS", 30, 1, 120, "Absolute immutable prompt transfer deadline"),
+        ("CLUSTER_AGENT_PROFILE_TRANSFERS", 4, 0, 64, "Prompt transfer child processes across API instances"),
+        ("SCRIPT_WRITER_TASK_LIMIT", 8, 1, 32, "Maximum script-writing tasks per conversation, including completed tasks"),
+        ("SCRIPT_WRITER_SCENE_LIMIT", 128, 1, 256, "Maximum scenes in one normalized script"),
+        ("SCRIPT_WRITER_CAST_LIMIT", 32, 1, 64, "Maximum script character slots"),
+        ("SCRIPT_WRITER_LINE_LIMIT", 512, 1, 1024, "Maximum dialogue lines across the complete script"),
+        ("SCRIPT_WRITER_FIELD_BYTES", 16384, 256, 65536, "Maximum UTF-8 bytes per script text field"),
+        ("SCRIPT_WRITER_REVISION_LIMIT", 64, 1, 256, "Maximum accepted operations per script task, including deterministic edits"),
+        ("SCRIPT_WRITER_REQUEST_LIMIT", 8, 1, 16, "Lifetime model steps per script task; failed reservations are not refunded"),
+        ("SCRIPT_WRITER_CLARIFICATION_LIMIT", 2, 0, 3, "Maximum writer clarification rounds; only the director asks users"),
+        ("SCRIPT_WRITER_STEP_SECONDS", 180, 10, 300, "Hard wall clock for one writer model request; no automatic resend"),
+        ("SCRIPT_WRITER_STORAGE_SECONDS", 30, 1, 120, "Hard wall clock per immutable script object transfer"),
+        ("CLUSTER_SCRIPT_PAGE_TRANSFERS", 4, 0, 64, "Screenplay page transfer processes across API instances, equally divided"),
+        ("SCRIPT_PAGE_BYTES", 524288, 16384, 524288, "Maximum encoded bytes per new screenplay preview page"),
+        ("SCRIPT_PAGE_ROWS", 64, 1, 256, "Maximum displayed fields per new screenplay preview page"),
+        ("SCRIPT_PAGE_COUNT_LIMIT", 128, 1, 128, "Maximum pages per new immutable screenplay preview"),
+        ("SCRIPT_PREVIEW_BYTES", 8388608, 524288, 8388608, "Maximum immutable screenplay preview pack bytes; originals are retained"),
+        ("SCRIPT_WRITER_EXECUTION_SECONDS", 1440, 10, 4800, "Lifetime reserved writer model seconds; user waiting excluded"),
+        ("SCRIPT_WRITER_TOKEN_BUDGET", 4000000, 16384, 8000000, "Lifetime conservative input-byte plus output-token reservation"),
+        ("SCRIPT_WRITER_OUTPUT_TOKENS", 16384, 1024, 32768, "Maximum output tokens per writer model request"),
+        ("SCRIPT_WRITER_INPUT_BYTES", 1048576, 16384, 1048576, "Maximum complete writer model request bytes"),
+        ("SCRIPT_WRITER_RESPONSE_BYTES", 1048576, 65536, 2097152, "Maximum upstream writer response bytes including wire framing"),
+        ("SCRIPT_WRITER_SESSION_BYTES", 4194304, 262144, 4194304, "Maximum immutable script context, response or result object bytes"),
+    ),
     "Local speech recognition": (
         ("ASR_TIMEOUT_SECONDS", 90, 5, 300, "Hard wall clock for one offline ASR process; no model downloads at runtime"),
         ("ASR_MAX_DURATION_SECONDS", 600, 1, 1800, "Maximum audio duration for local transcription; reject rather than truncate"),
@@ -18,7 +69,7 @@ GROUPS = {
     ),
     "Storyboard director": (
         ("STORYBOARD_REVISION_HISTORY_LIMIT", 100, 1, 1000, "Maximum archived full storyboard revisions per plan; never discard old records at the limit"),
-        ("STORYBOARD_REVISION_STATE_BYTES", 8 * 1024**2, 1024**2, 32 * 1024**2, "Maximum bytes per archived storyboard plan state"),
+        ("STORYBOARD_REVISION_STATE_BYTES", 8 * 1024**2, 1024**2, 32 * 1024**2, "Maximum new plan and generation state bytes; retained plans use the hard read bound"),
         ("STORYBOARD_REVISION_HISTORY_BYTES", 128 * 1024**2, 8 * 1024**2, 1024**3, "Total archived storyboard plan-state bytes; refuse new revisions before exceeding"),
         ("STORYBOARD_TASK_LIMIT", 8, 1, 32, "Maximum storyboard tasks per conversation; includes completed tasks"),
         ("STORYBOARD_REQUEST_LIMIT", 8, 1, 16, "Lifetime model steps per storyboard; failures do not refund reservations"),
@@ -48,6 +99,8 @@ GROUPS = {
         ("CONVERSATION_DELETE_BATCH_SIZE", 500, 10, 5000, "Rows soft-deleted per conversation cleanup transaction"),
         ("GENERATION_SCOPE_TARGET_LIMIT", 100, 1, 100, "Maximum image or video targets in a plan and approval"),
         ("GENERATION_SCOPE_MAX_BYTES", 65536, 4096, 262144, "Maximum encoded generation scope projection bytes"),
+        ("GENERATION_INPUT_MAX_BYTES", 65536, 1024, 262144, "Maximum immutable original generation input bytes; retained inputs use the hard read bound"),
+        ("GENERATION_INPUT_STORAGE_SECONDS", 30, 5, 120, "Absolute deadline for one original generation input transfer"),
         ("APPROVAL_ACTIVE_LIMIT", 64, 1, 1000, "Pending or approved confirmations retained per conversation revision"),
     ),
     "Material library": (
@@ -69,7 +122,16 @@ GROUPS = {
         ("LIBRARY_REFERENCE_LIMIT", 1000, 1, 10000, "Maximum referenced character IDs in one material"),
         ("LIBRARY_SEARCH_DOCS_PER_ITEM", 5000, 1, 10000, "Maximum Milvus documents emitted by one material package"),
         ("LIBRARY_SEARCH_SCAN_LIMIT", 8192, 500, 16384, "Maximum physical rows scanned while rejecting obsolete Milvus versions"),
-        ("LIBRARY_SEARCH_CANDIDATES", 300, 20, 5000, "Milvus BM25 candidates reranked by deterministic Fit Check"),
+        ("LIBRARY_SEARCH_CANDIDATES", 300, 20, 5000, "Hybrid candidates passed to bounded relevance ranking"),
+        ("LIBRARY_SEARCH_PAYLOAD_BYTES", 8*1024**2, 65536, 32*1024**2, "Total candidate payload bytes fetched per search after size-only recall"),
+        ("LIBRARY_SEARCH_DOCUMENT_BYTES", 128*1024, 4096, 1024**2, "Maximum indexed search document payload; oversized source remains preserved"),
+        ("LIBRARY_SEMANTIC_VOCAB_LIMIT", 2048, 32, 8192, "Frozen vocabulary per shared semantic encoder"),
+        ("LIBRARY_SEMANTIC_FEATURE_BYTES", 16384, 512, 65536, "Searchable field bytes per semantic training document"),
+        ("LIBRARY_SEMANTIC_BATCH_SIZE", 64, 1, 128, "Rows per streaming LSA matrix block"),
+        ("LIBRARY_SEMANTIC_PASSES", 3, 1, 6, "Deterministic streaming subspace iterations per baseline"),
+        ("LIBRARY_SEMANTIC_STAGING_BYTES", 1024**3, 16*1024**2, 16*1024**3, "Disk budget for derived training SQLite, including indexes"),
+        ("LIBRARY_SEMANTIC_MODEL_BYTES", 8*1024**2, 1024**2, 32*1024**2, "Immutable shared semantic encoder byte limit"),
+        ("LIBRARY_SEMANTIC_TRAIN_SECONDS", 300, 10, 3600, "Hard wall clock for feature staging, projection computation and encoder archival"),
         ("CLUSTER_LIBRARY_SEARCH_RPS", 1000, 1, 100000, "Catalog searches per second across API and director processes"),
         ("CLUSTER_LIBRARY_SEARCH_BURST", 250, 1, 100000, "Catalog search burst tokens across API and director processes"),
         ("CLUSTER_LIBRARY_SEARCH_CONCURRENCY", 64, 1, 1024, "Concurrent catalog searches across API and director processes"),
@@ -172,7 +234,7 @@ GROUPS = {
         ("CLUSTER_SUBMIT_RATE_BURST", 8, 0, 100000, "Extra immediate task-submission requests across the cluster; divided equally, independent of other rate classes"),
         ("CLUSTER_WRITE_RATE_BURST", 32, 0, 100000, "Extra immediate miscellaneous writes across the cluster; covers bounded upload intent/complete batches"),
         ("MAX_INPUT_FILES", 8, 1, 100, "Attachments per message or edit request"),
-        ("MAX_UPLOAD_BYTES", 1024**3, 1, 5 * 1024**3, "Bytes per uploaded file"),
+        ("MAX_UPLOAD_BYTES", 1024**3, 1, 5 * 1024**3, "Bytes per upload or generated artifact download"),
         ("MAX_MESSAGE_CHARS", 24000, 1, 100000, "Characters per user message"),
         ("LOGIN_SESSION_SECONDS", 43200, 60, 604800, "Lifetime of a login session"),
         ("EVENT_PAGE_BYTES", 4194304, 65536, 16777216, "Raw event payload byte budget per history or SSE page"),
@@ -329,6 +391,7 @@ GROUPS = {
         ("DSH_PROXY_ENTRY_LIMIT", 32, 1, 4096, "Director relay connections across all configured Harness processes"),
         ("DSH_PROXY_BODY_SECONDS", 15, 1, 120, "Director model HTTP headers and body total timeout"),
         ("DSH_PROXY_TOTAL_SECONDS", 180, 1, 3600, "Director model absolute request deadline including streaming"),
+        ("DSH_WORKING_MEMORY_REFRESH_SECONDS", 15, 1, 60, "Director committed context refresh budget before each model request"),
         ("DSH_PROXY_MAX_RESPONSE_BYTES", 16 * 1024**2, 1024, 64 * 1024**2, "Director model response byte limit"),
         ("DSH_MODEL_INFLIGHT_LIMIT", 24, 1, 4096, "Cluster director model occupancy including unknown requests"),
         ("DSH_MODEL_REQUEST_LIMIT", 200, 1, 1000, "Maximum paid model attempts per consumed director input"),
@@ -442,6 +505,16 @@ def validate():
         raise ValueError('Storyboard lifetime token budget must cover one output reservation')
     if value('STORYBOARD_SESSION_BYTES') < 2 * value('STORYBOARD_INPUT_BYTES') + value('STORYBOARD_RESPONSE_BYTES'):
         raise ValueError('Storyboard object bound must cover session, messages and response')
+    if value('DSH_TOOL_TIMEOUT_SECONDS') <= (value('SCRIPT_WRITER_STEP_SECONDS')
+            + 3 * value('SCRIPT_WRITER_STORAGE_SECONDS') + 150):
+        raise ValueError('Director tool timeout must cover writer model, storage and publication')
+    if value('SCRIPT_WRITER_EXECUTION_SECONDS') < value('SCRIPT_WRITER_STEP_SECONDS'):
+        raise ValueError('Writer lifetime must cover one model step')
+    if value('SCRIPT_WRITER_TOKEN_BUDGET') < value('SCRIPT_WRITER_OUTPUT_TOKENS'):
+        raise ValueError('Writer lifetime token budget must cover one output reservation')
+    if value('SCRIPT_WRITER_SESSION_BYTES') < (2 * value('SCRIPT_WRITER_INPUT_BYTES')
+            + value('SCRIPT_WRITER_RESPONSE_BYTES')):
+        raise ValueError('Writer object bound must cover session, messages and response')
     if value('ADMISSION_AUDIT_RETRY_MAX_SECONDS') < value('ADMISSION_AUDIT_RETRY_SECONDS'):
         raise ValueError('Admission audit retry maximum must cover initial delay')
     if value('ADMISSION_AUDIT_LEASE_SECONDS') <= 2*value('ADMISSION_AUDIT_QUERY_MS')/1000 + 10:
@@ -520,8 +593,12 @@ def validate():
         raise ValueError('Director relay entry budget must cover allocated native session concurrency')
     if value('DSH_MODEL_UNKNOWN_RELEASE_SECONDS')<=value('DSH_PROXY_TOTAL_SECONDS')+15:
         raise ValueError('Director model unknown deadline must cover request and settlement')
+    if value('DSH_WORKING_MEMORY_REFRESH_SECONDS')>=value('DSH_PROXY_TOTAL_SECONDS'):
+        raise ValueError('Director context refresh budget must be below model request deadline')
     if value('DB_MAINTENANCE_LEASE_SECONDS')<=2*value('DB_MAINTENANCE_HEARTBEAT_SECONDS'):
         raise ValueError('Database maintenance lease must exceed two heartbeat intervals')
+    from .agent_policy import validate_environment
+    validate_environment()
 
 
 def main():

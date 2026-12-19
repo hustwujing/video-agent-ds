@@ -6,7 +6,7 @@ import pymysql
 from shared import db
 
 
-def main():
+def main(selectors=None):
     root=Path(__file__).resolve().parents[1]
     name='xiaobai_claim_check_incremental_'+db.ident()[:10]
     admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),port=int(os.getenv('XIAOBAI_DB_PORT','13307')),
@@ -21,7 +21,8 @@ def main():
                 for sql in (root/file).read_text().split(';'):
                     if sql.strip():cur.execute(sql)
         from check_material_incremental import MaterialIncremental
-        suite=unittest.defaultTestLoader.loadTestsFromTestCase(MaterialIncremental)
+        suite=(unittest.TestSuite(MaterialIncremental(name) for name in selectors) if selectors else
+               unittest.defaultTestLoader.loadTestsFromTestCase(MaterialIncremental))
         if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():raise SystemExit(1)
     finally:
         if created:

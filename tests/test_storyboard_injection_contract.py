@@ -48,6 +48,9 @@ class StoryboardInjectionContract(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(patch.object(tools.db, 'tx')).return_value.__enter__.return_value = cursor
             stack.enter_context(patch.object(tools.db, 'fence', return_value={'workspace': {}}))
+            from test_generation_settings import settings
+            stack.enter_context(patch('shared.generation_settings.resolve', return_value=settings()))
+            stack.enter_context(patch('storyboard.Runtime.handoff', return_value=None))
             stack.enter_context(patch('shared.media.active_media', return_value=False))
             stack.enter_context(patch('shared.research_selection.require_plan', return_value=None))
             stack.enter_context(patch('shared.storyboards.read', return_value={'revision': 2}))
@@ -59,7 +62,7 @@ class StoryboardInjectionContract(unittest.TestCase):
             finally:
                 cli.assert_not_called()
                 if stop_after_injection:
-                    dispatcher.restore_metadata.assert_called_once_with({})
+                    dispatcher.restore_metadata.assert_called_once_with({}, 'owned_run')
                 else:
                     dispatcher.restore_metadata.assert_not_called()
 
@@ -74,7 +77,7 @@ class StoryboardInjectionContract(unittest.TestCase):
                     self.invoke('plan_init', {**self.task_args(), field: value})
 
     def test_revision_requires_script_stage_and_empty_payload(self):
-        for stage, payload in (('script_doc', {}), ('script', {'items': []}),
+        for stage, payload in (('script', None), ('script', []), ('script', ''), ('script_doc', {}), ('script', {'items': []}),
                                ('script', {'script_doc': {}})):
             with self.subTest(stage=stage, payload=payload), self.assertRaisesRegex(
                     ValueError, '仅支持 stage=script、payload={}'):

@@ -19,6 +19,25 @@ class SourcePlanTools(lab.RealMySQL):
     tool = fixture.PostAudioTools.tool
     workspace = fixture.PostAudioTools.workspace
 
+    def test_plan_init_clears_writer_focus_only_after_successful_publication(self):
+        from shared.director_context import select_writer
+        task=db.ident()
+        with db.tx() as cur:
+            cur.execute("INSERT INTO scriptwriter_tasks(task_id,conversation_id,status,effective_settings) VALUES(%s,%s,'failed','{}')",
+                        (task,self.cid))
+            select_writer(cur,self.cid,task)
+        with library_paths.bound(self.folder/'templates'):
+            tool=self.tool('writer-plan-focus')
+            with self.assertRaises(ValueError):
+                tool.call('plan_init',{'blueprint':'free_create','resolution':''})
+            with db.tx() as cur:
+                cur.execute('SELECT writer_task_id FROM director_context_state WHERE conversation_id=%s',(self.cid,))
+                self.assertEqual(cur.fetchone()['writer_task_id'],task)
+            tool.call('plan_init',{'blueprint':'free_create','resolution':'720p','topic':'原创教室'})
+        with db.tx() as cur:
+            cur.execute('SELECT writer_task_id FROM director_context_state WHERE conversation_id=%s',(self.cid,))
+            self.assertIsNone(cur.fetchone()['writer_task_id'])
+
     def test_resolution_choices_compile_with_actual_cli_and_preserve_plan_value(self):
         with library_paths.bound(self.folder / 'templates'):
             for resolution in ('480p', '720p', '1080p'):
@@ -160,7 +179,7 @@ class SourcePlanTools(lab.RealMySQL):
             before=self.workspace()
             with self.assertRaises(OperationError):
                 self.tool('too-long').call('plan_patch',{'run_id':rid,'stage':'shot_refs',
-                    'payload':{'shot_id':'shot_01','duration_sec':46}})
+                    'payload':{'shot_id':'shot_01','duration_sec':61}})
             self.assertEqual(self.workspace(),before)
             self.tool('long-edit').call('plan_patch',{'run_id':rid,'stage':'shot_refs',
                 'payload':{'shot_id':'shot_01','duration_sec':44}})

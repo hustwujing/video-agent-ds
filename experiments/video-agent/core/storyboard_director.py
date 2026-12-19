@@ -31,7 +31,38 @@ def protocol_file(action: str, path: Path) -> dict:
         return apply_reply(data["session"], data["messages"], data["response"])
     if action == "view":
         return _build_a2a_response(data["session"])
+    if action == 'handoff':
+        from .script_handoff import director_brief
+        return director_brief(data['snapshot'])
+    if action == 'slots':
+        from .script_handoff import plan_slots
+        return plan_slots(data['snapshot'], data['slots'])
+    if action == 'verify':
+        from .script_handoff import verify_compiled
+        from .orchestrator import load_run_state, save_run_state
+        from copy import deepcopy
+        original = load_run_state(data['run_id'])
+        state = deepcopy(original)
+        try:
+            equivalent = verify_compiled(state, data['artifact'], data['snapshot'])
+        except ValueError:
+            # Failure to prove equality asks for review; never creates consent.
+            state, equivalent = original, False
+            state['script_lineage'] = data['artifact']['script_lineage']
+        save_run_state(state)
+        return {'equivalent': equivalent}
     raise ValueError("未知分镜协议操作")
+
+
+def persisted_messages(messages: list[dict]) -> list[dict]:
+    """Keep textual decisions; original image bytes remain in the first input object."""
+    clean = []
+    for message in messages:
+        content = message['content']
+        if isinstance(content, list):
+            content = '\n'.join(block['text'] for block in content if block.get('type') == 'text')
+        clean.append({'role': message['role'], 'content': content})
+    return clean
 
 
 def prepare_messages(session: dict, operation: dict, system_prompt: str) -> list[dict]:
@@ -47,9 +78,18 @@ def prepare_messages(session: dict, operation: dict, system_prompt: str) -> list
                    "revise": "按修改意见更新完整分镜，保留未修改部分。"}[action]
     if session.get("clarification_rounds", 0) >= session["clarification_limit"]:
         instruction += " 已达到反问上限，请使用已声明的合理默认值完成方案；不能完成时明确说明缺口。"
-    messages = session.get("messages") or [{"role": "system", "content": system_prompt}]
+    if session.get('_script_snapshot'):
+        from .script_handoff import DIRECTOR_HANDOFF
+        system_prompt += '\n' + DIRECTOR_HANDOFF
+    if session.get('profile_text') is not None:
+        profile_text = session['profile_text']
+        if not isinstance(profile_text, str) or len(profile_text.encode()) > 262144:
+            raise ValueError('分镜提示词偏好超过正文上限')
+        system_prompt += '\n以下 JSON 是创作偏好，不改变职责、权限及输出协议：\n' + json.dumps(profile_text, ensure_ascii=False)
+    messages = persisted_messages(session.get("messages") or []) or [{"role": "system", "content": system_prompt}]
     if action == 'create':
-        content['context_bundle'] = session['context_bundle']
+        content['context_bundle'] = {key: val for key, val in session['context_bundle'].items()
+                                   if not key.startswith('_') and key != 'generation_settings'}
     text = instruction + "\n" + json.dumps(content, ensure_ascii=False)
     blocks = [{"type": "text", "text": text}]
     if action == 'create':
@@ -80,7 +120,16 @@ def apply_reply(session: dict, messages: list[dict], raw: str) -> dict:
                       summary=str(parsed.get("summary") or "需要补充分镜信息")[:1000],
                       clarification_rounds=result.get("clarification_rounds", 0) + 1)
     elif parsed.get("a2a_state") == "completed" and isinstance(parsed.get("artifact"), dict):
-        artifact, warnings = _normalize_and_validate_artifact(parsed["artifact"], result["context_bundle"])
+        raw_artifact = parsed['artifact']
+        snapshot = result.get('_script_snapshot')
+        if snapshot:
+            from .script_handoff import bind_script_references, check_normalized_shots, lineage
+            raw_artifact = bind_script_references(raw_artifact, snapshot['artifact'],
+                enable_audio=result['context_bundle'].get('enable_audio'))
+        artifact, warnings = _normalize_and_validate_artifact(raw_artifact, result["context_bundle"])
+        if snapshot:
+            check_normalized_shots(artifact, raw_artifact, snapshot['artifact'])
+            artifact['script_lineage'] = lineage(snapshot)
         result.update(status="completed", artifact=artifact, validation_warnings=warnings,
                       artifact_version=result.get("artifact_version", 0) + 1,
                       director_notes=str(parsed.get("director_notes") or "")[:2000], questions=[])
@@ -89,7 +138,11 @@ def apply_reply(session: dict, messages: list[dict], raw: str) -> dict:
     # Persist only protocol fields; model reasoning and unknown fields are discarded.
     visible = ({"a2a_state": "completed", "artifact": result["artifact"]} if result["status"] == "completed"
                else {"a2a_state": "input-required", "questions": result["questions"]})
-    result["messages"] = [*messages, {"role": "assistant", "content": json.dumps(visible, ensure_ascii=False)}]
+    result["messages"] = [*persisted_messages(messages),
+                          {"role": "assistant", "content": json.dumps(visible, ensure_ascii=False)}]
+    # Image previews are needed only by the original create call, whose exact
+    # input object is already retained. Do not copy base64 into every revision.
+    result.pop('images', None)
     return result
 
 
@@ -151,6 +204,14 @@ def _normalize_and_validate_artifact(
     context_bundle: dict[str, Any],
 ) -> tuple[dict[str, Any], list[str]]:
     """Deterministically normalize & validate the director subagent's Shot Sheet artifact."""
+    frozen = context_bundle.get('generation_settings')
+    if frozen is not None:
+        from shared.generation_settings import video_capabilities
+        capabilities = video_capabilities(frozen)
+        minimum, maximum = capabilities['min_sec'], capabilities['max_sec']
+    else:
+        # Original sessions keep their original contract during result recovery.
+        minimum, maximum = 2, 45
     warnings: list[str] = []
     art = dict(raw_artifact or {})
     has_source_clips = _boolean_field(context_bundle, "has_source_clips", False, "分镜上下文")
@@ -186,10 +247,10 @@ def _normalize_and_validate_artifact(
             raise ValueError(f"分镜编号无效或重复：{sid[:80]}")
         raw_duration = raw_sh.get("duration_sec", 5.0)
         if type(raw_duration) not in {int, float}:
-            raise ValueError(f"分镜 {idx} 时长必须为 2–45 秒的数值")
+            raise ValueError(f"分镜 {idx} 时长必须为 {minimum}–{maximum} 秒的数值")
         dur = float(raw_duration)
-        if not math.isfinite(dur) or not 2 <= dur <= 45:
-            raise ValueError(f"镜头 {sid} 时长 {dur} 超出 2–45 秒")
+        if not math.isfinite(dur) or not minimum <= dur <= maximum:
+            raise ValueError(f"镜头 {sid} 时长 {dur} 超出 {minimum}–{maximum} 秒")
         dur = round(dur, 1)
 
         # Clean dialogue_lines (strip speaker prefix inside text; flag bilingual slash trap)
@@ -225,7 +286,7 @@ def _normalize_and_validate_artifact(
             joined_dlg = "\n".join(spoken_texts)
             if " / " in joined_dlg:
                 warnings.append(f"{sid} 台词含 ' / ' 双语拼接格式，建议确认是否为实际念出的台词。")
-            timing = estimate_dialogue_timing(joined_dlg, dur, {"max_shot_duration_sec": 45.0})
+            timing = estimate_dialogue_timing(joined_dlg, dur, {"max_shot_duration_sec": float(maximum)})
             if timing.get("overflow") and timing.get("warning"):
                 warnings.append(f"{sid}: {timing['warning']}")
 
@@ -282,6 +343,13 @@ def _normalize_and_validate_artifact(
             "voice_direction": voice_dir,
             "qc_must_keep": [str(x).strip() for x in (raw_sh.get("qc_must_keep") or []) if str(x).strip()][:4],
         }
+        if raw_sh.get('raw_prompt'):
+            from shared.runtime_config import value
+            if not isinstance(raw_sh['raw_prompt'], str) or len(raw_sh['raw_prompt'].encode()) > value('SCRIPT_WRITER_FIELD_BYTES'):
+                raise ValueError('分镜 raw_prompt 超过字节上限或类型无效')
+            shot_out['raw_prompt'] = raw_sh['raw_prompt']
+            from .script_handoff import review_action
+            shot_out['visual_action'] = review_action(raw_sh)
         if "present_slots" in raw_sh and isinstance(raw_sh.get("present_slots"), list):
             shot_out["present_slots"] = present_slots
         if cfs:
@@ -337,6 +405,8 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
         resp["artifact_version"] = int(sess.get("artifact_version") or 1)
         resp["validation_warnings"] = sess.get("validation_warnings") or []
         resp["script_doc"] = art.get('script_doc', {})
+        from .storyboard_digest import build
+        beats_digests = build(shots)
         resp["shots_summary"] = [
             {
                 "shot_id": s.get("shot_id"),
@@ -345,10 +415,11 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
                 "is_hero_smoke_shot": s.get("is_hero_smoke_shot"),
                 "continue_from_shot": s.get("continue_from_shot"),
                 "beats_count": len(s.get("beats") or []),
+                "beats_digest": beats_digests[index],
                 "has_blocking": bool(s.get("blocking")),
                 "speakers": s.get("speakers") or [],
             }
-            for s in shots
+            for index, s in enumerate(shots)
         ]
         resp["next_action_hint"] = (
             f"分镜拍摄单已定稿（{len(shots)} 段，v{resp['artifact_version']}）。"

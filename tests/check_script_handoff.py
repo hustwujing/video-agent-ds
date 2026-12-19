@@ -1,0 +1,105 @@
+"""Real SQL/CLI writer→storyboard→plan contract; both remote models are injected."""
+from copy import deepcopy
+import json
+import os
+from unittest.mock import patch
+import unittest
+
+import check_real_machine_expansion as lab
+import check_writer_confirmation as fixtures
+from shared import db, director_model_requests as ledger, library_paths, script_confirmation
+from shared.workspace import read_state
+
+
+class ScriptHandoff(lab.RealMySQL):
+    setUp = fixtures.WriterConfirmation.setUp
+    tool = fixtures.WriterConfirmation.tool
+    workspace = fixtures.WriterConfirmation.workspace
+    response = fixtures.WriterConfirmation.response
+    model = fixtures.WriterConfirmation.model
+    card = fixtures.WriterConfirmation.card
+    reply = fixtures.WriterConfirmation.reply
+
+    def draft(self, tool, *, confirm=True):
+        reply = self.response()
+        reply['artifact']['script_doc']['video_specs'] = {'duration_sec': 5, 'aspect_ratio': '9:16', 'enable_audio': True}
+        with self.model(reply):
+            draft = tool.call('script_writer_a2a', {'action': 'create', 'brief': {
+                'production_mode': 'video', 'topic': '道别', 'duration_sec': 5, 'aspect_ratio': '9:16', 'enable_audio': True}})
+        if confirm:self.reply(self.card(tool, draft))
+        return draft
+
+    def storyboard(self, tool, draft, *, extra=''):
+        body = {'a2a_state': 'completed', 'artifact': {'script_shots': [{
+            'shot_id': 's1', 'title': '道别', 'duration_sec': 5,
+            'source_scene_ids': ['s1'], 'present_slots': ['A'],
+            'raw_prompt': '中景，{{action:s1}} {{l1}}' + extra, 'dialogue_refs': [{'line_id': 'l1'}]}]}}
+        def complete(messages, *, request_id, check, observation, **kw):
+            check();ledger.finish(request_id, 'completed');observation['side_effect_state']='completed'
+            return json.dumps(body, ensure_ascii=False)
+        with patch('storyboard.ObjectStore.attachments', return_value=self.store), \
+             patch('storyboard.transport.complete', side_effect=complete):
+            return tool.call('director_storyboard_a2a', {'action': 'create', 'brief': '按已确认原稿转分镜',
+                'script_task_id': draft['task_id'], 'script_version': draft['artifact_version']})
+
+    def plan(self, tool, storyboard):
+        with patch('storyboard.ObjectStore.attachments', return_value=self.store):
+            return tool.call('plan_init', {'storyboard_task_id': storyboard['task_id'],
+                                          'storyboard_revision': storyboard['revision']})
+
+    def test_exact_handoff_inherits_only_creative_consent_and_edits_invalidate(self):
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('handoff-exact')
+            draft = self.draft(tool)
+            storyboard = self.storyboard(tool, draft)
+            result = self.plan(tool, storyboard)
+            rid = result.get('run_id') or result['view']['run_id']
+            self.assertTrue(result['script_confirmation_inherited'])
+            with db.tx() as cur:
+                self.assertTrue(script_confirmation.read(cur, self.cid, rid)['script_confirmed'])
+                cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
+                self.assertIsNone(cur.fetchone())
+            state = read_state(tool.root, rid)
+            self.assertIn('小安说「明天见。」', state['video_shots'][0]['prompt'])
+            # A plan revision must reprove equality, even if its short display is identical.
+            prepared = script_confirmation.prepare({**state, 'plan_version': state['plan_version'] + 1})
+            with db.tx() as cur:
+                db.fence(cur, self.cid, self.lease)
+                script_confirmation.sync(cur, self.cid, prepared)
+                self.assertFalse(script_confirmation.read(cur, self.cid, rid)['script_confirmed'])
+
+    def test_unconfirmed_or_disabled_cannot_inherit(self):
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('handoff-unconfirmed')
+            draft = self.draft(tool, confirm=False)
+            board = self.storyboard(tool, draft)
+            result = self.plan(tool, board)
+            self.assertFalse(result['script_confirmation_inherited'])
+            # Prove enabled flag is checked inside the publication transaction.
+            self.reply(self.card(tool, draft))
+            other = self.tool('handoff-disabled')
+            with patch.dict(os.environ, {'XIAOBAI_SCRIPT_CONFIRM_INHERIT_ENABLED':'0'}):
+                result = self.plan(other, board)
+                self.assertFalse(result['script_confirmation_inherited'])
+
+    def test_new_visual_content_requires_review(self):
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('handoff-extra')
+            draft = self.draft(tool)
+            result = self.plan(tool, self.storyboard(tool, draft, extra='突然出现陌生人。'))
+            self.assertFalse(result['script_confirmation_inherited'])
+
+    def test_source_revision_change_between_storyboard_and_plan_is_rejected(self):
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('handoff-stale')
+            draft = self.draft(tool)
+            board = self.storyboard(tool, draft)
+            tool.call('script_writer_a2a', {'action': 'edit', 'task_id': draft['task_id'],
+                'expected_revision': draft['revision'], 'dialogue_edits': [{'line_id': 'l1', 'text': '再见。'}]})
+            before = self.workspace()
+            with self.assertRaisesRegex(ValueError, '已变化'):
+                self.plan(tool, board)
+            self.assertEqual(self.workspace(), before)
+
+
+if __name__ == '__main__':unittest.main()

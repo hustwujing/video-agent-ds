@@ -25,25 +25,14 @@ def run_cli(arguments, root, **options):
         return _run_cli(arguments,root,**options)
 
 
-def _forward_child_line(raw,operation,job=None):
+def _forward_child_line(raw,operation,job=None,*,progress=None):
     if len(raw)>256*1024:return
     line=raw.decode(errors='replace') if isinstance(raw,bytes) else raw
     if line.startswith('[PROGRESS] '):
-        if not job:return
+        if progress is None:return
         try:entry=json.loads(line[len('[PROGRESS] '):])
         except ValueError:return
-        stage=str(entry.get('stage') or '')
-        groups={
-          'reference_search':'reference_searching','reference_fallback':'reference_searching','reference_url':'reference_searching',
-          'reference_covers':'reference_collecting','reference_images':'reference_collecting','reference_crawl':'reference_collecting',
-          'reference_media':'reference_collecting','reference_asr':'reference_analyzing','reference_decompose':'reference_analyzing',
-        }
-        mapped=groups.get(stage)
-        if mapped:
-            from . import media
-            labels={'reference_searching':'正在查找匹配的创作参考','reference_collecting':'正在整理候选参考素材',
-                    'reference_analyzing':'正在理解参考内容并拆解拍法'}
-            media.progress(job,mapped,message=labels[mapped])
+        progress(entry)
         return
     if not line.startswith("{"):return
     try:
@@ -177,19 +166,36 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     # covers review/reference analysis and post-processing without copying
     # arbitrary environment values or relying on matching defaults.
     for name in CONFIG_OPTIONS:
-        if name.startswith('ASR_'):
+        if name.startswith('ASR_') or name in {
+                'STORYBOARD_REVISION_STATE_BYTES', 'GENERATION_SCOPE_TARGET_LIMIT',
+                'GENERATION_INPUT_MAX_BYTES', 'GENERATION_INPUT_STORAGE_SECONDS', 'CLI_MAX_OUTPUT_BYTES',
+                'TRANSFER_SECONDS', 'TRANSFER_SOCKET_SECONDS', 'TRANSFER_MAX_REDIRECTS', 'MAX_UPLOAD_BYTES'}:
             env['XIAOBAI_'+name]=str(configured(name))
     if job and job['kind']=='reference_analyze':
+        from . import video_analysis
+        scope = video_analysis.model_scope(job)
+        env['XIAOBAI_ANALYSIS_FROZEN_MODEL'] = scope['effective_settings']['model']
+        for name in CONFIG_OPTIONS:
+            if name.startswith(('VIDEO_ANALYSIS_', 'AGENT_PROFILE_', 'AGENT_ALLOWED_')):
+                env['XIAOBAI_'+name]=str(configured(name))
+        for key in ('XIAOBAI_VIDEO_ANALYSIS_MODEL','XIAOBAI_VIDEO_ANALYSIS_ALLOWED_MODELS'):
+            if key in os.environ:env[key]=os.environ[key]
         for name in ('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT','REFERENCE_ANALYSIS_TIMEOUT_SECONDS'):
             env['XIAOBAI_'+name]=str(configured(name))
-    if arguments[0] == 'storyboard-protocol':
+    if arguments[0] in {'storyboard-protocol', 'scriptwriter-protocol'}:
         # Host and pure protocol child share identical byte/round bounds.
-        env.update({key: raw for key, raw in os.environ.items() if key.startswith('XIAOBAI_STORYBOARD_')
+        prefix = 'XIAOBAI_SCRIPT_WRITER_' if arguments[0] == 'scriptwriter-protocol' else 'XIAOBAI_STORYBOARD_'
+        env.update({key: raw for key, raw in os.environ.items() if key.startswith(prefix)
                     and key.removeprefix('XIAOBAI_') in CONFIG_OPTIONS})
     if job and job["kind"] in REMOTE_MEDIA:
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         if job['kind']=='run_generation':
+            for role in ('IMAGE', 'VIDEO'):
+                for suffix in ('MODEL', 'ALLOWED_MODELS'):
+                    key = 'XIAOBAI_' + role + '_' + suffix
+                    if key in os.environ:env[key] = os.environ[key]
+            env['XIAOBAI_AGENT_ALLOWED_MODEL_LIMIT'] = str(configured('AGENT_ALLOWED_MODEL_LIMIT'))
             if os.getenv('XIAOBAI_PROVIDER_ACCOUNT_ID'):
                 env['XIAOBAI_PROVIDER_ACCOUNT_ID']=os.environ['XIAOBAI_PROVIDER_ACCOUNT_ID']
             for name in ('GENERATION_CONCURRENCY','PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','PROVIDER_ASSET_RECOVERY_PAGES',
@@ -223,10 +229,12 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     obs.capture("cli", "input", arguments, fields={"operation": operation})
     clock = perf_counter()
     completed=None;streamed_lines=0;forward_errors=0
+    from .child_progress import ReferenceProgress
+    progress = ReferenceProgress(job, operation)
     def forward(line):
         nonlocal streamed_lines,forward_errors
         streamed_lines+=1
-        try:_forward_child_line(line,operation,job)
+        try:_forward_child_line(line,operation,job,progress=progress)
         except Exception:forward_errors+=1  # Diagnostics cannot interrupt work.
     try:
         completed=process.run(launch,cwd=BUSINESS,env=env,timeout=timeout,check=check,on_stderr=forward,output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
@@ -261,7 +269,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
                                      "使用排查编号检查程序输出"))
     stderr = completed.stderr.decode(errors="replace")
     if not streamed_lines:
-        for line in stderr.splitlines():_forward_child_line(line,operation,job)
+        for line in stderr.splitlines():forward(line)
     obs.capture("cli", "output", {"result": value, "stderr": stderr[-16384:]}, fields={"operation": operation})
     if not value["ok"]:
         error = record(value.get("error"))

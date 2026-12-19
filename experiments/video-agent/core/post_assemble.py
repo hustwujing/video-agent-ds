@@ -11,179 +11,66 @@ Supports ALL 6 editing presets from ``editing_presets.json``:
 Subtitle rendering strategy:
   - Always writes standard ``.ass`` and ``.srt`` files alongside the MP4.
   - On Linux/cloud sandboxes with ``libass`` (``subtitles`` filter), burns ``.ass`` natively.
-  - On macOS Homebrew ffmpeg (where libass/drawtext may be absent), compiles a tiny cached
-    macOS CoreGraphics Swift helper once to render crisp anti-aliased PingFang/Hiragino CJK
-    transparent PNG overlays, then composites them via FFmpeg ``overlay=enable='between(t,s,e)'``.
+  - Linux uses the installed CJK font and drawtext for persistent banners and badges.
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+import math
 import os
+import shutil
 import re
 import subprocess
 import tempfile
-import uuid
+import textwrap
 from pathlib import Path
 from typing import Any
 
-from shared import telemetry as obs
+from shared import process, telemetry as obs
+from shared.runtime_config import value as configured
 from shared.errors import Failure,OperationError
 from shared.post_audio import input_paths as post_audio_input_paths
 
-from .loader import EXPERIMENT_ROOT, load_shared_assets
-from .media_ops import probe_media
+from .loader import load_shared_assets
+from .media_ops import probe_media, sha256_file
 from .post_audio import resolve_audio, resolve_sfx
+from .subtitle_timing import (
+    MAX_SHOT_TURNS, MAX_SUBTITLES, _align_subtitle_turns, _same_take, _shot_asr_cues, _split_and_clean_subtitle_entries,
+    _strip_subtitle_speaker_prefix, _subtitle_origin, _whole_shot_subtitles,
+)
 from .orchestrator import audit_ref_sources, _recompute_summary, _run_state_lock, load_run_state, run_dir_of, save_run_state
 
-SWIFT_TEXT_RENDERER = r"""
-import Foundation
-import AppKit
-import CoreGraphics
-
-struct CardSpec: Decodable {
-    let output: String
-    let width: Int
-    let height: Int
-    let text: String
-    let fontSize: Double
-    let primaryHex: String
-    let strokeHex: String
-    let strokeWidth: Double
-    let align: String
-    let yPosition: String
-    let boxBgHex: String?
-}
-
-func colorFromHex(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
-    var clean = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-    if clean.count == 6 {
-        var val: UInt64 = 0
-        Scanner(string: clean).scanHexInt64(&val)
-        let r = CGFloat((val >> 16) & 0xFF) / 255.0
-        let g = CGFloat((val >> 8) & 0xFF) / 255.0
-        let b = CGFloat(val & 0xFF) / 255.0
-        return NSColor(calibratedRed: r, green: g, blue: b, alpha: alpha)
-    }
-    return NSColor.white
-}
-
-let args = CommandLine.arguments
-if args.count < 2 {
-    fputs("Usage: render_text <spec.json>\n", stderr)
-    exit(2)
-}
-
-let data = try Data(contentsOf: URL(fileURLWithPath: args[1]))
-let specs = try JSONDecoder().decode([CardSpec].self, from: data)
-
-for spec in specs {
-    let w = spec.width
-    let h = spec.height
-    guard let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: w,
-        pixelsHigh: h,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .calibratedRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ) else { continue }
-
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    NSColor.clear.set()
-    NSRect(x: 0, y: 0, width: w, height: h).fill()
-
-    let fontNames = ["PingFangSC-Semibold", "HiraginoSansGB-W6", "STHeitiSC-Medium", "Helvetica-Bold"]
-    var font = NSFont.boldSystemFont(ofSize: CGFloat(spec.fontSize))
-    for fn in fontNames {
-        if let f = NSFont(name: fn, size: CGFloat(spec.fontSize)) {
-            font = f
-            break
-        }
-    }
-
-    let para = NSMutableParagraphStyle()
-    para.alignment = spec.align == "left" ? .left : (spec.align == "right" ? .right : .center)
-    para.lineBreakMode = .byWordWrapping
-
-    let primary = colorFromHex(spec.primaryHex)
-    let stroke = colorFromHex(spec.strokeHex)
-    let strokeAttrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .strokeColor: stroke,
-        .strokeWidth: CGFloat(abs(spec.strokeWidth)),
-        .paragraphStyle: para
-    ]
-    let fillAttrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: primary,
-        .paragraphStyle: para
-    ]
-
-    let padX: CGFloat = CGFloat(w) * 0.06
-    let maxW = CGFloat(w) - padX * 2
-    let nsStr = NSString(string: spec.text)
-    let bounding = nsStr.boundingRect(
-        with: NSSize(width: maxW, height: CGFloat(h) * 0.45),
-        options: [.usesLineFragmentOrigin, .usesFontLeading],
-        attributes: fillAttrs
-    )
-
-    let boxH = ceil(bounding.height) + 18
-    var y: CGFloat = 28
-    switch spec.yPosition {
-    case "top":
-        y = CGFloat(h) - boxH - CGFloat(h) * 0.04
-    case "below_top_badge":
-        y = CGFloat(h) - boxH - CGFloat(h) * 0.14
-    case "top_banner":
-        y = CGFloat(h) - boxH - CGFloat(h) * 0.07
-    case "bottom_banner":
-        y = CGFloat(h) * 0.10
-    default:
-        y = CGFloat(h) * 0.05
-    }
-
-    if let bgHex = spec.boxBgHex {
-        let bg = colorFromHex(bgHex, alpha: 0.56)
-        bg.setFill()
-        let pillW = min(maxW + 24, ceil(bounding.width) + 36)
-        let pillX = spec.align == "left" ? padX - 8 : (CGFloat(w) - pillW) / 2
-        let path = NSBezierPath(roundedRect: NSRect(x: pillX, y: y - 6, width: pillW, height: boxH), xRadius: 10, yRadius: 10)
-        path.fill()
-    }
-
-    let drawRect = NSRect(x: padX, y: y, width: maxW, height: boxH)
-    // Two-pass draw (outline then fill) avoids negative-stroke corruption on color emoji glyphs
-    if spec.strokeWidth > 0.1 {
-        nsStr.draw(with: drawRect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: strokeAttrs)
-    }
-    nsStr.draw(with: drawRect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: fillAttrs)
-    NSGraphicsContext.restoreGraphicsState()
-
-    if let png = rep.representation(using: .png, properties: [:]) {
-        try png.write(to: URL(fileURLWithPath: spec.output))
-    }
-}
-"""
-
-
 def _run_ffmpeg(args: list[str]) -> None:
-    r = subprocess.run(["ffmpeg", "-y", *args], capture_output=True, text=True)
+    command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+               "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1",
+               *args[:-1], "-threads", "1", args[-1]]
+    try:
+        r = process.run_child(command, timeout=3600, output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
+    except (process.OutputLimitExceeded, subprocess.TimeoutExpired) as error:
+        raise OperationError(Failure("assemble_ffmpeg_failed", "合片处理超时或诊断输出超过上限",
+                                     "composition", "检查素材和合成配置")) from error
     if r.returncode != 0:
-        obs.capture('ffmpeg.assemble','output',{'stderr':r.stderr[-900:]})
+        obs.capture('ffmpeg.assemble','output',{'stderr':r.stderr[-900:].decode(errors='replace')})
         raise OperationError(Failure('assemble_ffmpeg_failed',f'成片合成时 FFmpeg 退出（代码 {r.returncode}）',
                                      'composition','使用排查编号检查素材、编码或合成配置'))
 
 
+@lru_cache(maxsize=2)
+def _ffmpeg_filters(binary: str, identity: tuple[int, ...]) -> frozenset[str]:
+    result = subprocess.run([binary, "-hide_banner", "-filters"], capture_output=True,
+                            text=True, check=True, timeout=10)
+    return frozenset(fields[1] for line in result.stdout.splitlines()
+                     if len(fields := line.split()) >= 3 and len(fields[0]) == 3)
+
+
 def _ffmpeg_has_filter(name: str) -> bool:
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
-    return f" {name} " in r.stdout
+    binary = shutil.which("ffmpeg")
+    if not binary:
+        return False
+    stat = os.stat(binary)
+    return name in _ffmpeg_filters(binary, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns))
 
 
 def _ffmpeg_filter_path(path: Path) -> str:
@@ -192,34 +79,14 @@ def _ffmpeg_filter_path(path: Path) -> str:
 
 def _system_text_font() -> Path | None:
     try:
-        result=subprocess.run(['fc-match','WenQuanYi Zen Hei','-f','%{file}'],capture_output=True,text=True,timeout=5)
-        path=Path(result.stdout.strip())
-        return path if result.returncode==0 and path.is_file() else None
-    except (FileNotFoundError,OSError,subprocess.SubprocessError):return None
-
-
-def _ensure_swift_text_renderer() -> Path | None:
-    cache_dir = EXPERIMENT_ROOT / ".cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    bin_path = cache_dir / "render_text"
-    src_path = cache_dir / "render_text.swift"
-    if bin_path.exists() and src_path.exists() and src_path.read_text(encoding="utf-8") == SWIFT_TEXT_RENDERER:
-        return bin_path
-    tmp_src = cache_dir / f"render_text.{os.getpid()}.{uuid.uuid4().hex[:6]}.swift"
-    tmp_bin = cache_dir / f"render_text.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
-    try:
-        tmp_src.write_text(SWIFT_TEXT_RENDERER, encoding="utf-8")
-        r = subprocess.run(["swiftc", "-O", str(tmp_src), "-o", str(tmp_bin)], capture_output=True, text=True)
-        if r.returncode != 0 or not tmp_bin.exists():
-            return None
-        os.replace(tmp_src, src_path)
-        os.replace(tmp_bin, bin_path)
-        return bin_path
-    except (FileNotFoundError, OSError):
+        font = subprocess.run(["fc-match", "-f", "%{file}\\n%{lang}", ":lang=zh-cn:style=Bold"],
+                              capture_output=True, text=True, check=True, timeout=5).stdout.splitlines()
+        if len(font) >= 2 and any(tag.startswith("zh") for tag in font[1].split("|")):
+            path = Path(font[0])
+            if path.is_file():
+                return path
         return None
-    finally:
-        tmp_src.unlink(missing_ok=True)
-        tmp_bin.unlink(missing_ok=True)
+    except (FileNotFoundError,OSError,subprocess.SubprocessError):return None
 
 
 def _ms_to_ass_time(ms: int) -> str:
@@ -296,48 +163,13 @@ def _resolve_real_sfx_path(cue: dict[str, Any], sfx_catalog: dict[str, dict[str,
     return resolve_sfx(cue, sfx_catalog)
 
 
-_NON_SPEAKER_SUBTITLE_PREFIXES = {
-    "记住", "注意", "提示", "警告", "比如", "例如", "说明", "重点", "总结", "结论",
-    "条件", "规则", "场景", "画面", "旁白", "画外音", "内心独白", "字幕", "标题",
-    "http", "https", "ftp", "mailto",
-}
-
-
-def _strip_subtitle_speaker_prefix(text: str) -> str:
-    """Remove leading speaker labels like 'Claude娘：' from subtitle lines while keeping spoken colons."""
-    raw = str(text or "")
-    if not raw.strip():
-        return ""
-    cleaned_lines: list[str] = []
-    for line in raw.splitlines():
-        m = re.match(r"^\s*([^：:\n]{1,18})([：:])\s*(.+?)\s*$", line)
-        if m:
-            prefix_raw = m.group(1).strip()
-            body = m.group(3).strip()
-            prefix_norm = re.sub(r"[（(][^）)]*[）)]\s*$", "", prefix_raw).strip()
-            is_time_or_num = bool(re.fullmatch(r"[\d\s.\-]+", prefix_norm))
-            has_sentence_punct = any(ch in prefix_norm for ch in "，。！？!?,.、/\\")
-            if (
-                prefix_norm
-                and len(prefix_norm) <= 14
-                and not is_time_or_num
-                and not has_sentence_punct
-                and prefix_norm.lower() not in _NON_SPEAKER_SUBTITLE_PREFIXES
-                and body
-            ):
-                cleaned_lines.append(body)
-                continue
-        cleaned_lines.append(line.strip())
-    return "\n".join(ln for ln in cleaned_lines if ln).strip()
-
-
 def _probe_audio_levels(
     src_media: Path,
     trim_ms: tuple[int, int] | None = None,
     max_duration_sec: float | None = None,
 ) -> tuple[float | None, float | None]:
     """Return ``(mean_volume_db, max_volume_db)`` for ``src_media`` via FFmpeg volumedetect."""
-    cmd = ["ffmpeg", "-hide_banner", "-nostats"]
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-threads", "1", "-filter_threads", "1"]
     if trim_ms:
         dur_s = max(0.2, (trim_ms[1] - trim_ms[0]) / 1000.0)
         if max_duration_sec is not None and max_duration_sec > 0:
@@ -349,13 +181,16 @@ def _probe_audio_levels(
         cmd += ["-i", str(src_media)]
     cmd += ["-vn", "-af", "volumedetect", "-f", "null", "-"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
-        m_mean = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", r.stderr)
-        m_max = re.search(r"max_volume:\s*([-\d.]+)\s*dB", r.stderr)
+        result = process.run_child(cmd, timeout=20, output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
+        if result.returncode:
+            return None, None
+        output = result.stderr.decode(errors="replace")
+        m_mean = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", output)
+        m_max = re.search(r"max_volume:\s*([-\d.]+)\s*dB", output)
         mean_db = float(m_mean.group(1)) if m_mean else None
         max_db = float(m_max.group(1)) if m_max else None
         return mean_db, max_db
-    except (subprocess.SubprocessError, OSError, ValueError):
+    except (subprocess.SubprocessError, process.OutputLimitExceeded, OSError, ValueError):
         return None, None
 
 
@@ -372,17 +207,58 @@ def _audio_has_audible_signal(
     return max_db > floor_db
 
 
+def _extract_cached_audio_levels(shot, src_video, qc_reports=None, *, run_id=None):
+    """Reuse a whole-file L0 measurement only for the exact rendered bytes."""
+    def candidates():
+        for take in reversed(shot.get("takes") or []):
+            if _same_take(take.get("local_path"), src_video, run_id):
+                yield take.get("l0_tech_audit")
+                yield take.get("tech_audit")
+                yield (take.get("qc_report") or {}).get("tech_checks")
+                break
+        for report in reversed(qc_reports or []):
+            if (report.get("shot_id") == shot.get("shot_id") and report.get("run_id") in (None, run_id)
+                    and _same_take(report.get("video_path"), src_video, run_id)):
+                yield report.get("tech_checks")
+                break
+        latest = shot.get("latest_qc_report") or {}
+        if _same_take(latest.get("video_path"), src_video, run_id):
+            yield latest.get("tech_checks")
+        if _same_take(shot.get("generated_local_path"), src_video, run_id):
+            for key in ("l0_tech_audit", "tech_audit", "latest_tech_audit"):
+                yield shot.get(key)
+
+    digest = None
+    size = src_video.stat().st_size
+    if size > configured("MAX_UPLOAD_BYTES"):
+        return None
+    for audit in candidates():
+        if not isinstance(audit, dict) or not audit.get("media_sha256") or audit.get("file_size_bytes") != size:
+            continue
+        mean, peak = audit.get("mean_volume_db"), audit.get("max_volume_db")
+        if not all(type(x) in (int, float) and math.isfinite(x) for x in (mean, peak)):
+            continue
+        digest = digest or sha256_file(src_video)
+        if digest == audit["media_sha256"]:
+            return mean, peak
+    return None
+
+
 def _should_apply_clip_loudnorm(
     src_media: Path,
     trim_ms: tuple[int, int] | None = None,
     max_duration_sec: float | None = None,
     *,
     is_silent_or_ambient_shot: bool = False,
+    cached_audio_levels: tuple[float, float] | None = None,
 ) -> bool:
     """Guard per-clip loudnorm so near-silent/ambient shots (e.g. -42 dB room tone) are never boosted by +25 dB."""
     if is_silent_or_ambient_shot:
         return False
-    mean_db, max_db = _probe_audio_levels(src_media, trim_ms=trim_ms, max_duration_sec=max_duration_sec)
+    if cached_audio_levels is not None and trim_ms is None and max_duration_sec is None:
+        mean_db, max_db = cached_audio_levels
+    else:
+        mean_db, max_db = _probe_audio_levels(src_media, trim_ms=trim_ms, max_duration_sec=max_duration_sec)
     if max_db is None or max_db <= -65.0:
         return False
     if mean_db is not None and mean_db <= -36.0:
@@ -406,6 +282,7 @@ def _normalize_single_clip(
     trim_ms: tuple[int, int] | None = None,
     clip_loudnorm_lufs: float | None = None,
     is_silent_or_ambient_shot: bool = False,
+    cached_audio_levels: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     info = probe_media(src_video)
     raw_actual = max(0.2, info["duration_sec"])
@@ -458,11 +335,13 @@ def _normalize_single_clip(
                 af_parts.append(f"atempo={atempo:.4f}")
             af_parts.append("aresample=48000")
             # Per-clip dialogue loudness leveling across cuts (skip on digital silence & low-level ambient noise floors)
-            probe_dur = min(actual_sec, out_target) if align_mode == "按目标时长裁剪" else None
+            used_seconds = out_target * atempo
+            probe_dur = used_seconds if used_seconds < actual_sec - 0.001 else None
             if clip_loudnorm_lufs is not None and _should_apply_clip_loudnorm(
                 src_video,
                 trim_ms,
                 max_duration_sec=probe_dur,
+                cached_audio_levels=cached_audio_levels,
                 is_silent_or_ambient_shot=is_silent_or_ambient_shot,
             ):
                 af_parts.append(f"loudnorm=I={float(clip_loudnorm_lufs):.1f}:TP=-2.0:LRA=11")
@@ -580,6 +459,9 @@ def post_assemble(
     state = load_run_state(run_id)
     from shared.script_contract import require_current_takes
     require_current_takes(state)
+    raw_subtitles = subtitles_override if subtitles_override is not None else state.get("subtitles") or []
+    if not isinstance(raw_subtitles, list) or len(raw_subtitles) > MAX_SUBTITLES:
+        raise ValueError("字幕格式错误或条数超出合片处理上限，请分段处理")
     post_audio_input_paths(state)
     shared = load_shared_assets()
     preset_id = editing_preset_id or state.get("editing_preset_id") or "edit_mv_beat_sync"
@@ -676,7 +558,21 @@ def post_assemble(
             target_sec = float(t_cfg.get("target_duration_ms", shot["duration_sec"] * 1000)) / 1000.0
             t_in = tp.get("opening", "淡入淡出") if idx == 0 else t_cfg.get("transition_in", tp.get("middle_default", "硬切"))
             t_out = tp.get("ending", "淡入淡出") if idx == len(active_shots) - 1 else t_cfg.get("transition_out", tp.get("middle_default", "硬切"))
-            if shot.get("importance") == "核心高光" and tp.get("climax_accent") == "闪白重音转场" and idx > 0:
+            if preset_id in ("edit_comic_drama_landscape", "edit_douyin_hook_frame"):
+                # The loader maps twist_cue to climax_accent. A hero shot alone is not a twist.
+                shot_spec = shot.get("shot_spec")
+                specs = (t_cfg, shot, shot_spec) if isinstance(shot_spec, dict) else (t_cfg, shot)
+                twist = any(
+                    spec.get(key) in (True, "闪白重音转场")
+                    for spec in specs for key in ("twist_cue", "climax_punchline", "punchline_cue")
+                )
+                if any(spec.get("transition_in") == "闪白重音转场" for spec in specs):
+                    t_in = "闪白重音转场"
+                elif idx > 0 and twist and t_in == "硬切":
+                    t_in = tp.get("climax_accent", t_in)
+                if any(spec.get("transition_out") == "闪白重音转场" for spec in specs):
+                    t_out = "闪白重音转场"
+            elif shot.get("importance") == "核心高光" and tp.get("climax_accent") == "闪白重音转场" and idx > 0:
                 t_in = "闪白重音转场"
 
             norm_p = tdir / f"norm_{idx:02d}_{sid}.mp4"
@@ -731,10 +627,15 @@ def post_assemble(
                 trim_ms=trim_ms,
                 clip_loudnorm_lufs=clip_level_lufs,
                 is_silent_or_ambient_shot=shot_is_ambient_only,
+                cached_audio_levels=(
+                    _extract_cached_audio_levels(shot, src, state.get("qc_reports"), run_id=run_id)
+                    if clip_level_lufs is not None and trim_ms is None else None
+                ),
             )
             shot_start_ms_map[sid] = cursor_ms
             cursor_ms += int(round(sinfo["out_sec"] * 1000))
-            shot_reports.append({"shot_id": sid, "shot_state": shot["shot_state"], **sinfo})
+            shot_reports.append({"shot_id": sid, "shot_state": shot["shot_state"],
+                                 "source_fallback": str(src) != str(shot.get("generated_local_path")), **sinfo})
             norm_clips.append((sid, norm_p))
 
         # 1. Concatenate normalized clips
@@ -783,55 +684,32 @@ def post_assemble(
             _run_ffmpeg(fcmd)
             video_stage = fx_vid
 
-        # 3. Subtitles & Hook Title Overlay (always generate .ass/.srt + burn PNG overlays when enabled)
-        raw_subtitles = list(subtitles_override) if subtitles_override is not None else list(state.get("subtitles") or [])
+        # 3. Subtitles and title overlays share one bounded FFmpeg pass
         subtitle_source = "explicit" if raw_subtitles else "none"
         assemble_warnings: list[str] = []
-        # Never fabricate fake subtitles from internal shot titles when subtitles list is empty.
-        # However, if a dialogue preset enables burn_subtitles_by_default and state["subtitles"] is empty,
-        # fall back to (1) explicit shot dialogue_text, or (2) real Whisper ASR segments from matching shot QC reports.
-        if not raw_subtitles and subtitles_override is None and bool(preset.get("burn_subtitles_by_default")) and keep_clip_audio:
-            shot_by_id = {str(s["shot_id"]): s for s in active_shots}
-            dlg_subs: list[dict[str, Any]] = []
+        shot_by_id = {s["shot_id"]: s for s in active_shots}
+        asr_by_shot = {}
+        remaining_asr = MAX_SUBTITLES
+        if keep_clip_audio:
             for sr in shot_reports:
-                sid_s = str(sr["shot_id"])
-                sh_obj = shot_by_id.get(sid_s) or {}
-                dtxt = str(sh_obj.get("dialogue_text") or "").strip()
-                if dtxt:
-                    dlg_subs.append({"shot_id": sid_s, "start_ms": 0, "end_ms": int(round(float(sr["out_sec"]) * 1000)), "text": dtxt})
-            if dlg_subs:
-                raw_subtitles = dlg_subs
+                sid = sr["shot_id"]
+                cues = _shot_asr_cues(state.get("qc_reports") or [], sr, shot_by_id[sid].get("dialogue_text") or "",
+                                      run_id=run_id)
+                if len(cues) > remaining_asr:
+                    raise ValueError("语音字幕条数超出合片处理上限，请分段处理")
+                asr_by_shot[sid] = cues
+                remaining_asr -= len(cues)
+        # Never fabricate subtitles from internal shot titles.
+        if not raw_subtitles and subtitles_override is None and preset.get("burn_subtitles_by_default") and keep_clip_audio:
+            raw_subtitles = [
+                {"shot_id": shot["shot_id"], "text": shot["dialogue_text"]}
+                for shot in active_shots if str(shot.get("dialogue_text") or "").strip()
+            ]
+            if raw_subtitles:
                 subtitle_source = "shot_dialogue"
             else:
-                latest_qc_by_shot: dict[str, dict[str, Any]] = {}
-                for qrep in state.get("qc_reports") or []:
-                    if not isinstance(qrep, dict) or qrep.get("target_kind") != "shot_generated":
-                        continue
-                    qsid = str(qrep.get("shot_id") or "")
-                    if qsid:
-                        latest_qc_by_shot[qsid] = qrep
-                asr_subs: list[dict[str, Any]] = []
-                for sr in shot_reports:
-                    sid_s = str(sr["shot_id"])
-                    qrep = latest_qc_by_shot.get(sid_s)
-                    if not qrep:
-                        continue
-                    q_vpath = str(qrep.get("video_path") or "")
-                    if q_vpath and sr.get("src") and Path(q_vpath).name != Path(str(sr["src"])).name:
-                        continue
-                    aud_qc = qrep.get("audio_and_lipsync") if isinstance(qrep.get("audio_and_lipsync"), dict) else {}
-                    segs = aud_qc.get("asr_segments") if isinstance(aud_qc.get("asr_segments"), list) else []
-                    for seg in segs:
-                        if not isinstance(seg, dict):
-                            continue
-                        stxt = str(seg.get("text") or "").strip()
-                        if not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", stxt):
-                            continue
-                        s0 = max(0, int(round(float(seg.get("start") or 0.0) * 1000)))
-                        s1 = max(s0 + 300, int(round(float(seg.get("end") or 0.0) * 1000)))
-                        asr_subs.append({"shot_id": sid_s, "start_ms": s0, "end_ms": s1, "text": stxt})
-                if asr_subs:
-                    raw_subtitles = asr_subs
+                raw_subtitles = [cue for cues in asr_by_shot.values() for cue in cues]
+                if raw_subtitles:
                     subtitle_source = "asr_fallback"
         # Remap shot-bound subtitles dynamically onto actual rendered clip start/duration windows so sync never drifts!
         shot_out_ms_map = {sr["shot_id"]: int(round(float(sr["out_sec"]) * 1000)) for sr in shot_reports}
@@ -842,28 +720,64 @@ def post_assemble(
             if not str(s_item.get("text") or "").strip():
                 continue
             sid_s = s_item.get("shot_id")
-            if sid_s and sid_s in shot_start_ms_map:
-                subs_by_shot.setdefault(str(sid_s), []).append(dict(s_item))
+            if sid_s:
+                if sid_s in shot_start_ms_map:
+                    subs_by_shot.setdefault(str(sid_s), []).append(dict(s_item))
             else:
                 unscoped_subs.append(dict(s_item))
+        planned_end = 0
         for sr in shot_reports:
             sid_s = sr["shot_id"]
+            shot = shot_by_id[sid_s]
+            planned_start = planned_end
+            planned_duration = round(float(shot["duration_sec"]) * 1000)
+            planned_end += planned_duration
             s_group = subs_by_shot.get(sid_s) or []
             if not s_group:
                 continue
             win_start = shot_start_ms_map[sid_s]
             win_dur = max(400, shot_out_ms_map.get(sid_s, 1000))
+            untimed = any(
+                it.get("start_ms") is None or it.get("end_ms") is None or int(it["end_ms"]) <= int(it["start_ms"])
+                for it in s_group
+            )
+            align = untimed or (subtitles_override is None and subtitle_source != "asr_fallback" and (
+                _whole_shot_subtitles(s_group, planned_start, planned_duration)
+                or _whole_shot_subtitles(s_group, win_start, win_dur)
+                or _whole_shot_subtitles(s_group, 0, planned_duration)
+            ))
+            origin = None if align else _subtitle_origin(s_group, planned_start, planned_duration)
+            mapped = []
             if subtitle_source == "asr_fallback":
-                sp_f = max(0.5, float(sr.get("speed_factor") or 1.0))
                 for it in s_group:
-                    ns = win_start + int(round(int(it.get("start_ms", 0)) / sp_f))
-                    ne = win_start + max(int(round(int(it.get("start_ms", 0)) / sp_f)) + 300, int(round(int(it.get("end_ms", 600)) / sp_f)))
-                    subtitles.append({**it, "start_ms": min(win_start + win_dur - 150, ns), "end_ms": min(win_start + win_dur, ne)})
+                    mapped.append({**it, "start_ms": win_start + it["start_ms"], "end_ms": win_start + it["end_ms"]})
+            elif untimed:
+                # Allocate an initial window per entry before splitting any multi-speaker text.
+                weights = [max(1, len(_strip_subtitle_speaker_prefix(it["text"]))) for it in s_group]
+                cursor = win_start + 120
+                remaining = sum(weights)
+                for it, weight in zip(s_group, weights):
+                    end = cursor + round((win_start + win_dur - 120 - cursor) * weight / remaining)
+                    mapped.append({**it, "start_ms": cursor, "end_ms": end})
+                    remaining -= weight
+                    cursor = end
+            elif all(
+                win_start <= int(it["start_ms"]) < int(it["end_ms"]) <= win_start + win_dur
+                for it in s_group
+            ):
+                # Keep authored windows that already fit the rendered shot before splitting turns.
+                mapped.extend(s_group)
+            elif origin is not None:
+                # An earlier edit may have shifted the entire shot. Preserve the offsets and gaps.
+                for it in s_group:
+                    ns = win_start + round((int(it["start_ms"]) - origin) * win_dur / planned_duration)
+                    ne = win_start + round((int(it["end_ms"]) - origin) * win_dur / planned_duration)
+                    mapped.append({**it, "start_ms": ns, "end_ms": ne})
             elif len(s_group) == 1:
                 one = dict(s_group[0])
                 one["start_ms"] = win_start + 120
                 one["end_ms"] = win_start + max(350, win_dur - 120)
-                subtitles.append(one)
+                mapped.append(one)
             else:
                 orig_min = min(int(x.get("start_ms", 0)) for x in s_group)
                 orig_max = max(int(x.get("end_ms", orig_min + 1000)) for x in s_group)
@@ -873,15 +787,14 @@ def post_assemble(
                     rel_e = (int(it.get("end_ms", orig_max)) - orig_min) / span
                     ns = win_start + int(round(rel_s * win_dur))
                     ne = win_start + max(int(round(rel_s * win_dur)) + 250, int(round(rel_e * win_dur)))
-                    subtitles.append({**it, "start_ms": ns, "end_ms": min(win_start + win_dur, ne)})
-        subtitles.extend(unscoped_subs)
-        cleaned_subtitles: list[dict[str, Any]] = []
-        for sub_item in subtitles:
-            clean_txt = _strip_subtitle_speaker_prefix(str(sub_item.get("text") or ""))
-            if not clean_txt:
-                continue
-            cleaned_subtitles.append({**sub_item, "text": clean_txt})
-        subtitles = cleaned_subtitles
+                    mapped.append({**it, "start_ms": ns, "end_ms": min(win_start + win_dur, ne)})
+            turns = _split_and_clean_subtitle_entries(
+                mapped, limit=min(MAX_SHOT_TURNS, MAX_SUBTITLES - len(subtitles))
+            )
+            if align:
+                _align_subtitle_turns(turns, shot, asr_by_shot.get(sid_s, []), win_start, win_dur)
+            subtitles.extend(turns)
+        subtitles.extend(_split_and_clean_subtitle_entries(unscoped_subs, limit=MAX_SUBTITLES - len(subtitles)))
         subtitles.sort(key=lambda x: int(x.get("start_ms", 0)))
         write_subtitle_files(subtitles, sub_style, final_w, final_h, out_ass, out_srt)
 
@@ -890,177 +803,49 @@ def post_assemble(
         if hook_title and wrapper_mode == "none":
             assemble_warnings.append("当前横屏预设不含顶部标题框（wrapper_mode=none），hook_title 仅在 9:16 标题框预设中烧录")
 
-        def _wrap_hook_title(title_text: str, max_line_chars: int = 13) -> str:
-            t = str(title_text or "").strip()
-            if "\n" in t or len(t) <= max_line_chars:
-                return t
-            mid = len(t) // 2
-            return t[:mid] + "\n" + t[mid:]
-
-        effective_hook = _wrap_hook_title(hook_title or state.get("hook_title") or state["blueprint_title"])
         burned_overlays: list[str] = []
         has_subs_to_burn = bool(subtitles) and bool(preset.get("burn_subtitles_by_default"))
         if has_subs_to_burn or wrapper_mode == "16:9_centered_in_9:16" or vfx.get("cctv_timestamp"):
-            if _ffmpeg_has_filter("subtitles") and wrapper_mode != "16:9_centered_in_9:16" and not vfx.get("cctv_timestamp"):
-                sub_vid = tdir / "subbed.mp4"
-                escaped_ass = (
-                    str(out_ass)
-                    .replace("\\", "\\\\")
-                    .replace(":", "\\:")
-                    .replace("'", "\\'")
-                    .replace("[", "\\[")
-                    .replace("]", "\\]")
-                )
-                scmd = ["-i", str(video_stage), "-vf", f"subtitles='{escaped_ass}'", "-c:v", "libx264", "-crf", "19", "-preset", "fast"]
-                scmd += ["-c:a", "copy"] if keep_clip_audio else ["-an"]
-                scmd.append(str(sub_vid))
-                _run_ffmpeg(scmd)
-                video_stage = sub_vid
-                burned_overlays.append("libass")
-            else:
-                renderer = _ensure_swift_text_renderer()
-                if renderer:
-                    specs: list[dict[str, Any]] = []
-                    ov_events: list[tuple[Path, float, float]] = []
-
-                    # Persistent top hook banner for Douyin 9:16 wrapper (compact top safe band when source is native 9:16)
-                    if wrapper_mode == "16:9_centered_in_9:16":
-                        is_native_portrait = base_h > base_w
-                        banner_png = tdir / "hook_banner.png"
-                        specs.append(
-                            {
-                                "output": str(banner_png),
-                                "width": final_w,
-                                "height": final_h,
-                                "text": effective_hook,
-                                "fontSize": max(24, int(final_w * (0.052 if is_native_portrait else 0.064))),
-                                "primaryHex": "#FFE600",
-                                "strokeHex": "#000000",
-                                "strokeWidth": 5.0,
-                                "align": "center",
-                                "yPosition": "top" if is_native_portrait else "top_banner",
-                                "boxBgHex": "#141414",
-                            }
-                        )
-                        ov_events.append((banner_png, 0.0, total_dur))
-                        burned_overlays.append("douyin_hook_banner")
-
-                    # Persistent CCTV timestamp badge
-                    if vfx.get("cctv_timestamp"):
-                        cctv_png = tdir / "cctv_badge.png"
-                        cam_label = str(state.get("blueprint_title") or "CAM-04")[:18]
-                        specs.append(
-                            {
-                                "output": str(cctv_png),
-                                "width": final_w,
-                                "height": final_h,
-                                "text": f"REC ● CAM-04  {cam_label}",
-                                "fontSize": max(16, int(final_h * 0.036)),
-                                "primaryHex": "#FF3B30",
-                                "strokeHex": "#000000",
-                                "strokeWidth": 3.0,
-                                "align": "left",
-                                "yPosition": "top",
-                                "boxBgHex": "#000000",
-                            }
-                        )
-                        ov_events.append((cctv_png, 0.0, total_dur))
-                        burned_overlays.append("cctv_timestamp")
-
-                    # Timed subtitles — NO 16-card truncation cap; composite in clean batches if > 20 overlays
-                    if has_subs_to_burn:
-                        pos_str = (sub_style or {}).get("position", "底部常规区")
-                        if wrapper_mode == "16:9_centered_in_9:16":
-                            y_pos = "bottom_banner"
-                        elif vfx.get("cctv_timestamp") and "顶部" in pos_str:
-                            # Keep crisp vertical spacing below the top-left REC badge
-                            y_pos = "below_top_badge"
-                        elif "顶部" in pos_str:
-                            y_pos = "top"
-                        else:
-                            # Keep bottom safe zone even for kichiku/drama subtitles so central faces are never obscured
-                            y_pos = "bottom"
-                        f_scale = 0.056 if "鬼畜" in (sub_style or {}).get("name", "") else (0.044 if wrapper_mode == "16:9_centered_in_9:16" else 0.046)
-                        for idx, sub in enumerate(subtitles):
-                            spng = tdir / f"sub_{idx:03d}.png"
-                            specs.append(
-                                {
-                                    "output": str(spng),
-                                    "width": final_w,
-                                    "height": final_h,
-                                    "text": str(sub["text"]),
-                                    "fontSize": max(18, int(min(final_w, final_h) * f_scale)),
-                                    "primaryHex": (sub_style or {}).get("primary_color", "#FFFFFF"),
-                                    "strokeHex": (sub_style or {}).get("stroke_color", "#000000"),
-                                    "strokeWidth": float((sub_style or {}).get("stroke_width", 4)),
-                                    "align": "center",
-                                    "yPosition": y_pos,
-                                    "boxBgHex": "#000000" if y_pos in ("bottom", "bottom_banner") else None,
-                                }
-                            )
-                            ov_events.append((spng, max(0.0, sub["start_ms"] / 1000.0), min(total_dur, sub["end_ms"] / 1000.0)))
-                        burned_overlays.append(f"png_subtitles({len(subtitles)})")
-
-                    if specs:
-                        spec_json = tdir / "text_specs.json"
-                        spec_json.write_text(json.dumps(specs, ensure_ascii=False), encoding="utf-8")
-                        subprocess.run([str(renderer), str(spec_json)], check=True, capture_output=True)
-
-                        # Batch overlays (<=20 per FFmpeg pass) so 30-100+ subtitle lines render cleanly without filtergraph bloat
-                        batch_size = 20
-                        for b_idx in range(0, len(ov_events), batch_size):
-                            chunk = ov_events[b_idx : b_idx + batch_size]
-                            ov_cmd = ["-i", str(video_stage)]
-                            for png_p, _, _ in chunk:
-                                ov_cmd += ["-i", str(png_p)]
-                            fgraph: list[str] = []
-                            cur = "[0:v]"
-                            for i, (_, st_s, en_s) in enumerate(chunk, start=1):
-                                nxt = f"[v{i}]"
-                                fgraph.append(f"{cur}[{i}:v]overlay=0:0:enable='between(t,{st_s:.3f},{en_s:.3f})'{nxt}")
-                                cur = nxt
-                            sub_vid = tdir / f"subbed_p{b_idx}.mp4"
-                            ov_cmd += ["-filter_complex", ";".join(fgraph), "-map", cur]
-                            if keep_clip_audio:
-                                ov_cmd += ["-map", "0:a:0", "-c:a", "copy"]
-                            else:
-                                ov_cmd += ["-an"]
-                            ov_cmd += ["-c:v", "libx264", "-crf", "19", "-preset", "fast", "-pix_fmt", "yuv420p", str(sub_vid)]
-                            _run_ffmpeg(ov_cmd)
-                            video_stage = sub_vid
+            filters: list[str] = []
+            if has_subs_to_burn:
+                if not _ffmpeg_has_filter('subtitles'):
+                    raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录成片字幕','composition','检查 FFmpeg libass 能力'))
+                filters.append(f"subtitles='{_ffmpeg_filter_path(out_ass)}'")
+                burned_overlays.append('libass')
+            if wrapper_mode == "16:9_centered_in_9:16":
+                font=_system_text_font()
+                if not font or not _ffmpeg_has_filter('drawtext'):
+                    raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录竖屏标题','composition','检查 FFmpeg drawtext 与中文字体'))
+                title = str(hook_title or state.get("hook_title") or state["blueprint_title"]).strip()
+                font_size = max(24, int(final_w * (0.052 if base_h > base_w else 0.064)))
+                max_lines = 2 if base_h > base_w else 4
+                for size in range(font_size, 17, -1):
+                    columns = max(1, int((final_w * 0.88 - 10) / size))
+                    lines = [part for line in title.splitlines() for part in textwrap.wrap(line, columns)]
+                    if len(lines) <= max_lines:
+                        break
                 else:
-                    # Linux production does not have macOS AppKit/Swift. Use
-                    # the already verified FFmpeg libass/drawtext filters and
-                    # fail closed if required text cannot actually be burned.
-                    filters: list[str] = []
-                    if has_subs_to_burn:
-                        if not _ffmpeg_has_filter('subtitles'):
-                            raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录成片字幕','composition','检查 FFmpeg libass 能力'))
-                        filters.append(f"subtitles='{_ffmpeg_filter_path(out_ass)}'")
-                        burned_overlays.append('libass')
-                    if wrapper_mode == "16:9_centered_in_9:16":
-                        font=_system_text_font()
-                        if not font or not _ffmpeg_has_filter('drawtext'):
-                            raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录竖屏标题','composition','检查 FFmpeg drawtext 与中文字体'))
-                        hook_file=tdir/'hook_title.txt';hook_file.write_text(effective_hook,encoding='utf-8')
-                        filters.append("drawtext=fontfile='"+_ffmpeg_filter_path(font)+"':textfile='"+_ffmpeg_filter_path(hook_file)+
-                            "':expansion=none:fontcolor=0xFFE600:fontsize="+str(max(24,int(final_w*0.064)))+
-                            ":borderw=5:bordercolor=black:box=1:boxcolor=0x141414AA:boxborderw=12:x=(w-text_w)/2:y=h*0.045")
-                        burned_overlays.append('douyin_hook_banner')
-                    if vfx.get('cctv_timestamp'):
-                        font=_system_text_font()
-                        if not font or not _ffmpeg_has_filter('drawtext'):
-                            raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录监控时间标记','composition','检查 FFmpeg drawtext 与字体'))
-                        badge_file=tdir/'cctv_badge.txt';badge_file.write_text('REC ● CAM-04  '+str(state.get('blueprint_title') or '')[:18],encoding='utf-8')
-                        filters.append("drawtext=fontfile='"+_ffmpeg_filter_path(font)+"':textfile='"+_ffmpeg_filter_path(badge_file)+
-                            "':expansion=none:fontcolor=0xFF3B30:fontsize="+str(max(16,int(final_h*0.036)))+
-                            ":borderw=3:bordercolor=black:x=w*0.04:y=h*0.04")
-                        burned_overlays.append('cctv_timestamp')
-                    if filters:
-                        fallback_text=tdir/'text_fallback.mp4'
-                        command=['-i',str(video_stage),'-vf',','.join(filters),'-c:v','libx264','-crf','19','-preset','fast','-pix_fmt','yuv420p']
-                        command += ['-c:a','copy'] if keep_clip_audio else ['-an']
-                        command.append(str(fallback_text));_run_ffmpeg(command);video_stage=fallback_text
+                    raise ValueError("竖屏标题超出画面安全区，请缩短标题")
+                hook_file = tdir / "hook_title.txt"
+                hook_file.write_text("\n".join(lines), encoding="utf-8")
+                filters.append("drawtext=fontfile='"+_ffmpeg_filter_path(font)+"':textfile='"+_ffmpeg_filter_path(hook_file)+
+                    "':expansion=none:fontcolor=0xFFE600:fontsize="+str(size)+
+                    ":borderw=5:bordercolor=black:box=1:boxcolor=0x141414AA:boxborderw=12:x=(w-text_w)/2:y=h*0.045")
+                burned_overlays.append('douyin_hook_banner')
+            if vfx.get('cctv_timestamp'):
+                font=_system_text_font()
+                if not font or not _ffmpeg_has_filter('drawtext'):
+                    raise OperationError(Failure('assemble_text_renderer_unavailable','当前环境无法烧录监控时间标记','composition','检查 FFmpeg drawtext 与字体'))
+                badge_file=tdir/'cctv_badge.txt';badge_file.write_text('REC ● CAM-04  '+str(state.get('blueprint_title') or '')[:18],encoding='utf-8')
+                filters.append("drawtext=fontfile='"+_ffmpeg_filter_path(font)+"':textfile='"+_ffmpeg_filter_path(badge_file)+
+                    "':expansion=none:fontcolor=0xFF3B30:fontsize="+str(max(16,int(final_h*0.036)))+
+                    ":borderw=3:bordercolor=black:x=w*0.04:y=h*0.04")
+                burned_overlays.append('cctv_timestamp')
+            if filters:
+                fallback_text=tdir/'text_fallback.mp4'
+                command=['-i',str(video_stage),'-vf',','.join(filters),'-c:v','libx264','-crf','19','-preset','fast','-pix_fmt','yuv420p']
+                command += ['-c:a','copy'] if keep_clip_audio else ['-an']
+                command.append(str(fallback_text));_run_ffmpeg(command);video_stage=fallback_text
 
         # 4. Multi-track Audio Mix (Mute + Aligned BGM / Per-Shot BGM Segment Sync / 3-Track Ducking + Timed SFX)
         audio_availability, bgm_path, resolved_sfx = resolve_audio(

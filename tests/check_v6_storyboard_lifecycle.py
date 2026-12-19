@@ -37,6 +37,25 @@ class StoryboardLifecycle(unittest.TestCase):
         storyboards.started(op, db.ident())
         storyboards.publish(op, {'status': status, 'artifact_version': 1}, REF)
 
+    def test_frozen_model_survives_default_change_but_removal_blocks_new_calls(self):
+        scope = self.scope()
+        args = {'action': 'create', 'brief': '冻结原模型'}
+        with patch.dict(os.environ, {'XIAOBAI_STORYBOARD_MODEL': 'hy4-flash',
+                                    'XIAOBAI_STORYBOARD_ALLOWED_MODELS': 'hy4-flash,new-model'}):
+            operation = self.reserve(scope, args)
+            self.complete(operation)
+        revise = {'action': 'revise', 'task_id': operation['task_id'], 'expected_revision': 1, 'feedback': '改结尾'}
+        with patch.dict(os.environ, {'XIAOBAI_STORYBOARD_MODEL': 'new-model',
+                                    'XIAOBAI_STORYBOARD_ALLOWED_MODELS': 'hy4-flash,new-model'}):
+            prepared = self.prepare(scope, revise)
+            self.assertEqual(prepared['effective_settings']['model'], 'hy4-flash')
+            with patch.dict(os.environ, {'XIAOBAI_STORYBOARD_ALLOWED_MODELS': 'new-model'}):
+                with self.assertRaises(OperationError) as removed:
+                    self.reserve(scope, revise, prepared)
+                self.assertEqual(removed.exception.failure.code, 'storyboard_model_removed')
+                self.assertEqual(self.prepare(scope, {'action': 'get', 'task_id': operation['task_id']})['task']['status'], 'completed')
+                self.assertEqual(self.task(scope, operation['task_id'])['request_count'], 1)
+
     @lifecycle_evidence(tasks=1, operations=1)
     def test_duplicate_create_is_accepted_once_under_two_connections(self):
         scope = self.scope()

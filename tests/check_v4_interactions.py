@@ -248,6 +248,10 @@ class Interactions(unittest.TestCase):
         actor = self.actor()
         with db.tx() as cur:
             from shared.research_selection import record_completion
+            from shared import workspace_projection
+            manifest = {'runs/_research/'+name+'.json':{'sha256':'a'*64,'size':10} for name in ('ref_a','ref_b')}
+            cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s',(db.encode(manifest),actor[0]))
+            workspace_projection.replace(cur,actor[0],manifest)
             cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1',(actor[0],))
             record_completion(cur,{**cur.fetchone(),'kind':'reference_discover'},
                 {'mode':'search','requires_user_confirmation':True,'video_candidates':[{'ref_id':'ref_a'},{'ref_id':'ref_b'}]})
@@ -255,7 +259,7 @@ class Interactions(unittest.TestCase):
                 'gate_type': 'reference_select', 'title': '选择要分析的参考', 'media_modality': 'video',
                 'options': [{'id': 'a', 'label': '视频甲', 'ref_token': 'research_ref:ref_a'},
                             {'id': 'b', 'label': '视频乙', 'ref_token': 'research_ref:ref_b'}]},
-                workspace=db.fingerprint({}), resolved={key: {'media': [{'kind': 'source', 'url': 'https://www.bilibili.com/video/BVTEST'}]}
+                workspace=db.fingerprint(manifest), resolved={key: {'media': [{'kind': 'source', 'url': 'https://www.bilibili.com/video/BVTEST'}]}
                                                         for key in ('a', 'b')})
             cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1', (actor[0],))
             fixture = cur.fetchone()

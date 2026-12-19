@@ -29,7 +29,7 @@ import stat
 import sys
 import threading
 import time
-import urllib.request
+import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
@@ -42,6 +42,7 @@ from shared.generation_receipts import committed_result,reuse_completion,reconci
 from shared.errors import Failure,OperationError
 from shared.generation_scope import dependencies
 from shared.generation_control import WaveControl
+from shared.run_state import reserve_generation
 from shared.runtime_config import value as configured
 from .media_ops import preprocess_run_media, probe_media, extract_tail_frame, ensure_min_image_side, upload_asset_cached, sha256_file
 from .orchestrator import (
@@ -186,12 +187,26 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         return {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": raw[:500]}}
 
 
-def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None) -> dict[str, Any]:
+def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None, take_input=None) -> dict[str, Any]:
     """Route paid submissions through Xiaobai's durable provider ledger in workers."""
     if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and runner is default_updream_runner:
         from shared.provider import submit_and_wait
-        return submit_and_wait(cmd, item_id, tier, runner, continuation=continuation)
+        return submit_and_wait(cmd, item_id, tier, runner, continuation=continuation, take_input=take_input)
     return runner(cmd)
+
+
+def _generation_history(data, kind, item_id, tier, runner, *, model=None, prompt=None, take_input=None):
+    if os.environ.get('XIAOBAI_MEDIA_JOB_ID') and runner is default_updream_runner:
+        from shared.generation_inputs import take_metadata
+        from shared.provider import request_key
+        job_id = os.environ['XIAOBAI_MEDIA_JOB_ID']
+        return take_metadata(data.get('generation_input_ref'), job_id,
+                             request_key(job_id, kind, item_id, tier), kind, item_id, tier)
+    metadata = {'model': model, 'prompt': prompt, 'input_history_status': 'recorded' if prompt is not None else 'unavailable'}
+    if kind == 'video':
+        metadata.update(submitted_prompt=prompt, prompt=(take_input or {}).get('prompt'),
+                        ref_images=(take_input or {}).get('ref_images', []))
+    return metadata
 
 
 def _durable_pending_task(error: dict[str, Any] | None) -> str | None:
@@ -270,8 +285,15 @@ def _continue_waiting_task(
             wait_cmd += ["--project", project_id]
         wait_cmd += ["task", "wait", task_id, "--timeout", wait_timeout]
         wresp = runner(wait_cmd)
-        if wresp.get("ok"):
-            return "completed", wresp.get("data", {})
+        if wresp.get("ok") is True:
+            from shared.provider import matches_task
+            data = wresp.get('data')
+            if not isinstance(data, dict) or not matches_task(data, task_id):
+                return 'halted', {'code': 'COLLECTION_FAILED'}
+            task = data['task'] if isinstance(data.get('task'), dict) else data
+            if str(task.get('status') or '').lower() not in ('', 'completed', 'succeeded', 'done', 'success'):
+                return 'halted', {'code': 'PROVIDER_PENDING'}
+            return "completed", data
         werr = wresp.get("error", {}) or {}
         last_err = werr
         wcode = str(werr.get("code") or "")
@@ -287,35 +309,22 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _download_url(url: str, dst: Path, timeout_sec: int = 60, max_retries: int = 2) -> Path:
-    """Timeout-bounded streaming download with atomic replace so stalled downloads never hang workers."""
+def _download_url(url: str, dst: Path) -> Path:
+    """Collect once over bounded HTTPS. Only a complete artifact replaces the old file."""
+    from shared import transfers
     dst.parent.mkdir(parents=True, exist_ok=True)
-    last_err: Exception | None = None
-    for attempt in range(max_retries + 1):
-        tmp = dst.with_name(f".{dst.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.part")
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "UpDream-VideoAgent/2.0"})
-            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-                with tmp.open("wb") as fh:
-                    while True:
-                        chunk = resp.read(1 << 18)
-                        if not chunk:
-                            break
-                        fh.write(chunk)
-            if not tmp.exists() or tmp.stat().st_size == 0:
-                raise RuntimeError(f"Downloaded file is empty: {dst}")
-            os.replace(tmp, dst)
-            return dst
-        except Exception as exc:
-            last_err = exc
-            try:
-                if tmp.exists():
-                    tmp.unlink()
-            except Exception:
-                pass
-            if attempt < max_retries:
-                time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"Failed to download {url} -> {dst}: {last_err}")
+    with tempfile.NamedTemporaryFile(dir=dst.parent, prefix='.generation-', suffix='.part', delete=False) as file:
+        tmp = Path(file.name)
+    try:
+        if not transfers.download(url, tmp, configured('MAX_UPLOAD_BYTES')):
+            raise ValueError('生成产物为空')
+        os.replace(tmp, dst)
+        return dst
+    except Exception as error:
+        code = error.failure.code if isinstance(error, OperationError) else type(error).__name__
+        raise RuntimeError(f'生成产物未完整下载（{code}）') from None
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _next_take_version(existing_takes: list[dict[str, Any]] | None, fallback_path: Path | None = None,
@@ -337,167 +346,102 @@ def _persist_active_task_locked(
     run_id: str,
     media_kind: str,
     item_id: str,
-    task_id: str | None,
+    task_id: str,
     model: str | None = None,
     route: str | None = None,
 ) -> None:
-    """Persist or clear in-flight cloud task_id under lock so restarts/timeouts can recover without double-billing."""
+    """Persist the in-flight cloud task_id under lock so restarts/timeouts can recover without double-billing."""
     with _run_state_lock(run_id):
         live = load_run_state(run_id)
         items = live.get("design_image_stage", []) if media_kind == "design" else live.get("video_shots", [])
         key = "design_id" if media_kind == "design" else "shot_id"
         for it in items:
             if it.get(key) == item_id:
-                if task_id:
-                    it["active_task_id"] = str(task_id)
-                    it["active_task_model"] = model
-                    it["active_task_route"] = route
-                    it["active_task_started_at"] = _now_iso()
-                else:
-                    it.pop("active_task_id", None)
-                    it.pop("active_task_model", None)
-                    it.pop("active_task_route", None)
-                    it.pop("active_task_started_at", None)
+                if not task_id or (it.get('active_task_id') and it['active_task_id'] != str(task_id)):
+                    raise ValueError('原任务号缺失或冲突，停止写入')
+                it.update(active_task_id=str(task_id), active_task_model=model, active_task_route=route,
+                          active_task_started_at=_now_iso())
                 break
+        else:
+            raise ValueError('原任务目标不存在，停止写入')
         save_run_state(live)
 
 
-def _try_recover_inflight_task(
-    run_id: str,
-    run_dir: Path,
-    media_kind: str,
-    item: dict[str, Any],
-    project_id: str | None,
-    runner: CommandRunner,
-) -> dict[str, Any] | None:
-    """If a previous run left an in-flight cloud task_id, check/wait and reclaim it before submitting anew."""
-    tid = str(item.get("active_task_id") or "").strip()
-    if not tid:
-        return None
-    item_id = item["design_id"] if media_kind == "design" else item["shot_id"]
-    model = str(item.get("active_task_model") or item.get("model_used") or "happywan")
-    tier = str(item.get("active_task_route") or item.get("route_used") or "primary")
-    _emit_progress(
-        f"{media_kind}_recover",
-        f"{item_id} 检测到上次未回收的云端任务 {tid[:8]}…，优先尝试续查回收（不重复提交）…",
-        shot_id=item_id if media_kind == "video" else None,
-        design_id=item_id if media_kind == "design" else None,
-        model=model,
-        route=tier,
-        task_id=tid,
-    )
-    tcmd = ["updream"]
-    if project_id:
-        tcmd += ["--project", project_id]
-    tcmd += ["task", "get", tid]
-    tresp = runner(tcmd)
-    if not tresp.get("ok"):
-        err_obj = tresp.get("error") if isinstance(tresp.get("error"), dict) else {"code": "NETWORK_ERROR", "message": str(tresp.get("error") or "task get failed")}
-        err_code = str(err_obj.get("code") or "").upper()
-        if err_code in ("NOT_FOUND", "TASK_NOT_FOUND", "404"):
-            _persist_active_task_locked(run_id, media_kind, item_id, None)
-            return None
-        # Preserve active_task_id on transient/service/auth errors — never clear & resubmit blindly!
-        id_key = "design_id" if media_kind == "design" else "shot_id"
-        return {
-            id_key: item_id,
-            "status": "halted",
-            "timeout_pending": True,
-            "task_id": tid,
-            "error": err_obj,
-            "attempts": [{"route": tier, "model": model, "task_id": tid, "status": "recover_pending", "error": err_obj}],
-        }
-    tdata = tresp.get("data") or {}
-    task_obj = tdata.get("task") if isinstance(tdata.get("task"), dict) else tdata
-    t_status = str(task_obj.get("status") or "").lower()
-    if t_status in ("failed", "error", "cancelled", "canceled"):
-        _persist_active_task_locked(run_id, media_kind, item_id, None)
-        return None
-    if t_status not in ("completed", "succeeded", "success", "done"):
-        outcome, wpayload = _continue_waiting_task(
-            task_id=tid,
-            media_kind=media_kind,
-            item_id=item_id,
-            model=model,
-            tier=tier,
-            project_id=project_id,
-            runner=runner,
-            max_wait_rounds=2,
-            wait_timeout="8m",
-        )
-        if outcome != "completed":
-            w_code = str(wpayload.get("code") or "").upper() if isinstance(wpayload, dict) else ""
-            if outcome == "halted" or w_code in ("TASK_TIMEOUT", "NETWORK_ERROR", "INTERRUPTED", "SERVICE_UNAVAILABLE", "RATE_LIMITED"):
-                id_key = "design_id" if media_kind == "design" else "shot_id"
-                return {
-                    id_key: item_id,
-                    "status": "halted",
-                    "timeout_pending": True,
-                    "task_id": tid,
-                    "error": wpayload if isinstance(wpayload, dict) else {"code": "TASK_TIMEOUT", "message": str(wpayload)},
-                    "attempts": [{"route": tier, "model": model, "task_id": tid, "status": "timeout_pending", "error": wpayload}],
-                }
-            if outcome == "failed":
-                _persist_active_task_locked(run_id, media_kind, item_id, None)
-            return None
-        tdata = wpayload
+def _pending_collection(key, identifier, task_id, tier, model, attempts):
+    error = {'code': 'COLLECTION_FAILED', 'data': {'task_id': task_id},
+             'message': '原任务结果待核对，已暂停新提交'}
+    attempts.append({'route': tier, 'model': model, 'task_id': task_id, 'status': 'recover_pending', 'error': error})
+    return {key: identifier, 'status': 'halted', 'timeout_pending': True, 'task_id': task_id,
+            'error': error, 'attempts': attempts}
 
-    res_url, resolved_tid, node_id = _resolve_task_result_url(tdata, media_kind, project_id, runner)
-    if not res_url:
-        _persist_active_task_locked(run_id, media_kind, item_id, None)
-        return None
 
-    ver = _next_take_version(item.get("takes"), run_dir / "generated" / f"{item_id}.{'png' if media_kind == 'design' else 'mp4'}",
-                             floor=item.get('take_version_floor', 0))
-    ext = "png" if media_kind == "design" else "mp4"
-    local_out = run_dir / "generated" / f"{item_id}_v{ver}.{ext}"
-    downloaded_path: Path | None = None
-    dur_actual = float(item.get("duration_sec") or 0) if media_kind == "video" else None
+def _clear_active_task(item):
+    for key in ('active_task_id', 'active_task_model', 'active_task_route', 'active_task_started_at'):
+        item.pop(key, None)
+
+
+def _try_recover_inflight_task(run_id, run_dir, media_kind, item, project_id, runner):
+    """A pre-ledger active task authorizes collection only, including in repair mode."""
+    from shared.provider import matches_task
+    tid = str(item['active_task_id']).strip()
+    video = media_kind == 'video'
+    key = 'shot_id' if video else 'design_id'
+    identifier = item[key]
+    model = item.get('active_task_model')
+    tier = item.get('active_task_route')
+    attempt = {'route': tier, 'model': model, 'task_id': tid}
+    base = {key: identifier, 'task_id': tid, 'model': model, 'route_used': tier,
+            'input_history_status': 'unavailable'}
+
+    def stopped(code='PROVIDER_PENDING', *, terminal=False):
+        status = 'failed' if terminal else 'halted'
+        error = {'code': code, 'data': {'task_id': tid},
+                 'message': '原生成任务已失败或取消' if terminal else '原任务结果待核对，已暂停新提交'}
+        return {**base, 'status': status, 'error': error, 'timeout_pending': not terminal,
+                'original_terminal': terminal, 'attempts': [{**attempt, 'status': status, 'error': error}]}
+
+    if not tid or len(tid) > 128 or tid.startswith('-'):
+        return stopped()
+    _emit_progress(f'{media_kind}_recover', f'{identifier} 正在回收上次的云端任务',
+                   **{key: identifier}, model=model, route=tier, task_id=tid)
+    cmd = ['updream'] + (['--project', project_id] if project_id else [])
+    response = runner([*cmd, 'task', 'get', tid])
+    if response.get('ok') is not True:
+        return stopped()
+    data = response.get('data')
+    for waiting in (False, True):
+        if not isinstance(data, dict) or not matches_task(data, tid):
+            return stopped()
+        task = data['task'] if isinstance(data.get('task'), dict) else data
+        status = str(task.get('status') or '').lower()
+        if status in ('failed', 'error', 'cancelled', 'canceled'):
+            return stopped('TASK_FAILED', terminal=True)
+        if status in ('completed', 'succeeded', 'success', 'done') or (waiting and not status):
+            break
+        if waiting:
+            return stopped()
+        outcome, data = _continue_waiting_task(tid, media_kind, identifier, model, tier, project_id,
+                                               runner, max_wait_rounds=2, wait_timeout='8m')
+        if outcome != 'completed':
+            return stopped()
+    url = _extract_result_url(data, media_kind)
+    if not url:
+        return stopped('COLLECTION_FAILED')
+    extension = 'mp4' if video else 'png'
+    directory = run_dir / 'generated'
+    version = _next_take_version(item.get('takes'), directory / f'{identifier}.{extension}',
+                                 floor=item.get('take_version_floor', 0))
     try:
-        downloaded_path = _download_url(res_url, local_out)
-        if media_kind == "video":
-            dur_actual = probe_media(downloaded_path)["duration_sec"]
-    except Exception as dl_exc:
-        # Keep active_task_id so the next retry can re-download the already-succeeded cloud asset instead of re-generating
-        id_key = "design_id" if media_kind == "design" else "shot_id"
-        return {
-            id_key: item_id,
-            "status": "download_failed",
-            "model": model,
-            "task_id": resolved_tid or tid,
-            "node_id": node_id or item.get("node_id"),
-            "result_url": res_url,
-            "error": {"code": "DOWNLOAD_FAILED", "message": f"云端任务回收成功但下载失败：{dl_exc}"},
-            "attempts": [{"route": tier, "model": model, "task_id": resolved_tid or tid, "status": "download_failed"}],
-        }
-    _persist_active_task_locked(run_id, media_kind, item_id, None)
-    if media_kind == "design":
-        return {
-            "design_id": item_id,
-            "status": "completed",
-            "model": model,
-            "task_id": resolved_tid or tid,
-            "node_id": node_id or item.get("node_id"),
-            "result_url": res_url,
-            "local_path": str(downloaded_path) if downloaded_path else None,
-            "version": ver,
-            "recovered": True,
-            "attempts": [{"route": tier, "model": model, "task_id": resolved_tid or tid, "status": "recovered"}],
-        }
-    return {
-        "shot_id": item_id,
-        "status": "completed",
-        "route_used": tier,
-        "model": model,
-        "task_id": resolved_tid or tid,
-        "node_id": node_id or item.get("node_id"),
-        "result_url": res_url,
-        "local_path": str(downloaded_path) if downloaded_path else None,
-        "duration_actual_sec": dur_actual,
-        "version": ver,
-        "recovered": True,
-        "attempts": [{"route": tier, "model": model, "task_id": resolved_tid or tid, "status": "recovered"}],
-    }
+        path = _download_url(url, directory / f'{identifier}_v{version}.{extension}')
+        if video:
+            base['duration_actual_sec'] = probe_media(path)['duration_sec']
+    except Exception:
+        return {**base, 'status': 'download_failed',
+                'error': {'code': 'DOWNLOAD_FAILED', 'message': '原任务已完成，待重新收集产物'},
+                'attempts': [{**attempt, 'status': 'download_failed'}]}
+    return {**base, 'status': 'completed', 'node_id': data.get('node_id') or item.get('node_id'),
+            'result_url': url, 'local_path': str(path), 'version': version, 'recovered': True,
+            'attempts': [{**attempt, 'status': 'recovered'}]}
 
 
 def _extract_result_url(data: dict[str, Any], media_kind: str = "video") -> str | None:
@@ -538,7 +482,10 @@ def _resolve_task_result_url(
 ) -> tuple[str | None, str | None, Any]:
     """Return (result_url, task_id, node_id), querying `updream task get` if URL wasn't inlined."""
     task_obj = data.get("task") if isinstance(data.get("task"), dict) else {}
-    task_id = data.get("task_id") or task_obj.get("task_id")
+    from shared.provider import matches_task
+    task_id = data.get("task_id") or task_obj.get("task_id") or task_obj.get('id')
+    if task_id and not matches_task(data, task_id):
+        return None, str(task_id), None
     node_id = data.get("node_id") or (data.get("node") or {}).get("id")
     res_url = _extract_result_url(data, media_kind=media_kind)
     if not res_url and task_id:
@@ -548,7 +495,7 @@ def _resolve_task_result_url(
         tcmd += ["task", "get", str(task_id)]
         try:
             tresp = runner(tcmd)
-            if tresp.get("ok") and isinstance(tresp.get("data"), dict):
+            if tresp.get("ok") and isinstance(tresp.get("data"), dict) and matches_task(tresp["data"], task_id):
                 res_url = _extract_result_url(tresp["data"], media_kind=media_kind)
         except Exception:
             pass
@@ -858,24 +805,26 @@ def _execute_single_design_image(
     ver = _next_take_version(design.get("takes"), run_dir / "generated" / f"{did}.png",
                              floor=design.get('take_version_floor', 0))
     if dry_run:
+        from .design_settings import quote_settings
         m_raw = design["adapter_routes"]["primary"]["model"]
         return {
             "design_id": did,
             "status": "completed",
             "dry_run": True,
             "model": img_aliases.get(m_raw, m_raw),
+            "image_settings": quote_settings(design, design['adapter_routes']['primary'], policy, aspect_ratio),
             "result_url": f"https://dry-run.local/design/{did}_v{ver}.png",
             "local_path": None,
             "version": ver,
             "attempts": [{"route": "primary", "status": "dry_run_ok"}],
         }
 
-    if not is_repair and design.get("active_task_id"):
+    if design.get("active_task_id"):
         recovered = _try_recover_inflight_task(run_id, run_dir, "design", design, project_id, runner)
         if recovered is not None:
             return recovered
 
-    field_map = policy.get("updream_field_map", {}).get("image", {})
+    from .design_settings import route_params as design_route_params
     selected_design_refs = _selected_image_refs(design.get("ref_images", []))
     ref_urls = [_resolve_ref_https_url(r) for r in selected_design_refs]
     # Guard: never silently degrade an image task that declared reference inputs into 0-ref blind text-to-image!
@@ -909,19 +858,7 @@ def _execute_single_design_image(
         rc = design["adapter_routes"].get(tier)
         if not rc:
             continue
-        raw_model = rc["model"]
-        model = img_aliases.get(raw_model, raw_model)
-        rc_fmap = rc.get("updream_field_map") or field_map
-        params: dict[str, Any] = {
-            **rc.get("params", {}),
-            rc_fmap.get("aspect_ratio") or rc_fmap.get("aspect_ratio_field", "ratio"): aspect_ratio,
-        }
-        res_key = rc_fmap.get("resolution") or rc_fmap.get("resolution_field", "image_resolution")
-        if not params.get(res_key):
-            params[res_key] = "2K"
-        if ref_urls:
-            ref_key = rc_fmap.get("ref_images") or rc_fmap.get("ref_images_field", "reference_images")
-            params[ref_key] = ref_urls
+        model, params = design_route_params(design, rc, policy, aspect_ratio, ref_urls)
 
         params_file = run_dir / "params" / f"{did}_{tier}.json"
         params_file.parent.mkdir(parents=True, exist_ok=True)
@@ -957,7 +894,14 @@ def _execute_single_design_image(
             resp = _submit_media(cmd, did, tier, runner)
             if resp.get("ok"):
                 data = resp.get("data", {})
+                history = _generation_history(data, 'image', did, tier, runner,
+                                              model=model, prompt=effective_design_prompt)
+                model = history['model']
                 res_url, task_id, node_id = _resolve_task_result_url(data, "image", project_id, runner)
+                if task_id and not os.getenv('XIAOBAI_MEDIA_JOB_ID'):
+                    _persist_active_task_locked(run_id, 'design', did, task_id, model, tier)
+                if not res_url or not task_id:
+                    return _pending_collection('design_id', did, task_id, tier, model, attempts)
                 _emit_progress("design_done", f"参考图 {did} 生成完成（{model} · v{ver}）", design_id=did, model=model, task_id=task_id)
                 local_out = run_dir / "generated" / f"{did}_v{ver}.png"
                 downloaded_path: Path | None = None
@@ -965,7 +909,6 @@ def _execute_single_design_image(
                     try:
                         downloaded_path = _download_url(res_url, local_out)
                     except Exception as dl_exc:
-                        _persist_active_task_locked(run_id, "design", did, None)
                         attempts.append({"route": tier, "model": model, "task_id": task_id, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
                         return {
                             "design_id": did,
@@ -977,7 +920,6 @@ def _execute_single_design_image(
                             "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生图成功但下载失败：{dl_exc}"},
                             "attempts": attempts,
                         }
-                _persist_active_task_locked(run_id, "design", did, None)
                 attempts.append({"route": tier, "model": model, "task_id": task_id, "node_id": node_id, "status": "completed"})
                 return {
                     "design_id": did,
@@ -989,6 +931,8 @@ def _execute_single_design_image(
                     "local_path": str(downloaded_path) if downloaded_path else None,
                     "version": ver,
                     "attempts": attempts,
+                    "route_used": tier,
+                    **history,
                 }
             err = resp.get("error", {})
             err_data = err.get("data") or {}
@@ -1000,9 +944,6 @@ def _execute_single_design_image(
                 return {'design_id':did,'status':'halted','timeout_pending':True,'task_id':pending_tid,'error':err,'attempts':attempts}
             action = _classify_error(err, policy)
             attempts.append({"route": tier, "model": model, "status": "failed", "error": err, "action": action, "idempotency_key": idem_key})
-            if action == "halt":
-                _persist_active_task_locked(run_id, "design", did, None)
-                return {"design_id": did, "status": "halted", "error": err, "attempts": attempts}
             timeout_tid = _extract_task_id_from_error(err)
             if err.get("code") == "TASK_TIMEOUT" and timeout_tid:
                 _persist_active_task_locked(run_id, "design", did, timeout_tid, model, tier)
@@ -1019,6 +960,8 @@ def _execute_single_design_image(
                 )
                 if outcome == "completed":
                     res_url, resolved_tid, node_id = _resolve_task_result_url(wpayload, "image", project_id, runner)
+                    if not res_url or (resolved_tid and resolved_tid != timeout_tid):
+                        return _pending_collection('design_id', did, timeout_tid, tier, model, attempts)
                     final_tid = resolved_tid or timeout_tid
                     _emit_progress("design_done", f"参考图 {did} 生成完成（{model} · v{ver}）", design_id=did, model=model, task_id=final_tid)
                     local_out = run_dir / "generated" / f"{did}_v{ver}.png"
@@ -1027,10 +970,8 @@ def _execute_single_design_image(
                         try:
                             downloaded_path = _download_url(res_url, local_out)
                         except Exception as dl_exc:
-                            _persist_active_task_locked(run_id, "design", did, None)
                             attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
                             return {"design_id": did, "status": "download_failed", "result_url": res_url, "task_id": final_tid, "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生成成功但下载失败：{dl_exc}"}, "attempts": attempts}
-                    _persist_active_task_locked(run_id, "design", did, None)
                     attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "completed_after_wait"})
                     return {
                         "design_id": did,
@@ -1042,18 +983,13 @@ def _execute_single_design_image(
                         "local_path": str(downloaded_path) if downloaded_path else None,
                         "version": ver,
                         "attempts": attempts,
+                        "route_used": tier,
+                        **_generation_history(wpayload, 'image', did, tier, runner,
+                                              model=model, prompt=effective_design_prompt),
                     }
-                w_code = str(wpayload.get("code") or "").upper() if isinstance(wpayload, dict) else ""
-                if outcome == "halted" or w_code in ("TASK_TIMEOUT", "NETWORK_ERROR", "INTERRUPTED", "SERVICE_UNAVAILABLE"):
-                    # Keep active_task_id persisted — NEVER clear and switch route to avoid double billing!
-                    attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "timeout_pending", "error": wpayload})
-                    return {"design_id": did, "status": "halted", "timeout_pending": True, "task_id": timeout_tid, "error": wpayload, "attempts": attempts}
-                _persist_active_task_locked(run_id, "design", did, None)
-                w_action = _classify_error(wpayload, policy)
-                attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "failed_after_wait", "error": wpayload, "action": w_action})
-                if w_action == "halt":
-                    return {"design_id": did, "status": "halted", "error": wpayload, "attempts": attempts}
-                break
+                return _pending_collection('design_id', did, timeout_tid, tier, model, attempts)
+            if action == "halt":
+                return {"design_id": did, "status": "halted", "error": err, "attempts": attempts}
             if action == "replay_same_key" and retry_idx + 1 < max_attempts:
                 idem_key = err_data.get("idempotency_key") or idem_key
                 continue
@@ -1277,7 +1213,9 @@ def _submission_prompt(
         # Strip any dangling [参考视频1] synthesized by shot_spec when no ref video is actually submitted
         wire["prompt"] = re.sub(r"参考\s*\[\s*参考视频\s*\d+\s*\][^，。；;]*[，。；;]?", "", wire["prompt"])
         wire["prompt"] = re.sub(r"^\s*-\s*\[\s*参考视频\s*\d+\s*\][^\n]*\n?", "", wire["prompt"], flags=re.MULTILINE)
-    return apply_submission_defaults(shot, wire["prompt"], images, bool(audio_enabled), state)
+    result = apply_submission_defaults(shot, wire["prompt"], images, bool(audio_enabled), state)
+    from .confirmed_dialogue import check_submission
+    return check_submission(shot, raw_prompt, result, bool(audio_enabled))
 
 
 def _execute_checked_video_shot(*args, **kwargs):
@@ -1394,14 +1332,14 @@ def _recover_original_generation(run_dir, item, kind, originals, runner):
                 if request_key(job_id, kind, identifier, tier) == original['request_key'])
     reply = submit_and_wait(['updream', 'generate', kind, '--wait'], identifier, tier, runner, existing_only=True)
     evidence = original['receipt'].get('continuation')
-    model = item.get('adapter_routes', {}).get(tier, {}).get('model')
-    result = {id_key: identifier, 'route_used': tier, 'model': model,
+    result = {id_key: identifier, 'route_used': tier, 'model': None,
               'task_id': original['task_id'], 'attempts': []}
     if evidence:
         result['continuation_binding'] = evidence
     if not reply.get('ok'):
         error = reply.get('error') or {'code': 'COLLECTION_FAILED', 'message': '原生成任务回执尚未确认'}
         return {**result, 'status': 'halted', 'error': error}
+    result.update(_generation_history(reply.get('data') or {}, kind, identifier, tier, runner))
     url, task_id, node = _resolve_task_result_url(reply.get('data') or {}, kind, None, runner)
     if not url:
         return {**result, 'status': 'halted', 'error': {'code': 'COLLECTION_FAILED',
@@ -1478,7 +1416,7 @@ def _execute_single_video_shot(
     ver = _next_take_version(shot.get("takes"), run_dir / "generated" / f"{sid}.mp4",
                              floor=shot.get('take_version_floor', 0))
 
-    if not dry_run and not is_repair and shot.get("active_task_id"):
+    if not dry_run and shot.get("active_task_id"):
         recovered = _try_recover_inflight_task(run_id, run_dir, "video", shot, project_id, runner)
         if recovered is not None:
             return recovered
@@ -1648,10 +1586,18 @@ def _execute_single_video_shot(
                 "--wait-timeout",
                 wait_timeout_str,
             ]
-            resp = _submit_media(cmd, sid, tier, runner, continuation=shot.get('continuation_binding'))
+            take_input = {'prompt': canonical_prompt, 'ref_images': wire_images}
+            resp = _submit_media(cmd, sid, tier, runner, continuation=shot.get('continuation_binding'), take_input=take_input)
             if resp.get("ok"):
                 data = resp.get("data", {})
+                history = _generation_history(data, 'video', sid, tier, runner,
+                                              model=model, prompt=effective_prompt, take_input=take_input)
+                model = history['model']
                 res_url, task_id, node_id = _resolve_task_result_url(data, "video", project_id, runner)
+                if task_id and not os.getenv('XIAOBAI_MEDIA_JOB_ID'):
+                    _persist_active_task_locked(run_id, 'video', sid, task_id, model, tier)
+                if not res_url or not task_id:
+                    return _pending_collection('shot_id', sid, task_id, tier, model, attempts)
                 _emit_progress(
                     "video_download",
                     f"{sid} 云端生成完成（{model}），正在下载成片到本地…",
@@ -1668,7 +1614,6 @@ def _execute_single_video_shot(
                         downloaded_path = _download_url(res_url, local_out)
                         dur_actual = probe_media(downloaded_path)["duration_sec"]
                     except Exception as dl_exc:
-                        _persist_active_task_locked(run_id, "video", sid, None)
                         attempts.append(
                             {
                                 "route": tier,
@@ -1692,7 +1637,6 @@ def _execute_single_video_shot(
                             "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生成已完成但下载本地失败（可零费用补下）：{dl_exc}"},
                             "attempts": attempts,
                         }
-                _persist_active_task_locked(run_id, "video", sid, None)
                 _emit_progress(
                     "video_done",
                     f"{sid} 已完成（{model} · v{ver}，{dur_actual:.1f}s）",
@@ -1726,6 +1670,7 @@ def _execute_single_video_shot(
                     "duration_actual_sec": dur_actual,
                     "version": ver,
                     "attempts": attempts,
+                    **history,
                 }
 
             err = resp.get("error", {})
@@ -1747,16 +1692,6 @@ def _execute_single_video_shot(
                     "idempotency_key": idem_key,
                 }
             )
-            if action == "halt":
-                _persist_active_task_locked(run_id, "video", sid, None)
-                _emit_progress(
-                    "video_halted",
-                    f"{sid} 在 {model} 中止：{str(err.get('message') or err.get('code') or '')[:120]}",
-                    shot_id=sid,
-                    model=model,
-                    route=tier,
-                )
-                return {"shot_id": sid, "status": "halted", "error": err, "attempts": attempts}
             timeout_tid = _extract_task_id_from_error(err)
             # CRITICAL: Handle TASK_TIMEOUT with a task_id EVEN on the final retry attempt!
             # NEVER clear active_task_id and switch to fallback_1 if the cloud task may still be running (prevents double billing!).
@@ -1775,6 +1710,8 @@ def _execute_single_video_shot(
                 )
                 if outcome == "completed":
                     res_url, resolved_tid, node_id = _resolve_task_result_url(wpayload, "video", project_id, runner)
+                    if not res_url or (resolved_tid and resolved_tid != timeout_tid):
+                        return _pending_collection('shot_id', sid, timeout_tid, tier, model, attempts)
                     final_tid = resolved_tid or timeout_tid
                     _emit_progress(
                         "video_download",
@@ -1792,7 +1729,6 @@ def _execute_single_video_shot(
                             downloaded_path = _download_url(res_url, local_out)
                             dur_actual = probe_media(downloaded_path)["duration_sec"]
                         except Exception as dl_exc:
-                            _persist_active_task_locked(run_id, "video", sid, None)
                             attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
                             return {
                                 "shot_id": sid,
@@ -1806,7 +1742,6 @@ def _execute_single_video_shot(
                                 "error": {"code": "DOWNLOAD_FAILED", "message": f"云端续等完成但下载本地失败：{dl_exc}"},
                                 "attempts": attempts,
                             }
-                    _persist_active_task_locked(run_id, "video", sid, None)
                     _emit_progress(
                         "video_done",
                         f"{sid} 已完成（{model} · v{ver}，{dur_actual:.1f}s）",
@@ -1831,33 +1766,19 @@ def _execute_single_video_shot(
                         "duration_actual_sec": dur_actual,
                         "version": ver,
                         "attempts": attempts,
+                        **_generation_history(wpayload, 'video', sid, tier, runner,
+                                              model=model, prompt=effective_prompt, take_input=take_input),
                     }
-                w_code = str(wpayload.get("code") or "").upper() if isinstance(wpayload, dict) else ""
-                if outcome == "halted" or w_code in ("TASK_TIMEOUT", "NETWORK_ERROR", "INTERRUPTED", "SERVICE_UNAVAILABLE"):
-                    # Keep active_task_id persisted so caller can safely resume waiting without double billing!
-                    attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "timeout_pending", "error": wpayload})
-                    return {"shot_id": sid, "status": "halted", "timeout_pending": True, "task_id": timeout_tid, "error": wpayload, "attempts": attempts}
-                _persist_active_task_locked(run_id, "video", sid, None)
-                w_action = _classify_error(wpayload, policy)
-                attempts.append({"route": tier, "model": model, "task_id": timeout_tid, "status": "failed_after_wait", "error": wpayload, "action": w_action})
-                if w_action == "halt":
-                    _emit_progress(
-                        "video_halted",
-                        f"{sid} 在 {model} 中止：{str(wpayload.get('message') or wpayload.get('code') or '')[:120]}",
-                        shot_id=sid,
-                        model=model,
-                        route=tier,
-                    )
-                    return {"shot_id": sid, "status": "halted", "error": wpayload, "attempts": attempts}
-                short_err = str(wpayload.get("message") or wpayload.get("code") or "续等失败")[:100]
+                return _pending_collection('shot_id', sid, timeout_tid, tier, model, attempts)
+            if action == "halt":
                 _emit_progress(
-                    "video_fallback",
-                    f"{sid} 在 {model}（{tier}）续等后失败：{short_err}，准备切换备选路由重试…",
+                    "video_halted",
+                    f"{sid} 在 {model} 中止：{str(err.get('message') or err.get('code') or '')[:120]}",
                     shot_id=sid,
                     model=model,
                     route=tier,
                 )
-                break
+                return {"shot_id": sid, "status": "halted", "error": err, "attempts": attempts}
             if action == "replay_same_key" and retry_idx + 1 < max_attempts:
                 _emit_progress(
                     "video_retry",
@@ -1885,6 +1806,15 @@ def _execute_single_video_shot(
     return {"shot_id": sid, "status": "failed", "attempts": attempts, "error": final_error}
 
 
+def _merge_active_receipt(item, result):
+    if result['status'] != 'completed' and not result.get('original_terminal'):
+        return
+    active = item.get('active_task_id')
+    if active and str(active) != str(result.get('task_id')):
+        raise ValueError('原任务已变更，拒绝合并不同任务的回执')
+    _clear_active_task(item)
+
+
 def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> dict[str, Any]:
     """Merge one receipt while preserving takes, cost dedupe and dependent URLs."""
     with _run_state_lock(run_id):
@@ -1892,6 +1822,7 @@ def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> di
         d_live = next((x for x in live.get("design_image_stage", []) if x["design_id"] == dres["design_id"]), None)
         if d_live is not None:
             if dres['status']=='completed':reuse_completion(d_live,dres)
+            _merge_active_receipt(d_live, dres)
             d_live["status"] = dres["status"]
             d_live.setdefault("attempts", []).extend(dres.get("attempts", []))
             if dres.get("node_id"):
@@ -1901,7 +1832,6 @@ def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> di
                 d_live["result_url"] = dres.get("result_url")
                 d_live["local_path"] = dres.get("local_path")
                 d_live.pop("repair_note", None)
-                d_live.pop("active_task_id", None)
                 if not dres.get('reused'):
                     takes = list(d_live.get("takes") or [])
                     ver_num = int(dres.get("version") or (len(takes) + 1))
@@ -1912,6 +1842,8 @@ def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> di
                             "local_path": dres.get("local_path"),
                             "result_url": dres.get("result_url"),
                             "model": dres.get("model"),
+                            "route_used": dres.get("route_used"),
+                            **{k: dres[k] for k in ('prompt', 'generation_input_ref', 'input_history_status') if k in dres},
                             "task_id": dres.get("task_id"),
                             "media_job_id": os.getenv('XIAOBAI_MEDIA_JOB_ID'),
                             "estimated_credits": img_cost,
@@ -2165,7 +2097,8 @@ def _run_generation_locked(
             "preprocess": {}, "design_results": [], "video_results": [], "budget": state["budget"],
             "execution_mode": "single",
         }
-    policy = load_adapter_policy()
+    reserve_generation(state, target_designs, target_shots, wave_control)
+    policy = load_adapter_policy(state.get('generation_settings'))
     if not dry_run:
         with _run_state_lock(run_id):
             state=load_run_state(run_id)
@@ -2241,6 +2174,8 @@ def _run_generation_locked(
     # substitute live shot parameters after checking its authorization.
     state = load_run_state(run_id)
     target_designs, target_shots = checked_targets(state)
+
+    reserve_generation(state, target_designs, target_shots, wave_control)
 
     # Guard against placeholder-only原片视觉换角 runs missing required source video before hitting paid API.
     target_shot_set = {s['shot_id'] for s in target_shots}
@@ -2420,6 +2355,7 @@ def _run_generation_locked(
                             if sh is not None:
                                 if vres['status']=='completed':reuse_completion(sh,vres)
                                 sh.setdefault("attempts", []).extend(vres.get("attempts", []))
+                                _merge_active_receipt(sh, vres)
                                 sh["status"] = vres["status"]
                                 if vres.get("node_id"):
                                     sh["node_id"] = vres["node_id"]
@@ -2436,7 +2372,6 @@ def _run_generation_locked(
                                     sh["route_used"] = vres.get("route_used")
                                     sh["task_id"] = vres.get("task_id")
                                     sh["result_url"] = vres.get("result_url")
-                                    sh.pop("active_task_id", None)
                                     sh.pop("repair_note", None)
                                     sh.pop("needs_regen", None)
                                     sh.pop("stale_reason", None)
@@ -2450,7 +2385,8 @@ def _run_generation_locked(
                                         estimated=int(round(float(sh["duration_sec"]) * rate))
                                         takes.append(
                                             {
-                                                **{k: vres[k] for k in ("prompt", "ref_images", "continuation_binding") if k in vres},
+                                                **{k: vres[k] for k in ("prompt", "submitted_prompt", "ref_images", "continuation_binding",
+                                                                      "generation_input_ref", "input_history_status") if k in vres},
                                                 **{k: vres[k] for k in ('l0_tech_audit', 'tech_ok', 'tech_blockers', 'tech_warnings') if k in vres},
                                                 "take_id": f"{vres['shot_id']}_v{ver_num}",
                                                 "version": ver_num,

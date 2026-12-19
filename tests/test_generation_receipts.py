@@ -9,11 +9,23 @@ from unittest.mock import patch,Mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
 from core import executor
-from shared.generation_receipts import reconcile_receipts,committed_result
+from shared.generation_receipts import reconcile_receipts,committed_result,reuse_completion
 from shared.workspace import generation_inputs
 
 
 class ReceiptTests(unittest.TestCase):
+    def test_duplicate_take_keeps_original_input_including_explicit_missing_history(self):
+        with patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID':'original-job'}):
+            take={'task_id':'original-task','media_job_id':'original-job','prompt':None,'model':None,
+                  'input_history_status':'unavailable','version':1}
+            item={'takes':[take]}
+            result={'task_id':'original-task','prompt':'later edit','model':'later-model',
+                    'submitted_prompt':'later wire','generation_input_ref':{'size':10},'version':2}
+            self.assertTrue(reuse_completion(item,result))
+            self.assertIsNone(result['prompt']);self.assertIsNone(result['model'])
+            self.assertNotIn('submitted_prompt',result);self.assertNotIn('generation_input_ref',result)
+            self.assertEqual(result['version'],1);self.assertEqual(item['takes'],[take])
+
     def test_recovery_flag_alone_cannot_bypass_authorization(self):
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_RECOVERY_ONLY':'1','XIAOBAI_MEDIA_JOB_ID':'','XIAOBAI_MEDIA_JOB_LEASE':''}):
             with self.assertRaisesRegex(PermissionError,'RECOVERY_IDENTITY_REQUIRED'):
@@ -72,7 +84,7 @@ class ReceiptTests(unittest.TestCase):
             tid='new-task' if round_number[0]==4 and sid=='a' else 'task-'+sid
             return {'shot_id':sid,'status':'completed','task_id':tid,'version':round_number[0],'local_path':sid+str(round_number[0])+'.mp4','result_url':'https://example/'+tid,'attempts':[]}
         with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
-                load_adapter_policy=lambda:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
+                load_adapter_policy=lambda settings:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
                 _recompute_summary=summary,_execute_checked_video_shot=result,_emit_progress=lambda *a,**k:None):
             for n in (1,2,3):
                 round_number[0]=n;executor.run_generation('run',phase='batch',shot_ids=['a','b'],runner=lambda _:None)
@@ -96,7 +108,7 @@ class ReceiptTests(unittest.TestCase):
             if shot['shot_id']!='0':self.assertTrue(cancel.wait(timeout=3))
             return {'shot_id':shot['shot_id'],'status':'halted','error':{'code':'INSUFFICIENT_CREDIT'},'attempts':[]}
         with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
-                load_adapter_policy=lambda:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
+                load_adapter_policy=lambda settings:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
                 _recompute_summary=lambda _:None,_execute_checked_video_shot=result,_emit_progress=lambda *a,**k:None):
             output=executor.run_generation('run',phase='batch',runner=lambda _:None,max_concurrency=1)
         self.assertTrue(output['halted']);self.assertFalse(output['ok'])

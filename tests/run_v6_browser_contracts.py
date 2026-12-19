@@ -36,8 +36,20 @@ SPECS = {
     'library_preview_scope': ('check_library_preview_scope.cjs', 0, 40),
     'v6_storyboard_browser_contract': ('check_v6_storyboard_client.cjs', 3, 80),
     'v6_reference_source_notice_browser_contract': ('check_v6_reference_message_client.cjs', 0, 30),
+    'child_progress_revision_history': ('check_child_progress_client.cjs', 0, 40),
+    'agent_settings_builtin_drafts': ('check_agent_settings_client.cjs', 8, 200),
+    'image_settings_original_request_and_requote': ('check_image_settings_client.cjs', 3, 100),
+    'video_settings_original_request_and_requote': ('check_video_settings_client.cjs', 2, 100),
+    'take_history_original_inputs': ('check_take_history_client.cjs', 0, 50),
 }
 POLICIES = {
+    'video_settings_original_request_and_requote': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': [{
+            'code': 'fixture_settings_transport_aborted', 'phase': 'browser_transport',
+            'injection_point': 'original_video_settings_submit', 'min_count': 1, 'max_count': 1,
+            'expected_data': {'submit_count': 1}}]},
+    'take_history_original_inputs': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'chat_video_duration': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'library_upload_wait': {
@@ -57,6 +69,15 @@ POLICIES = {
             'expected_data': {'submit_count': 1}}]},
     'v6_reference_source_notice_browser_contract': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
+    'child_progress_revision_history': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
+    'agent_settings_builtin_drafts': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
+    'image_settings_original_request_and_requote': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': [{
+            'code': 'fixture_settings_transport_aborted', 'phase': 'browser_transport',
+            'injection_point': 'original_image_settings_submit', 'min_count': 1, 'max_count': 1,
+            'expected_data': {'submit_count': 1}}]},
 }
 
 
@@ -160,7 +181,8 @@ def verify_check(name, checks, summary, selector):
         assert row['submit_count'] == 0 and row['result_count'] == summary['reads']
         return {'submit_count': 0, 'result_count': row['result_count']}
     if name == 'no_duplicate_side_effects':
-        expected_results = 3 if selector == 'library_upload_wait' else 1
+        expected_results = (3 if selector == 'library_upload_wait' else
+                            2 if selector == 'image_settings_original_request_and_requote' else 1)
         assert row['submit_count'] == writes and row['result_count'] == expected_results
         return {'submit_count': writes, 'result_count': expected_results}
     assert row['matched_count'] == 1
@@ -186,6 +208,26 @@ def verify_check(name, checks, summary, selector):
     elif selector == 'library_preview_scope':
         assert row['conversation_id'] == 'a' * 32 and row['preview_conversation_id'] == 'b' * 32
         assert row['scope_checks'] == 4
+    elif selector == 'child_progress_revision_history':
+        assert row['conversation_id'] == 'child-progress' and row['child_task_id'] == 'task-b'
+        assert row['child_revision'] == 1 and row['latest_sample_restore'] is True
+        assert row['terminal_ignored_late'] is True
+    elif selector == 'agent_settings_builtin_drafts':
+        assert row['conversation_id'] == 'a' * 32 and row['builtin_count'] == 4
+        assert row['replay_count'] == 2 and row['server_restore_checked'] is True and row['copy_only'] is True
+    elif selector == 'image_settings_original_request_and_requote':
+        assert row['conversation_id'] == 'a' * 32 and row['replay_count'] == 1
+        assert str(uuid.UUID(row['request_id'])) == row['request_id']
+        assert row['draft_restore_checked'] is True and row['requote_before_confirm'] is True
+        assert row['actual_specs'] is True and row['mobile_checked'] is True
+    elif selector == 'video_settings_original_request_and_requote':
+        assert row['conversation_id'] == 'a' * 32 and row['replay_count'] == 1
+        assert str(uuid.UUID(row['request_id'])) == row['request_id']
+        assert row['draft_restore_checked'] is True and row['no_paid_confirmation'] is True
+        assert row['mixed_values_checked'] is True and row['mobile_checked'] is True
+    elif selector == 'take_history_original_inputs':
+        assert row['conversation_id'] == 'a' * 32 and row['version_checks'] == 4
+        assert row['reload_checked'] is True and row['missing_not_fabricated'] is True and row['mobile_checked'] is True
     else:
         assert row['job_id'] == 'partial-video' and row['turn_id'] == 'original-turn'
     return {'matched_count': 1}

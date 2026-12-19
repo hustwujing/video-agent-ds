@@ -50,6 +50,36 @@ schema v1→v2 通过一次新 collection 基线完成，无 MySQL DDL、无素�
 
 本次不把仅有空闲内存样本当作生产峰值，不盲设 MemoryMax；原生 SDK 长会话单帧/上下文内存、宿主级 cgroup 预算、真实供应商长时负载仍需独立峰值与浸泡证据。相关限制不是靠本次队列与回收修复即可证明没有 OOM 风险。
 
+### 2026-12-19 Harness 输出管道回查（修复前设计）
+
+追源回归的 design-review-native-inbox.log 曾出现 notification_spool.py 调用原 SDK
+close 时的 unclosed file 警告，不能随整体用例成功一并忽略。固定 SDK 0.2.3a3 的
+close 关闭 stdin、等待原子进程和读线程，但 stdout/stderr 没有显式关闭；旧 Popen
+被释放时才依赖 GC 清理。该发现只证明资源释放不完整，不能据此声称已测到生产 OOM。
+
+宿主按每个 client 安装输出流所有权适配：各读线程在原循环退出的 finally 关闭自己
+捕获的原进程管道，避免在仍读取时从另一线程 close 导致阻塞。启动线程之前失败的
+残余管道由原 close 完成且原进程退出后回收。保持 SDK 原关闭时限、RPC／错误／
+订阅语义，不增加线程、SQL、队列、模型请求或重试，不修改全局 SDK 安装。
+正常关闭、进程已退出、读异常、启动中断和重复关闭均应收敛；共享进程中单会话
+取消仍只释放该会话，不能关闭同进程其他会话的管道。以真实固定版本原生进程反复
+启动／退出的 FD、管道和线程断言，加既有原生追加／并行／取消／崩溃恢复验证。
+
+实现为 dsh-worker/runtime_streams.py，Runtime.start 在启动前安装于当前 client；
+常驻 Pool 和原 Runtime 都使用同一入口，通知磁盘队列继续原关闭协议。
+runtime-pipes-baseline.log 在真实固定版本原生进程退出后准确复现管道未关闭。
+修复后 runtime-pipes-fixed.log 的4个新用例验证读异常、线程启动中断、活跃读线程
+不被外部 close，以及四次真实原生启动／退出，FD 均为5、管道均关闭、读线程均退出。
+同次15项回归有3项旧内存夹具未初始化本轮新增 memories 字段，补齐并同时验证重型
+记忆回调释放后，runtime-pipes-memory-fixture-fixed.log 的3项均通过。
+
+runtime-pipes-shared-native-fixed.log 验证真实4会话同PID、会话交接／取消不影响兄弟、
+恢复旧 checkpoint、崩溃后监督重启且不重放请求；runtime-pipes-native-inbox.log 的
+7项真实原生／隔离 SQL／受控 HTTP 回归通过（15.962秒，含12会话追加）。这些最终
+日志均无 ResourceWarning；故障场景保留既有明确预期错误。首轮夹具缺模型名及过长
+Unix socket 路径的日志保留，分别修正为显式本地测试配置与数据盘短临时路径。
+没有真实供应商请求；四次 FD 稳定不代替整轮容量、长时内存和线上验收。
+
 ### 2026-12-16 发布前验证记录
 
 - 通过：11 项内存边界单测、3 项 Indexer housekeeping、13 项配置检查、35 项隔离 MySQL 队列/资源检查、6 项真实 MySQL/Milvus 增量与切换测试、6 项 Milvus 进程期限测试，以及真实 BM25、Harness 和 SQL/HTTP 历史分页检查。增量测试包含跨批次公共水位、写入后失租、RPC 已执行但回执未知、删除后重建和旧版本物理清理。

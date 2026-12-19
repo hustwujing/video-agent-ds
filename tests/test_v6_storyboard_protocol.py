@@ -9,6 +9,20 @@ from core import storyboard_director as protocol
 
 
 class StoryboardProtocol(unittest.TestCase):
+    def test_frozen_video_model_controls_shot_bounds_without_clamping(self):
+        from test_generation_settings import settings
+        for model, minimum, maximum in [('paiwo-v7',3,60), ('sed2',4,15)]:
+            context = {'generation_settings':settings(video=model)['video']}
+            for duration in (minimum,maximum):
+                artifact = self.artifact()
+                artifact['script_shots'][0]['duration_sec'] = duration
+                result, _ = protocol._normalize_and_validate_artifact(artifact, context)
+                self.assertEqual(result['script_shots'][0]['duration_sec'], duration)
+            for duration in (minimum-1,maximum+1):
+                artifact = self.artifact()
+                artifact['script_shots'][0]['duration_sec'] = duration
+                with self.assertRaises(ValueError):protocol._normalize_and_validate_artifact(artifact, context)
+
     def session(self):
         return {'task_id': '1' * 32, 'revision': 2, 'model': 'hy4-flash',
                 'context_bundle': {'topic': '校园短片'}, 'clarification_limit': 2}
@@ -108,8 +122,13 @@ class StoryboardProtocol(unittest.TestCase):
         self.assertIn('校园短片', first[-1]['content'][0]['text'])
         session['messages'] = first
         followup = protocol.prepare_messages(session, {'action': 'reply', 'answers': {'q1': '甲'}}, 'system')
-        self.assertEqual(followup[:-1], first)
+        self.assertEqual(followup[:-1], protocol.persisted_messages(first))
         self.assertEqual(len(followup[-1]['content']), 1)
+        self.assertNotIn('base64', json.dumps(followup))
+        result = protocol.apply_reply(session, first, json.dumps({'a2a_state': 'completed', 'artifact': self.artifact()}))
+        self.assertNotIn('images', result)
+        self.assertNotIn('base64', json.dumps(result))
+        self.assertIn('校园创意', json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == '__main__':

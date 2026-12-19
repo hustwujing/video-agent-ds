@@ -212,8 +212,9 @@ class PriorityDispatch(unittest.TestCase):
         with db.tx() as cur:
             from check_real_machine_expansion import confirmed_script
             confirmed_script(cur,self.cid,'priority')
-            from shared import generation_scope
-            state={'run_id':'priority','plan_version':1,'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}]}
+            from shared import generation_scope, generation_settings
+            state={'run_id':'priority','plan_version':1,'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}],
+                   'generation_settings':generation_settings.resolve(cur,{'id':self.cid,'owner_id':self.uid})}
             prepared=generation_scope.prepare(state,{})
             generation_scope.sync(cur,self.cid,prepared)
             scope=generation_scope.freeze(prepared,'video','smoke',['shot_01'])

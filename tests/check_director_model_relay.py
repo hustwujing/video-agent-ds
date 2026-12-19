@@ -95,13 +95,13 @@ class DirectorModelRelay(unittest.TestCase):
     scope=lifecycle.DirectorModelLifecycle.scope
 
     @contextmanager
-    def relay(self,mode='normal',**config):
+    def relay(self,mode='normal',memory=None,**config):
         server=Upstream(mode);thread=Thread(target=server.serve_forever,kwargs={'poll_interval':.02},daemon=True);thread.start()
         env={'XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'1','XIAOBAI_DSH_PROXY_BODY_SECONDS':'1',
              'XIAOBAI_DSH_PROXY_READ_SECONDS':'3','XIAOBAI_DSH_PROXY_ENTRY_LIMIT':'8','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'1'}
         env.update(config)
         with patch.dict(os.environ,env):
-            relay=Relay(f'http://127.0.0.1:{server.server_port}','owned-secret')
+            relay=Relay(f'http://127.0.0.1:{server.server_port}','owned-secret',session_memory=memory)
             try:yield relay,server
             finally:server.release.set();relay.close();server.shutdown();server.server_close();thread.join(1)
 
@@ -136,6 +136,37 @@ class DirectorModelRelay(unittest.TestCase):
             row=self.settled()[0];self.assertEqual(row['state'],'completed');self.assertEqual(row['provider_request_id'],'original-owned-id')
             self.assertEqual(server.calls[0]['request_id'],row['request_id'])
             self.assertEqual(self.call(relay,scope)[0],400);self.assertEqual(len(server.calls),1)
+
+    def test_memory_changes_cannot_bypass_original_request_deduplication(self):
+        scope = self.scope()
+        observed = []
+        reminder = ['committed v1']
+        def memory(*identity, deadline=None):
+            observed.append(identity)
+            return reminder[0]
+        with self.relay(memory=memory) as (relay, server):
+            self.assertEqual(self.call(relay,scope)[0], 200)
+            self.assertEqual(self.settled()[0]['state'], 'completed')
+            content = server.calls[0]['body']['messages'][-1]['content']
+            self.assertEqual(content, [{'type':'text','text':'owned'},{'type':'text','text':'committed v1'}])
+            reminder[0] = 'committed v2'
+            self.assertEqual(self.call(relay,scope)[0], 400)
+            self.assertEqual(len(server.calls), 1)
+            self.assertEqual(observed, [tuple(scope),tuple(scope)])
+
+    def test_memory_validation_precedes_ledger_and_upstream(self):
+        scope = self.scope()
+        with self.relay(memory=lambda *args, **kwargs:'x'*8193) as (relay, server):
+            self.assertEqual(self.call(relay,scope)[0], 400)
+            self.assertEqual(server.calls, [])
+            self.assertFalse(self.rows())
+
+    def test_count_tokens_observes_same_ephemeral_memory_without_model_reservation(self):
+        scope = self.scope()
+        with self.relay(memory=lambda *args, **kwargs:'committed observation') as (relay, server):
+            self.assertEqual(self.call(relay,scope,route='/v1/messages/count_tokens')[0], 200)
+            self.assertEqual(server.calls[0]['body']['messages'][-1]['content'][-1]['text'], 'committed observation')
+            self.assertFalse(self.rows())
 
     def test_sse_success_allows_immediate_distinct_next_step(self):
         scope=self.scope()

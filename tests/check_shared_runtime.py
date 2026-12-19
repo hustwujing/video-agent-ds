@@ -70,7 +70,8 @@ def main():
                     try:
                         task=Tools(sid,runtime.workspace,handoff,runtime.route_token)
                         with bridge.use(task):
-                            session=runtime.session(sid,manifests.get(i),store,should_yield=lambda:task.submitted)
+                            session=runtime.session(sid,manifests.get(i),store,should_yield=lambda:task.submitted,
+                                context_memory=lambda input_id=None, **kwargs:f'MEMORY-owned-session-{i}')
                             if first:
                                 result=session.run('MUX:lane'+str(i)+' FIRST-ROUND')
                                 assert 'reply-lane'+str(i) in result.final_response
@@ -78,12 +79,19 @@ def main():
                             assert ('任务已提交' if handoff else '-tool-ok') in result.final_response,result.final_response
                             runtime.stop()
                             manifests[i]=runtime.checkpoint(sid,store)
+                            assert all(b'MEMORY-owned-session-' not in data for data in store.data.values()), 'ephemeral memory entered checkpoint'
                     finally: runtime.close()
                 with ThreadPoolExecutor(max_workers=4) as executor:
                     list(executor.map(lambda i:turn(i,True),range(4)))
                     assert Stub.peak==4
                     assert pool.harness.client._proc.pid==pid
                     assert pool.harness.client._request_raw('xiaobai/capabilities')['sessions']==[]
+                    assert pool.memories=={}, 'released turns retain context callbacks'
+                    for request in Stub.requests:
+                        lane = request['lane'][-1]
+                        assert f'MEMORY-owned-session-{lane}' in request['latest']
+                        assert all(f'MEMORY-owned-session-{other}' not in request['latest']
+                                   for other in '0123' if other != lane), 'memory crossed session routes'
                     legacy_dir=root/'legacy'; legacy_dir.mkdir()
                     legacy=Runtime(legacy_dir,str(root/'mcp.sock'))
                     try:

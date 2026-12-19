@@ -1,13 +1,12 @@
 """Stream vision phase evidence without storing prompts, images or reasoning text."""
 import base64
-from contextlib import closing,contextmanager
+from contextlib import closing
 from http.client import HTTPSConnection, HTTPException
 import json
 import os
 import re
 import tempfile
-import socket
-from threading import Event,Timer
+from .http_deadline import connection_deadline as _connection_deadline
 from time import monotonic,time
 import uuid
 from urllib.parse import urlsplit
@@ -95,30 +94,6 @@ def _remaining(client,deadline,response=None):
     if sock is None and response is not None:
         sock=getattr(getattr(response.fp,'raw',None),'_sock',None)
     if sock is not None:sock.settimeout(remaining)
-
-
-@contextmanager
-def _connection_deadline(client,deadline):
-    """Interrupt trickled headers/body too; socket read timeouts alone reset."""
-    expired=Event();response=[None]
-    def interrupt():
-        expired.set()
-        sock=client.sock
-        if sock is None and response[0] is not None:
-            sock=getattr(getattr(getattr(response[0],'fp',None),'raw',None),'_sock',None)
-        if sock is not None:
-            try:sock.shutdown(socket.SHUT_RDWR)
-            except OSError:pass
-    timer=Timer(max(0,deadline-monotonic()),interrupt);timer.daemon=True;timer.start()
-    try:
-        try:
-            yield response
-        except Exception:
-            if expired.is_set():raise TimeoutError('Vision total deadline exceeded') from None
-            raise
-        if expired.is_set():raise TimeoutError('Vision total deadline exceeded')
-    finally:
-        timer.cancel();timer.join(timeout=1)
 
 
 def _read_bounded(response,client,deadline,probe=None):

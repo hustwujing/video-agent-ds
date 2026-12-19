@@ -1,5 +1,5 @@
 """Resolve conversation files by their persisted workspace names."""
-import json
+from . import run_state
 import mimetypes
 import re
 from pathlib import Path, PurePosixPath
@@ -69,7 +69,7 @@ def read_state(root, run_id):
     if not run_id:
         return {}
     path = root / "runs" / checked_id(run_id) / "run_state.json"
-    return json.loads(path.read_text()) if path.is_file() else {}
+    return run_state.read(path) if path.is_file() else {}
 
 
 def hydrate_named(store, manifest, root, names, progress=None):

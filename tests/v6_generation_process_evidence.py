@@ -80,3 +80,46 @@ EXPECTED_ERRORS = {
 for selector, rules in EXPECTED_ERRORS.items():
     for item in rules:
         item['injection_point'] = selector
+
+
+def batch_evidence(*, jobs=1):
+    """Keep a single selector claim across multiple independent SQL fixtures."""
+    from functools import wraps
+    def decorate(method):
+        @wraps(method)
+        def run(case):
+            with DirectToolEvidence(case._testMethodName, {'execution_id': db.ident()}) as evidence:
+                verified = {}
+                original_jobs = set()
+                @contextmanager
+                def part(job):
+                    case.assertNotIn(job['id'], original_jobs)
+                    original_jobs.add(job['id'])
+                    offset = len(evidence.calls)
+                    class Segment:
+                        selector = evidence.selector
+                        call = evidence.call
+                        @property
+                        def calls(self):
+                            return evidence.calls[offset:]
+                        def assertion(self, name, verify):
+                            results = verified.setdefault(name, {})
+                            case.assertNotIn(job['id'], results)
+                            results[job['id']] = verify()
+                    with telemetry.bind(job_id=job['id'], conversation_id=job['conversation_id'],
+                                        turn_id=job['turn_id']):
+                        yield Segment()
+                case.batch_job = part
+                try:
+                    method(case)
+                    case.assertEqual(len(original_jobs), jobs)
+                    for name in ('dedicated_tools_first', 'no_duplicate_side_effects', 'original_identity_preserved'):
+                        def summary():
+                            results = verified[name]
+                            case.assertEqual(set(results), original_jobs)
+                            return {k:sum(row[k] for row in results.values()) for k in next(iter(results.values()))}
+                        evidence.assertion(name, summary)
+                finally:
+                    del case.batch_job
+        return run
+    return decorate

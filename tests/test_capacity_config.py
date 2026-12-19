@@ -6,6 +6,12 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_director_context_refresh_fits_model_deadline(self):
+        with patch.dict('os.environ', {'XIAOBAI_DSH_WORKING_MEMORY_REFRESH_SECONDS':'15',
+                                       'XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'15'}):
+            with self.assertRaisesRegex(ValueError, 'context refresh budget'):
+                validate()
+
     def test_v6_deadlines_cover_original_response_and_analysis_budgets(self):
         for overrides, message in (
             ({'XIAOBAI_DSH_TOOL_TIMEOUT_SECONDS': '400'}, 'storyboard preparation'),

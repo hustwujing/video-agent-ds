@@ -41,6 +41,23 @@ def _stream(proc,argv,timeout,check,on_stderr,output_limit):
         return subprocess.CompletedProcess(argv,proc.returncode,bytes(buffers['stdout']),bytes(buffers['stderr']))
 
 
+def run_child(argv, *, timeout, output_limit):
+    """Capture a leaf process inside an already supervised CLI process group.
+
+    Only for direct media binaries without descendants. The host can still
+    terminate the entire job group on lease loss while the CLI is blocked.
+    """
+    if timeout <= 0 or output_limit <= 0:
+        raise ValueError("A child process requires finite time and output budgets")
+    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            return _stream(proc, argv, timeout, None, lambda line: None, output_limit)
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+
+
 def run(argv, *, timeout, check=None,on_stderr=None,output_limit=None, **kwargs):
     kwargs.setdefault("stdout", subprocess.PIPE)
     kwargs.setdefault("stderr", subprocess.PIPE)

@@ -20,6 +20,8 @@ class PreviewTools(lab.RealMySQL):
     def setUp(self):
         fixture.PostAudioTools.setUp(self)
         self.templates = self.folder / 'templates'
+        from check_catalog_selection import CatalogSelection
+        CatalogSelection.material(self,(self.cid,self.uid,self.tid,self.lease),'char_test')
         char = self.templates / 'characters/char_test'; char.mkdir(parents=True)
         self.art = char / 'art.png'; self.art.write_bytes(png(17))
         (char / 'manifest.json').write_text(json.dumps({
@@ -53,7 +55,8 @@ class PreviewTools(lab.RealMySQL):
                 record_completion(cur,{'id':db.ident(),'conversation_id':self.cid,'turn_id':self.tid,
                     'kind':'image_search','payload':{'task_type':'character_art'}},{'images':[{'ref_token':token}]})
         with library_paths.bound(self.templates):
-            return self.tool(db.ident()).ask_user({'gate_type':'reference_select', 'title':'选择参考',
+            return self.tool(db.ident()).ask_user({'gate_type':'catalog_assets' if token.startswith('char:') else 'reference_select',
+                'selection_mode':'multi' if token.startswith('char:') else 'single','title':'选择参考',
                 'media_modality':modality, 'options':[{'id':'a','label':'参考一','ref_token':token}], **extra})
 
     def publish_workspace(self):
@@ -101,7 +104,7 @@ class PreviewTools(lab.RealMySQL):
         self.assertIn('ref_token', item['properties'])
         self.assertEqual(item['properties']['label']['maxLength'], 200)
         tool = self.tool('corrected-card')
-        spec = {'gate_type': 'reference_select', 'title': '选择参考', 'media_modality': 'image',
+        spec = {'gate_type': 'catalog_assets', 'selection_mode':'multi', 'title': '选择参考', 'media_modality': 'image',
                 'options': [{'id': 'choice_1', 'title': '参考一', 'ref_token': 'char:char_test'}]}
         with library_paths.bound(self.templates), patch('mcp.obs.event') as logged:
             error = call_tool(tool, {'name': 'ask_user', 'arguments': spec})['__mcp_error__']
@@ -126,7 +129,7 @@ class PreviewTools(lab.RealMySQL):
     def test_missing_media_token_is_correctable_without_lookup_or_card_write(self):
         from mcp import call_tool
         tool = self.tool('missing-media-token')
-        spec = {'gate_type': 'reference_select', 'title': '选择参考', 'media_modality': 'image',
+        spec = {'gate_type': 'catalog_assets', 'selection_mode':'multi', 'title': '选择参考', 'media_modality': 'image',
                 'options': [{'id': 'choice_1', 'label': '参考一'}]}
         before = fixture.PostAudioTools.workspace(self)
         # A real dispatcher rejects before any CLI invocation or SQL card write.

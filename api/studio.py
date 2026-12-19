@@ -73,6 +73,10 @@ def catalog(q:str="",kind:str="all",cursor:str|None=None,page_size:int=0,uid: st
         with gate.acquire():result=asset_paths(search(q,[kind] if kind in {'character','blueprint'} else ['character'] if kind=='with_audio' else ['blueprint','character'],
                                                       {'has_audio':True} if kind=='with_audio' else {},size+1,offset,include_previews=True))
     except Busy as error:raise HTTPException(503,str(error),headers={'Retry-After':'1'}) from None
+    except Exception as error:
+        from shared.error_diagnostics import exception_details, report as diagnostic_event
+        diagnostic_event('catalog.search_failed', **exception_details(error))
+        raise HTTPException(503,'素材检索暂不可用，请稍后重试',headers={'Retry-After':'5'}) from error
     data=pack(result['results'],size,total=result.get('total'))
     data['next_cursor']=encode_cursor(offset+size) if data['has_more'] else None
     return {**data,'results':data['items']}

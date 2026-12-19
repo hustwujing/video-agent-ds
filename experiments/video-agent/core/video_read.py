@@ -26,7 +26,7 @@ from shared.runtime_config import value as configured
 from shared.vision import complete as vision_complete
 
 from .loader import LIBRARY_ROOT, TEMPLATES_ROOT,allowed_local_media_path
-from .media_ops import probe_media
+from .media_ops import probe_media, sha256_file
 from .orchestrator import RUNS_ROOT, _BINDING_HEADER, _active_take, _now_iso, audit_ref_sources, _run_state_lock, load_run_state, run_dir_of, save_run_state
 from .uploads import get_upload
 from .shot_compiler import build_qc_rubric
@@ -45,8 +45,7 @@ def _run_ffmpeg_capture(args: list[str], timeout: float = 60.0) -> subprocess.Co
     from shared import process
     from shared.runtime_config import value
     try:
-        result = process.run(args, timeout=timeout, on_stderr=lambda line: None,
-                             output_limit=value('CLI_MAX_OUTPUT_BYTES'))
+        result = process.run_child(args, timeout=timeout, output_limit=value('CLI_MAX_OUTPUT_BYTES'))
         return subprocess.CompletedProcess(args, result.returncode, result.stdout.decode(errors='replace'),
                                            result.stderr.decode(errors='replace'))
     except subprocess.TimeoutExpired as error:
@@ -74,6 +73,7 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
     if not video_path.exists():
         raise FileNotFoundError(f"Video file not found: {video_path}")
 
+    before = video_path.stat()
     p = _run_ffmpeg_capture(
         [
             "ffprobe",
@@ -214,7 +214,19 @@ def run_tech_audit(video_path: Path, target_duration_sec: float | None = None, e
         else:
             warnings.append(f"检测到轻微画面停滞（最长 {longest_freeze}s）")
 
+    # The same Take can move to a different worker filesystem between QC and assembly.
+    digest = None
+    if has_audio and ap.returncode == 0 and vp.returncode == 0:
+        from shared.runtime_config import value
+        if before.st_size <= value("MAX_UPLOAD_BYTES"):
+            digest = sha256_file(video_path)
+    after = video_path.stat()
+    if (before.st_dev, before.st_ino, before.st_size, before.st_ctime_ns) != (
+        after.st_dev, after.st_ino, after.st_size, after.st_ctime_ns
+    ):
+        raise ValueError("技术检查期间视频文件发生变化，请重新核对原成片")
     return {
+        "media_sha256": digest,
         "checks_complete": vp.returncode == 0 and (not has_audio or ap.returncode == 0),
         "duration_sec": dur,
         "target_duration_sec": round(float(target_duration_sec), 2) if target_duration_sec is not None else None,
@@ -247,6 +259,10 @@ def summarize_tech_audit(audit: dict[str, Any]) -> dict[str, Any]:
         "width": audit.get("width"),
         "height": audit.get("height"),
         "fps": audit.get("fps"),
+        "media_sha256": audit.get("media_sha256"),
+        "file_size_bytes": audit.get("file_size_bytes"),
+        "mean_volume_db": audit.get("mean_volume_db"),
+        "max_volume_db": audit.get("max_volume_db"),
         "has_audio": audit.get("has_audio"),
         "is_silent_audio": audit.get("is_silent_audio"),
         "tech_blockers": blockers,
@@ -436,9 +452,31 @@ def _parse_json_lenient(raw: str) -> dict[str, Any]:
     return recovered
 
 
+_WHISPER_VARIANTS = str.maketrans("請點讚訂閱轉發賞鏡與謝觀聽優獨劇場製鍵連", "请点赞订阅转发赏镜与谢观听优独剧场制键连")
+_WHISPER_OUTRO = re.compile(
+    r"请不吝点赞|订阅.{0,12}转发|打赏支持|明镜与点点|优优独播剧场|amaraorg"
+    r"|字幕由.{0,30}提供|字幕制作|subtitlesby|字幕组出品"
+    r"|(?:感谢|谢谢)(?:大家|您的|你的)?(?:观看|收看|收听)|请订阅|一键三连"
+    r"|thanks?forwatching|thankyouforwatching|pleasesubscribe|likeandsubscribe"
+)
+
+
+def _whisper_key(text: str) -> str:
+    simplified = text.lower().translate(_WHISPER_VARIANTS)
+    return re.sub(r"[\W_]+", "", simplified)
+
+
+def _is_whisper_hallucination(text: str, expected_dialogue: str = "") -> bool:
+    """Ignore stock outro/credit lines unless they were actually scripted."""
+    key = _whisper_key(text)
+    expected = _whisper_key(expected_dialogue)
+    return any(m.group() not in expected for m in _WHISPER_OUTRO.finditer(key))
+
+
 def _sanitize_whisper_segments(
     segments: list[dict[str, Any]],
     max_duration_sec: float | None = None,
+    expected_dialogue: str = "",
 ) -> tuple[list[dict[str, Any]], str]:
     """Filter Whisper timestamp hallucinations (backwards/out-of-bounds/runaway repetition loops)."""
     dur_cap = float(max_duration_sec) if (max_duration_sec is not None and float(max_duration_sec) > 0) else None
@@ -447,14 +485,14 @@ def _sanitize_whisper_segments(
         if not isinstance(raw, dict):
             continue
         txt = str(raw.get("text") or "").strip()
-        if not txt:
+        if not txt or _is_whisper_hallucination(txt, expected_dialogue):
             continue
         try:
             st = float(raw.get("start", 0.0))
             en = float(raw.get("end", 0.0))
         except (TypeError, ValueError):
             continue
-        if not math.isfinite(st) or not math.isfinite(en) or st < 0 or en <= st:
+        if not (math.isfinite(st) and math.isfinite(en) and 0 <= st < en):
             continue
         if dur_cap is not None and st >= dur_cap + 0.5:
             continue
@@ -500,6 +538,7 @@ def transcribe_audio_local(
     language: str | None = None,
     timeout_sec: float | None = None,
     max_duration_sec: float | None = None,
+    expected_dialogue: str = "",
 ) -> dict[str, Any]:
     """Use the configured ASR deadline, or a caller's shorter remaining budget."""
     from shared.local_asr import transcribe
@@ -511,7 +550,7 @@ def transcribe_audio_local(
             obs.event('asr.probe_failed', reason=type(error).__name__)
     result = transcribe(video_path, language=language, duration=duration, timeout=timeout_sec)
     if result.get('ok'):
-        segments, text = _sanitize_whisper_segments(result['segments'], max_duration_sec=duration)
+        segments, text = _sanitize_whisper_segments(result['segments'], max_duration_sec=duration, expected_dialogue=expected_dialogue)
         result.update(segments=segments, text=text)
     return result
 
@@ -1044,14 +1083,14 @@ def _parse_review_json(answer):
     return result
 
 
-def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]], *, request_id=None, max_tokens=None) -> dict[str, Any]:
+def _call_doubao_video_understand(video_url: str, prompt: str, ref_images: list[tuple[str, Path]], *, model=VIDEO_MODEL, request_id=None, max_tokens=None) -> dict[str, Any]:
     content = [{"type": "text", "text": prompt}]
     for label, path in ref_images:
         img = _inline_image(path)
         url = f"data:{img['mime_type']};base64,{img['data']}"
         content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
     content.append({"type": "video_url", "video_url": {"url": video_url}})
-    answer=_shared_vision([{'role':'user','content':content}], request_id=request_id, max_tokens=max_tokens)
+    answer=_shared_vision([{'role':'user','content':content}], model=model, request_id=request_id, max_tokens=max_tokens)
     return _review_result(lambda: _parse_review_json(answer))
 
 
@@ -1868,6 +1907,7 @@ def read_video(
         asr_res = transcribe_audio_local(
             video_path,
             language=asr_lang,
+            expected_dialogue=exp_dlg_txt,
             max_duration_sec=tech.get("duration_sec"),
         )
         if asr_res.get("ok") and asr_res.get("text"):

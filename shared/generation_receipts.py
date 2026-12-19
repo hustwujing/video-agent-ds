@@ -22,8 +22,11 @@ def reuse_completion(item,result):
         job=os.getenv('XIAOBAI_MEDIA_JOB_ID')
         if job and existing.get('media_job_id')!=job:
             raise ValueError('Original Take does not belong to this media job; offline identity migration required')
-        for key in ('local_path','result_url','version','model','route_used','duration_actual_sec'):
+        for key in ('local_path','result_url','version','duration_actual_sec'):
             if existing.get(key) is not None:result[key]=existing[key]
+        for key in ('model','route_used','prompt','submitted_prompt','ref_images','generation_input_ref','input_history_status'):
+            if key in existing:result[key]=existing[key]
+            else:result.pop(key,None)
         result['reused']=True
     return bool(result.get('reused'))
 

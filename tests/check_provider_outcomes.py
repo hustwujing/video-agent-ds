@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import check_provider_deletion as fixtures
+from provider_outcome_evidence import provider_evidence
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
 from shared import db, media, provider, generation_progress, external_reconciliation as recovery
 from shared.errors import provider_failure
@@ -41,6 +42,7 @@ class ProviderOutcomes(unittest.TestCase):
                         (job['conversation_id'],))
             return [db.decode(row['payload']) for row in cur.fetchall()]
 
+    @provider_evidence(calls=3, submits=2, polls=1)
     def test_partial_rejection_visible_while_original_request_still_running(self):
         job,_=self.fixture(state=None,running=True)
         calls=[]
@@ -80,6 +82,7 @@ class ProviderOutcomes(unittest.TestCase):
         with self.assertRaises(db.LeaseLost):media.progress(job,'provider_rejected',item_id='harbor-take')
         self.assertEqual(len(self.progress_rows(job)),before)
 
+    @provider_evidence(calls=3, operation='counts', rows=7)
     def test_generation_counts_follow_target_outcomes_and_rollback(self):
         job,_=self.fixture(state=None,running=True)
         rows=[('a','rejected','INSUFFICIENT_CREDIT'),('a','accepted',None),
@@ -99,6 +102,7 @@ class ProviderOutcomes(unittest.TestCase):
             raise Rollback()
         with db.tx() as cur:self.assertEqual(generation_progress.counts(cur,job['id'])['image'],summary)
 
+    @provider_evidence(calls=22, operation='counts', rows=301)
     def test_progress_receipts_have_indexed_hard_bound(self):
         job,_=self.fixture(state=None,running=True)
         with db.tx() as cur:
@@ -125,6 +129,7 @@ class ProviderOutcomes(unittest.TestCase):
                         "VALUES(%s,'overflow','video','overflow',%s,'unknown')",(job['id'],job['conversation_id']))
             with self.assertRaisesRegex(ValueError,'receipt bound'):generation_progress.counts(cur,job['id'])
 
+    @provider_evidence(calls=3, submits=2)
     def test_installed_cli_queue_refusal_releases_slot_and_keeps_original_receipt(self):
         binary=Path(os.getenv('XIAOBAI_TEST_UPDREAM_BINARY',str(fixtures.ROOT/'.data/bin/updream')))
         self.assertTrue(binary.is_file(),'Installed UpDream CLI required')
@@ -151,7 +156,7 @@ class ProviderOutcomes(unittest.TestCase):
             identity = {'job_id': job['id'], 'request_key': command[command.index('--idempotency-key') + 1],
                         'attempt': attempts}
             try:
-                result=subprocess.run([str(binary),*command[1:],'--prompt','test coast','--model','sed2'],
+                result=subprocess.run([str(binary),*command[1:],'--prompt','test coast'],
                                       env=env,capture_output=True,timeout=8)
             except subprocess.TimeoutExpired as error:
                 try:
@@ -159,10 +164,10 @@ class ProviderOutcomes(unittest.TestCase):
                 except Exception as evidence_error:
                     error.add_note('CLI evidence save failed: ' + type(evidence_error).__name__)
                     raise error from evidence_error
-                print(json.dumps({'event': 'fixture.provider_cli.receipt', **identity, **evidence}), flush=True)
+                self.cli_receipt(identity, evidence)
                 raise
             evidence = save_cli_result(DATA, **identity, result=result)
-            print(json.dumps({'event': 'fixture.provider_cli.receipt', **identity, **evidence}), flush=True)
+            self.cli_receipt(identity, evidence)
             self.assertTrue(evidence['complete'], 'Original CLI output exceeded private evidence limit')
             self.assertEqual(result.returncode,1, 'Original CLI receipt: ' + evidence['receipt_path'])
             return json.loads(result.stdout)
@@ -184,6 +189,7 @@ class ProviderOutcomes(unittest.TestCase):
             self.assertIsNone(recovery.claim_provider())
             self.submit('harbor-take',run);self.assertEqual(len(calls),2)
 
+    @provider_evidence(calls=4, submits=2, jobs=2)
     def test_known_rejections_apply_to_images_and_videos_without_message_matching(self):
         from generation_fixtures import authorize
         for kind in ('image','video'):
@@ -194,12 +200,14 @@ class ProviderOutcomes(unittest.TestCase):
                 calls.append(command)
                 return {'ok':False,'error':{'code':'INSUFFICIENT_CREDIT','http_status':402,'message':'different locale and subject'}}
             with self.environment(job):
-                command=['updream','generate',kind,'--idempotency-key','owned','--wait']
+                command=['updream','generate',kind,'--model','seedream-5.0-pro' if kind=='image' else 'paiwo-v7',
+                         '--idempotency-key','owned','--wait']
                 reply=provider.submit_and_wait(command,'landscape','primary',run)
                 provider.submit_and_wait(command,'landscape','primary',run)
             self.assertEqual(len(calls),1);self.assertEqual(self.read(job)['state'],'rejected')
             self.assertEqual(provider_failure(reply['error']['code']).side_effect_state,'none')
 
+    @provider_evidence(calls=10, submits=5, jobs=5)
     def test_new_codes_http_status_and_rejection_text_alone_remain_unknown(self):
         errors=[{'code':'UNRECOGNIZED_NEW_CODE'},
                 {'code':'UPSTREAM_ERROR','http_status':429,'message':'queue full'},
@@ -214,6 +222,25 @@ class ProviderOutcomes(unittest.TestCase):
                 self.submit('mountain-take',run)
             self.assertEqual(len(calls),1);self.assertEqual(self.read(job)['state'],'unknown')
 
+    @provider_evidence(calls=6, submits=3, jobs=3)
+    def test_untrusted_conflicting_acceptance_never_polls_or_replays(self):
+        for inconsistency in ({'task': {'id': 'different'}}, {'task_id': []}, {'task': {'task_id': False}}):
+            job, _ = self.fixture(state=None, running=True)
+            commands = []
+            def run(command):
+                commands.append(command)
+                return {'ok': False, 'data': {'task_id': 'original', 'credits_charged': 70},
+                        'error': {'code': 'INVALID_ARGUMENT', 'data': inconsistency}}
+            with self.environment(job):
+                for _ in range(2):
+                    self.assertEqual(self.submit('mountain-take', run)['error']['code'], 'SUBMISSION_UNKNOWN')
+            self.assertEqual(len(commands), 1)
+            row = self.read(job)
+            self.assertIsNone(row['task_id'])
+            self.assertEqual(row['state'], 'unknown')
+            self.assertNotIn('credits_charged', db.decode(row['receipt']))
+
+    @provider_evidence(calls=1, submits=1, polls=1)
     def test_original_task_receipt_wins_over_rejection_metadata(self):
         job,_=self.fixture(state=None,running=True);calls=[]
         def run(command):
@@ -228,6 +255,7 @@ class ProviderOutcomes(unittest.TestCase):
         self.assertEqual(sum('generate' in c for c in calls),1)
         self.assertEqual(calls[-1][-3:],['task','get','original-owned'])
 
+    @provider_evidence(calls=1, submits=1)
     def test_late_rejection_settles_only_original_request_after_parent_lease_loss(self):
         job,_=self.fixture(state=None,running=True)
         def run(command):
@@ -240,6 +268,7 @@ class ProviderOutcomes(unittest.TestCase):
             cur.execute('SELECT status,lease FROM media_jobs WHERE id=%s',(job['id'],))
             self.assertEqual(cur.fetchone(),{'status':'running','lease':'replacement'})
 
+    @provider_evidence(calls=2, operation='finish', rows=1)
     def test_late_reconciliation_cannot_reopen_definitively_rejected_request(self):
         job,key=self.fixture(state='unknown');old=recovery.claim_provider()
         # Legacy fixture is not scheduled; explicitly schedule this owned row.
@@ -251,6 +280,7 @@ class ProviderOutcomes(unittest.TestCase):
         self.assertFalse(recovery.finish_provider(old,{'ok':False,'error':{'code':'NETWORK_ERROR'}}))
         self.assertEqual(self.read(job)['state'],'rejected')
 
+    @provider_evidence(calls=1, operation='remember', rows=1)
     def test_refusal_after_forced_release_keeps_release_state_and_adds_original_evidence(self):
         job,key=self.fixture(state='expired_unknown')
         provider.remember(job,key,state='rejected',error='PROVIDER_QUEUE_FULL',

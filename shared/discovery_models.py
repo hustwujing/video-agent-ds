@@ -85,7 +85,11 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
             raise db.LeaseLost()
         if current['cancel_requested']:
             raise Cancelled()
-        maximum = 1 if review else (value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT') if analysis else MAX_CALLS)
+        scope = None
+        if analysis:
+            from . import video_analysis
+            scope = video_analysis.model_scope(current)
+        maximum = 1 if review else (scope['model_call_limit'] if analysis else MAX_CALLS)
         cur.execute('SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) '
                     'WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE', (job['id'], maximum + 1))
         attempts = cur.fetchall()
@@ -103,6 +107,10 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
         if any(attempt['state'] in blocked for attempt in attempts):
             original=next(attempt for attempt in attempts if attempt['state'] in blocked)
             raise unresolved(review,job_id=job['id'],request_key=original['request_key'])
+        if scope and scope.get('recovery_only'):
+            raise video_analysis.failure('video_analysis_recovery_request_missing',
+                '原解析请求或输入无法准确匹配，已停止恢复；不会重新调用模型', effect='completed')
+        slot_path = video_analysis.reserve_slot(cur, current, payload, key, scope) if analysis else None
         if len(attempts) >= maximum:
             if review:
                 effect = ('completed' if any(row['state'] == 'completed' for row in attempts) else
@@ -153,6 +161,9 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
             raise OperationError(Failure('discovery_model_rate_limit', '检索模型请求频率已达上限',
                                          'admission', '请稍后发起检索'))
         request_key = db.ident()
+        if slot_path:
+            cur.execute('UPDATE media_jobs SET payload=JSON_SET(payload,%s,%s) WHERE id=%s AND lease=%s',
+                        (slot_path, key, job['id'], job['lease']))
         cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,unconfirmed_until) "
                     "VALUES(%s,%s,%s,%s,%s,'started',%s,NOW(6)+INTERVAL %s SECOND)",
                     (parent['conversation_id'], job['id'], key, request_key, kind, tokens,value('DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS')))

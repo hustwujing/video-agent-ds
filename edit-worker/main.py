@@ -118,13 +118,16 @@ def process(job, workspace, store, prior, check=None):
         return agent_job.run(job, workspace, store, prior)
     if kind == 'reference_analyze':
         reference_analysis_remaining(job)
+        import video_analysis_job
+        media.progress(job,'workspace_preparing')
+        return video_analysis_job.run(job,workspace,store,check)
     media.progress(job, "workspace_preparing")
     obs.event("workspace.stage.start", file_count=len(prior))
     stage_workspace(job, args, workspace, store, prior, check=check)
     obs.event("workspace.stage.end")
     inputs = {}
     wanted = []
-    if kind in {"video_read","reference_analyze"} and args.get("asset_id"):
+    if kind == "video_read" and args.get("asset_id"):
         wanted = [args["asset_id"]]
     input_rows=media.inputs(cid,wanted)
     for index,row in enumerate(input_rows,1):
@@ -162,13 +165,6 @@ def process(job, workspace, store, prior, check=None):
         command += options(args, {key: '--' + key.replace('_', '-') for key in (
             'query', 'task_type', 'aspect_hint', 'style_hint', 'preferred_sites', 'page', 'exclude_tokens',
             'limit', 'enable_site_guided', 'enable_vlm_filter')})
-    elif kind=='reference_analyze':
-        command += options(args,{key:'--'+key.replace('_','-') for key in ('ref_id','creative_goal','max_shots','start_sec','end_sec')})
-        if args.get('asset_id'):
-            source=inputs.get(args['asset_id'])
-            if not source:raise ValueError('当前对话不存在该视频附件')
-            command += ['--asset-path',str(source),'--conversation-id',job['conversation_id']]
-        if args.get('user_confirmed'):command.append('--user-confirmed')
     elif kind=='extract_style_frame':
         command += options(args,{key:'--'+key.replace('_','-') for key in ('source','timestamp_sec','ratio','frame_id','label')})
     elif kind == "post_assemble":
@@ -182,8 +178,6 @@ def process(job, workspace, store, prior, check=None):
     if kind in {'image_search', 'reference_discover'}:
         from shared.discovery_staging import remaining
         timeout = remaining(job)
-    elif kind == 'reference_analyze':
-        timeout = reference_analysis_remaining(job)
     return run_cli(command, workspace, editing=True, job=job, timeout=timeout, check=check)
 
 
@@ -273,7 +267,12 @@ def execute_pinned_job(job):
             if job['kind']=='run_generation':
                 from shared.generation_scope import clear_execution
                 clear_execution(workspace,job['run_id'])
-            manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress)
+            snapshot_options = {}
+            if job['kind'] in media.media_workspace.KINDS:
+                snapshot_options = {'max_changes':configured('MEDIA_WORKSPACE_WRITE_LIMIT'), 'check':check,
+                    'change_base':media.media_workspace.original(
+                        (db.decode(job['payload']) or {}).get('_workspace'),job['id'],job['conversation_id'])}
+            manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress,**snapshot_options)
             if job["kind"] == "run_generation":
                 pending = generation_pending
                 if failure and failure.code == "provider_capacity" and not job.get("cancel_requested"):
@@ -287,6 +286,10 @@ def execute_pinned_job(job):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]
             outputs = []
             deliveries = ObjectStore.attachments()
+            publication_base = visible
+            if job['kind'] in media.media_workspace.KINDS:
+                publication_base = media.media_workspace.original(
+                    (db.decode(job['payload']) or {}).get('_workspace'), job['id'], job['conversation_id'])
             files = {}
             if job["kind"] == "agent_edit" and not failure:
                 files = {str(Path(item["path"]).relative_to(workspace)): item["name"]
@@ -303,7 +306,9 @@ def execute_pinned_job(job):
                         if deliveries.profile and ref.get("storage") != deliveries.profile:
                             ref = manifest[name] = deliveries.put(workspace / name)
                         outputs.append((f"{job['id'][:8]}-{len(outputs)}-{files[name]}", media_type, ref))
-                elif not name.startswith(("incoming/", "uploads/")) and ref != visible.get(name):
+                elif not name.startswith(("incoming/", "uploads/")) and ref != publication_base.get(name):
+                    if job['kind']=='reference_analyze' and not name.startswith('runs/_scratch/style_frames/'):
+                        continue
                     if media_type.startswith(("video/", "audio/", "image/")):
                         if deliveries.profile and (workspace / name).is_file() and ref.get("storage") != deliveries.profile:
                             ref = manifest[name] = deliveries.put(workspace / name)
@@ -315,14 +320,15 @@ def execute_pinned_job(job):
                 result["provider_attempts"] = provider.attempts(job)
             obs.capture("job", "output", result)
             plan_metadata=None
-            if job['run_id'] and (workspace/'runs'/job['run_id']/'run_state.json').is_file():
+            if job['kind'] not in media.media_workspace.KINDS and job['run_id'] and (workspace/'runs'/job['run_id']/'run_state.json').is_file():
                 from shared import script_confirmation, generation_scope
                 from shared.workspace import read_state
                 final_state=read_state(workspace,job['run_id'])
                 plan_metadata=(script_confirmation.prepare(final_state) if final_state.get('script_doc') else None,
-                               generation_scope.prepare(final_state,manifest,workspace))
+                               generation_scope.prepare(final_state,manifest,workspace,retained=bool(job.get('recovery_only'))))
             status = media.finish(job, result=result, manifest=manifest, outputs=outputs, failed=bool(failure),
-                                  revision=value.get("revision"),plan_metadata=plan_metadata)
+                                  revision=value.get("revision"),plan_metadata=plan_metadata,
+                                  analysis_result=job.get('_analysis_result'))
             if status == "revision_pending":
                 media.pause(job, 0)
                 return
@@ -333,11 +339,24 @@ def execute_pinned_job(job):
                         collection_retry=pending.collection_retry, event_stage=pending.event_stage)
             obs.event("job.deferred", phase=pending.phase, poll_after_s=pending.delay)
         except Cancelled:
-            obs.event("job.end", status=media.finish(job, result={}))
+            obs.event("job.end", status=media.finish(job, result={},analysis_result=job.get('_analysis_result')))
         except db.LeaseLost:
             return
         except Exception as error:
             failure = from_exception(error)
+            if (job.get('_analysis_result') or {}).get('artifact_ref') is not None and failure.side_effect_state=='none':
+                from dataclasses import replace
+                failure = replace(failure,side_effect_state='completed',retryable=False)
+            if job['kind'] == 'reference_analyze':
+                from shared import video_analysis
+                try:
+                    deferred = video_analysis.defer_collection(job, failure)
+                except db.LeaseLost:
+                    return
+                if deferred:
+                    obs.event('job.deferred', phase='recover_analysis', error_code=failure.code,
+                              side_effect_state=failure.side_effect_state)
+                    return
             if (job['kind'] in {'image_search', 'reference_discover'}
                     and failure.code in {'discovery_model_busy', 'discovery_model_rate_limit'}
                     and failure.side_effect_state == 'none' and not job.get('cancel_requested')):
@@ -383,7 +402,7 @@ def execute_pinned_job(job):
             terminal = {"code": failure.code, "message": failure.message, "error": failure.public()}
             if failure.code == 'sandbox_input_missing':
                 terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))
-            status = media.finish(job, result=terminal, failed=True)
+            status = media.finish(job, result=terminal, failed=True,analysis_result=job.get('_analysis_result'))
             obs.event("job.end", level=logging.WARNING, status=status, error_code=failure.code,
                       error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
 

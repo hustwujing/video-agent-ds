@@ -1,5 +1,15 @@
 # 2. 分布式协议与租约
 
+解析与素材搜索仅允许一个 reference_analyze 加一个独立 image_search/reference_discover。
+提交在原会话锁和队列准入下冻结 payload._workspace；draft_workspace 不能当作原基线。
+完成按原 lease 与逐路径引用 CAS 合并当前 workspace，并同事务更新文件投影；冲突保留
+原产物与请求，不重发模型。导演只允许同批配对工具，不增加父轮次并发或新模型续步。
+停写转换与恢复矩阵见[研究媒体工作区协议](../../deploy/SOURCE_TODOS_MEDIA.md)。
+
+研究媒体完成时父会话已删除，原任务仍按原租约结算一次，但不得新增资产、修改参考
+候选、发布事件或安排导演接续；不带 workspace 的结果路径也遵守此限制。原结果和
+有界清单保留在原任务，保留路径不能绕过文件数／字节上限，不能重发原外部请求。
+
 ## 当前协议
 
 新增任务和子 Agent 必须先声明业务状态、供应商结果、本地处理阶段及容量占用四个维度，并按[任务扩展清单](../checklists/task-extension.md)验证各边界进程退出。父 turn 完成／取消不代表子请求或远端已结束；本地额度回收不代表外部已取消。迟到证据只更新原请求事实，推进当前业务仍须 owner、lease、revision 和 execution/attempt 围栏。
@@ -91,3 +101,15 @@ unknown 是缺乏受理／结果证据，不是统一的失败码。已知 accep
 V4 结构化剧本编辑由持久 interaction 回执接续至导演 Worker 的确定性计划编译路径；不进入模型自由改写。受理时和执行前验证原剧本摘要，编译后以 workspace CAS、租约、取消与 tool_receipt 共同围栏提交。计划更新、确认失效与事件原子落库；原片与 Take 保留，编译失败不能发布部分修改。离线历史适配只增补创作 SQL 元信息，既有记录逐条核对且不重写，原计划对象和原业务摘要保持不变。
 
 导演会话关闭异常必须无条件解除原租约的大对象引用，但名额只能在原生 close 确认、stale 对账或原进程退出后归还一次。隔离记录仅保存原身份和清理元数据，不能保留 Tools/manifest；详情与恢复矩阵见[内存生命周期](../../deploy/MEMORY_LIFECYCLE.md)。
+
+编剧新增 scriptwriter_tasks/operations，沿父 turn、原 lease、准确 revision 与全局模型账本；
+确定性 edit/to_video 不产生模型请求。原稿确认以 SQL 中稿件版本和内容摘要为准，
+卡片编辑产生新稿并清空确认。编剧到分镜交接必须冻结原稿及素材版本，旧稿在提交或
+发布期间变化时拒绝；继承只允许服务端逐项证明一致且具有原用户确认，费用范围仍独立。
+详见[源 TODOs 迁移契约](../../deploy/SOURCE_TODOS_MIGRATION.md)。
+
+持久视频解析复用原 media_jobs 与 discovery_model_attempts，task/operation 仅保存准确
+版本和不可变引用，不能成为第二套调度状态。模型前冻结原媒体字节；每个逻辑步骤的
+输入摘要与原请求同事务预留，恢复输入变化必须拒绝重发。query 不准备视频，refine
+只在原归档窗口内裁剪。归档版本与媒体完成同事务，取消/冲突只保留原操作证据。
+详见[视频解析恢复矩阵](../../deploy/SOURCE_TODOS_ANALYSIS.md)。

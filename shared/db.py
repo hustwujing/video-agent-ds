@@ -207,7 +207,7 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *,
     # All turn creation eventually appends an event. Lock the conversation at
     # the boundary so no caller can accidentally establish child ->
     # conversation order against cancellation/result paths.
-    cur.execute("SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (conversation_id,))
+    cur.execute("SELECT owner_id,active_run FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (conversation_id,))
     conversation = cur.fetchone()
     if not conversation:
         raise ValueError("对话不存在")
@@ -230,6 +230,9 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *,
     turn=cur.fetchone()
     if (turn['source'],decode(turn['payload']))!=(source,payload):raise ValueError('Input idempotency key already used')
     if changed:
+        if source=='user':
+            from .design_reviews import user_input
+            user_input(cur,conversation_id,conversation['active_run'],turn_id,payload.get('text'))
         from .materials import inherit
         if source=='media' and payload.get('job_id'):inherit(cur,'media',payload['job_id'],'turn',turn_id,conversation_id)
         if source=='approval' and payload.get('id'):inherit(cur,'approval',payload['id'],'turn',turn_id,conversation_id)

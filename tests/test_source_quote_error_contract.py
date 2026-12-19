@@ -26,7 +26,7 @@ class SourceQuoteErrorContract(unittest.TestCase):
             view = self.context.cli(['run-get', '--run-id', self.rid], self.root)
             self.assertIn(self.parent, view['summary']['missing_reference_video_shot_ids'])
             with self.assertRaises(OperationError) as caught:
-                self.context.approval(self.rid, {'phase': 'smoke', 'shot_ids': [self.parent], 'summary': '仅试拍'})
+                self.context.quote(self.rid, {'phase': 'smoke', 'shot_ids': [self.parent], 'summary': '仅试拍'})
             failure = caught.exception.failure
             self.assertEqual(failure.code, 'generation_quote_failed')
             self.assertEqual(failure.phase, 'generation_quote')

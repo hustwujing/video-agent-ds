@@ -16,11 +16,19 @@ from .errors import record
 from .runtime_config import value
 from .settings import DATA
 
-SCHEMA_VERSION=2
-ANALYZER_VERSION='chinese-jieba-v1'
+SCHEMA_VERSION=3
+ANALYZER_VERSION='chinese-jieba-bm25f-concept-lsa-v1'
 _local=local()
 _state_lock=Lock();_state_cache=None;_state_cached_at=0.
-_FILTER_FIELDS={'entity_type','kind','readiness','has_audio','template_category','source_video_mode','sound_mode','item_id','item_version'}
+_FILTER_FIELDS={'entity_type','kind','readiness','has_audio','template_category','source_video_mode','sound_mode','default_aspect_ratio','item_id','item_version'}
+
+
+def analyzer_version():
+    # Configuration changes request a new baseline; they never reinterpret
+    # existing document vectors with new corpus statistics or projection axes.
+    settings = [value(name) for name in ('LIBRARY_SEMANTIC_VOCAB_LIMIT',
+                'LIBRARY_SEMANTIC_FEATURE_BYTES', 'LIBRARY_SEMANTIC_PASSES')]
+    return ANALYZER_VERSION + '-' + hashlib.sha256(json.dumps(settings).encode()).hexdigest()[:12]
 
 
 def alias_name():
@@ -93,14 +101,25 @@ def collection_schema(name):
     schema.add_field(field_name='template_category',datatype=DataType.VARCHAR,max_length=128)
     schema.add_field(field_name='source_video_mode',datatype=DataType.VARCHAR,max_length=128)
     schema.add_field(field_name='sound_mode',datatype=DataType.VARCHAR,max_length=128)
+    schema.add_field(field_name='default_aspect_ratio',datatype=DataType.VARCHAR,max_length=32)
     schema.add_field(field_name='popularity',datatype=DataType.DOUBLE)
     schema.add_field(field_name='doc_hash',datatype=DataType.VARCHAR,max_length=64)
     schema.add_field(field_name='payload',datatype=DataType.JSON)
+    schema.add_field(field_name='payload_bytes',datatype=DataType.INT64)
     schema.add_field(field_name='sparse',datatype=DataType.SPARSE_FLOAT_VECTOR)
+    from .catalog_encoder import DIMENSIONS
+    from .catalog_ranking import _NUM_CONCEPTS
+    schema.add_field(field_name='bm25f',datatype=DataType.SPARSE_FLOAT_VECTOR)
+    schema.add_field(field_name='concept',datatype=DataType.FLOAT_VECTOR,dim=_NUM_CONCEPTS)
+    schema.add_field(field_name='lsa',datatype=DataType.FLOAT_VECTOR,dim=DIMENSIONS)
     schema.add_function(Function(name='material_bm25',function_type=FunctionType.BM25,
                                  input_field_names=['search_text'],output_field_names=['sparse']))
     indexes=MilvusClient.prepare_index_params()
     indexes.add_index(field_name='sparse',index_name='idx_material_bm25',index_type='SPARSE_INVERTED_INDEX',metric_type='BM25')
+    indexes.add_index(field_name='bm25f',index_name='idx_material_bm25f',index_type='SPARSE_INVERTED_INDEX',metric_type='IP')
+    for field in ('concept', 'lsa'):
+        indexes.add_index(field_name=field,index_name='idx_material_'+field,index_type='HNSW',metric_type='IP',
+                          params={'M':16,'efConstruction':128})
     return schema,indexes
 
 
@@ -201,6 +220,7 @@ def index_documents(descriptor,item_id,item_version,revision,allowed_keys=None):
                        'template_category':_varchar(document.get('template_category',''),128),
                        'source_video_mode':_varchar(document.get('source_video_mode',''),128),
                        'sound_mode':_varchar(document.get('sound_mode',''),128),
+                       'default_aspect_ratio':_varchar(document.get('default_aspect_ratio',''),32),
                        'popularity':float(document.get('popularity_prior',.5)),'doc_hash':materials.document_hash(raw),'payload':document})
     return result
 
@@ -219,14 +239,113 @@ def delete_obsolete(collection,items):
 
 def insert(collection,documents):
     if documents:
-        result=client().insert(collection_name=collection,data=versioned(documents),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        result=client().insert(collection_name=collection,data=encoded_documents(collection,documents),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
         if int(result.get('insert_count',-1))!=len(documents):raise RuntimeError('Milvus insert count mismatch')
 
 
 def upsert(collection,documents):
     if documents:
-        result=client().upsert(collection_name=collection,data=versioned(documents),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        result=client().upsert(collection_name=collection,data=encoded_documents(collection,documents),timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
         if int(result.get('upsert_count',result.get('insert_count',-1)))!=len(documents):raise RuntimeError('Milvus upsert count mismatch')
+
+
+class EncodedDocument(dict):
+    """Host-created row whose vectors have already been counted in the batch."""
+
+
+def encode_document(encoder, document):
+    row = EncodedDocument(versioned([document])[0])
+    row['payload_bytes'] = len(db.encode(row['payload']).encode())
+    if row['payload_bytes'] > value('LIBRARY_SEARCH_DOCUMENT_BYTES'):
+        raise ValueError('Material search payload exceeds document byte budget')
+    row.update(encoder.document(row['payload']))
+    return row
+
+
+def encoded_documents(collection, documents):
+    from .catalog_encoder_store import get
+    encoder = get(collection, deadline=time.monotonic()+value('LIBRARY_INDEX_OPERATION_SECONDS'))
+    return [document if isinstance(document, EncodedDocument) else encode_document(encoder, document)
+            for document in documents]
+
+
+def hybrid_candidates(collection, query, where, output, wanted, deadline, group_by_item):
+    from pymilvus import AnnSearchRequest, RRFRanker
+    from .catalog_encoder_store import get
+    encoder = get(collection, deadline=deadline)
+    vectors = encoder.query(query)
+    maximum = value('LIBRARY_SEARCH_SCAN_LIMIT')
+    window = min(maximum, max(100, wanted*2))
+    scanned = 0
+    while True:
+        remaining = deadline-time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Material hybrid search deadline exceeded')
+        requests = [AnnSearchRequest(data=[query],anns_field='sparse',param={'metric_type':'BM25'},
+                                     limit=window,expr=where)]
+        for field, vector in vectors.items():
+            if not any(vector.values() if isinstance(vector,dict) else vector):
+                continue
+            requests.append(AnnSearchRequest(data=[vector],anns_field=field,
+                param={'metric_type':'IP', **({'params':{'ef':max(64,window)}} if field!='bm25f' else {})},
+                limit=window,expr=where))
+        result = client().hybrid_search(collection_name=collection,reqs=requests,ranker=RRFRanker(),
+            limit=window,output_fields=[*output,'concept','lsa'],consistency_level='Strong',timeout=remaining)
+        entities = []
+        for hit in _rows(result):
+            row = dict(hit.get('entity',hit))
+            row['_milvus_score'] = float(hit.get('distance') or hit.get('score') or 0)
+            row['_concept_similarity'] = sum(a*b for a,b in zip(vectors['concept'],row.pop('concept',[])))
+            row['_lsa_similarity'] = sum(a*b for a,b in zip(vectors['lsa'],row.pop('lsa',[])))
+            entities.append(row)
+        scanned += len(entities)
+        accepted, seen = [], set()
+        for entity in current_entities(entities):
+            identity = entity['item_id'] if group_by_item else entity['doc_key']
+            if identity not in seen:
+                seen.add(identity)
+                accepted.append(entity)
+        if len(accepted) >= wanted or len(entities) < window:
+            selected = accepted[:wanted]
+            fetch_payloads(collection, selected, deadline)
+            for entity in selected:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('Material reranking deadline exceeded')
+                entity['_shared_rank'] = encoder.rank(query, entity['payload'], {
+                    'concept':entity['_concept_similarity'], 'lsa':entity['_lsa_similarity']})
+            return selected
+        next_window = min(maximum-scanned, window*2)
+        if next_window <= window:
+            raise RuntimeError('素材索引正在清理历史版本，请稍后重试')
+        # Hybrid ANN does not support per-channel offset. Recompute the bounded
+        # merged window, including new ranks, rather than skipping unseen rows.
+        window = next_window
+
+
+def fetch_payloads(collection, entities, deadline):
+    """Check declared sizes before receiving any JSON document bodies."""
+    if not entities:
+        return
+    sizes = [entity.get('payload_bytes') for entity in entities]
+    if any(type(size) is not int or not 0 < size <= value('LIBRARY_SEARCH_DOCUMENT_BYTES') for size in sizes):
+        raise RuntimeError('Material index payload size is invalid')
+    if sum(sizes) > value('LIBRARY_SEARCH_PAYLOAD_BYTES'):
+        raise RuntimeError('Material candidates exceed query payload byte budget')
+    remaining = deadline-time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError('Material payload deadline exceeded')
+    keys = [entity['row_key'] for entity in entities]
+    rows = client().query(collection_name=collection,filter='row_key in '+json.dumps(keys),
+        limit=len(keys),output_fields=['row_key','payload'],consistency_level='Strong',timeout=remaining)
+    by_key = {row['row_key']:row['payload'] for row in rows}
+    if len(by_key) != len(keys):
+        raise RuntimeError('Material candidates changed during payload retrieval')
+    for entity in entities:
+        payload = by_key[entity['row_key']]
+        if (len(db.encode(payload).encode()) != entity['payload_bytes'] or
+                materials.document_hash(payload) != entity['doc_hash']):
+            raise RuntimeError('Material candidate payload checksum mismatch')
+        entity['payload'] = payload
 
 
 def delete_item(collection,item_id):
@@ -238,7 +357,7 @@ def delete_items(collection,item_ids):
     if values:client().delete(collection_name=collection,filter='item_id in ['+','.join(map(str,values))+']',timeout=value('LIBRARY_INDEX_OPERATION_SECONDS'))
 
 
-def _filter(entity_types,filters):
+def _filter(entity_types,filters,filter_entity_types=None):
     clauses=[]
     if entity_types:
         allowed=[str(kind) for kind in entity_types if str(kind) in {'blueprint','character','style','editing_preset'}]
@@ -249,7 +368,16 @@ def _filter(entity_types,filters):
         if isinstance(raw,bool):value_=str(raw).lower()
         elif isinstance(raw,(int,float)) and field in {'item_id','item_version'}:value_=str(int(raw))
         else:value_=json.dumps(str(raw),ensure_ascii=False)
-        clauses.append(field+' == '+value_)
+        clause=field+' == '+value_
+        if filter_entity_types is not None:
+            # Facets constrain requested results; optional auxiliary hints keep
+            # the source's distinct type semantics in the same bounded recall.
+            scope=[kind for kind in filter_entity_types if kind in {'blueprint','character','style','editing_preset'}]
+            if field in {'template_category','source_video_mode','sound_mode','default_aspect_ratio'}:
+                scope=[kind for kind in scope if kind=='blueprint']
+            if not scope:continue
+            clause='(entity_type not in '+json.dumps(scope)+' or '+clause+')'
+        clauses.append(clause)
     return ' and '.join(clauses)
 
 
@@ -269,32 +397,26 @@ def current_entities(entities):
             (int(entity['item_id']),int(entity['item_version']),entity['doc_hash'])==(row['item_id'],row['item_version'],row['doc_hash'])]
 
 
-def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_item=False):
-    limit=max(1,min(int(limit),value('LIBRARY_SEARCH_CANDIDATES')));where=_filter(entity_types,filters)
+def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_item=False,*,filter_entity_types=None):
+    limit=max(1,min(int(limit),value('LIBRARY_SEARCH_CANDIDATES')));where=_filter(entity_types,filters,filter_entity_types)
     state=ready_state(False);collection=state.get('active_collection')
-    if not collection or state.get('state') not in {'ready','building'}:
+    if not collection or state.get('state') not in {'ready','building'} or state.get('schema_version')!=SCHEMA_VERSION:
         raise RuntimeError('素材检索尚未准备完成')
-    output=['doc_key','doc_hash','item_id','item_version','entity_type','entity_id','title','kind','readiness','has_audio',
-            'template_category','source_video_mode','sound_mode','popularity','payload']
+    output=['row_key','doc_key','doc_hash','item_id','item_version','entity_type','entity_id','title','kind','readiness','has_audio',
+            'template_category','source_video_mode','sound_mode','popularity','payload_bytes']
     # A stale writer can reintroduce only an old immutable row. SQL confirms
     # current identity and hash before any result can leave this service.
     deadline=time.monotonic()+timeout();scan=0;accepted=[];seen=set()
     wanted=max(0,int(offset))+limit;maximum=value('LIBRARY_SEARCH_SCAN_LIMIT')
     if wanted>maximum:raise ValueError('Material search offset exceeds scan budget')
-    while scan<maximum and len(accepted)<wanted:
+    if query.strip():
+        accepted = hybrid_candidates(collection,query[:1000],where,output,wanted,deadline,group_by_item)
+    while not query.strip() and scan<maximum and len(accepted)<wanted:
         remaining=deadline-time.monotonic()
         if remaining<=0:raise TimeoutError('Material search deadline exceeded')
         size=min(max(limit,100),maximum-scan)
-        if query.strip():
-            result=client().search(collection_name=collection,data=[query[:1000]],anns_field='sparse',filter=where,
-                limit=size,offset=scan,output_fields=output,search_params={'metric_type':'BM25'},
-                consistency_level='Strong',timeout=remaining)
-            entities=[]
-            for hit in _rows(result):
-                entity=dict(hit.get('entity',hit));entity['_milvus_score']=float(hit.get('distance') or hit.get('score') or 0);entities.append(entity)
-        else:
-            entities=client().query(collection_name=collection,filter=where or '',limit=size,offset=scan,
-                output_fields=output,consistency_level='Strong',timeout=remaining)
+        entities=client().query(collection_name=collection,filter=where or '',limit=size,offset=scan,
+            output_fields=output,consistency_level='Strong',timeout=remaining)
         scan+=len(entities)
         for entity in current_entities(entities):
             identity=entity['item_id'] if group_by_item else entity['doc_key']
@@ -304,10 +426,14 @@ def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_i
         if scan>=maximum and len(accepted)<wanted:
             raise RuntimeError('素材索引正在清理历史版本，请稍后重试')
     entities=accepted[max(0,int(offset)):wanted]
-    if not query.strip():entities.sort(key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
+    if not query.strip():
+        fetch_payloads(collection,entities,deadline)
+        entities.sort(key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
     rows=[]
     for entity in entities:
         payload=dict(entity.get('payload') or {});payload['_material_item_id']=int(entity['item_id']);payload['_material_item_version']=int(entity['item_version'])
+        if query.strip():
+            payload['_shared_rank'] = entity['_shared_rank']
         payload['_milvus_score']=float(entity.get('_milvus_score') or 0);rows.append(payload)
     return rows
 
@@ -365,8 +491,10 @@ def ready_state(require_current=True):
             if cached is None or now-_state_cached_at>value('LIBRARY_SEARCH_STATE_CACHE_SECONDS'):
                 with db.tx() as cur:
                     cur.execute("SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0");release=cur.fetchone()
-                    cur.execute("SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
+                    cur.execute("SELECT active_collection,schema_version,analyzer_version,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0");index=cur.fetchone()
                 cached=(release,index);_state_cache=cached;_state_cached_at=now
     release,index=cached
-    ready=bool(release and index and index['state']=='ready' and index['active_collection'] and (not require_current or index['applied_revision']>=release['current_revision']))
+    ready=bool(release and index and index['state']=='ready' and index['active_collection'] and
+               index.get('schema_version')==SCHEMA_VERSION and
+               (not require_current or index['applied_revision']>=release['current_revision']))
     return {'ready':ready,'current_revision':release['current_revision'] if release else 0,**(index or {})}
