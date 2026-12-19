@@ -167,7 +167,12 @@ class PreviewTools(lab.RealMySQL):
                 self.assertEqual([item['kind'] for item in card['options'][0]['media']], ['image','audio'])
                 return {'result_category':'interaction_card', 'result_count':len(card['options']),
                         'result_revision':card['revision']}
-            card = evidence.call('ask_user', lambda: self.card('char:char_test'), summary)
+            spec = {'gate_type':'catalog_assets', 'title':'选择角色',
+                    'options':[{'id':'a', 'label':'角色', 'ref_token':'char:char_test'}]}
+            with library_paths.bound(self.templates):
+                card = evidence.call('ask_user', lambda: self.tool(db.ident()).ask_user(spec), summary)
+            self.assertEqual((card['media_modality'], card['selection_mode']), ('image', 'multi'))
+            self.assertTrue({'media_modality','selection_mode'}.isdisjoint(spec))
             with db.tx() as cur:
                 cur.execute('SELECT content,conversation_id,turn_id,gate_id,revision FROM interaction_gates WHERE gate_id=%s', (card['id'],))
                 row = cur.fetchone()

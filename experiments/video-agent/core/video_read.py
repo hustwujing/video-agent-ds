@@ -296,7 +296,12 @@ def generation_tech_fields(result: dict[str, Any], shot: dict[str, Any]) -> dict
     if result.get('status') != 'completed' or result.get('l0_tech_audit'):
         return result
     dialogue = str(shot.get('dialogue_text') or '').strip()
-    expect_audio = True if dialogue or shot.get('native_bgm') is True else None
+    # A native ambience track can be requested without dialogue or music.
+    routes = shot.get('adapter_routes')
+    primary = routes.get('primary') if isinstance(routes, dict) else None
+    params = primary.get('params') if isinstance(primary, dict) else None
+    sound = isinstance(params, dict) and params.get('sound') is True
+    expect_audio = True if sound or dialogue or shot.get('native_bgm') is True else None
     summary = automatic_tech_check(Path(result.get('local_path') or '__missing_video__'),
                                    duration=shot.get('duration_sec'), expect_audio=expect_audio)
     result.update(l0_tech_audit=summary, tech_ok=summary['tech_ok'],

@@ -31,7 +31,8 @@ SEARCH_FIELDS = {
     "preferred_sites": {"type": "array", "maxItems": MAX_SITES,
                         "items": {"type": "string", "minLength": 1, "maxLength": 256},
                         "description": "公开站点名或网页地址，不含用户名、密码、查询参数或片段。"},
-    "page": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE, "default": 1},
+    "page": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE, "default": 1,
+             "description": "新词重置 page=1，同词按返回的下一页。多源部分失败先说明返回的 user_message。"},
 }
 PHASE = {"enum": ["design", "smoke", "batch", "repair", "post"]}
 REPORT_STAGES = {
@@ -68,7 +69,9 @@ SHOT_INPUT = {"type": "object", "properties": {
     'present_slots': {**IDS, 'maxItems': 100, 'description': '本镜出镜的 slots 名称；空数组为空镜，省略则使用全部绑定角色。画外音说话人单独填写。'},
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
-PLAN = {"blueprint": STRING, "variant": STRING, "slots": OBJECT, "topic": STRING,
+PLAN = {"blueprint": STRING, "variant": STRING,
+        "slots": {**OBJECT, "description": "按槽位绑定已确认造型、附件或 research_img 与 name。仅核实单人纯底、高清无水印、同风格且非封面时可 direct_use_verified。"},
+        "topic": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
                        "description": "视频分辨率仅支持 480p、720p、1080p；省略使用计划默认值，不转换其他写法。"},
         "style_id": STRING, "editing_preset": STRING, "max_shots": INTEGER, "hook_title": STRING,
@@ -91,7 +94,7 @@ def schema(name, description, properties, required=()):
 
 
 SCHEMAS = [
-    schema('ask_user', '展示一张持久化选择卡片并等待用户。图片/视频仅使用实际 ref_token；目录素材须先 catalog_get 绑定；库内角色实际采用须 catalog_assets/image/multi 卡片确认准确造型。设计图审看须 design_review/image/multi，传 run_id 和 design:编号，每卡最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
+    schema('ask_user', '展示一张持久化选择卡片并等待用户。图片/视频仅使用实际 ref_token，cover_ref_token 只代表封面；目录素材须先 catalog_get 绑定；库内角色须 catalog_assets 确认准确造型，默认 image/multi。设计图审看须 design_review/image/multi，传 run_id 和 design:编号，每卡最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice','design_review']},
             'title': {'type':'string','minLength':1,'maxLength':160},
             'description': {'type':'string','maxLength':2000},
@@ -112,7 +115,7 @@ SCHEMAS = [
     schema("catalog_get", "读取模板、角色、画风或剪辑预设详情，各版本、slot 和素材以返回为准。画风有实际预览时用 style:ID 展示，否则用文本选择卡。",
            {"type": {"enum": ["blueprint", "character", "style", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
-    schema("image_search", "按用途直接检索图片；适用于角色、场景、道具、风格、照片和梗图。返回后台任务号，完成后用 ask_user 展示实际候选供用户选择。",
+    schema("image_search", "按用途检索角色、场景、道具、风格、照片和梗图。新词重置 page=1。返回后台任务号，完成后用 ask_user 展示实际候选供用户选择。",
            {**SEARCH_FIELDS, "query": {**SEARCH_FIELDS["query"], "minLength": 1},
             "task_type": {"enum": list(IMAGE_TASK_TYPES)},
             "aspect_hint": {"enum": ["any", "portrait", "landscape", "square"]},
@@ -124,7 +127,7 @@ SCHEMAS = [
                                "items": {"type": "string", "pattern": "^(?:research_img:[0-9a-f]{12}|[0-9a-f]{40})$"}},
             "limit": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": 4},
             "enable_site_guided": BOOLEAN, "enable_vlm_filter": BOOLEAN}, ["query"]),
-    schema("reference_discover", "仅在 catalog_search 未命中合适方案/角色时，联网查找热梗、角色设定或解析公开链接。query 和 url 至少提供一个；max_candidates 为 1～5，省略默认 3。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
+    schema("reference_discover", "原片和角色分别查库，缺项或用户指定来源时联网。热梗找原片用 bilibili，跨站资料用 web，陌生角色先用 character 确认设定与视觉锚点。query 和 url 至少提供一个；max_candidates 为 1～5，省略默认 3。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
            {**SEARCH_FIELDS, "url": {"type": "string", "maxLength": 2048},
             "scope": {"enum": ["auto", "bilibili", "moegirl", "character", "web"]},
             "context_hint": {"type": "string", "maxLength": 1000},
@@ -153,7 +156,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': OBJECT}, ['action']),
     schema("plan_init", "编译结构化计划。自由创作可传 topic。asset_ids 指定实际使用的媒体附件。手写方案时，script_doc 可写 title/concept_direction/highlights/tone/video_specs 创作概要；实际分镜使用 script_shots，不能在概要中设置确认状态。引用已完成的分镜任务时，同时传 storyboard_task_id 与 storyboard_revision，服务端注入完整方案；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他创作修改在注入后单独提交。每镜可指定 present_slots、native_bgm、native_subtitles、requires_source_video（后三者只能为布尔值或 null）。",
            PLAN),
-    schema("plan_patch", "给当前计划添加创作内容。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
+    schema("plan_patch", "给当前计划添加创作内容。库内 char: 变体须已选，视频比例按模型能力（如 paiwo-v7 支持 21:9），勿套用到图片。保留原画风仅免跨画风转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -175,7 +178,7 @@ SCHEMAS = [
                            "description": "合片分辨率仅支持 480p、720p、1080p；省略沿用原合片配置，不转换其他写法。"},
             "hook_title": STRING,
             "fallback_source": BOOLEAN,"approval_id":STRING}, ["run_id"]),
-    schema("extract_qc", "异步抽取计划镜头的代表帧和联系表。用户说‘抽几帧、看看画面、做联系表’时优先使用；无需为普通抽帧启动通用沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("extract_qc", "异步抽取计划镜头的代表帧和联系表，也可通过 shot_ids 指定设计图验图。用户说‘抽几帧、看看画面、做联系表’时优先使用；无需为普通抽帧启动通用沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("extract_style_frame", "异步从原片或镜头提取可复用的画风参考帧。", {**RUN,"source":STRING,"timestamp_sec":NUMBER,"ratio":NUMBER,"frame_id":STRING,"label":STRING},["run_id","source"]),
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
@@ -1376,6 +1379,9 @@ class Tools:
                 raise OperationError(Failure('interaction_media_timeout', '选项预览准备已达到本次时限',
                     'interaction_preview', '保留当前选择，核查原预览准备结果', False, 'none'))
         spec = dict(args)
+        if spec['gate_type'] == 'catalog_assets':
+            spec.setdefault('media_modality', 'image')
+            spec.setdefault('selection_mode', 'multi')
         modality = spec.setdefault('media_modality', 'script' if spec['gate_type'] == 'script_confirm' else 'text')
         # Bound and whitelist all fields before any filesystem or remote work.
         placeholders = {item.get('id'): {'media': [{'kind': modality}]} for item in spec.get('options', [])

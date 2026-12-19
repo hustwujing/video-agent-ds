@@ -41,6 +41,19 @@ class AutomaticL0(unittest.TestCase):
         self.assertEqual(result['status'], 'completed')
         self.assertEqual(result['version'], 1)
 
+    @l0_evidence(calls=['video_read.generation_tech_fields'] * 3)
+    def test_route_sound_without_dialogue_requires_audio_and_preserves_original_take(self):
+        for sound in (True, False, 'false'):
+            with self.subTest(sound=sound):
+                shot = {'duration_sec':1.5, 'dialogue_text':'', 'native_bgm':False,
+                        'adapter_routes':{'primary':{'params':{'sound':sound}}}}
+                original = self.result()
+                result = video_read.generation_tech_fields(original.copy(), shot)
+                self.assertEqual({key: result[key] for key in original}, original)
+                self.assertIs(result['tech_ok'], sound is not True)
+                if sound is True:
+                    self.assertTrue(any('静音' in text for text in result['tech_blockers']))
+
     @l0_evidence(calls=['video_read.automatic_tech_check'])
     def test_black_frozen_output_is_a_technical_blocker(self):
         clip = self.fixture.root / 'black.mp4'

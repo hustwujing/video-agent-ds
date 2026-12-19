@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.real_machine_hooks import DirectToolEvidence
 from shared.errors import OperationError
 from core import loader, executor, orchestrator as plans, shot_compiler, web_research as research
 
@@ -38,9 +39,55 @@ class PromptContracts(unittest.TestCase):
                 'views': [{'role_tag': '正面', 'cloud_asset_id': f'https://example.invalid/{pack}.png'}],
                 'preloaded_audio': [{'audio_id': 'voice', 'cloud_asset_id': f'https://example.invalid/{pack}.wav'}]}))
 
-    def plan(self, *shots, slots=None, topic="开学"):
-        return plans.init_run_plan(blueprint_id="free_create", topic=topic,
-                                   script_shots=list(shots), slot_args=slots)
+        self.evidence = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id':self.root.name}))
+        self.created = []
+
+    def plan(self, *shots, slots=None, topic="开学", rejection=None):
+        def compile_plan():
+            def invoke():
+                return plans.init_run_plan(blueprint_id="free_create", topic=topic,
+                                           script_shots=list(shots), slot_args=slots)
+            if rejection:
+                with self.assertRaisesRegex(*rejection) as caught:
+                    invoke()
+                if isinstance(caught.exception, OperationError):
+                    self.assertEqual(caught.exception.failure.code, 'material_reference_unbound')
+                return None
+            state = invoke()
+            self.assertEqual(len(state['video_shots']), len(shots))
+            self.created.append(state['run_id'])
+            return state
+
+        return self.evidence.call('init_run_plan', compile_plan, lambda state: {
+            'result_category':'compiled' if state else 'input_rejected',
+            'result_count':len(state['video_shots']) if state else 0})
+
+    def tearDown(self):
+        if not self.created:
+            # The decomposition timeout has separate request-count and input checks.
+            return
+        def route():
+            names = [entry['name'] for entry in self.evidence.calls]
+            self.assertEqual(set(names), {'init_run_plan'})
+            self.assertGreaterEqual(len(names), len(self.created))
+            return dict(submit_count=len(names), result_count=len(self.created))
+
+        def identity():
+            for rid in self.created:
+                state = plans.load_run_state(rid)
+                self.assertEqual(state['run_id'], rid)
+                self.assertEqual(len({shot['shot_id'] for shot in state['video_shots']}), len(state['video_shots']))
+            return dict(matched_count=len(self.created), expected_count=len(self.created))
+
+        def effects():
+            saved = [file.parent.name for file in plans.RUNS_ROOT.glob('*/run_state.json')]
+            self.assertCountEqual(saved, self.created)
+            self.assertEqual(len(set(saved)), len(self.created))
+            return dict(resource_count=len(saved), expected_count=len(self.created))
+
+        self.evidence.assertion('dedicated_tools_first', route)
+        self.evidence.assertion('original_identity_preserved', identity)
+        self.evidence.assertion('no_duplicate_side_effects', effects)
 
     def wire(self, state, index=0, video=False):
         shot = state["video_shots"][index]
@@ -59,8 +106,7 @@ class PromptContracts(unittest.TestCase):
             st = self.plan({"visual_action": "进门。"}, slots={"主角": role})
             self.assertIn("红围巾的手偶", self.wire(st))
             self.assertFalse(st["video_shots"][0]["ref_images"])
-        with self.assertRaises(OperationError):
-            self.plan({"prompt": "进门。"}, slots={"主角": "char_unknown_typo"})
+        self.plan({"prompt": "进门。"}, slots={"主角": "char_unknown_typo"}, rejection=(OperationError, '.+'))
 
     def test_visible_cast_and_offscreen_voices(self):
         slots = {"老师": "char_doubao", "学生": "char_dafeiyu"}
@@ -78,8 +124,7 @@ class PromptContracts(unittest.TestCase):
         self.assertEqual(len(third["ref_images"]), 2)
         self.assertEqual(plans._build_readable_shot(second, st, 2)['actors'], [])
         self.assertEqual(plans._build_readable_shot(first, st, 1)['actors'], ['大肥鱼'])
-        with self.assertRaisesRegex(ValueError, "present_slots"):
-            self.plan({"present_slots": ["路人"]}, slots=slots)
+        self.plan({"present_slots": ["路人"]}, slots=slots, rejection=(ValueError, 'present_slots'))
 
     def test_cover_replacement_uses_actual_identity_only_in_target_shot(self):
         rec = self.cover("external")
@@ -188,8 +233,8 @@ class PromptContracts(unittest.TestCase):
             plans.patch_run_stage(st['run_id'], 'script', {'items': [
                 {'shot_id': 'shot_01', 'new_dialogue': '不能偷偷丢弃这句台词。'}]})
         self.assertEqual(plans.load_run_state(st['run_id']), before)
-        with self.assertRaisesRegex(ValueError, '无对白'):
-            self.plan({'prompt': '抬头。', 'dialogue_mode': 'none', 'dialogue': '早上好。'})
+        self.plan({'prompt': '抬头。', 'dialogue_mode': 'none', 'dialogue': '早上好。'},
+                  rejection=(ValueError, '无对白'))
 
     def test_source_video_policy_and_legacy_prompts(self):
         for text in ("本镜沿用原片运镜", "动作参考原片起手", "按原片节奏推近", "镜头复刻原片开场"):
@@ -218,8 +263,13 @@ class PromptContracts(unittest.TestCase):
         payload = {"shots": [{"title": "起立", "start_sec": 0, "end_sec": 6},
                              {"title": "坐下", "start_sec": 6, "end_sec": 15}]}
         with patch.object(research, "_call_keyframe_grid_vlm", side_effect=TimeoutError()) as invoke:
-            with self.assertRaises(TimeoutError):
-                research._default_vlm_decompose(None, grid, full, meta)
+            def attempt():
+                with self.assertRaises(TimeoutError):
+                    research._default_vlm_decompose(None, grid, full, meta)
+                return invoke.call_count
+
+            self.evidence.call('default_vlm_decompose', attempt,
+                               lambda count:dict(result_category='timeout_observed', request_sent=count))
         self.assertEqual(invoke.call_count, 1, 'Unknown model outcome must not trigger a new request')
         self.assertEqual(invoke.call_args.args[1], full)
         for field in ("老师好。", "audio_profile", "motion_dependency", "shot_id", "duration_sec",
@@ -233,6 +283,25 @@ class PromptContracts(unittest.TestCase):
         self.assertFalse(analysis["recommended_editing_preset_id"])
         self.assertFalse(analysis["missing_hard_assets"])
         self.assertEqual([s["duration_sec"] for s in analysis["shots"]], [6, 9])
+
+        def route():
+            self.assertEqual([call['name'] for call in self.evidence.calls], ['default_vlm_decompose'])
+            return dict(submit_count=len(self.evidence.calls))
+
+        def identity():
+            self.assertEqual(invoke.call_args.args[1], full)
+            self.assertEqual(invoke.call_args.args[0], grid)
+            self.assertEqual(grid.read_bytes(), b'')
+            return dict(actual_bytes=len(full.encode()), matched_count=len(analysis['shots']))
+
+        def effects():
+            self.assertEqual(invoke.call_count, 1)
+            self.assertFalse(plans.RUNS_ROOT.exists())
+            return dict(request_sent=invoke.call_count, expected_count=1)
+
+        self.evidence.assertion('dedicated_tools_first', route)
+        self.evidence.assertion('original_identity_preserved', identity)
+        self.evidence.assertion('no_duplicate_side_effects', effects)
 
     def test_duration_edits_update_script_subtitles_and_post_timeline(self):
         state = self.plan(*[{'duration_sec': duration, 'dialogue': '早上好。', 'prompt': '学生起立。'}

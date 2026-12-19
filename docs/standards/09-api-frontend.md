@@ -62,6 +62,7 @@ request_id 和开关，内置编辑必须另存个人版本，不能覆盖或归
 - 角色图片卡可携带 `kind=audio`，只从当前精确绑定角色包声明且解析后仍在该 `pack_dir` 内的本地干声冻结对象；其他类型卡不得注入音频。无可用干声不展示空播放控件，不猜地址、不使用供应商临时流或直接公开对象 key。
 - 沿用 `api/interactions.py` 的 `/api/conversations/{cid}/interactions/{gate_id}/media/{option_id}/{index}?revision=N`。每次请求先校验登录和 conversation owner，再验证卡片、选项、媒体下标及准确 revision；刷新后的旧 revision 返回 409。公开投影只有媒体类型和授权 URL，不下发 `object_ref`。HEAD/Range、鉴权和历史卡片预览继续沿原协议。
 - 每卡最多 12 个选项；每角色图片与干声合计最多 64 MiB，音频限 wav/mp3/m4a/ogg/flac。冻结后的预览读取原对象，不受源文件后续变化影响；SQL事务外完成传输，提交卡片时继续校验原 turn/lease。
+- 导演工具收到 `catalog_assets` 时，仅补齐缺省的 `media_modality=image` 和 `selection_mode=multi`。显式传值仍须经过工具、共享协议和角色版本校验。前端据已验证的角色令牌渲染头像网格。默认呈现方式和默认勾选均不能替代用户提交。
 - `ask_user` 从入口计算 `DSH_TOOL_TIMEOUT_SECONDS - 15` 的绝对累计期限，CLI解析和所有冻结上传共享剩余时间。传输子进程按512 MiB地址空间、64 MiB单文件、128 FD、64 KiB输出保护，单传输/单IO队列且SDK零重试；取消或超时回收进程组，父进程退出由PDEATHSIG及parent PID复核围栏。unknown只对同一内容寻址对象恢复，不能重新触发素材生成；不新增模型重试或独立查询通道。
 - 浏览器音频必须 `controls preload=none`，仅用户操作开始播放。同一页面最多一个角色干声播放；未变化卡片刷新保留节点和播放进度，revision替换、切换会话、隐藏及退出页面停止旧播放，恢复不自动重播。加载失败沿既有手动重试，不因进度刷新循环下载；320/390像素宽度不得溢出。
 - 必须验证真实隔离SQL/API的未登录、跨owner、过期session、旧revision、冻结字节和HEAD/Range；另用真实Chromium验证播放控制。受控HTTP/对象/音频fixture必须注明，不能将其称为线上BOSS、LLM正确率或十万用户容量证明。实现与证据见[干声试听专项](../../deploy/V6_FRONTEND.md)。
@@ -105,6 +106,7 @@ request_id 和开关，内置编辑必须另存个人版本，不能覆盖或归
 - 编剧／分镜阶段按原 child_task_id、child_revision、stage 共同识别，计时从事件中的数据库 phase_started_at 恢复。相同阶段采样不重置时钟，新任务／修订不因相同文案沿用旧时钟；终态后迟到进度继续忽略，不新建轮询或请求。
 - `reference_discover`/`image_search` 的 `job.completed` 若 `partial_result=true`，必须在结果卡显示服务端安全 `user_message`，沿用纯文本 note、最多 1200 字符，并从原历史恢复。该提示解释部分来源访问失败，不把 completed 改为 failed，也不据此断言全站无匹配；不直接展示 warnings、供应商响应或 URL。其他任务、普通成功、真实无匹配、取消和失败继续各自既有语义。无匹配由主导演明确说明并请求链接、作品名或上传素材；浏览器受控消息测试不能证明模型自动遵循。
 - V6 角色网格、参考视频和修改要求复用原卡片 revision、幂等提交及草稿；修改要求不是付费确认。素材栏首次展开 3 秒，手动展开保持，后台刷新不延长计时；仅保留最多 100 个会话提示标记，sessionStorage 读取上限 16 KiB。目录及查看全部继续沿用服务端游标分页，不增加周期请求。
+- 新完成镜头的 L0 有声检查覆盖对白、原生配乐和主路由明确指定的 `params.sound=true`。非布尔值不能开启检查。异常保留原任务和原片，检查缺失不能算通过，不能因检查异常自动重拍。
 - 当前 Take 的 L0 技术摘要只使用该 Take 的 `l0_tech_audit`：`tech_ok` 为 true／false／null，`semantic_reviewed=false`，问题与警告各最多 16 条、每条 280 字符。旧 Take 预览不能套用当前报告；没有技术报告不显示通过，L0 不能证明台词、口型或语义正确。
 - 进度、文字或列表更新不得重建未变化的图片、视频、输入框和展开面板。
 - 使用稳定业务 key 对 DOM 节点 reconcile；保留媒体加载、播放进度、焦点、光标和详情展开状态。

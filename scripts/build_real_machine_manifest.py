@@ -73,6 +73,10 @@ def preserve_case_ids(cases):
                 and case['selector']=='test_cancel_interrupts_real_blocked_response_headers_without_another_post'
                 and not args):
             args=('StoryboardSocketCancellation',)
+        # Isolate retention evidence from deliberate malformed MCP requests in sibling tests.
+        if (case['suite_command']=='tests/check_v4_preview_tools.py' and not args
+                and case['selector']=='test_inventory_keeps_frozen_previews_after_card_archival'):
+            args=('PreviewTools.' + case['selector'], '-v')
         return (case['suite_command'],case['selector'],args)
     old={identity(case):case for case in previous}
     current={identity(case):case for case in cases}
@@ -716,6 +720,9 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',
                 evidence_scope='owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim')
+            if prefix == 'PREVIEW' and case['selector'] == 'test_inventory_keeps_frozen_previews_after_card_archival':
+                case['suite_args'] = [klass + '.' + case['selector'], '-v']
+                case['impacts'] = [*case['impacts'], 'source_todos']
     add(cases,'RM-V4-BROWSER',['login_preview_refresh_upload_script_confirmation_owner_isolation'],
         'tests/run_v4_browser_e2e.py','real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and owned HTTP object store',
         ['v4','browser','api','mysql','sse','plan','storage','permissions'],'new')
@@ -785,6 +792,8 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',
                 evidence_scope='owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim')
+            if prefix == 'PROMPT':
+                case['impacts'] = [*case['impacts'], 'source_todos']
     add(cases,'RM-NEXT-BROWSER',['image_video_post_exact_scope_double_submit_and_stale_confirmation'],
         'tests/check_media_scope_client.cjs','Chromium scoped confirmation cards',
         ['next_generation','browser','approval','user_visible'],'new')
@@ -914,6 +923,8 @@ def build():
             ['v6','storyboard','continuation','observability','tool_routing','distributed_contract'],'new')
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',evidence_scope=scope+'; no cloud availability claim')
+            if prefix == 'L0':
+                case['impacts'] = [*case['impacts'], 'source_todos']
             if prefix=='STORYBOARD-SOCKET':
                 case['suite_args']=['StoryboardSocketCancellation']
             elif prefix in {'REFERENCE-TOKEN','STORYBOARD-EXISTING','ASR-CHINESE',

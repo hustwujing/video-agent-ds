@@ -1,0 +1,75 @@
+"""Inspect actual DSH prompt assembly and MCP registrations without calling a model."""
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'dsh-worker'))
+import mcp
+import runtime
+import tools
+
+
+class DirectorRouting(unittest.TestCase):
+    def test_loaded_prompt_and_live_tool_contracts(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+            root = Path(tmp)
+            address = str(root / 'bridge')
+            with patch.object(runtime, 'DATA', root), patch.object(runtime, 'DeepSeekHarness') as harness, \
+                    patch.object(runtime, 'resolve_bundled_launch_args', return_value=()), \
+                    patch.object(runtime, 'install_runtime_streams'), patch.object(runtime, 'setting', return_value='offline'), \
+                    patch.dict(os.environ, DEEPSEEK_BASE_URL=''):
+                worker = runtime.Runtime(root, address)
+                worker.start()
+                loaded = harness.call_args.kwargs['env']['DSH_SYSTEM_PROMPT']
+                args = json.loads(worker.patch.read_text())[-1]['insert'][0]['config']['args']
+                self.assertEqual(args, [str(ROOT / 'dsh-worker/mcp.py'), address])
+            with mcp.Bridge(address, mcp.Handler), socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(5)
+                client.connect(address)
+                client.sendall(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
+                with client.makefile('rb') as reader:
+                    registered = json.loads(reader.readline(mcp.LIMIT))['result']['tools']
+        guide = (ROOT / 'dsh-worker/director.md').read_text()
+        self.assertEqual(loaded, runtime.POLICY + '\n' + guide)
+        self.assertLess(len(guide.encode()), 12 * 1024)
+        blob = json.dumps(registered, ensure_ascii=False, separators=(',', ':'))
+        self.assertLessEqual(len(blob.encode()), 24 * 1024)
+        by_name = {item['name']:item for item in registered}
+        self.assertEqual(len(by_name), len(registered))
+        self.assertEqual({name:row['inputSchema'] for name,row in by_name.items()}, tools.BY_NAME)
+        for token in re.findall(r'`([a-z][a-z0-9_]+)`', guide):
+            self.assertIn(token, blob)
+        for name in ('catalog_search','catalog_get','image_search','reference_discover','ask_user',
+                     'reference_analyze','video_analysis_a2a','script_writer_a2a','director_storyboard_a2a',
+                     'plan_init','plan_patch','extract_qc','request_approval','run_generation','post_assemble','video_read'):
+            self.assertIn(name, by_name)
+            self.assertRegex(guide, r'\b' + name + r'\b')
+        for invalid in ('extract_qc_sheet','plan_patch_stage','entity_types'):
+            self.assertNotIn(invalid, loaded)
+        for pattern in ('任一轮.*catalog_search.*当轮立即.*catalog_get','库内单角色.*外部原片.*reference_discover',
+                        '纯原创勿无关搜视频','官方立绘.*image_search.*社区拟人.*reference_discover.*视觉锚点',
+                        '视频候选.*立即发视频卡','cast_assets.*slots.*媒体令牌','extract_qc.*80 字.*停下等待',
+                        'L0 异常.*不得自动改方案.*video_read','跨画风.*换装.*source_refs.*不豁免多外角定妆'):
+            self.assertRegex(guide, pattern)
+        props = {name:spec['properties'] for name,spec in tools.BY_NAME.items()}
+        self.assertIn('types', props['catalog_search'])
+        self.assertIn('style', props['catalog_get']['type']['enum'])
+        self.assertIn('重置 page=1', props['image_search']['page']['description'])
+        self.assertIn('direct_use_verified', props['plan_init']['slots']['description'])
+        self.assertNotIn('model', props['director_storyboard_a2a'])
+        for name, terms in {'ask_user':('cover_ref_token','默认 image/multi'),
+                            'reference_discover':('character','bilibili'),
+                            'plan_patch':('allow_raw_research_characters','不免多外角定妆','char:', '21:9')}.items():
+            for term in terms:
+                self.assertIn(term, by_name[name]['description'])
+
+
+if __name__ == '__main__':
+    unittest.main()
