@@ -25,7 +25,7 @@
   "bwiki_slug_seeds": {
     "原神": "ys", "鸣潮": "wutheringwaves", "星穹铁道": "sr", "崩铁": "sr", "绝区零": "zzz",
     "明日方舟": "arknights", "碧蓝档案": "ba", "三角洲行动": "sjzxd", "三角洲": "sjzxd",
-    "FGO": "fgo", "命运冠位指定": "fgo", "碧蓝航线": "blhx", "崩坏3": "bh3",
+    "FGO": "fgo", "Fate": "fgo", "命运冠位指定": "fgo", "碧蓝航线": "blhx", "崩坏3": "bh3",
     "永劫无间": "naraka", "NIKKE": "nikke"
   },
   "profiles": {
@@ -33,7 +33,7 @@
       "soft_query_boosts": ["萌娘百科 立绘", "立绘"],
       "boost_conflicts": ["site:", "萌娘百科", "实拍", "真人", "写真", "cosplay", "摄影"],
       "site_search_domains": ["zh.moegirl.org.cn", "mzh.moegirl.org.cn", "wiki.biligame.com", "miyoushe.com", "kurobbs.com", "prts.wiki"],
-      "direct_connectors": ["bwiki_files", "bilibili_opus", "bing_images", "so360_images"],
+      "direct_connectors": ["bwiki_files", "moegirl_files", "bilibili_opus", "bing_images", "so360_images"],
       "tier1_domains": {
         "moegirl_domains": ["storage.moegirl.org.cn", "img.moegirl.org.cn", "zh.moegirl.org.cn", "mzh.moegirl.org.cn", "commons.moegirl.org.cn"],
         "wiki_official_domains": ["patchwiki.biligame.com", "wiki.biligame.com", "prts.wiki", "miyoushe.com", "bbs-static.miyoushe.com", "kurobbs.com", "static.wikia.nocookie.net", "fandom.com", "huijiwiki.com"]
@@ -59,7 +59,7 @@
     "prop_weapon": {
       "soft_query_boosts": ["萌娘百科 设定图", "概念设定图"],
       "site_search_domains": ["zh.moegirl.org.cn", "wiki.biligame.com", "artstation.com", "huaban.com", "zcool.com.cn"],
-      "direct_connectors": ["bwiki_files", "bing_images", "so360_images"],
+      "direct_connectors": ["bwiki_files", "moegirl_files", "bing_images", "so360_images"],
       "tier1_domains": ["storage.moegirl.org.cn", "img.moegirl.org.cn", "zh.moegirl.org.cn", "patchwiki.biligame.com", "wiki.biligame.com", "artstation.com", "cdna.artstation.com", "cdnb.artstation.com", "huaban.com", "zcool.com.cn"],
       "tier1_weight": 4.5,
       "penalized_path_patterns": {"bfs/archive/": -4.0}

@@ -151,6 +151,7 @@ def source_todos_cases(cases):
         ('WRITER-PAGES', 'check_writer_pages', 'WriterPages', ['writer','api','storage','deletion']),
         ('TRAINING-PROCESS', 'test_catalog_training_process', 'TrainingProcess', ['catalog','indexer','capacity','recovery']),
         ('STREAM-SOCKET', 'test_child_stream_socket', 'Socket', ['observability','model_transport','capacity']),
+        ('CHARACTER-DISCOVERY', 'test_character_discovery', 'CharacterDiscovery', ['discovery','approval','storage','tool_routing']),
         ('CHARACTER-ADAPTATION', 'check_character_adaptation', 'CharacterAdaptation', ['plan','storyboard','provider','recovery','mysql']),
         ('PLAN-UPLOADS', 'test_plan_uploads', 'UploadRestoration', ['uploads','storage','recovery']),
         ('CLEAN-CHECKOUT', 'test_template_clean_checkout', 'TemplateCleanCheckout', ['materials','validation']),

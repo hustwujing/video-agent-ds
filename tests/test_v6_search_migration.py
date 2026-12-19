@@ -76,6 +76,32 @@ class SearchMigration(unittest.TestCase):
                 web.discover_reference('测试标题', scope='bilibili', responses_invoker=lambda _: {})
         self.assertEqual(run.call_count, 1)
 
+    def test_image_followups_stop_on_cancellation(self):
+        crawler = images.crawler
+        for search in (crawler.search_bing_images, crawler.search_moegirl_images):
+            requests = []
+            def empty(url, headers, timeout, maximum):
+                requests.append(url)
+                return 200, {}, b'{"query":{"pages":{}}}' if 'moegirl' in url else b'', url
+            with self.subTest(search=search.__name__), patch.object(crawler, 'check_wave',
+                                                                    side_effect=[None, Cancelled()]):
+                with self.assertRaises(Cancelled):
+                    search('青鸟', http_fetcher=empty)
+                self.assertEqual(len(requests), 1)
+
+    def test_optional_filter_budget_only_downgrades_explicit_exhaustion(self):
+        rows = [{'image_url':'https://example.org/img.png'}]
+        for code in ('discovery_model_budget', 'discovery_timeout', 'discovery_model_unknown'):
+            def screen(query, numbered):
+                raise OperationError(Failure(code, 'screening', 'reference_research'))
+            with self.subTest(code=code):
+                if code == 'discovery_model_budget':
+                    self.assertEqual(images._filter_images('青鸟',rows,screen), (rows,False))
+                else:
+                    with self.assertRaises(OperationError) as caught:
+                        images._filter_images('青鸟',rows,screen)
+                    self.assertEqual(caught.exception.failure.code, code)
+
     def test_diagnostics_cross_worker_context(self):
         @diagnostics.observe
         def run():

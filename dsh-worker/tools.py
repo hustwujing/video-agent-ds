@@ -12,7 +12,7 @@ from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
-from shared.discovery_contract import IMAGE_TASK_TYPES, TASK_TYPES, MAX_RESULTS, MAX_REFERENCE_RESULTS, MAX_PAGE, MAX_SITES, MAX_EXCLUSIONS
+from shared.discovery_contract import IMAGE_TASK_TYPES, TASK_TYPES, MAX_RESULTS, MAX_REFERENCE_RESULTS, MAX_PAGE, MAX_SITES, MAX_EXCLUSIONS, MAX_EXCLUDE_KEYWORDS, MAX_KEYWORD_LENGTH
 from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
 from shared.script_contract import SUMMARY_SCHEMA
 from shared.objects import ObjectStore, public
@@ -117,6 +117,9 @@ SCHEMAS = [
             "task_type": {"enum": list(IMAGE_TASK_TYPES)},
             "aspect_hint": {"enum": ["any", "portrait", "landscape", "square"]},
             "style_hint": {"enum": ["any", "anime", "illustration", "photo", "transparent"]},
+            "exclude_keywords": {"type": "array", "maxItems": MAX_EXCLUDE_KEYWORDS,
+                                 "description": "按用户要求排除标题、文件名或网址含指定词的图片，换批时保留。素材引用另填 exclude_tokens。",
+                                 "items": {"type": "string", "minLength": 1, "maxLength": MAX_KEYWORD_LENGTH}},
             "exclude_tokens": {"type": "array", "maxItems": MAX_EXCLUSIONS,
                                "items": {"type": "string", "pattern": "^(?:research_img:[0-9a-f]{12}|[0-9a-f]{40})$"}},
             "limit": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": 4},

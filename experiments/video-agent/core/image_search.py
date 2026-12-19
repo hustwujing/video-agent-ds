@@ -18,8 +18,9 @@ from . import web_research as web
 from .catalog import _tokenize
 from .media_crawler import HttpFetcher, load_search_site_profiles
 from contextvars import ContextVar
-from shared.discovery_contract import HTTP_WORKERS, MAX_CANDIDATES, MAX_PAGE, validate_options
+from shared.discovery_contract import HTTP_WORKERS, MAX_CANDIDATES, MAX_RESULTS, MAX_PAGE, validate_options
 from shared.discovery_diagnostics import observe, record
+from shared.errors import OperationError
 
 Candidate = dict[str, Any]
 
@@ -79,6 +80,53 @@ _GENERIC_IMAGE_TERMS = {
     "anime", "portrait", "landscape", "photo", "art", "character",
 }
 
+_GENERIC_SHORT_LATIN_TERMS = {
+    "ai", "2d", "3d", "4k", "8k", "hd", "cg", "oc", "pv", "mv", "vs",
+    "ip", "ui", "ux", "qa", "it", "pc", "vr", "ar", "bg", "tv", "cn",
+    "jp", "en", "uk", "us", "id", "no", "ok", "up", "op", "ed", "sp",
+    "ex", "re", "v2", "v3", "v4", "chan", "tan", "kun", "san",
+}
+
+_PERSONA_ATTR_TERMS = (
+    "娘化", "拟人", "拟人化", "美少女", "少女", "萌娘", "龙娘", "白龙娘", "猫娘",
+    "狐娘", "兔娘", "机娘", "大小姐", "圣女", "魔女", "巫女", "女仆", "少年", "正太",
+    "御姐", "萝莉", "吉祥物", "看板娘", "虚拟形象",
+)
+
+_ART_COLLECTION_CUES = (
+    "立绘", "原画", "人设", "设定图", "三视图", "差分", "插画", "壁纸", "同人", "画师", "约稿", "表情包",
+)
+
+_STRONG_CHAR_ART_NOISE_CJK_CUES = (
+    "教程", "生成教程", "怎么用", "如何使用", "怎么使用", "如何调教",
+    "安装", "下载安装", "部署", "接入", "一次接入", "提示词", "工作流", "插件", "参数",
+    "评测", "测评", "实测", "上手", "免费用", "白嫖", "定价", "收费",
+    "a股", "融资", "市值", "股价", "财报", "开发成本", "商业化", "发布会", "重磅发布",
+    "引争议", "批评", "失控风险", "开源模型", "算力", "芯片",
+)
+_STRONG_CHAR_ART_NOISE_ASCII_RE = re.compile(
+    r"(?<![a-z])(?:pricing|development\s+cost|how\s+to\s+use|api\s*key|tutorial|guide|prompt|workflow)s?(?![a-z])"
+)
+_SOFT_CHAR_ART_NOISE_TITLE_CUES = (
+    "调教", "大模型", "多模态", "永别了",
+)
+
+_TRUSTED_CHAR_ART_TIER1_KINDS = frozenset({"bwiki_art", "moegirl_main"})
+
+_CHAR_ART_NOISE_HOSTS = (
+    "finance.sina.com.cn", "tech.sina.com.cn", "36kr.com", "ithome.com", "huxiu.com",
+    "cls.cn", "eastmoney.com", "wallstreetcn.com", "csdn.net", "juejin.cn",
+    "cnblogs.com", "segmentfault.com", "qiniu.com",
+)
+
+_MOEGIRL_DIRECT_IMAGE_HOSTS = ("storage.moegirl.org.cn", "img.moegirl.org.cn")
+_SO360_ART_ANCHORS = ("立绘", "二次元", "萌娘百科", "原画", "插画", "人设", "设定图")
+
+
+def _has_art_collection_cue(text: str) -> bool:
+    s = str(text or "").lower()
+    return any(cue in s for cue in _ART_COLLECTION_CUES)
+
 
 def _infer_image_visual_domain(task_type: str, style_hint: str = "", source_kind: str = "") -> str:
     """Derive a coarse visual domain solely from explicit retrieval task/style metadata."""
@@ -104,8 +152,16 @@ def _primary_subject_keys(query: str) -> list[str]:
     ]
     if not non_generic:
         return []
-    # Skip a leading game-name prefix (e.g. "原神 胡桃") when a character/subject token immediately follows.
-    start = 1 if len(non_generic) >= 2 and non_generic[0] in seed_games else 0
+    # Skip a leading game-name prefix (e.g. "原神 胡桃") when a concrete character/subject token immediately follows.
+    start = (
+        1
+        if len(non_generic) >= 2
+        and non_generic[0] in seed_games
+        and non_generic[1] not in _GENERIC_SHORT_LATIN_TERMS
+        else 0
+    )
+    if all(p in _GENERIC_SHORT_LATIN_TERMS for p in non_generic[start:]):
+        return []
     first = non_generic[start]
     keys: list[str] = []
 
@@ -113,21 +169,35 @@ def _primary_subject_keys(query: str) -> list[str]:
         if tok and tok not in keys:
             keys.append(tok)
 
-    _add(first)
-    if first.endswith("娘") and len(first) >= 3:
-        _add(first[:-1])
-    for latin in re.findall(r"[a-z0-9]{2,}", first):
-        _add(latin)
+    def _add_latin(tok: str) -> None:
+        if tok and tok not in _GENERIC_SHORT_LATIN_TERMS:
+            _add(tok)
 
-    # Optionally include a distinct ASCII identifier in the immediate next token (e.g. "Claude娘 ZipZipPipe"
-    # or "GPT娘 ChatGPT拟人"), without swallowing CJK appearance adjectives like "橙发" or "银发".
-    if start + 1 < len(non_generic):
+    if first in _GENERIC_SHORT_LATIN_TERMS:
+        # Never anchor on bare generic short Latin tokens like "ai" alone; pair with the next concrete token.
+        if start + 1 < len(non_generic) and non_generic[start + 1] not in _GENERIC_SHORT_LATIN_TERMS:
+            _add(f"{first} {non_generic[start + 1]}")
+        else:
+            next_concrete = next((p for p in non_generic[start + 1:] if p not in _GENERIC_SHORT_LATIN_TERMS), "")
+            if next_concrete:
+                _add(next_concrete)
+                for latin in re.findall(r"[a-z0-9]{2,}", next_concrete):
+                    _add_latin(latin)
+    else:
+        _add(first)
+        for latin in re.findall(r"[a-z0-9]{2,}", first):
+            _add_latin(latin)
+
+    # Optionally include a distinct non-generic ASCII identifier in the immediate next token (e.g. a bilingual alias),
+    # without swallowing trailing CJK descriptive modifiers or generic short tokens like "ai".
+    if start + 1 < len(non_generic) and first not in _GENERIC_SHORT_LATIN_TERMS:
         second = non_generic[start + 1]
-        second_latins = re.findall(r"[a-z0-9]{2,}", second)
-        for latin in second_latins:
-            _add(latin)
-        if second_latins and re.fullmatch(r"[a-z0-9._-]+", second):
-            _add(second)
+        if second not in _GENERIC_SHORT_LATIN_TERMS:
+            second_latins = [lat for lat in re.findall(r"[a-z0-9]{2,}", second) if lat not in _GENERIC_SHORT_LATIN_TERMS]
+            for latin in second_latins:
+                _add_latin(latin)
+            if second_latins and re.fullmatch(r"[a-z0-9._-]+", second):
+                _add(second)
     return keys
 
 
@@ -137,15 +207,40 @@ def _concise_subject_query(query: str) -> str:
     kept = [p for p in raw_parts if p.lower() not in _GENERIC_IMAGE_TERMS and not p.lower().startswith("site:")]
     if not kept:
         return str(query or "").strip()
-    if len(kept) == 1:
-        return kept[0]
     seed_games = {k.lower() for k in load_search_site_profiles().get("bwiki_slug_seeds", {})}
-    if kept[0].lower() in seed_games:
+    if len(kept) >= 2 and kept[0].lower() in seed_games:
         return f"{kept[0]} {kept[1]}"
-    # Keep first subject anchor plus any immediate ASCII alias (drop trailing CJK appearance adjectives).
-    if re.search(r"[a-z0-9]{2,}", kept[1], re.IGNORECASE):
-        return f"{kept[0]} {kept[1]}"
-    return kept[0]
+
+    first = kept[0]
+    # When the leading subject is a pure Latin/brand token (e.g. ChatGPT/Claude/Gemini),
+    # preserve a paired persona/character attribute (e.g. 娘化/拟人/美少女/白龙娘) so strict search
+    # engines do not degenerate to bare product names and pull software tutorial screenshots.
+    if re.fullmatch(r"[a-z0-9._-]+", first, re.IGNORECASE):
+        first_idx = next((i for i, p in enumerate(raw_parts) if p == first), 0)
+        trailing_raw = [
+            p for p in raw_parts[first_idx + 1:]
+            if not p.lower().startswith("site:") and p.lower() not in _GENERIC_SHORT_LATIN_TERMS
+        ]
+        for tok in trailing_raw:
+            if tok in _PERSONA_ATTR_TERMS or (len(tok) >= 2 and tok.endswith("娘")):
+                return f"{first} {tok}"
+        for tok in kept[1:]:
+            if tok.lower() not in _GENERIC_SHORT_LATIN_TERMS and tok.lower() != first.lower():
+                return f"{first} {tok}"
+        return first
+
+    if len(kept) == 1:
+        return first
+    # Keep first subject anchor plus any immediate distinct ASCII alias (drop trailing CJK appearance adjectives
+    # and generic short Latin filler such as "AI" or redundant prefixes already inside first).
+    second = kept[1]
+    if (
+        re.search(r"[a-z0-9]{2,}", second, re.IGNORECASE)
+        and second.lower() not in _GENERIC_SHORT_LATIN_TERMS
+        and second.lower() not in first.lower()
+    ):
+        return f"{first} {second}"
+    return first
 
 
 def _matches_primary_subject(cand: Candidate, query: str) -> bool | None:
@@ -161,10 +256,114 @@ def _matches_primary_subject(cand: Candidate, query: str) -> bool | None:
     return any(k in haystack for k in keys)
 
 
-def _is_offtopic_web_candidate(cand: Candidate, query: str) -> bool:
-    if cand.get("engine") not in ("bing", "360"):
+def _is_noisy_character_art_candidate(cand: Candidate, task_type: str = "") -> bool:
+    """Flag obvious software-tutorial / UI-screenshot / finance-tech news hits on character_art queries."""
+    if task_type != "character_art":
         return False
-    return _matches_primary_subject(cand, query) is False
+    if cand.get("engine") not in ("bing", "360", "bilibili_opus"):
+        return False
+    if cand.get("domain_tier") == "tier1":
+        return False
+    img_host = _host(cand.get("image_url") or "")
+    if _matches(img_host, ("storage.moegirl.org.cn", "img.moegirl.org.cn", "patchwiki.biligame.com")):
+        return False
+    src_host = _host(cand.get("source_url") or "")
+    if src_host and _matches(src_host, _CHAR_ART_NOISE_HOSTS):
+        return True
+    title_low = str(cand.get("title") or "").strip().lower()
+    if not title_low:
+        return False
+    # Strong tutorial / software-install / AI-tool / finance-news signals override art cues like "立绘".
+    if (
+        any(cue in title_low for cue in _STRONG_CHAR_ART_NOISE_CJK_CUES)
+        or _STRONG_CHAR_ART_NOISE_ASCII_RE.search(title_low)
+    ):
+        return True
+    if _has_art_collection_cue(title_low):
+        return False
+    return any(cue in title_low for cue in _SOFT_CHAR_ART_NOISE_TITLE_CUES)
+
+
+def _is_moegirl_gallery_item(cand: Candidate) -> bool:
+    return (
+        cand.get("source_kind") == "moegirl_gallery"
+        or (cand.get("engine") == "moegirl" and cand.get("is_pageimage") is False)
+    )
+
+
+def _is_trusted_tier1_skip_item(cand: Candidate, query: str, task_type: str, tier: str) -> bool:
+    if tier != "tier1" or _is_offtopic_web_candidate(cand, query, task_type):
+        return False
+    if task_type != "character_art":
+        return True
+    if _is_moegirl_gallery_item(cand):
+        return False
+    return str(cand.get("source_kind") or "") in _TRUSTED_CHAR_ART_TIER1_KINDS
+
+
+def _is_exempt_from_source_url_quota(
+    item: Candidate,
+    task_type: str = "",
+    *,
+    tier: str | None = None,
+) -> bool:
+    eff_tier = tier if tier is not None else str(item.get("domain_tier") or "")
+    if eff_tier == "tier1":
+        return True
+    if (
+        item.get("engine") == "bilibili_opus"
+        and _has_art_collection_cue(item.get("title") or "")
+        and not _is_noisy_character_art_candidate(item, task_type)
+    ):
+        return True
+    return False
+
+
+def _apply_final_source_url_quota(
+    images: list[Candidate],
+    task_type: str = "",
+    max_per_source: int = 2,
+    *,
+    tier_fn: Callable[[Candidate], str] | None = None,
+) -> list[Candidate]:
+    """Enforce per-source_url diversity after ranking/VLM filtering before final slicing.
+
+    Non-tier1 sources (excluding verified clean bilibili_opus artist collections) are capped at
+    ``max_per_source`` in the primary slice; overflow items are appended afterward so callers only
+    backfill from overflow when distinct sources yield fewer than the requested count.
+    """
+    if not images or max_per_source < 1:
+        return list(images)
+    primary: list[Candidate] = []
+    overflow: list[Candidate] = []
+    source_counts: dict[str, int] = {}
+    for item in images:
+        tier = tier_fn(item) if tier_fn is not None else str(item.get("domain_tier") or "")
+        if _is_exempt_from_source_url_quota(item, task_type, tier=tier):
+            primary.append(item)
+            continue
+        src_raw = str(item.get("source_url") or "").strip()
+        img_raw = str(item.get("image_url") or "").strip()
+        src_key = src_raw.split("#", 1)[0].rstrip("/")
+        img_key = img_raw.split("#", 1)[0].rstrip("/")
+        if not src_key or src_key == img_key:
+            primary.append(item)
+            continue
+        cnt = source_counts.get(src_key, 0)
+        if cnt < max_per_source:
+            source_counts[src_key] = cnt + 1
+            primary.append(item)
+        else:
+            overflow.append(item)
+    return [*primary, *overflow]
+
+
+def _is_offtopic_web_candidate(cand: Candidate, query: str, task_type: str = "") -> bool:
+    if cand.get("engine") not in ("bing", "360", "bilibili_opus"):
+        return False
+    if _matches_primary_subject(cand, query) is False:
+        return True
+    return _is_noisy_character_art_candidate(cand, task_type)
 
 
 def score_image_candidate(cand, query, task_type, aspect_hint, preferred_sites, profiles) -> float:
@@ -172,11 +371,13 @@ def score_image_candidate(cand, query, task_type, aspect_hint, preferred_sites, 
     tokens = _tokenize(query)
     score += len(tokens & _tokenize(cand.get("title") or "")) / max(1, len(tokens))
     subject_hit = _matches_primary_subject(cand, query)
-    if _is_offtopic_web_candidate(cand, query):
+    if _is_offtopic_web_candidate(cand, query, task_type):
         # Strip positive domain bonus and demote off-topic search hits below genuine subject matches.
         score = min(score, 0.0) - 2.5
     elif subject_hit is True and cand.get("source_kind") == "bilibili_cover":
         score += 1.5
+    elif cand.get("source_kind") == "moegirl_main" or cand.get("is_pageimage") is True:
+        score += 0.5
     w, h = int(cand.get("width") or 0), int(cand.get("height") or 0)
     if min(w, h) > 0:
         aspect = "square" if 0.9 <= w / h <= 1.1 else "portrait" if w < h else "landscape"
@@ -198,6 +399,11 @@ def _parallel(items, fn, workers=HTTP_WORKERS, *, phase='source'):
         token = _nested_search.set(True)
         try:
             return fn(item)[:MAX_CANDIDATES]
+        except OperationError as error:
+            if not isinstance(item, SiteGuidedWebImageProvider) or error.failure.code != 'discovery_model_budget':
+                raise
+            record('discovery_source_unavailable', 'guided_budget', error)
+            return []
         except (ValueError, OSError, KeyError, TypeError, HTTPException) as error:
             record('discovery_image_unavailable' if phase == 'download' else 'discovery_source_unavailable',
                    'image_download' if phase == 'download' else type(item).__name__, error)
@@ -220,6 +426,24 @@ class ImageSearchProvider(ABC):
                page: int, limit: int, preferred_sites: list[str],
                http_fetcher: HttpFetcher | None) -> list[Candidate]:
         """Return original image URLs and metadata without downloading the images."""
+
+
+class MoegirlImageProvider(ImageSearchProvider):
+    """Fetch watermark-free original character/prop images via Moegirl's official MediaWiki API."""
+
+    def search(self, query, *, task_type, page, limit, preferred_sites, http_fetcher, **kwargs):
+        if task_type not in ("character_art", "prop_weapon"):
+            return []
+        url_titles = [
+            crawler.extract_moegirl_title_from_url(u)
+            for u in [*(preferred_sites or []), *(m.group() for m in web._URL_RE.finditer(query))]
+        ]
+        url_titles = [t for t in dict.fromkeys(url_titles) if t]
+        if url_titles:
+            images = crawler.fetch_moegirl_page_images(url_titles, limit=limit, page=page, http_fetcher=http_fetcher)
+            if images:
+                return images
+        return crawler.search_moegirl_images(query, limit=limit, page=page, http_fetcher=http_fetcher)
 
 
 class BWikiImageProvider(ImageSearchProvider):
@@ -286,7 +510,18 @@ class BilibiliOpusArtProvider(ImageSearchProvider):
         if not articles and search_q != query:
             articles = crawler.search_bilibili_articles(query, page=page, limit=min(limit, 5), http_fetcher=http_fetcher)
         tokens = _tokenize(search_q) or _tokenize(query)
-        matched = [a for a in articles if not tokens or tokens & _tokenize(a["title"])][:3]
+        matched = []
+        for a in articles:
+            title = str(a.get("title") or "")
+            if tokens and not (tokens & _tokenize(title)):
+                continue
+            probe = {"title": title, "source_url": a.get("url") or "", "engine": "bilibili_opus"}
+            if task_type == "character_art" and _is_offtopic_web_candidate(probe, query, task_type):
+                continue
+            matched.append(a)
+        # Prefer articles with explicit artwork/illustration cues ahead of general posts.
+        matched.sort(key=lambda a: (1 if _has_art_collection_cue(a.get("title") or "") else 0), reverse=True)
+        matched = matched[:3]
         images = [
             {"image_url": u, "title": a["title"], "source_url": a["url"],
              "source_kind": "bilibili_opus_art", "engine": "bilibili_opus"}
@@ -317,7 +552,30 @@ class BingImageProvider(ImageSearchProvider):
 
 class So360ImageProvider(ImageSearchProvider):
     def search(self, query, *, page, limit, http_fetcher, **kwargs):
-        return crawler.search_360_images(query, limit=limit, page=page, http_fetcher=http_fetcher)
+        task_type = str(kwargs.get("task_type") or "")
+        style_hint = str(kwargs.get("style_hint") or "any")
+        queries = [query]
+        if task_type == "character_art" and page == 1 and style_hint != "photo":
+            profiles = load_search_site_profiles()
+            profile = profiles["profiles"].get(task_type, {})
+            boosts = profile.get("soft_query_boosts", [])
+            has_anchor = any(word in query for word in _SO360_ART_ANCHORS)
+            has_conflict = any(word in query.lower() for word in profile.get("boost_conflicts", []))
+            if boosts and not has_anchor and not has_conflict:
+                # Pick the shortest non-redundant boost (e.g. "立绘") to steer 360 toward character art.
+                raw_boost = min((b for b in boosts if b.strip()), key=len, default="")
+                boost = " ".join(word for word in raw_boost.split() if word not in query)
+                if boost:
+                    queries.append(f"{query} {boost}")
+        if len(queries) == 1:
+            return crawler.search_360_images(query, limit=limit, page=page, http_fetcher=http_fetcher)
+        raw = _parallel(queries, lambda q: crawler.search_360_images(q, limit=limit, page=page, http_fetcher=http_fetcher))
+        unique = {}
+        for item in raw:
+            u = item.get("image_url")
+            if u:
+                unique.setdefault(u, item)
+        return list(unique.values())
 
 
 def _source_images(query, sources, hints, wiki, limit, http_fetcher, *, task_type):
@@ -332,7 +590,19 @@ def _source_images(query, sources, hints, wiki, limit, http_fetcher, *, task_typ
     def extract(url):
         if not url.startswith(("http://", "https://")) or web.extract_bvid(url):
             return []
-        if (_matches(_host(url), load_search_site_profiles()["waf_domains"])
+        check_wave()
+        host = _host(url)
+        # Never let waf_domains block direct Moegirl CDN image URLs (storage.moegirl.org.cn / img.moegirl.org.cn).
+        if _matches(host, _MOEGIRL_DIRECT_IMAGE_HOSTS):
+            if crawler.is_watermark_or_blocked_image_url(url):
+                return []
+            return [{"image_url": url, "source_url": url, "title": pages[url],
+                     "engine": "moegirl", "source_kind": "moegirl_art"}]
+        # For Moegirl Wiki article URLs behind HTML WAF, use Moegirl's official MediaWiki API instead of scraping HTML.
+        moegirl_title = crawler.extract_moegirl_title_from_url(url)
+        if moegirl_title:
+            return crawler.fetch_moegirl_page_images(moegirl_title, limit=limit, http_fetcher=http_fetcher)
+        if (_matches(host, load_search_site_profiles()["waf_domains"])
                 or crawler.is_watermark_or_blocked_image_url(url) or web._is_low_quality_domain(url)):
             return []
         if crawler.extract_bilibili_opus_or_cv_id(url)[1]:
@@ -387,13 +657,25 @@ class SiteGuidedWebImageProvider(ImageSearchProvider):
                               task_type=task_type)
 
 
-def _vlm_order(query: str, images: list[Candidate]) -> list[int]:
+def _vlm_order(query: str, images: list[Candidate], task_type="character_art") -> list[int]:
     sheet = web._build_labeled_preview_sheet(images)
     if not sheet:
         raise ValueError("无法生成快筛拼图")
     encoded = base64.b64encode(Path(sheet).read_bytes()).decode("ascii")
-    prompt = (f"按与「{query}」的相关性和画面洁净度排序。忽略编号栏，剔除营销大字、水印、跑题和无关角色图；"
-              '若全部跑题则返回 {"keep":[]}。只输出从好到差保留的编号，左上角为 1，按行排列。JSON 格式 {"keep":[2,1]}。')
+    if task_type in ("", "character_art"):
+        exclusions = (
+            "聊天界面截图、软件/网页UI截图、财经/科技新闻配图、信息图表、四格漫画、多人合照、大字宣传海报、"
+            "营销大字封面、水印图、明显跑题或无关角色图，以及含政治/军事敏感元素的图片"
+        )
+    else:
+        exclusions = (
+            "明显跑题或无关图片、水印图、低清残缺图、软件/网页无关UI界面或无关新闻营销大字封面，"
+            "以及含政治/军事敏感元素的图片"
+        )
+    prompt = (
+        f"按与「{query}」的相关性和画面洁净度从好到差筛选并排序。忽略拼图编号栏，严格剔除：{exclusions}；"
+        '若全部不合格则返回 {"keep":[]}。只输出保留的编号，左上角为 1，按行排列。JSON 格式 {"keep":[2,1]}。'
+    )
     payload = {
         "model": web.FALLBACK_GRID_VLM,
         "max_tokens": 512,
@@ -410,11 +692,14 @@ def _vlm_order(query: str, images: list[Candidate]) -> list[int]:
     return web._parse_json_lenient(answer)["keep"]
 
 
-def _filter_images(query, images, vlm_filter_fn):
+def _filter_images(query, images, vlm_filter_fn, task_type="character_art"):
     """Filters return ordered 1-based indices or an ordered subset of the input records."""
     try:
         numbered = [dict(img, index=i) for i, img in enumerate(images, 1)]
-        order = (vlm_filter_fn or _vlm_order)(query, numbered)
+        if vlm_filter_fn is None or vlm_filter_fn is _vlm_order:
+            order = _vlm_order(query, numbered, task_type)
+        else:
+            order = vlm_filter_fn(query, numbered)
         if isinstance(order, dict):
             order = order["keep"]
         if not isinstance(order, list):
@@ -423,6 +708,11 @@ def _filter_images(query, images, vlm_filter_fn):
         if any(type(i) is not int or not 1 <= i <= len(images) for i in indices):
             raise ValueError('Invalid filter indices')
         return [images[i - 1] for i in dict.fromkeys(indices)], True
+    except OperationError as error:
+        if error.failure.code != 'discovery_model_budget':
+            raise
+        record('discovery_filter_unavailable', 'filter_budget', error)
+        return images, False
     except (ValueError, KeyError, TypeError, OSError) as error:
         record('discovery_filter_unavailable', 'image_filter', error)
         return images, False
@@ -457,12 +747,14 @@ def prefetch_direct_candidates(
         aspect_hint = profile.get("default_aspect_hint", "any")
     if style_hint == "any":
         style_hint = profile.get("default_style_hint", "any")
-    limit, page = max(1, int(limit)), max(1, int(page))
+    checked = validate_options(dict(query=q, task_type=task_type, page=page, limit=limit,
+                                    preferred_sites=preferred_sites or []), images=True)
+    limit, page = checked["limit"], checked["page"]
     sites = preferred_sites or []
     connectors = profile["direct_connectors"]
     wiki = BWikiImageProvider() if "bwiki_files" in connectors else None
     providers = {
-        "bwiki_files": wiki, "bilibili_opus": BilibiliOpusArtProvider(),
+        "bwiki_files": wiki, "moegirl_files": MoegirlImageProvider(), "bilibili_opus": BilibiliOpusArtProvider(),
         "bing_images": BingImageProvider(), "so360_images": So360ImageProvider(),
     }
     provider_limit = max(4, limit * 2)
@@ -478,7 +770,7 @@ def prefetch_direct_candidates(
         candidates.extend(wiki.from_urls(
             [c.get("source_url") or "" for c in candidates], q, provider_limit, http_fetcher, task_type=task_type,
         ))
-    return candidates, wiki
+    return candidates[:MAX_CANDIDATES], wiki
 
 
 @observe
@@ -506,6 +798,9 @@ def search_images(
     prefetched_candidates: list[Candidate] | None = None,
     prefetched_wiki: BWikiImageProvider | None = None,
     prefetched_query: str = "",
+    exclude_keywords: list[str] | None = None,
+    candidate_filter_fn: Callable[[Candidate], bool] | None = None,
+    candidate_character_name_fn: Callable[[Candidate], str] | None = None,
 ) -> dict[str, Any]:
     """Retrieve images directly or reuse already researched sources from discover_reference.
 
@@ -514,7 +809,8 @@ def search_images(
     """
     checked = validate_options({
         'query': query, 'task_type': task_type, 'aspect_hint': aspect_hint, 'style_hint': style_hint,
-        'preferred_sites': preferred_sites or [], 'page': page, 'exclude_tokens': exclude_tokens or [],
+        'preferred_sites': preferred_sites or [], 'page': page, 'exclude_tokens': [] if exclude_tokens is None else exclude_tokens,
+        'exclude_keywords': [] if exclude_keywords is None else exclude_keywords,
         'limit': limit, 'enable_site_guided': enable_site_guided,
         **({'enable_vlm_filter': enable_vlm_filter} if enable_vlm_filter is not None else {}),
     }, images=True)
@@ -535,7 +831,7 @@ def search_images(
     connectors = profile["direct_connectors"]
     wiki = prefetched_wiki if prefetched_wiki is not None else (BWikiImageProvider() if "bwiki_files" in connectors else None)
     providers = {
-        "bwiki_files": wiki, "bilibili_opus": BilibiliOpusArtProvider(),
+        "bwiki_files": wiki, "moegirl_files": MoegirlImageProvider(), "bilibili_opus": BilibiliOpusArtProvider(),
         "bing_images": BingImageProvider(), "so360_images": So360ImageProvider(),
     }
     provider_limit = max(4, limit * 2)
@@ -582,30 +878,58 @@ def search_images(
         for det in bili_details or [] if det.get("pic")
     )
 
-    excluded = set(exclude_tokens or [])
+    excluded = set(checked["exclude_tokens"])
+    excluded_words = tuple(word.casefold() for word in checked.get("exclude_keywords", []))
     seen_hashes = set()
     for token in excluded:
-        record = web.resolve_research_image(token)
-        if record:
+        cached = web.resolve_research_image(token)
+        if cached:
             try:
-                seen_hashes.add(_digest(record))
-            except OSError:
-                pass
+                seen_hashes.add(_digest(cached))
+            except OSError as error:
+                record("discovery_image_unavailable", "excluded_image", error)
 
     def usable(c):
         url = c.get("image_url") or ""
-        return (url.startswith(("https://", "http://")) and not crawler._is_low_quality_image_url(url)
+        if excluded_words:
+            for key in ("title", "file_title", "source_url", "image_url"):
+                value = urllib.parse.unquote(str(c.get(key) or "")).casefold()
+                if any(word in value for word in excluded_words):
+                    return False
+        return ((candidate_filter_fn is None or candidate_filter_fn(c))
+                and url.startswith(("https://", "http://")) and not crawler._is_low_quality_image_url(url)
                 and not crawler.is_watermark_or_blocked_image_url(c.get("source_url") or "")
                 and "research_img:" + hashlib.sha1(url.encode()).hexdigest()[:12] not in excluded)
 
     candidates = [c for c in candidates if usable(c)]
-    direct_good = {
-        c["image_url"]
-        for c in candidates
-        if _domain_score(c, profile, sites, profiles)[1] != "fallback" and not _is_offtopic_web_candidate(c, query)
-    }
+    tier2_floor = float(profiles.get("domain_weights", {}).get("tier2", 2.0))
+    direct_good: set[str] = set()
+    opus_good_counts: dict[str, int] = {}
+    for c in candidates:
+        if _is_offtopic_web_candidate(c, query, task_type):
+            continue
+        ds = _domain_score(c, profile, sites, profiles)
+        if c.get("engine") == "bilibili_opus" and ds[1] != "tier1":
+            # Prevent a single non-art Bilibili article from filling direct_good and short-circuiting site-guided search.
+            src_key = str(c.get("source_url") or c["image_url"])
+            cap = 2 if _has_art_collection_cue(c.get("title") or "") else 1
+            seen_cnt = opus_good_counts.get(src_key, 0)
+            if seen_cnt < cap:
+                opus_good_counts[src_key] = seen_cnt + 1
+                direct_good.add(c["image_url"])
+            continue
+        if (
+            ds[1] == "tier1"
+            or (ds[1] == "tier2" and c.get("engine") != "360")
+            or (ds[0] >= tier2_floor and c.get("engine") != "360")
+            or (ds[1] == "general" and c.get("engine") != "360")
+        ):
+            direct_good.add(c["image_url"])
     force_guided = any(_matches(_host(s), profiles["waf_domains"]) for s in sites)
-    if enable_site_guided and (len(direct_good) < min(2, limit) or force_guided) and (responses_invoker or not http_fetcher):
+    can_run_guided = bool(responses_invoker or not http_fetcher)
+    guided_ran = False
+    if enable_site_guided and (len(direct_good) < min(2, limit) or force_guided) and can_run_guided:
+        guided_ran = True
         guided = SiteGuidedWebImageProvider(responses_invoker, wiki)
         candidates.extend(c for c in _parallel([guided], search) if usable(c))
 
@@ -615,69 +939,179 @@ def search_images(
     unique = {}
     for c in sorted(candidates, key=rank, reverse=True):
         unique.setdefault(c["image_url"], c)
+    seen_cand_urls: set[str] = set(unique)
+
+    # Enforce per-source_url diversity on non-tier1 general/news/tutorial sources so one Weibo/news/tutorial
+    # post cannot monopolize all candidate slots (while preserving clean artist sprite-sheet collections).
+    ordered = _apply_final_source_url_quota(
+        list(unique.values())[:MAX_CANDIDATES],
+        task_type,
+        max_per_source=2,
+        tier_fn=lambda c: _domain_score(c, profile, sites, profiles)[1],
+    )
 
     def download(c):
         fallback = c.get("fallback_url") or ""
+        if fallback and not usable({**c, "image_url":fallback}):
+            fallback = ""
         src_kind = c.get("source_kind") or "web_image"
         vdom = _infer_image_visual_domain(task_type, style_hint, src_kind)
         rec = web.download_public_reference_image(
             c["image_url"], http_fetcher=http_fetcher, title=c.get("title") or query,
-            character_name=character_name, source_url=c.get("source_url") or c["image_url"],
+            character_name=candidate_character_name_fn(c) if candidate_character_name_fn else character_name,
+            source_url=c.get("source_url") or c["image_url"],
             source_kind=src_kind, enforce_min_dim=enforce_min_dim,
+            accept_url=lambda url: usable({**c, "image_url": url}),
             fallback_url="" if crawler.is_watermark_or_blocked_image_url(fallback) else fallback,
             timeout=4, visual_domain=vdom, style_hint=style_hint, task_type=task_type,
         )
         if rec["ref_token"] in excluded or crawler.is_watermark_or_blocked_image_url(rec["image_url"]):
             return []
         w, h = rec["width"], rec["height"]
-        rec.update(source_domain=_host(c["image_url"]), domain_tier=_domain_score(c, profile, sites, profiles)[1],
-                   engine=c.get("engine") or "web", aspect_ratio=round(w / h, 4) if h else None)
+        rec.update(
+            source_kind=src_kind,
+            source_domain=_host(c["image_url"]),
+            domain_tier=_domain_score(c, profile, sites, profiles)[1],
+            engine=c.get("engine") or "web",
+            aspect_ratio=round(w / h, 4) if h else None,
+        )
+        if "is_pageimage" in c:
+            rec["is_pageimage"] = bool(c["is_pageimage"])
+        if c.get("file_title"):
+            rec["file_title"] = str(c["file_title"])
+        if c.get("page_title"):
+            rec["page_title"] = str(c["page_title"])
         if vdom:
             rec["visual_domain"] = vdom
         return [(rec, _digest(rec))]
 
-    images = []
-    batch_size = min(max(4, limit + 2), 10)
-    ordered = list(unique.values())[:MAX_CANDIDATES]
-    on_topic_ordered = [c for c in ordered if not _is_offtopic_web_candidate(c, query)]
-    off_topic_ordered = [c for c in ordered if _is_offtopic_web_candidate(c, query)]
-    # Download on-topic candidates first so huge off-topic files do not waste bandwidth or latency.
-    dl_queues = [on_topic_ordered, off_topic_ordered] if on_topic_ordered else [ordered]
-    for q_idx, queue in enumerate(dl_queues):
-        if q_idx > 0 and len(images) >= min(limit, 2):
-            break
-        for start in range(0, len(queue), batch_size):
-            for rec, digest in _parallel(queue[start:start + batch_size], download, phase="download"):
-                if digest in seen_hashes or digest in excluded:
-                    continue
-                seen_hashes.add(digest)
-                images.append(rec)
-            if len(images) >= limit:
-                break
-        if len(images) >= limit:
-            break
-    images.sort(key=rank, reverse=True)
-    # Deterministically shed off-topic generic web hits when enough subject-matched images already exist.
-    on_topic = [im for im in images if not _is_offtopic_web_candidate(im, query)]
-    if len(on_topic) >= min(limit, 2) and len(on_topic) < len(images):
-        images = on_topic
     env_vlm = os.getenv("VIDEO_AGENT_IMAGE_VLM_FILTER", "auto").strip().lower()
     if enable_vlm_filter is None:
-        if env_vlm == "0":
-            enable_vlm_filter = False
-        elif env_vlm == "1":
-            enable_vlm_filter = True
-        else:
-            # Auto mode: avoid duplicating a slow VLM pass when on-topic hits exist (director already inspects the sheet).
-            enable_vlm_filter = vlm_filter_fn is not None or any(_is_offtopic_web_candidate(im, query) for im in images)
-    filtered = False
-    offtopic = sum(_is_offtopic_web_candidate(im, query) for im in images)
-    generic = sum(im["engine"] in ("bing", "360") and (im["domain_tier"] != "tier1" or _is_offtopic_web_candidate(im, query)) for im in images)
-    needs_vlm = (offtopic > 0 and bool(images)) or (
-        (env_vlm == "1" or vlm_filter_fn is not None) and len(images) > limit and generic * 2 > len(images)
+        enable_vlm_filter = env_vlm != "0"
+    vlm_allowed = bool(enable_vlm_filter) and bool(vlm_filter_fn or not http_fetcher)
+    vlm_cap = MAX_RESULTS
+
+    download_budget = MAX_CANDIDATES
+
+    def _download_ordered(cand_list: list[Candidate], cap_count: int) -> tuple[list[Candidate], list[Candidate]]:
+        nonlocal download_budget
+        on_q = [c for c in cand_list if not _is_offtopic_web_candidate(c, query, task_type)]
+        off_q = [c for c in cand_list if _is_offtopic_web_candidate(c, query, task_type)]
+        out_recs: list[Candidate] = []
+        bsize = min(max(4, cap_count + 2), 10)
+        queues = [on_q, off_q] if on_q else [cand_list]
+        for q_idx, queue in enumerate(queues):
+            if q_idx > 0 and len(out_recs) >= min(limit, 2):
+                break
+            for start in range(0, len(queue), bsize):
+                if download_budget <= 0:
+                    return out_recs, off_q
+                batch = queue[start:start + min(bsize, download_budget)]
+                download_budget -= len(batch)
+                for rec, digest in _parallel(batch, download, phase="download"):
+                    if digest in seen_hashes or digest in excluded:
+                        continue
+                    seen_hashes.add(digest)
+                    out_recs.append(rec)
+                if len(out_recs) >= cap_count:
+                    break
+            if len(out_recs) >= cap_count:
+                break
+        return out_recs, off_q
+
+    def _prepare_ranked(recs: list[Candidate]) -> tuple[list[Candidate], int]:
+        recs.sort(key=rank, reverse=True)
+        # Deterministically shed off-topic generic web hits when enough subject-matched images already exist,
+        # recording raw off-topic count BEFORE shedding so auto-mode VLM is not falsely short-circuited to 0.
+        on_t = [im for im in recs if not _is_offtopic_web_candidate(im, query, task_type)]
+        raw_off = len(recs) - len(on_t)
+        if len(on_t) >= min(limit, 2) and raw_off > 0:
+            recs = on_t
+        recs = _apply_final_source_url_quota(recs, task_type, max_per_source=2)
+        return recs, raw_off
+
+    def _needs_vlm_screening(recs: list[Candidate], raw_off: int, has_off_ordered: bool) -> bool:
+        if not recs:
+            return False
+        top_all_trusted = all(
+            _is_trusted_tier1_skip_item(im, query, task_type, im["domain_tier"])
+            for im in recs[:limit]
+        )
+        if top_all_trusted:
+            return False
+        has_mg_gallery = task_type == "character_art" and any(_is_moegirl_gallery_item(im) for im in recs)
+        non_t1_unverified = sum(
+            im["engine"] in ("360", "bilibili_opus") and im["domain_tier"] != "tier1"
+            for im in recs
+        )
+        generic_cnt = sum(
+            im["engine"] in ("bing", "360", "bilibili_opus")
+            and (im["domain_tier"] != "tier1" or _is_offtopic_web_candidate(im, query, task_type))
+            for im in recs
+        )
+        return (
+            has_mg_gallery
+            or raw_off > 0
+            or has_off_ordered
+            or non_t1_unverified > 0
+            or (len(recs) > limit and generic_cnt * 2 > len(recs))
+        )
+
+    on_topic_ordered = [c for c in ordered if not _is_offtopic_web_candidate(c, query, task_type)]
+    top_candidates_all_tier1 = (
+        len(on_topic_ordered) >= limit
+        and all(
+            _is_trusted_tier1_skip_item(c, query, task_type, _domain_score(c, profile, sites, profiles)[1])
+            for c in on_topic_ordered[:limit]
+        )
     )
-    if enable_vlm_filter and needs_vlm and (vlm_filter_fn or not http_fetcher):
-        images, filtered = _filter_images(query, images, vlm_filter_fn)
+    target_download = vlm_cap if (vlm_allowed and not top_candidates_all_tier1) else limit
+    images, off_topic_ordered = _download_ordered(ordered, target_download)
+    images, raw_offtopic = _prepare_ranked(images)
+    filtered = False
+    if vlm_allowed and _needs_vlm_screening(images, raw_offtopic, bool(off_topic_ordered)):
+        images, filtered = _filter_images(query, images[:vlm_cap], vlm_filter_fn, task_type=task_type)
+
+    # One bounded site-guided backfill if initial guided search did not run and VLM/downloads left < min(2, limit).
+    if (
+        enable_site_guided
+        and download_budget > 0
+        and not guided_ran
+        and can_run_guided
+        and len(images) < min(2, limit)
+    ):
+        guided = SiteGuidedWebImageProvider(responses_invoker, wiki)
+        guided_cands = [
+            c for c in _parallel([guided], search)
+            if usable(c) and c["image_url"] not in seen_cand_urls
+        ]
+        if guided_cands:
+            guided_unique: dict[str, Candidate] = {}
+            for c in sorted(guided_cands, key=rank, reverse=True):
+                guided_unique.setdefault(c["image_url"], c)
+            guided_ordered = _apply_final_source_url_quota(
+                list(guided_unique.values())[:MAX_CANDIDATES],
+                task_type,
+                max_per_source=2,
+                tier_fn=lambda c: _domain_score(c, profile, sites, profiles)[1],
+            )
+            bf_cap = vlm_cap if vlm_allowed else limit
+            bf_images, bf_off_ordered = _download_ordered(guided_ordered, bf_cap)
+            bf_images, bf_raw_off = _prepare_ranked(bf_images)
+            if bf_images and vlm_allowed and (
+                filtered or _needs_vlm_screening(bf_images, bf_raw_off, bool(bf_off_ordered))
+            ):
+                bf_images, bf_filtered = _filter_images(query, bf_images[:vlm_cap], vlm_filter_fn, task_type=task_type)
+                filtered = filtered or bf_filtered
+            if bf_images:
+                existing_urls = {im.get("image_url") for im in images}
+                for im in bf_images:
+                    if im.get("image_url") not in existing_urls:
+                        existing_urls.add(im.get("image_url"))
+                        images.append(im)
+
+    # Re-enforce per-source_url diversity after VLM ordering/backfill right before final [:limit] slicing.
+    images = _apply_final_source_url_quota(images, task_type, max_per_source=2)
     has_more = len(images) >= limit and page < MAX_PAGE
     images = [dict(rec, index=i) for i, rec in enumerate(images[:limit], 1)]
     sheet = web._build_labeled_preview_sheet(images, heading=query) if images and build_preview else None

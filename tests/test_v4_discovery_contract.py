@@ -32,6 +32,13 @@ class DiscoveryContract(unittest.TestCase):
                     for number in (bounds['minimum'] - 1, bounds['maximum'] + 1, True):
                         with self.assertRaises(ValueError):
                             validate_options({'query': 'sample', field: number}, images=images)
+            if images:
+                field = properties['exclude_keywords']
+                keywords = ['x'*field['items']['maxLength']] * field['maxItems']
+                self.assertEqual(validate_options({'query':'q','exclude_keywords':keywords},
+                                                  images=True)['exclude_keywords'], [keywords[0]])
+                with self.assertRaises(ValueError):
+                    validate_options({'query':'q','exclude_keywords':keywords+['y']}, images=True)
             for task in properties['task_type']['enum']:
                 self.assertEqual(validate_options({'query': 'sample', 'task_type': task}, images=images)['task_type'], task)
             with self.assertRaises(ValueError):
@@ -133,6 +140,8 @@ class DiscoveryContract(unittest.TestCase):
     def test_invalid_expansion_rejected_before_http(self):
         for changed in ({'limit': 9}, {'page': 21}, {'limit': True}, {'query': 'x' * 1001},
                         {'preferred_sites': ['example.com'] * 9}, {'exclude_tokens': ['x']},
+                        {'exclude_keywords': ['x'] * 17}, {'exclude_keywords': ['x'*65]},
+                        {'exclude_keywords': [' ']}, {'exclude_keywords': 'foo'},
                         {'task_type': 'video_meme'}, {'enable_site_guided': 'true'}):
             with self.subTest(changed=changed), patch.object(image_search, '_parallel') as fetch:
                 with self.assertRaises(ValueError):

@@ -11,6 +11,8 @@ MAX_PAGE = 20
 MAX_CANDIDATES = 64
 MAX_SITES = 8
 MAX_EXCLUSIONS = 64
+MAX_EXCLUDE_KEYWORDS = 16
+MAX_KEYWORD_LENGTH = 64
 HTTP_WORKERS = 2
 IMAGE_INDEX_MAX_BYTES = 4 * 1024 * 1024
 IMAGE_INDEX_MAX_RECORDS = 2048
@@ -74,6 +76,13 @@ def validate_options(args: dict, *, images: bool) -> dict:
                        for token in excluded)):
             raise ValueError(f'exclude_tokens 最多 {MAX_EXCLUSIONS} 个已返回的图片引用或内容摘要')
         result['exclude_tokens'] = list(dict.fromkeys(excluded))
+        keywords = args.get('exclude_keywords', [])
+        if not isinstance(keywords, list) or len(keywords) > MAX_EXCLUDE_KEYWORDS:
+            raise ValueError(f'exclude_keywords 最多 {MAX_EXCLUDE_KEYWORDS} 个排除词')
+        if keywords:
+            result['exclude_keywords'] = list(dict.fromkeys(
+                text(word, 'exclude_keywords', MAX_KEYWORD_LENGTH, required=True) for word in keywords
+            ))
     else:
         result['url'] = text(args.get('url', ''), 'url', 2048)
         if not result['query'] and not result['url']:

@@ -26,6 +26,8 @@ offline unit tests and support optional server-side egress proxy via ``VIDEO_AGE
 from __future__ import annotations
 
 import gzip
+from itertools import islice
+from .search_runtime import check_wave
 import hashlib
 import html as html_lib
 import json
@@ -1927,6 +1929,390 @@ def _is_low_quality_image_url(url: str) -> bool:
     )
 
 
+_MOEGIRL_ARTICLE_HOSTS = {"zh.moegirl.org.cn", "mzh.moegirl.org.cn", "moegirl.org.cn", "moegirl.uk"}
+_MOEGIRL_NON_ARTICLE_PREFIXES = (
+    "file:", "文件:", "special:", "特殊:", "category:", "分类:", "template:", "模板:",
+    "help:", "帮助:", "user:", "用户:", "talk:", "讨论:", "moegirl:", "萌娘百科:",
+)
+_MOEGIRL_IMAGE_NOISE_WORDS = (
+    "icon", "charaicon", "bg.png", "btn", "frame", "border", "list-bg", "skill bg",
+    "commons-logo", "moegirl logo", "disambig", "stub", "wikipe-tan", "badge", "flag of ",
+)
+_MOEGIRL_IMAGE_NOISE_PHRASE_RE = re.compile(
+    r"(?:^|[^a-z])(?:flag[\s_-]of[\s_-]|moegirl[\s_-]logo)"
+)
+_MOEGIRL_GALLERY_NOISE_CJK = (
+    "四格", "漫画", "条漫", "表情包", "表情", "梗", "信息图", "图表", "对比",
+    "合影", "合照", "全家福", "群像", "多人", "截图", "录屏", "流程图", "关系图",
+    "海报", "宣传", "横幅", "封面",
+)
+_MOEGIRL_GALLERY_NOISE_ASCII_RE = re.compile(
+    r"(?<![a-z])(?:comic|manga|4koma|meme|screenshot|flowchart|infographic|collage|banner|poster|promo|cover|chart|diagram)s?(?![a-z])"
+)
+_MOEGIRL_GENERIC_QUERY_TERMS = {
+    "立绘", "人设", "设定", "设定图", "概念设定图", "拟人", "拟人化", "娘化", "二创", "插画", "图片",
+    "参考图", "高清", "动漫", "萌娘百科", "百科", "场景", "背景", "无人物", "表情包", "梗图",
+    "原图", "头像", "封面", "三视图", "角色", "角色设定", "人物", "全身", "半身", "特写", "风格", "画风",
+    "二次元", "美少女", "少女", "同人", "原创角色", "吉祥物", "形象", "外貌",
+    "anime", "portrait", "landscape", "photo", "art", "character", "girl", "boy", "full", "body",
+}
+_MOEGIRL_SHORT_LATIN_STOP = {
+    "ai", "2d", "3d", "4k", "8k", "hd", "cg", "oc", "pv", "mv", "vs",
+    "ip", "ui", "ux", "qa", "it", "pc", "vr", "ar", "bg", "tv", "cn",
+}
+_MOEGIRL_PERSONIFY_CUES = ("娘化", "拟人", "拟人化", "萌娘", "美少女", "少女", "看板娘", "吉祥物")
+
+
+def extract_moegirl_title_from_url(url: str) -> str:
+    """Extract an article title from a Moegirl Wiki page URL (excluding direct image CDNs)."""
+    try:
+        parsed = urllib.parse.urlsplit(url if "://" in url or url.startswith("//") else "//" + url)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if host not in _MOEGIRL_ARTICLE_HOSTS:
+        return ""
+    path = parsed.path or ""
+    low_path = path.lower()
+    if low_path.endswith("/api.php"):
+        return ""
+    raw_title = ""
+    if low_path.endswith("/index.php"):
+        raw_title = (urllib.parse.parse_qs(parsed.query).get("title") or [""])[0]
+    else:
+        seg = path.lstrip("/")
+        seg = re.sub(r"^zh-(?:hans|hant|cn|tw|hk|sg|mo)/", "", seg, flags=re.IGNORECASE)
+        raw_title = seg
+    title = urllib.parse.unquote(raw_title).replace("_", " ").strip().strip("/")
+    if not title or "/" in title and title.lower().startswith("moegirl/commons"):
+        return ""
+    if title.lower().startswith(_MOEGIRL_NON_ARTICLE_PREFIXES):
+        return ""
+    return title
+
+
+def _is_moegirl_noise_image(title: str, url: str, *, is_pageimage: bool = False) -> bool:
+    if not url.startswith(("http://", "https://")) or _is_low_quality_image_url(url):
+        return True
+    raw_name = (title + " " + urllib.parse.unquote(url.split("?")[0].rsplit("/", 1)[-1])).lower()
+    name = raw_name.replace("_", " ")
+    if _MOEGIRL_IMAGE_NOISE_PHRASE_RE.search(raw_name) or any(word in name for word in _MOEGIRL_IMAGE_NOISE_WORDS):
+        return True
+    if is_pageimage:
+        return False
+    if _MOEGIRL_GALLERY_NOISE_ASCII_RE.search(name):
+        return True
+    for word in _MOEGIRL_GALLERY_NOISE_CJK:
+        if word == "表情" and "表情差分" in name:
+            continue
+        if word in name:
+            return True
+    return False
+
+
+def fetch_moegirl_page_images(
+    titles: str | list[str],
+    *,
+    limit: int = 6,
+    page: int = 1,
+    http_fetcher: HttpFetcher | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch watermark-free original images from Moegirl's official MediaWiki API (zh.moegirl.org.cn/api.php)."""
+    from shared.discovery_contract import MAX_PAGE, MAX_CANDIDATES
+    if not 1 <= page <= MAX_PAGE or limit > MAX_CANDIDATES:
+        raise ValueError("百科图片分页或候选数超过上限")
+    title_list = [titles] if isinstance(titles, str) else (titles or [])[:4]
+    cleaned_titles = [t.strip()[:160] for t in dict.fromkeys(title_list) if str(t or "").strip()][:4]
+    if not cleaned_titles or limit < 1:
+        return []
+    page = max(1, int(page))
+    needed = limit * page
+    api_base = "https://zh.moegirl.org.cn/api.php"
+    get_bytes = http_get_bytes
+    fetch = http_fetcher or get_bytes
+
+    def _api_json(query_params: dict[str, Any], timeout: int = 5) -> dict[str, Any]:
+        qs = urllib.parse.urlencode(query_params, quote_via=urllib.parse.quote)
+        check_wave()
+        try:
+            st, _, raw, _ = fetch(
+                f"{api_base}?{qs}",
+                {"Referer": "https://zh.moegirl.org.cn/", "Accept": "application/json"},
+                timeout,
+                2 * 1024 * 1024,
+            )
+            if st != 200 or not raw:
+                raise ValueError(f"HTTP {st} empty={not raw}")
+            data = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
+            if not isinstance(data, dict) or not isinstance(data.get("query"), dict):
+                raise ValueError("百科响应结构无效")
+            result = data["query"]
+            if not isinstance(result.get("pages", {}), dict):
+                raise ValueError("百科页面结构无效")
+            for key in ("redirects", "normalized"):
+                rows = result.get(key, [])
+                if not isinstance(rows, list) or any(
+                    not isinstance(row, dict) or not isinstance(row.get("from"), str)
+                    or not isinstance(row.get("to"), str) for row in rows[:12]
+                ):
+                    raise ValueError("百科重定向结构无效")
+            return data
+        except (OSError, ValueError, TypeError, RecursionError) as error:
+            record("discovery_source_unavailable", "moegirl_images", error)
+            return {}
+
+    first_data = _api_json(
+        {
+            "action": "query",
+            "titles": "|".join(cleaned_titles),
+            "redirects": 1,
+            "prop": "pageimages",
+            "piprop": "original",
+            "format": "json",
+        }
+    )
+    query_obj = first_data.get("query") or {}
+    pages_obj = query_obj.get("pages") or {}
+    if not isinstance(pages_obj, dict) or not pages_obj:
+        return []
+
+    # Resolve redirect/normalization chain so caller-ordered title priority is preserved.
+    norm_map = {n.get("from"): n.get("to") for n in (query_obj.get("normalized") or [])[:12] if isinstance(n, dict)}
+    redir_map = {r.get("from"): r.get("to") for r in (query_obj.get("redirects") or [])[:12] if isinstance(r, dict)}
+
+    def _resolve_target(t: str) -> str:
+        cur = norm_map.get(t, t)
+        for _ in range(3):
+            nxt = redir_map.get(cur)
+            if not nxt or nxt == cur:
+                break
+            cur = nxt
+        return cur
+
+    preferred_order = {
+        _resolve_target(t).casefold(): idx for idx, t in enumerate(cleaned_titles)
+    }
+
+    valid_pages: list[tuple[int, str, dict[str, Any]]] = []
+    for item in islice(pages_obj.values(), 4):
+        if not isinstance(item, dict) or "missing" in item:
+            continue
+        pageid = item.get("pageid")
+        if not isinstance(pageid, int) or pageid <= 0:
+            continue
+        p_title = str(item.get("title") or "").strip()
+        if not p_title or p_title.lower().startswith(_MOEGIRL_NON_ARTICLE_PREFIXES):
+            continue
+        order_idx = preferred_order.get(p_title.casefold(), len(cleaned_titles))
+        valid_pages.append((order_idx, p_title, item))
+    if not valid_pages:
+        return []
+    valid_pages.sort(key=lambda row: (row[0], 0 if row[2].get("original") else 1))
+    # Use the highest-priority matched page (preferring one with an infobox original image)
+    # so a fallback homonym/disambiguation title in the batch never mixes unrelated characters in.
+    chosen = next((row for row in valid_pages if isinstance(row[2].get("original"), dict) and row[2]["original"].get("source")), valid_pages[0])
+    _, top_title, top_item = chosen
+
+    out: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+
+    def _append(
+        url: str,
+        title: str,
+        page_title: str,
+        w: int,
+        h: int,
+        *,
+        is_pageimage: bool,
+        file_title: str = "",
+    ) -> None:
+        norm = normalize_http_url(url)
+        check_title = file_title if not is_pageimage else title
+        if not norm or norm in seen_urls or _is_moegirl_noise_image(check_title, norm, is_pageimage=is_pageimage):
+            return
+        if w > 0 and h > 0 and min(w, h) < 200:
+            return
+        seen_urls.add(norm)
+        out.append(
+            {
+                "image_url": norm,
+                "fallback_url": "",
+                "source_url": f"https://zh.moegirl.org.cn/{urllib.parse.quote(page_title)}",
+                "title": title or page_title,
+                "page_title": page_title,
+                "file_title": file_title,
+                "width": w,
+                "height": h,
+                "source_kind": "moegirl_main" if is_pageimage else "moegirl_gallery",
+                "is_pageimage": is_pageimage,
+                "engine": "moegirl",
+                "domain": urllib.parse.urlsplit(norm).hostname,
+            }
+        )
+
+    orig = top_item.get("original") or {}
+    if isinstance(orig, dict) and orig.get("source"):
+        orig_src = str(orig["source"])
+        raw_pageimg = str(top_item.get("pageimage") or "").strip()
+        if raw_pageimg:
+            orig_file_title = raw_pageimg if raw_pageimg.lower().startswith(("file:", "文件:")) else f"File:{raw_pageimg}"
+        else:
+            orig_base = urllib.parse.unquote(orig_src.split("?", 1)[0].rsplit("/", 1)[-1]).strip()
+            orig_file_title = f"File:{orig_base}" if orig_base else ""
+        _append(
+            orig_src,
+            top_title,
+            top_title,
+            _parse_count(orig.get("width")),
+            _parse_count(orig.get("height")),
+            is_pageimage=True,
+            file_title=orig_file_title,
+        )
+
+    # Pull additional article gallery originals from the chosen page when more candidates are needed.
+    if len(out) < needed:
+        gal_data = _api_json(
+            {
+                "action": "query",
+                "titles": top_title,
+                "redirects": 1,
+                "generator": "images",
+                "gimlimit": min(30, max(12, needed * 3)),
+                "prop": "imageinfo",
+                "iiprop": "url|size",
+                "format": "json",
+            }
+        )
+        gal_pages = (gal_data.get("query") or {}).get("pages") or {}
+        extras: list[tuple[int, int, str, str, str, int, int]] = []
+        for item in islice(gal_pages.values() if isinstance(gal_pages, dict) else (), 30):
+            if not isinstance(item, dict) or not isinstance(item.get("imageinfo"), list) or not item["imageinfo"]:
+                continue
+            info = item["imageinfo"][0]
+            if not isinstance(info, dict):
+                continue
+            f_title = str(item.get("title") or "").strip()
+            url = normalize_http_url(str(info.get("url") or ""))
+            w, h = _parse_count(info.get("width")), _parse_count(info.get("height"))
+            if not url or url in seen_urls or _is_moegirl_noise_image(f_title, url, is_pageimage=False):
+                continue
+            if min(w, h) < 200:
+                continue
+            is_portrait = 1 if h >= w else 0
+            extras.append((is_portrait, w * h, url, f"{top_title} {f_title}".strip(), f_title, w, h))
+        extras.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        for _, _, url, label, f_title, w, h in extras:
+            _append(url, label, top_title, w, h, is_pageimage=False, file_title=f_title)
+            if len(out) >= needed:
+                break
+
+    offset = (page - 1) * limit
+    return out[offset : offset + limit]
+
+
+def _moegirl_candidate_titles(query: str) -> list[str]:
+    """Derive clean candidate Moegirl article titles from a free-text image query."""
+    raw_parts = [p.strip() for p in re.split(r"[\s/、,，·|]+", str(query or "")) if p.strip()]
+    if not raw_parts:
+        return []
+    profiles_fn = load_search_site_profiles
+    seed_games = {k.lower(): k for k in profiles_fn().get("bwiki_slug_seeds", {})}
+    non_generic = [
+        p for p in raw_parts
+        if p.lower() not in _MOEGIRL_GENERIC_QUERY_TERMS
+        and p.lower() not in _MOEGIRL_SHORT_LATIN_STOP
+        and not p.lower().startswith("site:")
+    ]
+    if not non_generic:
+        return []
+    has_personify = any(cue in raw_parts or cue in str(query) for cue in _MOEGIRL_PERSONIFY_CUES)
+    titles: list[str] = []
+
+    def _add(t: str) -> None:
+        t = t.strip()
+        if t and t.lower() not in _MOEGIRL_SHORT_LATIN_STOP and t not in titles:
+            titles.append(t)
+
+    start = 0
+    game_prefix = ""
+    if len(non_generic) >= 2 and non_generic[0].lower() in seed_games:
+        game_prefix = non_generic[0]
+        start = 1
+    primary = non_generic[start]
+
+    if game_prefix:
+        _add(f"{primary}({game_prefix})")
+        _add(primary)
+    else:
+        stem = re.sub(r"[-_](?:chan|tan|kun|san)$", "", primary, flags=re.IGNORECASE)
+        if stem != primary and stem:
+            _add(f"{stem}娘")
+        if has_personify and not primary.endswith("娘"):
+            _add(f"{primary}娘")
+        _add(primary)
+        if stem != primary and stem:
+            _add(stem)
+
+    if start + 1 < len(non_generic):
+        second = non_generic[start + 1]
+        if second.lower() != primary.lower():
+            if has_personify and not second.endswith("娘") and re.fullmatch(r"[A-Za-z0-9._-]+", second):
+                _add(f"{second}娘")
+            _add(second)
+    return titles[:4]
+
+
+def search_moegirl_images(
+    query: str,
+    *,
+    limit: int = 6,
+    page: int = 1,
+    http_fetcher: HttpFetcher | None = None,
+) -> list[dict[str, Any]]:
+    """Search Moegirl Wiki via its official MediaWiki API (titles/redirects + opensearch fallback)."""
+    q = str(query or "").strip()[:512]
+    if not q or limit < 1:
+        return []
+    candidates = _moegirl_candidate_titles(q)
+    if not candidates:
+        return []
+    images = fetch_moegirl_page_images(candidates, limit=limit, page=page, http_fetcher=http_fetcher)
+    if images:
+        return images
+
+    # Opensearch fallback resolves full character names (e.g. "珂莱塔" -> "珂莱塔·莫塔里").
+    anchor = candidates[1] if candidates[0].endswith(")") and len(candidates) > 1 else candidates[0]
+    anchor = re.sub(r"\([^)]*\)$", "", anchor).strip()
+    if not anchor:
+        return []
+    get_bytes = http_get_bytes
+    fetch = http_fetcher or get_bytes
+    qs = urllib.parse.urlencode({"action": "opensearch", "search": anchor, "limit": 3, "format": "json"})
+    check_wave()
+    try:
+        st, _, raw, _ = fetch(
+            f"https://zh.moegirl.org.cn/api.php?{qs}",
+            {"Referer": "https://zh.moegirl.org.cn/", "Accept": "application/json"},
+            4,
+            512 * 1024,
+        )
+        if st != 200 or not raw:
+            raise ValueError(f"HTTP {st} empty={not raw}")
+        parsed = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
+    except (OSError, ValueError, TypeError, RecursionError) as error:
+        record("discovery_source_unavailable", "moegirl_images", error)
+        return []
+    if not (isinstance(parsed, list) and len(parsed) >= 2 and isinstance(parsed[1], list)):
+        return []
+    hits = [
+        str(t).strip() for t in parsed[1][:3]
+        if isinstance(t, str) and str(t).strip() and anchor.lower() in str(t).lower()
+    ][:2]
+    if not hits:
+        return []
+    return fetch_moegirl_page_images(hits, limit=limit, page=page, http_fetcher=http_fetcher)
+
+
 def extract_bwiki_slug_from_url(url: str) -> str:
     try:
         parsed = urllib.parse.urlsplit(url if "://" in url or url.startswith("//") else "//" + url)
@@ -1971,7 +2357,7 @@ def search_bwiki_images(
     out = []
     seen = set()
     for item in (pages.values() if isinstance(pages, dict) else pages or []):
-        if not isinstance(item, dict) or not item.get("imageinfo"):
+        if not isinstance(item, dict) or not isinstance(item.get("imageinfo"), list) or not item["imageinfo"]:
             continue
         info = item["imageinfo"][0]
         title = str(item.get("title") or "")
@@ -2006,7 +2392,7 @@ def search_bing_images(
     http_fetcher: HttpFetcher | None = None,
 ) -> list[dict[str, Any]]:
     """Server-side pure-HTTP Bing CN image search (returns original murl + fast Bing turl fallback)."""
-    from shared.discovery_contract import integer, MAX_PAGE
+    from shared.discovery_contract import integer, MAX_PAGE, MAX_CANDIDATES
     limit = integer(limit, 'limit', 1, 16)
     page = integer(page, 'page', 1, MAX_PAGE)
 
@@ -2021,32 +2407,48 @@ def search_bing_images(
     params = {"q": q, "first": max(1, (page - 1) * count + 1), "count": count, "mmasync": 1}
     if qft:
         params["qft"] = qft
-    url = "https://cn.bing.com/images/async?" + urllib.parse.urlencode(params)
-    try:
-        st, _h, raw, _u = fetch(
-            url,
-            {
-                "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
-                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-                "Referer": "https://cn.bing.com/images",
-            },
-            6,
-            2 * 1024 * 1024,
-        )
-        if st != 200 or not raw:
-            record('discovery_source_unavailable', 'bing_images', ValueError(f'HTTP {st}; empty={not raw}'))
-            return []
-        txt = _maybe_gunzip(raw).decode("utf-8", errors="ignore")
-    except (ValueError, OSError, KeyError, TypeError) as error:
-        record('discovery_source_unavailable', 'bing_images', error)
+    def _fetch_bing(host: str, req_params: dict[str, Any]) -> str:
+        url = f"https://{host}/images/async?" + urllib.parse.urlencode(req_params)
+        check_wave()
+        try:
+            st, _h, raw, _u = fetch(
+                url,
+                {
+                    "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+                    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                    "Referer": f"https://{host}/images",
+                },
+                5,
+                2 * 1024 * 1024,
+            )
+            if st != 200:
+                raise ValueError(f"HTTP {st}")
+            return _maybe_gunzip(raw).decode("utf-8", errors="ignore")
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            record("discovery_source_unavailable", "bing_images", error)
+            return ""
+
+    # Try cn.bing.com first for compatibility, then fall back to www.bing.com when cn.bing.com
+    # redirects to &cc=cn and returns an empty 200 body; relax strict qft only when HTML returned 0 items.
+    txt = _fetch_bing("cn.bing.com", params)
+    used_host = "cn.bing.com"
+    if not txt:
+        txt = _fetch_bing("www.bing.com", params)
+        used_host = "www.bing.com"
+    if txt and "qft" in params and not re.search(r'm="(\{[^"]+\})"', txt):
+        relaxed = {k: v for k, v in params.items() if k != "qft"}
+        relaxed_txt = _fetch_bing(used_host, relaxed)
+        if relaxed_txt:
+            txt = relaxed_txt
+    if not txt:
         return []
 
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for match in re.findall(r'm="(\{[^"]+\})"', txt):
+    for hit in islice(re.finditer(r'm="(\{[^"]+\})"', txt), MAX_CANDIDATES):
         try:
-            obj = json.loads(html_lib.unescape(match))
-        except Exception:
+            obj = json.loads(html_lib.unescape(hit.group(1)))
+        except (ValueError, RecursionError):
             continue
         if not isinstance(obj, dict):
             continue
@@ -2094,6 +2496,7 @@ def search_360_images(
     fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m))
     count = max(6, limit * 2)
     url = f"https://image.so.com/j?q={urllib.parse.quote(q)}&sn={max(0, (page - 1) * count)}&pn={count}"
+    check_wave()
     try:
         st, _h, raw, _u = fetch(
             url,
@@ -2105,8 +2508,10 @@ def search_360_images(
             record('discovery_source_unavailable', '360_images', ValueError(f'HTTP {st}; empty={not raw}'))
             return []
         j = json.loads(_maybe_gunzip(raw).decode("utf-8", errors="ignore"))
-        items = j.get("list") or []
-    except (ValueError, OSError, KeyError, TypeError) as error:
+        if not isinstance(j, dict) or not isinstance(j.get("list"), list):
+            raise ValueError("图片来源未返回合法列表")
+        items = j["list"][:count]
+    except (ValueError, OSError, KeyError, TypeError, RecursionError) as error:
         record('discovery_source_unavailable', '360_images', error)
         return []
 

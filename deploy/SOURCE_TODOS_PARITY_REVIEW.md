@@ -200,6 +200,31 @@ grid-strict-2 统一验收 23 项通过，analysis-migration-2 复验 37 项通�
 DiscoveryQueue.setUp 及复用该夹具的模型、交互和令牌用例，分布为 1、1、30、1。
 这组只能证明数据库降级路径的业务结果，不能作为缓存正常写入的证据。
 
+### R40–R42 外部参考与角色检索复核
+
+| 源行为 | 小白执行位置与边界 | 复查结果 |
+| --- | --- | --- |
+| R40 `research/discover` 区分资料、教程、原片与角色 | Media 的 `web_research.discover_reference` 调用本地 `research/discover`，使用原词、标题和来源证据。独立保留排序依据，不改 WBI 回执 | 初次缺少本地规则，后续曾误丢原片标题匹配。最终 11 项源行为回放通过，原 HTTP 412 降级保留原始详情 |
+| R41 `research/webpage` 百科主图与图库、角色归属 | `media_crawler` 通过限定的公开 API 提取图片。预取、直链、封面、回退和补图走 `image_search` 的角色过滤，最终地址在写入前再校验。成组人物分别登记。SQL 的 `research_selection.discover_groups` 仅投影实际图片候选 | 百科 3 项通过。新增 `CharacterDiscovery.test_competing_names_are_filtered_before_registration_and_card` 追到图片缓存与选择组，未匹配角色没有下载记录，未产生视频确认 |
+| R42 `image_search` 多来源排序、过滤、补图 | DSH 工具和共享校验经 Media 原命令进入 core。排除词独立传递，引用校验不放宽。来源多样性在排序、快筛和补图后复核，可信主图免筛，图库按需快筛，定向补查一次，沿用 `discovery_models.invoke` | 单次拼图、连续拒绝终止、无重复下载、缓存内容、重定向排除、失租与取消边界见 `test_character_discovery`、`test_v4_image_search`、`test_v6_search_migration` 与原队列测试 |
+
+源 `test_image_search_and_site_routing` 共 28 项。直接套用时，源夹具依赖本项目没有的
+网关密钥函数。离线补上禁止直发的占位函数后，最初 14 项通过，修复后 23 项通过。
+余下 5 项逐个核对，适配回放共通过 28 项，不能将两次结果相加。
+
+- 26 项保留源断言。对源夹具没有实现的第二图片搜索主机提供空的成功响应，
+  对原始图像模型调用用测试桥接到源夹具的响应，保留图像编号、内容、任务类别、
+  超时和调用次数校验。没有在业务实现中新增直连网关。
+- 2 项分别用小白同名测试验证。404 必须返回 search_incomplete 和可追踪的受控提示。
+  去重后不足一页时不自动续查，next_page 为空，仍允许用户主动发起新的检索。
+- 初次统一验收中测试提供的 WBI 元数据返回 404，业务断言通过但过程验收失败。
+  补齐隔离的正常元数据后通过，另用真实本地 HTTP 连接独立验证异常诊断。
+  最新 5 项过程验收、81 项检索回归和 100 项关联回归均通过，存在重叠。
+  关联组仍有前述主动关闭 Redis 的 33 条降级告警。阶段性 44 套 290 项过程验收
+  已通过，部分用例启动后又增加了排除词、候选边界和取消检查，受影响路径已重跑。
+  发布前仍须在同一候选版本复跑。以上没有验证公网检索、真实云模型或付费拍摄。
+  资源限制与回退见[外部参考检索发布核查](SOURCE_TODOS_ANALYSIS.md#外部参考检索发布核查)。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

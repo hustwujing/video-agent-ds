@@ -147,6 +147,7 @@ def main() -> None:
     p_images.add_argument('--preferred-sites', default='[]')
     p_images.add_argument('--page', type=int, default=1)
     p_images.add_argument('--exclude-tokens', default='[]')
+    p_images.add_argument('--exclude-keywords', default='[]')
     p_images.add_argument('--limit', type=int, default=4)
     p_images.add_argument('--enable-site-guided', choices=['true', 'false'], default='true')
     p_images.add_argument('--enable-vlm-filter', choices=['true', 'false'], default='true')
@@ -354,6 +355,7 @@ def main() -> None:
                 query=args.query, task_type=args.task_type, aspect_hint=args.aspect_hint, style_hint=args.style_hint,
                 preferred_sites=_load_json_arg(args.preferred_sites), page=args.page,
                 exclude_tokens=_load_json_arg(args.exclude_tokens), limit=args.limit,
+                exclude_keywords=_load_json_arg(args.exclude_keywords),
                 enable_site_guided=args.enable_site_guided == 'true', enable_vlm_filter=args.enable_vlm_filter == 'true',
             ))
         elif args.cmd == "reference-analyze":

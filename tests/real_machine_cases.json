@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1287,
-  "total_cases": 1348,
+  "new_cases": 1290,
+  "total_cases": 1351,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -61569,6 +61569,138 @@
       ],
       "suite_args": [
         "VideoAnalysisPreparation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-DISCOVERY-001",
+      "title": "automatic filter and single backfill stop after two rejections",
+      "origin": "new",
+      "source": "CharacterDiscovery",
+      "selector": "test_automatic_filter_and_single_backfill_stop_after_two_rejections",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_character_discovery.py",
+      "impacts": [
+        "source_todos",
+        "discovery",
+        "approval",
+        "storage",
+        "tool_routing"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterDiscovery",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-DISCOVERY-002",
+      "title": "competing names are filtered before registration and card",
+      "origin": "new",
+      "source": "CharacterDiscovery",
+      "selector": "test_competing_names_are_filtered_before_registration_and_card",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_character_discovery.py",
+      "impacts": [
+        "source_todos",
+        "discovery",
+        "approval",
+        "storage",
+        "tool_routing"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterDiscovery",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-DISCOVERY-003",
+      "title": "untrusted gallery uses one sheet and preserves reference identity",
+      "origin": "new",
+      "source": "CharacterDiscovery",
+      "selector": "test_untrusted_gallery_uses_one_sheet_and_preserves_reference_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_character_discovery.py",
+      "impacts": [
+        "source_todos",
+        "discovery",
+        "approval",
+        "storage",
+        "tool_routing"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterDiscovery",
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",

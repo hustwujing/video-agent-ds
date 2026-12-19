@@ -713,7 +713,7 @@ def _build_stage1_search_payload(
         sites = targeted_sites(task_type or ("character_art" if scope == "character" else ""), preferred_sites)
         if sites:
             site_rule += "\n按以下站点优先检索，每次选一个站点约束：" + " ".join(f"site:{h}" for h in sites)
-    if scope == "character":
+    if scope in ("moegirl", "character"):
         site_rule += "\n提取原图直链到 image_url_hints，优先 storage.moegirl.org.cn 与 patchwiki.biligame.com。"
     if page > 1:
         user_input += f"\n检索第 {page} 页的其他候选。"
@@ -1591,18 +1591,17 @@ def _candidate_relevance_score(
 
 
 _VISUAL_QUERY_STRIP_RE = re.compile(
-    r"(?:外貌形象设定|外貌设定|形象设定|人物设定|角色设定|外貌|形象|设定|立绘|二创|拟人化?|原视频|热梗|原片|视频封面|封面图?|参考图|是什么意思|是什么|怎么拍|教程)",
+    r"(?:site:\S+|外貌形象设定|外貌设定|形象设定|人物设定|角色设定|角色形象|人物形象|萌娘百科|维基百科|百度百科|百科词条|外貌|形象|设定|立绘|二创|拟人化?|原视频|热梗|原片|视频封面|封面图?|参考图|是什么意思|是什么|怎么拍|教程)",
     re.IGNORECASE,
 )
 
-
-def _extract_visual_search_keyword(clean_query: str, canonical_title: str = "") -> str:
-    """Derive a concise keyword for Bilibili/Image search without losing disambiguating qualifiers.
-
-    Preserves parenthetical qualifiers in ``canonical_title`` (e.g. ``哈基米（Gemini娘猫耳拟人）``)
-    and specific user-provided visual qualifiers in ``clean_query`` when stripping them would
-    collapse a disambiguated lookup back onto an ambiguous bare alias.
-    """
+def _extract_visual_search_keyword(
+    clean_query: str,
+    canonical_title: str = "",
+    *,
+    is_character: bool = False,
+) -> str:
+    """Derive a concise keyword for Bilibili/Image search without losing disambiguating qualifiers."""
     ct_raw = str(canonical_title or "").strip()
     paren_parts = [m.strip() for m in re.findall(r"[（(]([^（）()]{1,28})[）)]", ct_raw) if m.strip()] if ct_raw else []
     ct_base = re.sub(r"[（(][^（）()]{1,28}[）)]", "", ct_raw).strip() if ct_raw else ""
@@ -1614,18 +1613,18 @@ def _extract_visual_search_keyword(clean_query: str, canonical_title: str = "") 
 
     if ct_base and len(ct_base) <= 28:
         base_low = ct_base.lower()
-        # Extra tokens from clean_query that carry real disambiguation beyond ct_base
         q_tokens = [tok for tok in re.split(r"[\s/、,，]+", q) if tok]
         extra_q = [tok for tok in q_tokens if tok.lower() not in base_low and base_low not in tok.lower()]
         if paren_parts:
             paren_text = " ".join(paren_parts)
-            # Keep parenthetical qualifier when it overlaps the user's query or refines an ambiguous short alias
             p_tokens = _tokenize(paren_text)
             q_tok_set = _tokenize(q)
-            if (p_tokens and q_tok_set and (p_tokens & q_tok_set)) or extra_q:
+            if is_character or (p_tokens and q_tok_set and (p_tokens & q_tok_set)) or extra_q:
                 combined = f"{ct_base} {paren_text}".strip()
                 if len(combined) <= 36:
                     return combined
+        if is_character:
+            return ct_base
         if extra_q:
             combined = f"{ct_base} {' '.join(extra_q)}".strip()
             if len(combined) <= 36:
@@ -1657,7 +1656,7 @@ def _run_stage1_search_once(
     # Run deepseek_web_search and server-side Bilibili WBI video search concurrently when applicable
     native_bili_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
     initial_bili_kw = _extract_visual_search_keyword(clean_query)
-    should_native_bili = eff_scope in ("bilibili", "web", "character") and bool(initial_bili_kw)
+    should_native_bili = eff_scope in ("bilibili", "web") and bool(initial_bili_kw)
 
     native_bili_hits: list[dict[str, Any]] = list(precomputed_native_bili) if precomputed_native_bili is not None else []
     if precomputed_raw_resp is not None:
@@ -1766,6 +1765,7 @@ def _run_stage1_search_once(
             bvid_order.append(bv)
 
     # Enrich & relevance-filter Bilibili candidates (reuse complete native WBI metadata without redundant HTTP!)
+    title_matches: dict[str, int] = {}
     bili_details: list[dict[str, Any]] = []
     if bvid_order:
         cap = max_cand + 6
@@ -1829,6 +1829,7 @@ def _run_stage1_search_once(
 
         bili_details.sort(key=_rank_key, reverse=True)
         bili_details = bili_details[:max_cand]
+        title_matches = {d["bvid"]: _rank_key(d)[1] for d in bili_details}
 
     appearance_anchors = [
         _sanitize_text(str(a), 60)
@@ -1853,6 +1854,8 @@ def _run_stage1_search_once(
         "has_official_design": has_official_design,
         "image_url_hints": image_url_hints,
         "disambig": disambig,
+        "has_bvid_hints": bool(hinted_bvs - set(explicit_query_bvs)),
+        "title_matches": title_matches,
         "bili_details": bili_details,
     }
 
@@ -1967,6 +1970,7 @@ def download_public_reference_image(
     visual_domain: str = "",
     style_hint: str = "",
     task_type: str = "",
+    accept_url: Callable[[str], bool] | None = None,
 ) -> dict[str, Any]:
     """Safely validate & download a public HTTP(S) reference image into RESEARCH_CACHE_DIR as ``research_img:<id>``."""
     _ensure_research_dirs()
@@ -1986,6 +1990,8 @@ def download_public_reference_image(
         idx_cache = _load_research_images_index()
         for candidate_url in urls_to_try:
             if not candidate_url or not candidate_url.startswith(("http://", "https://")):
+                continue
+            if accept_url and not accept_url(candidate_url):
                 continue
             cand_id = hashlib.sha1(candidate_url.encode("utf-8")).hexdigest()[:12]
             cached = idx_cache.get(cand_id)
@@ -2008,7 +2014,11 @@ def download_public_reference_image(
             if title and title != "外部参考图":
                 hit["title"] = str(title)[:80]
             if str(character_name or "").strip():
-                hit["character_name"] = str(character_name).strip()[:40]
+                resolved_name = str(character_name).strip()[:40]
+                if cached.get("character_name") and cached["character_name"] != resolved_name:
+                    raise ValueError("已登记的参考图属于其他角色")
+                hit["character_name"] = resolved_name
+                meta_updated = cached.get("character_name") != resolved_name
             if source_url:
                 hit["source_url"] = source_url
             if source_kind and not hit.get("source_kind"):
@@ -2030,6 +2040,8 @@ def download_public_reference_image(
     last_err: Exception | None = None
     for candidate_url in urls_to_try:
         if not candidate_url or not candidate_url.startswith(("http://", "https://")):
+            continue
+        if accept_url and not accept_url(candidate_url):
             continue
         try:
             hdrs = _default_image_referer(candidate_url, referer)
@@ -2057,6 +2069,8 @@ def download_public_reference_image(
                 ratio = max(w / h, h / w)
                 if ratio > 2.6:
                     raise ValueError(f"外部参考图宽高比异常 ({w}x{h}): {candidate_url}")
+            if accept_url and final_u != candidate_url and not accept_url(final_u):
+                raise ValueError("重定向目标与候选角色不匹配")
             img_id = hashlib.sha1(final_u.encode("utf-8")).hexdigest()[:12]
             dst = RESEARCH_CACHE_DIR / f"char_preview_{img_id}{ext}"
             dst.write_bytes(raw)
@@ -2094,6 +2108,9 @@ def _download_image_candidates(
     referer: str = "",
     enforce_min_dim: bool = False,
     timeout: int = 3,
+    character_name: str = "",
+    character_resolver=None,
+    candidate_filter=None,
 ) -> list[dict[str, Any]]:
     """Download up to ``max_images`` valid, content-deduplicated reference images concurrently.
 
@@ -2125,6 +2142,10 @@ def _download_image_candidates(
                 source_url=page_url,
                 source_kind=src_kind,
                 min_bytes=512,
+                accept_url=(lambda url: candidate_filter({"title": title, "image_url": url, "source_url": page_url}))
+                           if candidate_filter else None,
+                character_name=(character_resolver({"title":title, "image_url":norm, "source_url":page_url})
+                                if character_resolver else character_name),
                 referer=referer,
                 fallback_url=fb_url,
                 enforce_min_dim=enforce_min_dim,
@@ -2196,20 +2217,36 @@ def _collect_character_visual_references(
     prefetched_candidates: list[dict[str, Any]] | None = None,
     prefetched_wiki: Any = None,
     prefetched_query: str = "",
+    candidate_filter_fn: Callable[[dict[str, Any]], bool] | None = None,
+    candidate_character_name_fn: Callable[[dict[str, Any]], str] | None = None,
 ) -> list[dict[str, Any]]:
     from .image_search import search_images
 
     _emit_progress("reference_images", f"正在抓取「{visual_keyword[:20]}」的高清网络参考图…")
-    return search_images(
-        visual_keyword, task_type="character_art", character_name=character_name or visual_keyword,
-        preferred_sites=preferred_sites, page=page, limit=max_images,
-        sources=sources, image_url_hints=image_url_hints, bili_details=bili_details,
+    res = search_images(
+        visual_keyword,
+        task_type="character_art",
+        character_name=character_name or visual_keyword,
+        preferred_sites=preferred_sites,
+        page=page,
+        limit=max_images,
+        sources=sources,
+        image_url_hints=image_url_hints,
+        bili_details=bili_details,
         http_fetcher=None if fetch_fn is _default_http_fetch else fetch_fn,
         enforce_min_dim=(fetch_fn is _default_http_fetch),
-        enable_site_guided=False, build_preview=False,
-        prefetched_candidates=prefetched_candidates, prefetched_wiki=prefetched_wiki,
+        enable_site_guided=False,
+        build_preview=False,
+        prefetched_candidates=prefetched_candidates,
+        prefetched_wiki=prefetched_wiki,
         prefetched_query=prefetched_query,
-    )["images"]
+        candidate_filter_fn=candidate_filter_fn,
+        candidate_character_name_fn=candidate_character_name_fn,
+    )
+    images = list(res.get("images") or [])
+    if res.get("vlm_filtered"):
+        images = [dict(im, vlm_filtered=True) for im in images]
+    return images
 
 
 def _build_labeled_preview_sheet(
@@ -2481,8 +2518,63 @@ def discover_reference(
     bili_details = list(run_res["bili_details"] or [])
     is_ambiguous = bool(pj.get("is_ambiguous")) or len(disambig) >= 2
 
-    # Look up relevant viral titles that the initial Bilibili search missed.
-    if not matched_local and not is_char_query and not visual_task and disambig:
+    from .research.discover import (
+        _is_video_source_url, _is_encyclopedia_or_forum_url, _extract_core_query_terms,
+        _is_high_match_speculative_video, _filter_character_attributed_items,
+        _build_character_attribution_filter, _build_joint_character_name_resolver,
+        _extract_joint_canonical_characters, _has_clean_character_art,
+    )
+    non_low_sources = [s for s in parsed["sources"] if not s.get("low_quality") and s.get("url")]
+    has_strong_video_evidence = bool(
+        _BV_RE.findall(raw_query or "")
+        or run_res.get("has_strong_video_evidence")
+        or any(_is_video_source_url(str(s.get("url") or "")) for s in non_low_sources)
+    )
+    has_bvid_hints = bool(run_res.get("has_bvid_hints"))
+    wiki_or_forum_count = sum(
+        1 for s in non_low_sources if _is_encyclopedia_or_forum_url(str(s.get("url") or ""))
+    )
+    sources_point_to_wiki_or_forum = bool(non_low_sources) and (
+        wiki_or_forum_count >= max(1, (len(non_low_sources) + 1) // 2)
+    )
+    title_matches = run_res.get("title_matches", {})
+    has_exact_full_title_hit = 2 in title_matches.values()
+    core_query_terms = _extract_core_query_terms(initial_visual_kw or clean_query)
+    high_match_speculative_videos = [
+        d for d in bili_details
+        if _is_high_match_speculative_video(
+            {**d, "_exact_title_match": title_matches.get(d.get("bvid"), 0)}, core_query_terms, raw_query=raw_query
+        )
+    ]
+    suppress_speculative_videos = (
+        eff_scope == "web"
+        and not is_char_query
+        and not matched_local
+        and not visual_task
+        and not has_strong_video_evidence
+        and (
+            (is_ambiguous and not has_exact_full_title_hit)
+            or (
+                not has_bvid_hints
+                and not high_match_speculative_videos
+                and bool(summary or facts or sources_point_to_wiki_or_forum)
+            )
+        )
+    )
+    if suppress_speculative_videos:
+        bili_details = []
+    elif (
+        eff_scope == "web"
+        and not is_char_query
+        and not matched_local
+        and not visual_task
+        and not has_strong_video_evidence
+        and not has_bvid_hints
+        and high_match_speculative_videos
+    ):
+        bili_details = high_match_speculative_videos
+
+    if not matched_local and not is_char_query and not visual_task and not suppress_speculative_videos and disambig:
         existing_bvids = {str(d.get("bvid") or "").strip() for d in bili_details if d.get("bvid")}
         existing_titles_low = " ".join(str(d.get("title") or "").lower() for d in bili_details)
         followup_titles: list[str] = []
@@ -2548,25 +2640,196 @@ def discover_reference(
 
     preview_images: list[dict[str, Any]] = []
     cover_by_bvid: dict[str, dict[str, Any]] = {}
-    visual_kw = _extract_visual_search_keyword(clean_query, canonical_title)
+    visual_kw = _extract_visual_search_keyword(clean_query, canonical_title, is_character=is_char_query)
 
     image_sources = [*parsed["sources"], *({"url": u} for u in parsed["opened_pages"])]
     if is_char_query:
-        preview_images = _collect_character_visual_references(
-            visual_keyword=visual_kw,
-            character_name=canonical_title or clean_query,
-            bili_details=bili_details,
-            image_url_hints=image_url_hints,
-            sources=image_sources,
-            fetch_fn=fetch_fn,
-            max_images=4,
-            preferred_sites=preferred_sites,
-            page=page,
-            prefetched_candidates=prefetched_candidates,
-            prefetched_wiki=prefetched_wiki,
-            prefetched_query=initial_visual_kw,
+        source_titles_by_url = {
+            str(s.get("url") or "").strip(): str(s.get("title") or "")
+            for s in image_sources
+            if isinstance(s, dict) and s.get("url") and s.get("title")
+        }
+        char_image_hints = _filter_character_attributed_items(
+            image_url_hints,
+            canonical_title,
+            aliases,
+            raw_query,
+            item_kind="url",
+            appearance_anchors=appearance_anchors,
+            source_titles_by_url=source_titles_by_url,
         )
-    elif not matched_local and eff_scope == "web" and (visual_task or not bili_details):
+        char_image_sources = _filter_character_attributed_items(
+            image_sources,
+            canonical_title,
+            aliases,
+            raw_query,
+            item_kind="source",
+            appearance_anchors=appearance_anchors,
+        )
+        char_bili_details = _filter_character_attributed_items(
+            bili_details,
+            canonical_title,
+            aliases,
+            raw_query,
+            item_kind="bili_detail",
+            appearance_anchors=appearance_anchors,
+        )
+        reuse_prefetch = bool(
+            prefetched_candidates is not None
+            and initial_visual_kw
+            and visual_kw
+            and initial_visual_kw.strip().casefold() == visual_kw.strip().casefold()
+        )
+        joint_canonical_chars = _extract_joint_canonical_characters(
+            canonical_title,
+            raw_query,
+            appearance_anchors=appearance_anchors,
+        )
+        char_cand_filter = _build_character_attribution_filter(
+            canonical_title,
+            aliases,
+            raw_query,
+            item_kind="image_record",
+            appearance_anchors=appearance_anchors,
+        )
+        char_cand_name_fn = (
+            _build_joint_character_name_resolver(
+                canonical_title,
+                joint_canonical_chars,
+                aliases,
+                visual_keyword=visual_kw,
+                item_kind="image_record",
+            )
+            if joint_canonical_chars
+            else None
+        )
+        collect_kwargs: dict[str, Any] = {
+            "visual_keyword": visual_kw,
+            "character_name": canonical_title or clean_query,
+            "bili_details": char_bili_details,
+            "image_url_hints": char_image_hints,
+            "sources": char_image_sources,
+            "fetch_fn": fetch_fn,
+            "max_images": 4,
+            "preferred_sites": preferred_sites,
+            "page": page,
+            "prefetched_candidates": prefetched_candidates if reuse_prefetch else None,
+            "prefetched_wiki": prefetched_wiki if reuse_prefetch else None,
+            "prefetched_query": initial_visual_kw if reuse_prefetch else "",
+        }
+        collect_kwargs["candidate_filter_fn"] = char_cand_filter
+        collect_kwargs["candidate_character_name_fn"] = char_cand_name_fn
+        preview_images = _collect_character_visual_references(**collect_kwargs)
+        preview_images = _filter_character_attributed_items(
+            preview_images,
+            canonical_title,
+            aliases,
+            raw_query,
+            item_kind="image_record",
+            appearance_anchors=appearance_anchors,
+        )
+        if char_cand_name_fn is not None:
+            for im in preview_images:
+                if not isinstance(im, dict):
+                    continue
+                cur_cn = str(im.get("character_name") or "").strip()
+                if not cur_cn or cur_cn == canonical_title:
+                    resolved_cn = char_cand_name_fn(im)
+                    if resolved_cn:
+                        im["character_name"] = resolved_cn[:40]
+                    elif cur_cn == canonical_title:
+                        im.pop("character_name", None)
+        if not _has_clean_character_art(preview_images):
+            fallback_bili = list(char_bili_details)
+            fallback_kw = visual_kw or canonical_title or clean_query
+            if not fallback_bili and fallback_kw:
+                native_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
+                check_wave()
+                try:
+                    fb_hits = search_bilibili_videos(
+                        fallback_kw, limit=max_cand + 2, page=page, http_fetcher=native_fetcher,
+                    ) or []
+                except (OSError, ValueError, KeyError, TypeError, HTTPException) as error:
+                    record("discovery_source_unavailable", "reference_source", error)
+                    fb_hits = []
+                fb_scored: list[dict[str, Any]] = []
+                need_fb_detail: list[tuple[str, dict[str, Any]]] = []
+                for h in fb_hits[:max_cand + 2]:
+                    bv = str(h.get("bvid") or "").strip()
+                    if not bv:
+                        continue
+                    if h.get("title") and h.get("pic"):
+                        cand = dict(h)
+                        rel = _candidate_relevance_score(fallback_kw, canonical_title, aliases, cand, set())
+                        if rel >= 1.5:
+                            cand["_relevance_score"] = rel
+                            fb_scored.append(cand)
+                    else:
+                        need_fb_detail.append((bv, h))
+                for bv, h in need_fb_detail[: max_cand + 1]:
+                    check_wave()
+                    try:
+                        det = _fetch_bilibili_view_detail(bv, fetch_fn, timeout=5)
+                    except (OSError, ValueError, KeyError, TypeError, HTTPException) as error:
+                        record("discovery_source_unavailable", "reference_source", error)
+                        det = dict(h)
+                    if det and det.get("title") and det.get("pic"):
+                        rel = _candidate_relevance_score(fallback_kw, canonical_title, aliases, det, set())
+                        if rel >= 1.5:
+                            det["_relevance_score"] = rel
+                            fb_scored.append(det)
+                fb_scored = _filter_character_attributed_items(
+                    fb_scored,
+                    canonical_title,
+                    aliases,
+                    raw_query,
+                    item_kind="bili_detail",
+                    appearance_anchors=appearance_anchors,
+                )
+                fb_scored.sort(
+                    key=lambda d: (
+                        float(d.get("_relevance_score") or 0),
+                        int(d.get("view_count") or 0),
+                    ),
+                    reverse=True,
+                )
+                fallback_bili = fb_scored[:max_cand]
+                if fallback_bili:
+                    bili_details = fallback_bili
+            if fallback_bili and not any(im.get("source_kind") == "bilibili_cover" for im in preview_images):
+                cover_cands = [
+                    (
+                        str(det["pic"]),
+                        str(det.get("title") or canonical_title or "B站角色参考封面"),
+                        str(det.get("url") or det["pic"]),
+                        "bilibili_cover",
+                        "",
+                    )
+                    for det in fallback_bili
+                    if det.get("pic") and (not char_cand_filter or char_cand_filter({**det,"image_url":det["pic"]}))
+                ]
+                if cover_cands:
+                    bili_covers = _download_image_candidates(
+                        cover_cands,
+                        fetch_fn=fetch_fn,
+                        max_images=min(3, max_cand),
+                        referer="https://www.bilibili.com/",
+                        enforce_min_dim=(fetch_fn is _default_http_fetch),
+                        timeout=4, character_name=canonical_title, character_resolver=char_cand_name_fn,
+                        candidate_filter=char_cand_filter,
+                    )
+                    if bili_covers:
+                        for c_rec in bili_covers:
+                            if char_cand_name_fn is not None:
+                                resolved_cn = char_cand_name_fn(c_rec)
+                                if resolved_cn:
+                                    c_rec["character_name"] = resolved_cn[:40]
+                            elif canonical_title and not c_rec.get("character_name"):
+                                c_rec["character_name"] = canonical_title[:40]
+                        # Since _has_clean_character_art was False, replace low-confidence 360 news hits
+                        # with the high-relevance Bilibili character showcase covers.
+                        preview_images = bili_covers[:4]
+    elif not matched_local and eff_scope == "web" and (visual_task or (not bili_details and not suppress_speculative_videos)):
         from .image_search import search_images
 
         # Stage 1 already did the site-guided search. Reuse its hints, pages, and any prefetched direct hits.
@@ -2586,7 +2849,7 @@ def discover_reference(
             bili_details = []
     if not matched_local and not is_char_query and not preview_images:
         # Supplement sparse video results with web images. Two candidates already provide covers.
-        need_web_previews = eff_scope == "web" and not visual_task and len(bili_details) < 2
+        need_web_previews = eff_scope == "web" and not visual_task and not suppress_speculative_videos and len(bili_details) < 2
         non_bili_sources = (
             [
                 s for s in image_sources
@@ -2693,6 +2956,8 @@ def discover_reference(
     character_reference_brief: dict[str, Any] | None = None
     if is_char_query:
         character_reference_brief = {
+            "confirmation_kind": "character_reference",
+            "has_clean_character_art": _has_clean_character_art(preview_images),
             "character_name": canonical_title or clean_query,
             "has_official_design": has_official_design,
             "appearance_anchors": appearance_anchors or facts[:4],
@@ -2701,7 +2966,7 @@ def discover_reference(
         }
 
     video_candidates: list[dict[str, Any]] = []
-    for det in bili_details:
+    for det in ([] if is_char_query else bili_details):
         det_clean = {k: v for k, v in det.items() if not k.startswith("_")}
         bv = str(det_clean["bvid"])
         ref_id = f"ref_bv_{bv}"
@@ -2751,6 +3016,9 @@ def discover_reference(
     elif is_char_query and (summary or appearance_anchors or facts or preview_images or video_candidates):
         status = "character_needs_confirmation"
         next_rule = (
+            "角色设定与立绘确认（非参考视频确认）。"
+            f"请核对 appearance_anchors 中的{'、'.join(appearance_anchors or facts[:4]) or '外观特征'}。"
+            "若只有封面或缺少可用立绘，先用 image_search(task_type='character_art') 补查。"
             f"已联网查证该角色的外部设定并抓取 {len(preview_images)} 张高清参考图（ref_token='research_img:<id>'）。"
             "请先用自然语言向用户汇报查到的核心外观特征、是否存在官方统一立绘或多种社区二创版本，并列出参考链接（URL）；"
             "请用户确认采用哪张参考图或哪种形象方向。用户确认后，生成定妆图/转绘图时必须将已确认参考图的 ref_token"
@@ -2759,7 +3027,7 @@ def discover_reference(
         )
     elif is_ambiguous and not video_candidates:
         status = "ambiguous"
-        next_rule = "存在多个同名/近名候选，先用自然语言列出区别请用户确认具体版本，切勿直接建 Plan。"
+        next_rule = "版本消歧（非参考视频确认）。查找角色时使用 scope='character'。存在多个同名/近名候选，先用自然语言列出区别请用户确认具体版本，切勿直接建 Plan。"
     elif video_candidates:
         status = "candidates_need_confirmation"
         next_rule = (

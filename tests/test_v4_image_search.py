@@ -199,6 +199,33 @@ class ImageSearchTests(unittest.TestCase):
         self.assertEqual(score("img.test/a", ["img.test"]), 5.5)
         self.assertAlmostEqual(score("img.test/c", width=480, height=640, title="青鸟"), 2.8)
 
+    def test_prefetch_and_wiki_together_do_not_overflow_the_fan_in_limit(self):
+        from shared.discovery_contract import MAX_CANDIDATES
+        hits = [{"image_url":f"https://img.test/{idx}.png"} for idx in range(MAX_CANDIDATES)]
+        with mock.patch.object(search, "_parallel", return_value=hits), mock.patch.object(
+                search.BWikiImageProvider, "from_urls", return_value=[{"image_url":"https://img.test/more.png"}]):
+            records, _ = search.prefetch_direct_candidates("青鸟")
+        self.assertEqual(len(records), MAX_CANDIDATES)
+        with self.assertRaises(ValueError):
+            search.prefetch_direct_candidates("青鸟", limit=9)
+
+    def test_keyword_exclusion_precedes_download_and_redirect_registration(self):
+        good, blocked, indirect = self.candidates("img.test", 3)
+        def fetch(url, *args):
+            status, headers, body, target = self.fetch(url, *args)
+            if url == indirect:
+                target = "https://img.test/%E6%95%99%E7%A8%8B.png"
+            return status, headers, body, target
+
+        result = search.search_images("青鸟", limit=2, http_fetcher=fetch, exclude_keywords=["教程", "news"],
+            prefetched_candidates=[{"image_url":good}, {"image_url":blocked, "file_title":"NEWS.png"},
+                                   {"image_url":indirect}], enable_site_guided=False, enable_vlm_filter=False)
+        self.assertEqual([item["image_url"] for item in result["images"]], [good])
+        self.assertNotIn(blocked, self.calls)
+        self.assertEqual(self.calls.count(indirect), 1)
+        self.assertEqual(len(json.loads(web.RESEARCH_IMAGES_INDEX.read_text())), 1)
+        self.assertTrue(result["partial_result"])
+
     def test_exclusions_across_pages_and_preview(self):
         first = self.candidates("img.test", 1)[0]
         result = self.lookup(limit=1)

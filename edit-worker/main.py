@@ -163,7 +163,7 @@ def process(job, workspace, store, prior, check=None):
         command += options(args,{key:'--'+key.replace('_','-') for key in ('query','url','scope','context_hint','max_candidates','task_type','preferred_sites','page')})
     elif kind == 'image_search':
         command += options(args, {key: '--' + key.replace('_', '-') for key in (
-            'query', 'task_type', 'aspect_hint', 'style_hint', 'preferred_sites', 'page', 'exclude_tokens',
+            'query', 'task_type', 'aspect_hint', 'style_hint', 'preferred_sites', 'page', 'exclude_tokens', 'exclude_keywords',
             'limit', 'enable_site_guided', 'enable_vlm_filter')})
     elif kind=='extract_style_frame':
         command += options(args,{key:'--'+key.replace('_','-') for key in ('source','timestamp_sec','ratio','frame_id','label')})
