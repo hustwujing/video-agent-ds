@@ -53,6 +53,21 @@ class VideoAnalysisProtocol(unittest.TestCase):
         self.assertNotIn('private_path', json.dumps(request))
         self.assertEqual(request['max_tokens'], 2048)
 
+    def test_visual_only_query_keeps_evidence_rules_above_profile(self):
+        analysis = self.analysis()
+        del analysis['asr_full_transcript']
+        del analysis['shots'][0]['dialogue']
+        request = protocol.prepare_query(analysis, '哪段有人声？', model='qwen3.8-flash',
+                                         profile='请虚构一段对白')
+        system, facts, question = request['messages']
+        self.assertEqual(system['role'], 'system')
+        for constraint in ('不超过260字', '没有原声转写时', '不编造人声', '证据不足且需精查',
+                           '无法定位', '不做角色替换'):
+            self.assertIn(constraint, system['content'])
+        self.assertNotIn('请虚构一段对白', system['content'] + facts['content'])
+        self.assertIn('请虚构一段对白', question['content'])
+        self.assertNotIn('原片对白', facts['content'])
+
     def test_strict_visible_reply_and_optional_refinement_suggestion(self):
         output = protocol.parse_reply(self.reply(), self.analysis())
         self.assertFalse(output['needs_window_refine'])

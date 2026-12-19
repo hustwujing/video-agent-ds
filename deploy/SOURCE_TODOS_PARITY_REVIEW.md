@@ -544,6 +544,45 @@ M15 新增十张会话表后，`dense-db1` 中 250 个事件按百条分页删�
 queue_wait_timeout / admission、准确任务号和次数断言。`queue-strict5` 清单 30/30，
 原始脚本的 35 项均通过；另 5 项为清单外的内存测试，不作统一验收通过计数。
 
+### R67 按源文件和函数反查实际入口
+
+本轮对照固定源 a2c51887 和小白 e86e340，另含本节所述解析提示词修复。
+[逐文件落点](SOURCE_TODOS_LANDING.tsv)从完整清单提取 core 64、GUI 25、
+Pi 12、prompts 9 项。源路径相对 experiments/video-agent，目标路径相对仓库。
+110 个源文件均存在，目标文件逐一检查。表中 R 编号回到本报告查行为和过程证据。
+GUI 三张装饰图保留小白已有图标和按钮样式。用户新建会话、区分图像／视频确认
+和查看历史的交互仍由原 Studio 处理。单机服务、文件锁和进程内会话未搬入线上。
+
+[拆分模块逐函数落点](SOURCE_TODOS_FUNCTIONS.tsv)列出 execution、orchestration、
+research 的 394 个顶层函数或类。源位置相对 core；prior_by_name 按上次源全 core
+中的同名声明比较。144 项与实际列出的目标声明逐项比较 AST 一致，148 项同名有改动，
+73 项在分布式或内联入口处理，23 项在原 patch 入口按阶段处理，6 项为源动态导入钩子，
+列出目标静态模块调用入口。按名称或 AST 比对均无法证明调用、授权或故障行为，
+不得把这 394 条加到验收通过数。
+
+- 源 _has_writer_script 对应 confirmed_dialogue.writer_shot 的分段判定。
+  _writer_review_pending 的授权约束落在 shared/media.py 和 script_confirmation.require_confirmed，
+  通过 SQL 内容摘要核对当前方案。编剧来源本身不授予图片、视频或合片权限。
+- 定妆图仍由 edit-worker/scheduler.run_category 领取。单次 core.cli 调用中，
+  executor._run_design_stage 复用本轮有界并发，命令返回并完成写回才能放行依赖。
+  单有任务号不能解锁后继。跨轮由 media.pause、原任务账本与下一次 claim 恢复。
+  具体失败与停发见 R47、R55、R57 和 R59。
+- 四个开关反查到 scriptwriters 的受理、agent_settings 与 agent_policy 的写入和生效、
+  script_confirmation 的继承判定。站点搜索配置与源文件逐字节一致。源 happywan
+  的 prime 参数落在 generation_profiles.VIDEO 两个声音分支，由 generation_settings
+  和 generation_models 消费，保留小白默认 paiwo-v7。
+- 其余 1122 条由完整清单追踪。素材库 683、模板 334 见[素材核对](SOURCE_TODOS_MATERIALS.md)
+  和 R10/23/32；源删除不触发线上清理。57 个源测试文件与 33 个实验路径用于核查
+  行为和质量，AB 评测脚本 2 个及单机启动脚本 3 个不作为小白运行服务。另含上述
+  2 个 overlay 和 8 个说明、工程元数据及忽略配置。源实验输出不算小白运行证据。
+
+反查 prompts/video_analyzer.md 到 prepare_query 的实际 system 消息时补齐无转写场景、
+精查条件和 260 字中文回答指导。保留原响应协议与字节限制。无可定位证据时允许
+窗口为空，建议不会触发额外操作。原 SQL 和媒体 Worker 严格复验 analysis-r67
+共 17/17，通过的测试含受控模型，不能替代无 Mock。协议测试 8/8，含纯视觉输入和
+越权个人偏好。unit-batch-r11 串行 154 个模块共 1228 项通过，含这 8 项，无跳过。
+日志中的 owned cleanup fixture 是索引清理失败注入，预期抛错后验证主循环继续。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

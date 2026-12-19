@@ -1,0 +1,111 @@
+source	capabilities	target	review
+core/a2a_session_store.py	M01/M04/M15	shared/scriptwriters.py shared/video_analysis.py shared/model_requests.py shared/discovery_models.py	R19/24/30/51 · 按会话和操作读 SQL、归档原请求，禁用源本机会话与重发
+core/catalog.py	M11	shared/catalog_service.py shared/material_search.py shared/material_indexer.py shared/catalog_embeddings.py	R07/08/64/65 · 搜索页有界，训练与版本切换归 Indexer
+core/cli.py	M08/M09/M10	shared/business.py experiments/video-agent/core/owner_exec.py experiments/video-agent/core/cli.py	R24/31/56 · 宿主传递工作区和租约，子命令按操作限权
+core/confirmed_dialogue.py	M02/M03	experiments/video-agent/core/confirmed_dialogue.py experiments/video-agent/core/shot_compiler.py experiments/video-agent/core/raw_prompt.py	R17/43–46/52 · 编译和提交两次检查动作、原文与对白
+core/data/agent_models.json	M06	api/agent_settings.py shared/agent_policy.py shared/agent_settings.py shared/agent_builtin_profiles.py	R09/12/26 · 管理员控制允许集合，任务冻结模型和个人版本
+core/edit_script.py	M08/M09/M10	experiments/video-agent/core/remote_edit.py edit-worker/edit_kit.py	R25 · 复用现有沙箱协议及字幕版式实现
+core/execution/__init__.py	M09/M10	edit-worker/scheduler.py edit-worker/main.py experiments/video-agent/core/executor.py shared/media.py	R47/55/59 · Media 领取、暂停、续查，单轮执行器合并回执
+core/execution/cli_adapter.py	M09/M10	experiments/video-agent/core/executor.py shared/provider.py shared/generation_inputs.py	R14/16/53/59 · 提交、查询与下载使用原任务，保留各 Take 输入
+core/execution/design_stage.py	M09/M10	experiments/video-agent/core/executor.py shared/generation_control.py shared/generation_dag.py	R47/49/55/57 · 本轮成功写回才释放依赖，拒绝旧图，失败停止新发
+core/execution/recovery.py	M09/M10	experiments/video-agent/core/executor.py shared/provider.py shared/generation_inputs.py	R14/16/53/59 · 提交、查询与下载使用原任务，保留各 Take 输入
+core/execution/route_policy.py	M09/M10	experiments/video-agent/core/generation_models.py experiments/video-agent/core/executor.py shared/video_policy.py	R15/46/54/58 · 真实路由能力、原声、拒绝指纹和续拍
+core/execution/runner.py	M09/M10	edit-worker/scheduler.py edit-worker/main.py experiments/video-agent/core/executor.py shared/media.py	R47/55/59 · Media 领取、暂停、续查，单轮执行器合并回执
+core/execution/video_stage.py	M09/M10	experiments/video-agent/core/generation_models.py experiments/video-agent/core/executor.py shared/video_policy.py	R15/46/54/58 · 真实路由能力、原声、拒绝指纹和续拍
+core/executor.py	M08/M09/M10	edit-worker/scheduler.py edit-worker/main.py experiments/video-agent/core/executor.py shared/media.py	R47/55/59 · Media 领取、暂停、续查，单轮执行器合并回执
+core/gate_resolver.py	M03	experiments/video-agent/core/gate_resolver.py shared/interactions.py shared/generation_scope.py	R20/33 · 本地展示与 SQL 确认分离，付费重新授权
+core/image_search.py	M04/M11	experiments/video-agent/core/image_search.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/media_ops.py experiments/video-agent/core/web_research.py	R29/40–42 · 外部搜索、下载、时段切片和证据归档
+core/loader.py	M08/M09/M10	experiments/video-agent/core/loader.py shared/materials.py	R10/23/32 · 已发布版本与原件绑定，保留历史模板
+core/media_crawler.py	M08/M09/M10	experiments/video-agent/core/image_search.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/media_ops.py experiments/video-agent/core/web_research.py	R29/40–42 · 外部搜索、下载、时段切片和证据归档
+core/media_ops.py	M02/M10	experiments/video-agent/core/image_search.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/media_ops.py experiments/video-agent/core/web_research.py	R29/40–42 · 外部搜索、下载、时段切片和证据归档
+core/model_overrides.py	M06	api/agent_settings.py shared/agent_policy.py shared/agent_settings.py shared/agent_builtin_profiles.py	R09/12/26 · 管理员控制允许集合，任务冻结模型和个人版本
+core/orchestration/__init__.py	M02/M09	experiments/video-agent/core/orchestrator.py shared/media_workspace.py shared/workspace.py dsh-worker/working_memory.py	R01–06/24/28 · 受控工作区版本、用户视图和导演上下文
+core/orchestration/audio_refs.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/confirmed_dialogue.py experiments/video-agent/core/subtitle_timing.py	R17/46/52 · 镜头归属、声音引用、台词与字幕同步
+core/orchestration/auth.py	M02/M09	experiments/video-agent/core/confirmed_dialogue.py shared/script_confirmation.py shared/generation_scope.py shared/media.py	R20/33/52 · 单镜按片段取编剧来源，实际授权由 SQL 确认约束
+core/orchestration/cast_resolver.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py experiments/video-agent/core/design_settings.py	R13/21/32/34–36/48 · 角色槽、画风、引用和镜头绑定
+core/orchestration/domain.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py experiments/video-agent/core/design_settings.py	R13/21/32/34–36/48 · 角色槽、画风、引用和镜头绑定
+core/orchestration/patches/__init__.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py shared/design_reviews.py	R33–36/48/49 · 由原 patch 入口分派，变更后重算范围
+core/orchestration/patches/cast_ref_patches.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py shared/design_reviews.py	R33–36/48/49 · 由原 patch 入口分派，变更后重算范围
+core/orchestration/patches/registry.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py shared/design_reviews.py	R33–36/48/49 · 由原 patch 入口分派，变更后重算范围
+core/orchestration/patches/script_patches.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/confirmed_dialogue.py shared/script_edits.py	R11/52/60/62 · 剧本与镜头调整，保持片段和准确台词归属
+core/orchestration/patches/shot_ops_patches.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/confirmed_dialogue.py shared/script_edits.py	R11/52/60/62 · 剧本与镜头调整，保持片段和准确台词归属
+core/orchestration/patches/world_design_patches.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py shared/design_reviews.py	R33–36/48/49 · 由原 patch 入口分派，变更后重算范围
+core/orchestration/plan_blended.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/plan_storyboards.py dsh-worker/segment_storyboards.py	R20/52/60 · 模板、自由创作和混编进入同一版本检查
+core/orchestration/plan_blueprint_compilers.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/plan_storyboards.py dsh-worker/segment_storyboards.py	R20/52/60 · 模板、自由创作和混编进入同一版本检查
+core/orchestration/plan_free_create.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/plan_storyboards.py dsh-worker/segment_storyboards.py	R20/52/60 · 模板、自由创作和混编进入同一版本检查
+core/orchestration/planners.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/plan_storyboards.py dsh-worker/segment_storyboards.py	R20/52/60 · 模板、自由创作和混编进入同一版本检查
+core/orchestration/ref_compiler.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/design_bindings.py experiments/video-agent/core/design_settings.py	R13/21/32/34–36/48 · 角色槽、画风、引用和镜头绑定
+core/orchestration/script_blueprint.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/plan_storyboards.py dsh-worker/segment_storyboards.py	R20/52/60 · 模板、自由创作和混编进入同一版本检查
+core/orchestration/state_store.py	M02/M09	experiments/video-agent/core/orchestrator.py shared/media_workspace.py shared/workspace.py dsh-worker/working_memory.py	R01–06/24/28 · 受控工作区版本、用户视图和导演上下文
+core/orchestration/timing.py	M02/M09	experiments/video-agent/core/orchestrator.py experiments/video-agent/core/confirmed_dialogue.py experiments/video-agent/core/subtitle_timing.py	R17/46/52 · 镜头归属、声音引用、台词与字幕同步
+core/orchestration/views.py	M02/M09	experiments/video-agent/core/orchestrator.py shared/media_workspace.py shared/workspace.py dsh-worker/working_memory.py	R01–06/24/28 · 受控工作区版本、用户视图和导演上下文
+core/orchestrator.py	M08/M09/M10	experiments/video-agent/core/orchestrator.py shared/media_workspace.py shared/workspace.py dsh-worker/working_memory.py	R01–06/24/28 · 受控工作区版本、用户视图和导演上下文
+core/post_assemble.py	M13	experiments/video-agent/core/post_assemble.py experiments/video-agent/core/video_read.py experiments/video-agent/core/post_audio.py	R16/17/46/54 · 合片、真实音轨检查和原成片回收
+core/prompt_registry.py	M06	api/agent_settings.py shared/agent_policy.py shared/agent_settings.py shared/agent_builtin_profiles.py	R09/12/26 · 管理员控制允许集合，任务冻结模型和个人版本
+core/research/__init__.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py shared/video_analysis_facts.py	R29/37–39/51 · 时段和原件身份参与归档，保留长片事实
+core/research/analyze.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py shared/video_analysis_facts.py	R29/37–39/51 · 时段和原件身份参与归档，保留长片事实
+core/research/bilibili.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/research/discover.py	R29/40–42 · 外部检索、站点适配、受限获取、候选审看
+core/research/cache_store.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py shared/video_analysis_facts.py	R29/37–39/51 · 时段和原件身份参与归档，保留长片事实
+core/research/discover.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/research/discover.py	R29/40–42 · 外部检索、站点适配、受限获取、候选审看
+core/research/douyin.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/research/discover.py	R29/40–42 · 外部检索、站点适配、受限获取、候选审看
+core/research/http_utils.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/research/discover.py	R29/40–42 · 外部检索、站点适配、受限获取、候选审看
+core/research/webpage.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/research/discover.py	R29/40–42 · 外部检索、站点适配、受限获取、候选审看
+core/research/xiaohongshu.py	M04/M09	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py experiments/video-agent/core/research/discover.py	R29/40–42 · 外部检索、站点适配、受限获取、候选审看
+core/sandbox_kit/edit_kit.py	M13	experiments/video-agent/core/remote_edit.py edit-worker/edit_kit.py	R25 · 复用现有沙箱协议及字幕版式实现
+core/script_confirmation.py	M03	shared/script_confirmation.py shared/script_contract.py experiments/video-agent/core/script_handoff.py experiments/video-agent/core/script_validation.py	R20/52/60/62 · 内容与版本等价才继承创作确认
+core/script_handoff.py	M02/M03	shared/script_confirmation.py shared/script_contract.py experiments/video-agent/core/script_handoff.py experiments/video-agent/core/script_validation.py	R20/52/60/62 · 内容与版本等价才继承创作确认
+core/script_validation.py	M01	shared/script_confirmation.py shared/script_contract.py experiments/video-agent/core/script_handoff.py experiments/video-agent/core/script_validation.py	R20/52/60/62 · 内容与版本等价才继承创作确认
+core/script_writer.py	M01	dsh-worker/scriptwriter.py shared/scriptwriters.py experiments/video-agent/core/script_writer.py experiments/video-agent/core/script_writer_context.py	R19/27/50 · DSH 编剧建稿、澄清、修订与原版本读取
+core/script_writer_context.py	M01	dsh-worker/scriptwriter.py shared/scriptwriters.py experiments/video-agent/core/script_writer.py experiments/video-agent/core/script_writer_context.py	R19/27/50 · DSH 编剧建稿、澄清、修订与原版本读取
+core/shot_compiler.py	M02/M10	experiments/video-agent/core/confirmed_dialogue.py experiments/video-agent/core/shot_compiler.py experiments/video-agent/core/raw_prompt.py	R17/43–46/52 · 编译和提交两次检查动作、原文与对白
+core/storyboard_director.py	M02/M07	dsh-worker/storyboard.py shared/storyboards.py experiments/video-agent/core/storyboard_director.py	R20/28/52 · DSH 分镜消费已冻结剧本
+core/subagent_gateway.py	M07	shared/scriptwriters.py shared/video_analysis.py shared/model_requests.py shared/discovery_models.py	R19/24/30/51 · 按会话和操作读 SQL、归档原请求，禁用源本机会话与重发
+core/video_analyzer_agent.py	M04/M05	edit-worker/video_analysis_job.py shared/video_analysis.py experiments/video-agent/core/video_analysis_protocol.py	R30/51/56/67 · editing 类按任务版本解析、追问与精查
+core/video_read.py	M13	experiments/video-agent/core/post_assemble.py experiments/video-agent/core/video_read.py experiments/video-agent/core/post_audio.py	R16/17/46/54 · 合片、真实音轨检查和原成片回收
+core/web_research.py	M08/M09/M10	experiments/video-agent/core/web_research.py experiments/video-agent/core/media_crawler.py shared/video_analysis_facts.py	R29/37–39/51 · 时段和原件身份参与归档，保留长片事实
+gui/public/assets/generation-image.png	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/assets/generation-video.png	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/assets/new-conversation.png	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/css/cards.css	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/css/editor.css	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/css/overlays.css	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/css/shell.css	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/index.html	M14	frontend/index.html frontend/studio.css frontend/studio.js	R11/13/15/33 · 使用原 Studio 图标、入口和样式区分新建、图像与视频，未替换品牌图
+gui/public/js/actions.js	M14	frontend/studio.js frontend/interactions.js shared/interactions.py shared/script_edits.py	R11/20/27/33/52 · 交互卡、剧本编辑、报价、定妆确认按原版本提交
+gui/public/js/api.js	M14	frontend/backend.js frontend/studio.js api/event_reads.py api/conversation_reads.py	R24/31 · 会话恢复、事件与历史读取沿用小白 API
+gui/public/js/composer.js	M14	frontend/studio.js frontend/interactions.js shared/interactions.py shared/script_edits.py	R11/20/27/33/52 · 交互卡、剧本编辑、报价、定妆确认按原版本提交
+gui/public/js/drawers.js	M14	frontend/studio.js frontend/agent-settings.js api/agent_settings.py	R09/12/13/15/26 · 设置与草稿，用户、会话、管理员分权
+gui/public/js/editor.js	M14	frontend/studio.js frontend/interactions.js shared/interactions.py shared/script_edits.py	R11/20/27/33/52 · 交互卡、剧本编辑、报价、定妆确认按原版本提交
+gui/public/js/generation-receipts.js	M03/M14	frontend/studio.js frontend/backend.js api/studio.py shared/generation_inputs.py	R14/16/21/49 · 产物预览与历史输入按原版本读取
+gui/public/js/main.js	M14	frontend/backend.js frontend/studio.js api/event_reads.py api/conversation_reads.py	R24/31 · 会话恢复、事件与历史读取沿用小白 API
+gui/public/js/media.js	M14	frontend/studio.js frontend/backend.js api/studio.py shared/generation_inputs.py	R14/16/21/49 · 产物预览与历史输入按原版本读取
+gui/public/js/ops-drawer.js	M06/M14	frontend/studio.js frontend/agent-settings.js api/agent_settings.py	R09/12/13/15/26 · 设置与草稿，用户、会话、管理员分权
+gui/public/js/protocol.js	M14	frontend/studio.js frontend/interactions.js shared/interactions.py shared/script_edits.py	R11/20/27/33/52 · 交互卡、剧本编辑、报价、定妆确认按原版本提交
+gui/public/js/render-chat.js	M14	frontend/backend.js frontend/studio.js api/event_reads.py api/conversation_reads.py	R24/31 · 会话恢复、事件与历史读取沿用小白 API
+gui/public/js/render-gates.js	M03/M14	frontend/studio.js frontend/interactions.js shared/interactions.py shared/script_edits.py	R11/20/27/33/52 · 交互卡、剧本编辑、报价、定妆确认按原版本提交
+gui/public/js/render-results.js	M14	frontend/studio.js frontend/backend.js api/studio.py shared/generation_inputs.py	R14/16/21/49 · 产物预览与历史输入按原版本读取
+gui/public/js/state.js	M14	frontend/backend.js frontend/studio.js api/event_reads.py api/conversation_reads.py	R24/31 · 会话恢复、事件与历史读取沿用小白 API
+gui/public/js/utils.js	M14	frontend/backend.js frontend/studio.js api/event_reads.py api/conversation_reads.py	R24/31 · 会话恢复、事件与历史读取沿用小白 API
+gui/public/js/viewers.js	M14	frontend/studio.js frontend/backend.js api/studio.py shared/generation_inputs.py	R14/16/21/49 · 产物预览与历史输入按原版本读取
+gui/server.mjs	M14	api/main.py api/studio.py scripts/publish_frontend.py scripts/render_ingress.py	R18/M14 · 复用 API 与 Nginx 静态目录，禁用源单机服务
+pi-extension/cli-bridge.ts	M09	dsh-worker/tools.py shared/business.py shared/script_contract.py shared/discovery_contract.py	R19/24/30 · 原工具白名单、受控命令和结构校验
+pi-extension/context-window.ts	M08	dsh-worker/working_memory.py shared/director_context.py dsh-worker/runtime.py	R01–06/22 · 原请求上下文组装时临时注入
+pi-extension/design-review-confirmation.js	M03/M14	shared/design_confirmation.py shared/generation_scope.py shared/interactions.py	R20/33 · 校验阶段与真实用户输入
+pi-extension/index.ts	M01/M04/M06/M08	dsh-worker/runtime.py dsh-worker/tools.py edit-worker/scheduler.py shared/media.py shared/child_progress.py	R24/30/31/55 · 调度、取消、进度与租约归原宿主
+pi-extension/job-runner.ts	M05/M07	dsh-worker/runtime.py dsh-worker/tools.py edit-worker/scheduler.py shared/media.py shared/child_progress.py	R24/30/31/55 · 调度、取消、进度与租约归原宿主
+pi-extension/phase-guards.ts	M03/M10	shared/design_confirmation.py shared/generation_scope.py shared/interactions.py	R20/33 · 校验阶段与真实用户输入
+pi-extension/tools-catalog-research.ts	M04/M11	dsh-worker/tools.py shared/catalog_service.py shared/video_analysis.py edit-worker/video_analysis_job.py	R07/08/30/51 · 导演调用检索和异步解析，原媒体队列执行
+pi-extension/tools-execution.ts	M10/M13	dsh-worker/tools.py dsh-worker/scriptwriter.py dsh-worker/storyboard.py shared/media.py	R19/20/47/54 · 编剧分镜在 DSH，付费生成及交付进 Media
+pi-extension/tools-planning.ts	M01/M02	dsh-worker/tools.py dsh-worker/scriptwriter.py dsh-worker/storyboard.py shared/media.py	R19/20/47/54 · 编剧分镜在 DSH，付费生成及交付进 Media
+pi-extension/types.ts	M01/M02/M04/M14	dsh-worker/tools.py shared/business.py shared/script_contract.py shared/discovery_contract.py	R19/24/30 · 原工具白名单、受控命令和结构校验
+pi-extension/video-analyzer-runner.ts	M04/M05	dsh-worker/tools.py shared/catalog_service.py shared/video_analysis.py edit-worker/video_analysis_job.py	R07/08/30/51 · 导演调用检索和异步解析，原媒体队列执行
+pi-extension/working-memory.ts	M08	dsh-worker/working_memory.py shared/director_context.py dsh-worker/runtime.py	R01–06/22 · 原请求上下文组装时临时注入
+prompts/director.md	M08	dsh-worker/director.md dsh-worker/tools.py	R43–45 · 导演按小白工具、确认和权限执行
+prompts/script_writer/kernel.md	M01/M06	experiments/video-agent/prompts/script_writer/kernel.md shared/agent_builtin_profiles.py experiments/video-agent/core/script_writer_context.py	R12/19/26 · 内置编剧规则、注册表及只读风格与用户覆盖分离
+prompts/script_writer/profiles/anime_comedy.md	M01/M06	experiments/video-agent/prompts/script_writer/profiles/anime_comedy.md shared/agent_builtin_profiles.py experiments/video-agent/core/script_writer_context.py	R12/19/26 · 内置编剧规则、注册表及只读风格与用户覆盖分离
+prompts/script_writer/profiles/default.md	M01/M06	experiments/video-agent/prompts/script_writer/profiles/default.md shared/agent_builtin_profiles.py experiments/video-agent/core/script_writer_context.py	R12/19/26 · 内置编剧规则、注册表及只读风格与用户覆盖分离
+prompts/script_writer/profiles/narrative_explainer.md	M01/M06	experiments/video-agent/prompts/script_writer/profiles/narrative_explainer.md shared/agent_builtin_profiles.py experiments/video-agent/core/script_writer_context.py	R12/19/26 · 内置编剧规则、注册表及只读风格与用户覆盖分离
+prompts/script_writer/profiles/suspense_short_drama.md	M01/M06	experiments/video-agent/prompts/script_writer/profiles/suspense_short_drama.md shared/agent_builtin_profiles.py experiments/video-agent/core/script_writer_context.py	R12/19/26 · 内置编剧规则、注册表及只读风格与用户覆盖分离
+prompts/script_writer/registry.json	M01/M06	experiments/video-agent/prompts/script_writer/registry.json shared/agent_builtin_profiles.py experiments/video-agent/core/script_writer_context.py	R12/19/26 · 内置编剧规则、注册表及只读风格与用户覆盖分离
+prompts/storyboard_director.md	M02	experiments/video-agent/prompts/storyboard_director.md experiments/video-agent/core/storyboard_director.py	R20/52/60 · 分镜手册与实际分镜编译
+prompts/video_analyzer.md	M04	experiments/video-agent/core/video_analysis_protocol.py edit-worker/video_analysis_job.py	R51/67 · 实际追问的固定系统规则和证据字段
