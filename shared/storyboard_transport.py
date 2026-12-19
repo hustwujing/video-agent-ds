@@ -161,6 +161,10 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                     _remaining(client, deadline, response)
                     chunk = response.read1(min(16384, limit - response_bytes + 1))
                     if not chunk:
+                        # Cancellation may arrive during the last blocking read,
+                        # before the watchdog has observed the parent's flag.
+                        if check and stream is not None and stream.finish_reason is None:
+                            check()
                         break
                     response_bytes += len(chunk)
                     if response_bytes > limit:

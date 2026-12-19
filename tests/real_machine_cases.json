@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1276,
-  "total_cases": 1337,
+  "new_cases": 1286,
+  "total_cases": 1347,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -61076,6 +61076,456 @@
       ],
       "suite_args": [
         "VideoAnalysisPreparation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-001",
+      "title": "direct character reference and scene are distinct",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_direct_character_reference_and_scene_are_distinct",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-002",
+      "title": "explicit direct choice keeps independent style requirement",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_explicit_direct_choice_keeps_independent_style_requirement",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-003",
+      "title": "external mixed cast still needs per shot design",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_external_mixed_cast_still_needs_per_shot_design",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-004",
+      "title": "preupgrade batch only queries accepted original and blocks new shot",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_preupgrade_batch_only_queries_accepted_original_and_blocks_new_shot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-005",
+      "title": "quote and execution recompute only selected shots",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_quote_and_execution_recompute_only_selected_shots",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-006",
+      "title": "reference preset requires unconstrained compatible cast",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_reference_preset_requires_unconstrained_compatible_cast",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-007",
+      "title": "single verified character does not exempt covers or small images",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_single_verified_character_does_not_exempt_covers_or_small_images",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-008",
+      "title": "storyboard and plan choose independent or chain root",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_storyboard_and_plan_choose_independent_or_chain_root",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-009",
+      "title": "target style preserves negation mixed and custom briefs",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_target_style_preserves_negation_mixed_and_custom_briefs",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-010",
+      "title": "catalog rename preserves dry voice through script and view",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_catalog_rename_preserves_dry_voice_through_script_and_view",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",

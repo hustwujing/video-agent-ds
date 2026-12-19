@@ -226,6 +226,17 @@ def _normalize_and_validate_artifact(
         }
         warnings.append("staging_bible 为空，已按参考场景自动补齐默认空间锚点。")
 
+    # Carry the original brief through the existing bounded staging object.
+    # Keep model-proposed lighting separate from the requested target style.
+    staging_bible = dict(staging_bible)
+    staging_bible.pop("target_style", None)
+    staging_bible["storyboard_attached"] = True
+    anchors = art.get("continuity_anchors")
+    if isinstance(anchors, dict) and isinstance(anchors.get("lighting_and_style"), str):
+        staging_bible["lighting_and_style"] = anchors["lighting_and_style"].strip()[:1024]
+    if isinstance(context_bundle.get("target_style"), str):
+        staging_bible["target_style"] = context_bundle["target_style"].strip()[:1024]
+
     raw_doc = art.get("script_doc") if isinstance(art.get("script_doc"), dict) else {}
     script_doc = {
         "title": str(raw_doc.get("title") or context_bundle.get("topic") or "视频创作短片").strip()[:80],
@@ -332,7 +343,7 @@ def _normalize_and_validate_artifact(
             "shot_id": sid,
             "title": str(raw_sh.get("title") or f"第 {idx} 段").strip()[:48],
             "duration_sec": dur,
-            "is_hero_smoke_shot": _boolean_field(raw_sh, "is_hero_smoke_shot", idx == 1, f"镜头 {sid}"),
+            "is_hero_smoke_shot": _boolean_field(raw_sh, "is_hero_smoke_shot", False, f"镜头 {sid}"),
             "requires_source_video": req_src_vid,
             "native_bgm": _boolean_field(raw_sh, "native_bgm", False, f"镜头 {sid}"),
             "native_subtitles": _boolean_field(raw_sh, "native_subtitles", False, f"镜头 {sid}"),
@@ -365,8 +376,28 @@ def _normalize_and_validate_artifact(
         norm_shots.append(shot_out)
         seen_sids.append(sid)
 
-    if norm_shots and not any(s.get("is_hero_smoke_shot") for s in norm_shots):
-        norm_shots[0]["is_hero_smoke_shot"] = True
+    if norm_shots:
+        hero = next((s for s in norm_shots if s.get("is_hero_smoke_shot")), None)
+        if hero is None:
+            hero = norm_shots[0]
+        else:
+            # Ensure a smoke shot never sits mid-chain without its predecessor's tail frame.
+            by_sid = {s["shot_id"]: s for s in norm_shots}
+            orig_hero_sid = hero["shot_id"]
+            seen_chain = {orig_hero_sid}
+            while hero.get("continue_from_shot"):
+                prev_sid = str(hero.get("continue_from_shot") or "").strip()
+                if not prev_sid or prev_sid in seen_chain or prev_sid not in by_sid:
+                    break
+                seen_chain.add(prev_sid)
+                hero = by_sid[prev_sid]
+            if hero["shot_id"] != orig_hero_sid:
+                warnings.append(
+                    f"{orig_hero_sid} 依赖前置镜头尾帧接力（continue_from_shot），已自动将试拍代表镜调整为该接力链起点 {hero['shot_id']}。"
+                )
+        for s in norm_shots:
+            s["is_hero_smoke_shot"] = s["shot_id"] == hero["shot_id"]
+
 
     return {
         "staging_bible": staging_bible,

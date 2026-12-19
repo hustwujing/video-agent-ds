@@ -55,6 +55,7 @@ from .orchestrator import (
     _collect_shot_design_deps,
     _duration_bounds,
     _recompute_summary,
+    character_requirements,
     _run_state_lock,
     get_domain_generation_auth,
     is_generation_auth_valid,
@@ -1938,6 +1939,27 @@ def _resolve_generation_targets(
     return [], target_shots, _pending_deps_for(target_shots)
 
 
+def _require_adapted_characters(state, shots):
+    # Recompute from active bindings. A saved summary or a design bound on
+    # another shot cannot authorize direct use of a network image.
+    selected = {shot["shot_id"] for shot in shots}
+    if not selected:
+        return
+    requirements = character_requirements(state)
+    for field, code, remedy in (
+        ("cross_style_unadapted_characters", "CROSS_STYLE_UNADAPTED",
+         "先通过 world_adapt(stylize_characters=true) 或 add_ref_image 绑定并验收目标画风定妆图。"
+         "用户明确要求保留原画风时可设置 keep_original_character_style=true。"),
+        ("research_character_redraw_targets", "RESEARCH_CHARACTER_REDRAW_REQUIRED",
+         "先用 add_ref_image 将网络角色原图重绘为定妆图并验收。"
+         "用户明确要求直用原图时可设置 world_adapt(allow_raw_research_characters=true)。"),
+    ):
+        hits = [entry for entry in requirements[field] if selected.intersection(entry["shot_ids"])]
+        if hits:
+            names = "、".join(str(entry["canonical_name"])[:48] for entry in hits[:8])
+            raise PermissionError(f"{code}: 目标镜头的角色（{names}）尚未完成定妆。{remedy}")
+
+
 def _validate_generation_auth_and_isolation(
     run_id: str,
     state: dict[str, Any],
@@ -1946,8 +1968,11 @@ def _validate_generation_auth_and_isolation(
     target_shots: list[dict[str, Any]],
     pending_dep_designs: list[dict[str, Any]],
     dry_run: bool,
+    *,
+    control: WaveControl | None = None,
 ) -> None:
     if dry_run:
+        _require_adapted_characters(state, target_shots)
         return
     if os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY'):
         if not os.getenv('XIAOBAI_MEDIA_JOB_ID') or not os.getenv('XIAOBAI_MEDIA_JOB_LEASE'):
@@ -1965,6 +1990,17 @@ def _validate_generation_auth_and_isolation(
             f"PENDING_DESIGN_IMAGES: 目标视频镜头依赖的前置参考图尚未生成完成（{dep_labels}）。"
             "图片生成与视频生成确认门已解耦，严禁在视频任务中夹带生图；请先通过图片生成确认门单独执行 phase='design' 并验收后，再启动视频生成。"
         )
+    if control is None or control.original is None:
+        try:
+            _require_adapted_characters(state, target_shots)
+        except PermissionError:
+            # A pre-upgrade job may already have receipts. Fence the entire
+            # batch against new work before collecting any of those originals.
+            if control is None or not control.job:
+                raise
+            control.stop_new()
+            if not control.original:
+                raise
     auth = state.get("generation_auth")
     if not isinstance(auth, dict):
         auth = {}
@@ -2075,7 +2111,8 @@ def _run_generation_locked(
 
     def checked_targets(snapshot: dict[str, Any]):
         designs, shots, deps = _resolve_generation_targets(snapshot, phase, shot_ids)
-        _validate_generation_auth_and_isolation(run_id, snapshot, phase, designs, shots, deps, dry_run)
+        _validate_generation_auth_and_isolation(run_id, snapshot, phase, designs, shots, deps, dry_run,
+                                                control=wave_control if runner is default_updream_runner else None)
         if shots and wave_control.original is None:
             from shared.video_continuation import graph, selected_take
             indexed, parents = graph(snapshot['video_shots'])
@@ -2313,7 +2350,8 @@ def _run_generation_locked(
                     continue
             if not ready:
                 break  # Original pending/failed predecessor receipts remain authoritative.
-            _validate_generation_auth_and_isolation(run_id, state, phase, [], ready, [], dry_run)
+            _validate_generation_auth_and_isolation(run_id, state, phase, [], ready, [], dry_run,
+                                                    control=wave_control if runner is default_updream_runner else None)
             fatal = False
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futs = {

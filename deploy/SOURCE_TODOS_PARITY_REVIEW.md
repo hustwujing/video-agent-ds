@@ -156,6 +156,30 @@ slot-strict-2、decision-strict-2 的 acceptance 报告，合计 96 项。重复
 145 个模块共 1144 项，无跳过。各组存在重叠，不将结果叠加为不同场景。
 此时逐函数复核仍发现适配差异，后续画风与外部角色定妆修改须另行验收。
 
+### R34–R36 画风、定妆和试拍逐项复核
+
+| 源实现 | 小白落点及架构约束 | 已验证行为 |
+|---|---|---|
+| R34 orchestration/domain 的正向风格提取、plan_free_create._match_style_id 和 cast_resolver 的角色重命名 | core/orchestrator 使用同一视图的 loader.load_style_presets 和已有分镜、剧本交接。world_adapt 保留未改的选择，并同步名字和引用 | 否定、转为目标画风、混搭和自定义要求、样片与角色冲突。测试素材包改名后更改台词、切换造型和预处理保留原声，内置 NPC 另验 |
+| R35 auth._recompute_summary、world_design_patches.handle_world_adapt_patch 与源执行前检查 | orchestrator.character_requirements 供摘要、executor 报价和逐批执行共用。沿用 WaveControl 和 SQL 原任务回收，不引入新调度器 | 直接角色与场景区分、封面、319/320 像素、部分绑定和已停用定妆、两个独立选择、旧批次只查询原号 |
+| R36 storyboard_director 和 plan_free_create._select_free_create_hero_shot | 原分镜宿主及 free_create 编译器共用链根规则，显式指定保留前序约束 | 独立第二镜和接力第二镜分别选中第二镜、第一镜，分镜与直接构建结果一致 |
+
+专项 adapt-strict-5 通过 9 项。使用实际计划文件、FFmpeg 和隔离 SQL，供应商返回受控。
+最初测试缺少图像库，改用 FFmpeg。统一验收先后发现采集属性冲突、缺少冻结生成设置、
+停用用例修改了旧计划对象，均已修正并复验。源 test_prompt_contracts.py 直接套在小白
+上仅通过 5/13，另有素材视图、前端宿主和解析超时路径差异。不能把直接复跑计作通过，
+需要分别用原生素材版本、交互和外部请求防重协议验收。
+
+新增测试使用自有角色包、WAV 和 PNG。首次夹具用了错误的对白入参，纠正后复现
+声音指令双重替换和切换造型后图片所有者回到素材包名称。改为仅替换一次并沿用当前角色名。
+普通字幕按小白既有规则仅保留说出的内容，带有说话人前缀的旧稿单独同步前缀。
+
+todos-stage4 首次 284/285，取消与流式 EOF 竞争时，原请求已写为未知，但上层将取消误判为
+普通断流。shared/storyboard_transport 在缺少终帧时复查父任务取消，分别断言取消和普通
+断流的异常类型，未放宽故障数量。adapt-strict-7 复验 10 项角色与 5 项真实 HTTP 套接字，
+style-regression-4 复验 103 项，均通过。todos-stage5 统一复验 43 组共 286 项全部通过，
+未运行和待复核均为零。这些数字不代表真实云端生成或发布验收。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

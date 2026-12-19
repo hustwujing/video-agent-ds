@@ -198,9 +198,14 @@ def load_catalog_index() -> dict[str, Any] | None:
     return load_json(p) if p.exists() else None
 
 
+def load_style_presets() -> dict[str, dict[str, Any]]:
+    path = TEMPLATES_ROOT / "shared_assets" / "styles.json"
+    return {s["style_id"]: s for s in _load_runtime_json(path)["styles"]}
+
+
 def load_shared_assets() -> dict[str, dict[str, Any]]:
     shared_dir = TEMPLATES_ROOT / "shared_assets"
-    styles = {s["style_id"]: s for s in load_json(shared_dir / "styles.json")["styles"]}
+    styles = load_style_presets()
     subtitles = {s["style_id"]: s for s in load_json(shared_dir / "subtitles.json")["styles"]}
     audio_sfx = {s["asset_id"]: s for s in load_json(shared_dir / "audio_sfx.json")["items"]}
 

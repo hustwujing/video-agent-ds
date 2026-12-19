@@ -123,7 +123,8 @@ class Socket(unittest.TestCase):
     def test_truncated_eof_and_cancel_keep_original_unknown(self):
         for cancel in (False, True):
             with self.subTest(cancel=cancel), self.server([frame({'content': 'partial'})], pause=.05, cancel=cancel) as (request, calls, _, observation, finish, _):
-                with self.assertRaises((OperationError, Cancelled)):request()
+                with self.assertRaises(Cancelled if cancel else OperationError):
+                    request()
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(finish.call_args.args[1], 'unknown')
                 self.assertEqual(observation['side_effect_state'], 'unknown')

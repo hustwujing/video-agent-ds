@@ -50,6 +50,7 @@ from .loader import (
     load_blueprint,
     load_json,
     load_shared_assets,
+    load_style_presets,
 )
 from .subtitle_timing import _build_shot_subtitle_entries, _check_subtitle_entries, _extend_subtitles, _subtitle_origin
 from .shot_compiler import (
@@ -377,6 +378,10 @@ def _bound_char_summary(c: dict[str, Any]) -> dict[str, Any]:
         "selected_view_style_hint": locked.get("style_hint") if locked else None,
         "selected_view_path": locked.get("path") if locked else None,
         "selected_view_local": locked.get("local_path") if locked else None,
+        "source_kind": (locked or {}).get("source_kind") or c.get("source_kind"),
+        "selected_view_width": int((locked or {}).get("width") or c.get("width") or 0),
+        "selected_view_height": int((locked or {}).get("height") or c.get("height") or 0),
+        "direct_use_verified": c.get("direct_use_verified") is True,
         "selected_view_url": (locked.get("preview_url") or locked.get("uploaded_url")) if locked else None,
         "selected_view_desc": locked.get("desc", "") if locked else "",
         "appearance_features": c.get("appearance_features", ""),
@@ -2318,6 +2323,43 @@ def _infer_research_visual_domain(rec: dict[str, Any] | None) -> str:
 _CONCRETE_VISUAL_DOMAINS = {"写实真人", "二维动漫", "二维绘本", "三维卡通"}
 
 
+_NEGATED_STYLE_CLAUSE_RE = re.compile(
+    r"(?:禁止|不要用?|别用?|不用|勿用|杜绝|不混入|不采用|排除|避免|严禁|而非|而不是|非(?!凡|常))[^，,。；;、\n]*"
+)
+_STYLE_TRANSITION_TOKEN = re.compile(
+    r"(?P<start>[从由把将])|(?P<end>改为|转为|换成|切换为|替换为|改成|变成)|[，,。；;\n]"
+)
+_MIXED_STYLE_CUE_RE = re.compile(
+    r"(?:破次元|混搭|混合画风|混合风格|各自原画风|保留原画风|跨次元)"
+)
+
+
+def _extract_positive_style_text(text: str) -> tuple[str, bool]:
+    """Strip negated clauses and transition sources; return (positive_text, is_mixed)."""
+    raw = re.sub(r"二次元(?:动漫)?", "二维动漫", str(text or "").strip().casefold())
+    if not raw:
+        return "", False
+    # One pass even for an incomplete instruction with many prefixes.
+    parts = []
+    cursor = 0
+    start = None
+    for token in _STYLE_TRANSITION_TOKEN.finditer(raw):
+        if token.lastgroup == "start":
+            if start is None:
+                start = token.start()
+        else:
+            if token.lastgroup == "end" and start is not None:
+                parts.extend((raw[cursor:start], " "))
+                cursor = token.end()
+            start = None
+    parts.append(raw[cursor:])
+    cleaned = "".join(parts)
+    cleaned = _NEGATED_STYLE_CLAUSE_RE.sub("", cleaned).strip()
+    if _MIXED_STYLE_CUE_RE.search(cleaned):
+        return "", True
+    return cleaned, False
+
+
 def _resolve_run_target_visual_domain(state: dict[str, Any]) -> tuple[str, str]:
     """Return (target_visual_domain, target_style_display_name) for cross-style character checks."""
     wa = state.get("world_anchor") or {}
@@ -2325,20 +2367,486 @@ def _resolve_run_target_visual_domain(state: dict[str, Any]) -> tuple[str, str]:
     t_dom = str(wa.get("target_visual_domain") or "").strip()
     t_name = str(wad.get("target_style_name") or wa.get("base_visual_style") or t_dom).strip()
     if not t_dom and t_name:
-        if t_name in _CONCRETE_VISUAL_DOMAINS:
-            t_dom = t_name
-        else:
-            try:
-                styles_map = load_shared_assets().get("styles") or {}
-                for st_obj in styles_map.values():
-                    if t_name in (st_obj.get("name"), st_obj.get("style_id")):
-                        t_dom = str(st_obj.get("visual_domain") or "").strip()
-                        break
-            except Exception:
-                pass
+        positive, is_mixed = _extract_positive_style_text(t_name)
+        if positive and not is_mixed:
+            styles_map = load_style_presets()
+            matched_domains = {dom for dom in _CONCRETE_VISUAL_DOMAINS if dom in positive}
+            for sid, st_obj in styles_map.items():
+                dom = str(st_obj.get("visual_domain") or "").strip()
+                if dom not in _CONCRETE_VISUAL_DOMAINS:
+                    continue
+                st_name = str(st_obj.get("name") or "").strip().casefold()
+                if (sid and sid.casefold() in positive) or (st_name and st_name in positive):
+                    matched_domains.add(dom)
+            if len(matched_domains) == 1:
+                t_dom = next(iter(matched_domains))
     if not t_dom or t_dom == "混合风格":
         return "", t_name
     return t_dom, t_name or t_dom
+
+
+def _parse_strict_bool(val: Any, field_name: str, default: bool = False) -> bool:
+    """Parse strict boolean flags without letting non-empty strings like 'false' evaluate to True."""
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "1", "yes"):
+            return True
+        if low in ("false", "0", "no", ""):
+            return False
+    raise ValueError(f"参数 '{field_name}' 必须是布尔值 (true/false)")
+
+
+def _ref_research_pack_id(ref: dict[str, Any]) -> str:
+    """Resolve canonical `research_<id>` key for any raw (non-design) research_img reference."""
+    if not isinstance(ref, dict) or ref.get("stage_ref"):
+        return ""
+    pid = str(ref.get("pack_id") or "").strip()
+    if pid.startswith("research_"):
+        return pid
+    rid = str(ref.get("research_image_id") or "").strip()
+    if rid:
+        return f"research_{rid}"
+    tok = str(ref.get("ref_token") or "").strip()
+    if tok.startswith("research_img:"):
+        bare = tok.removeprefix("research_img:").strip()
+        if bare:
+            return f"research_{bare}"
+    return ""
+
+
+def _is_non_character_research_ref(ref: dict[str, Any], bound_by_pid: dict[str, dict[str, Any]]) -> bool:
+    """Return True only when a direct research_img ref is explicitly tagged as a non-character asset (scene/prop/style)."""
+    r_pid = _ref_research_pack_id(ref)
+    if r_pid and r_pid in bound_by_pid:
+        return False
+    if str(ref.get("source_kind") or "").strip() == "bilibili_cover":
+        return False
+    ttype = str(ref.get("task_type") or "").strip().lower()
+    if ttype == "character_art":
+        return False
+    lrole = str(ref.get("layer_role") or "").strip().lower()
+    if lrole in ("scene", "style", "prop"):
+        return True
+    if ttype in ("scene_env", "prop_weapon", "style_ref"):
+        return True
+    role_tag = str(ref.get("role_tag") or "").strip()
+    return any(k in role_tag for k in ("场景", "空镜", "道具", "画风"))
+
+
+def _probe_local_image_dimensions(local_path: str) -> tuple[int, int]:
+    """Read (width, height) from image file header without external dependencies."""
+    p = Path(local_path) if local_path else None
+    if not p or not _is_allowed_local_ref_path(p) or not p.is_file():
+        return (0, 0)
+    try:
+        from .media_crawler import parse_image_dimensions
+
+        with p.open("rb") as fh:
+            head = fh.read(65536)
+        w, h = parse_image_dimensions(head)
+        if w > 0 and h > 0:
+            return (int(w), int(h))
+    except (OSError, ValueError):
+        pass
+    return (0, 0)
+
+
+def _match_style_id(styles: dict[str, Any], *hints: str) -> str:
+    """Prefer an unambiguous positive preset/domain match; leave mixed/negated/custom styles open."""
+    for hint in hints:
+        text, is_mixed = _extract_positive_style_text(hint)
+        if is_mixed:
+            return ""
+        if not text:
+            continue
+        matched_domains = {
+            style.get("visual_domain")
+            for sid, style in styles.items()
+            if style.get("visual_domain") in _CONCRETE_VISUAL_DOMAINS
+            and (
+                sid.casefold() in text
+                or (style.get("name") and style["name"].casefold() in text)
+                or style["visual_domain"] in text
+            )
+        }
+        if len(matched_domains) >= 2:
+            return ""
+        for sid, style in styles.items():
+            if sid.casefold() in text or (style.get("name") and style["name"].casefold() in text):
+                return sid
+        for sid, style in styles.items():
+            domain = style.get("visual_domain")
+            if domain in _CONCRETE_VISUAL_DOMAINS and domain in text:
+                return sid
+    return ""
+
+
+def _rename_bound_character_in_state(
+    state: dict[str, Any],
+    bc: dict[str, Any],
+    old_name: str,
+    new_name: str,
+) -> None:
+    """Propagate a character rename across bound_characters, shot_spec, refs, speakers, dialogue, beats, voice_direction, and subtitles."""
+    pid = str(bc.get("pack_id") or "").strip()
+    if not old_name or not new_name or old_name == new_name:
+        return
+
+    def _rewrite_auto_desc(raw: Any) -> str:
+        s = str(raw or "")
+        if not s or old_name not in s:
+            return s
+        for tmpl_old, tmpl_new in (
+            (f"参考图 {old_name} ", f"参考图 {new_name} "),
+            (f"参考图 {old_name}的", f"参考图 {new_name}的"),
+            (f"参考图{old_name}的", f"参考图{new_name}的"),
+            (f"{old_name}外部参考图", f"{new_name}外部参考图"),
+            (f"外部参考角色 {old_name}", f"外部参考角色 {new_name}"),
+        ):
+            s = s.replace(tmpl_old, tmpl_new)
+        return s
+
+    speaker_prefix_pat = re.compile(
+        rf"(^|\n|(?:台词|对白|旁白|说话人)\s*[：:]\s*|[/／]\s*|[（(；;，,、]\s*)(\s*){re.escape(old_name)}(\s*[：:])"
+    )
+    is_ascii_word = bool(re.fullmatch(r"[A-Za-z0-9_]+", old_name))
+    if is_ascii_word:
+        voice_mention_pat = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(old_name)}(?![A-Za-z0-9_])")
+    elif len(old_name) >= 2:
+        voice_mention_pat = re.compile(re.escape(old_name))
+    else:
+        voice_mention_pat = re.compile(
+            rf"(^|[\n（(；;，,、/／：:\s]){re.escape(old_name)}(?=[：:）)声语音腔调的用以为，,；;。\s]|$)"
+        )
+
+    def _rewrite_speaker_prefix(raw: Any) -> str:
+        s = str(raw or "")
+        if not s or old_name not in s:
+            return s
+        return speaker_prefix_pat.sub(lambda m: f"{m.group(1)}{m.group(2)}{new_name}{m.group(3)}", s)
+
+    def _rewrite_voice_direction(raw: Any) -> str:
+        # Match the original once. The new display name may itself contain
+        # the old name, e.g. 小风 -> 新小风.
+        s = str(raw or "")
+        if not s or old_name not in s:
+            return s
+        if is_ascii_word or len(old_name) >= 2:
+            return voice_mention_pat.sub(lambda _m: new_name, s)
+        return voice_mention_pat.sub(lambda m: f"{m.group(1)}{new_name}", s)
+
+    bc["canonical_name"] = new_name
+    if isinstance(bc.get("aliases"), list):
+        bc["aliases"] = [new_name if str(a).strip() == old_name else a for a in bc["aliases"]]
+    if bc.get("appearance_features"):
+        bc["appearance_features"] = _rewrite_auto_desc(bc["appearance_features"])
+    if bc.get("selected_view_desc"):
+        bc["selected_view_desc"] = _rewrite_auto_desc(bc["selected_view_desc"])
+    if bc.get("persona_summary"):
+        bc["persona_summary"] = _rewrite_auto_desc(bc["persona_summary"])
+
+    for sh_nm in state.get("video_shots", []):
+        sp_nm = sh_nm.get("shot_spec")
+        if isinstance(sp_nm, dict):
+            for entries_nm in (sp_nm.get("slot_bindings") or {}).values():
+                for e_nm in entries_nm or []:
+                    if e_nm.get("pack_id") == pid or e_nm.get("name") == old_name:
+                        e_nm["name"] = new_name
+                        if e_nm.get("features"):
+                            e_nm["features"] = _rewrite_auto_desc(e_nm["features"])
+            if sp_nm.get("dialogue_goal"):
+                sp_nm["dialogue_goal"] = _rewrite_speaker_prefix(sp_nm["dialogue_goal"])
+            if sp_nm.get("voice_direction"):
+                sp_nm["voice_direction"] = _rewrite_voice_direction(sp_nm["voice_direction"])
+            for beat in sp_nm.get("beats") or []:
+                if isinstance(beat, dict):
+                    if str(beat.get("speaker") or "").strip() in (old_name, pid):
+                        beat["speaker"] = new_name
+                    if beat.get("dialogue"):
+                        beat["dialogue"] = _rewrite_speaker_prefix(beat["dialogue"])
+        for aud_nm in sh_nm.get("ref_audios", []):
+            if aud_nm.get("pack_id") == pid or aud_nm.get("canonical_name") == old_name:
+                aud_nm["canonical_name"] = new_name
+        if sh_nm.get("speakers"):
+            sh_nm["speakers"] = [
+                new_name if str(sp_x).strip() in (old_name, pid) else sp_x
+                for sp_x in sh_nm["speakers"]
+            ]
+        if sh_nm.get("dialogue_text"):
+            sh_nm["dialogue_text"] = _rewrite_speaker_prefix(sh_nm["dialogue_text"])
+        if sh_nm.get("voice_direction"):
+            sh_nm["voice_direction"] = _rewrite_voice_direction(sh_nm["voice_direction"])
+        for beat in sh_nm.get("beats") or []:
+            if isinstance(beat, dict):
+                if str(beat.get("speaker") or "").strip() in (old_name, pid):
+                    beat["speaker"] = new_name
+                if beat.get("dialogue"):
+                    beat["dialogue"] = _rewrite_speaker_prefix(beat["dialogue"])
+        for r_nm in [*(sh_nm.get("ref_images") or []), *(sh_nm.get("superseded_ref_images") or [])]:
+            matches_ref = (
+                r_nm.get("pack_id") == pid
+                or (pid.startswith("research_") and _ref_research_pack_id(r_nm) == pid)
+            )
+            if matches_ref:
+                if r_nm.get("owner_name") == old_name:
+                    r_nm["owner_name"] = new_name
+                if r_nm.get("label") == old_name:
+                    r_nm["label"] = new_name
+                if r_nm.get("character_name") == old_name:
+                    r_nm["character_name"] = new_name
+                if r_nm.get("desc"):
+                    r_nm["desc"] = _rewrite_auto_desc(r_nm["desc"])
+        if sh_nm.get("custom_prompt_override") and sh_nm.get("prompt"):
+            sh_nm["prompt"] = _rewrite_speaker_prefix(sh_nm["prompt"])
+
+    for sub in state.get("subtitles") or []:
+        if isinstance(sub, dict) and sub.get("text"):
+            sub["text"] = _rewrite_speaker_prefix(sub["text"])
+
+
+def character_requirements(state: dict[str, Any]) -> dict[str, Any]:
+    """Compute current per-shot adaptation needs without editing or persisting a plan."""
+    shots = state.get("video_shots") or []
+    bound_by_pid = {str(bc["pack_id"]): bc for bc in state.get("bound_characters") or [] if bc.get("pack_id")}
+    style_frame_tokens = [f"frame:{sf['frame_id']}" for sf in state.get("style_frames") or [] if sf.get("frame_id")]
+    cross_style_character_warnings: list[str] = []
+    cross_style_unadapted_characters: list[dict[str, Any]] = []
+    research_character_redraw_warnings: list[str] = []
+    research_character_redraw_targets: list[dict[str, Any]] = []
+    wad_obj = state.get("world_adaptation") or {}
+    keep_orig_char_style = _parse_strict_bool(wad_obj.get("keep_original_character_style"),"keep_original_character_style")
+    allow_raw_research = _parse_strict_bool(wad_obj.get("allow_raw_research_characters"),"allow_raw_research_characters")
+    enforce_cross_style = (
+        state.get("blueprint_id") == "free_create"
+        or str(wad_obj.get("style_mode") or "") == "cross_style_full"
+    )
+    designs_by_id = {
+        str(d.get("design_id") or ""): d
+        for d in (state.get("design_image_stage") or [])
+        if isinstance(d, dict) and d.get("design_id")
+    }
+
+    def _shot_replaced_pack_ids(sh: dict[str, Any]) -> set[str]:
+        # Trust ONLY designs currently bound on sh["ref_images"] (never stale bind_to_shots entries).
+        out: set[str] = set()
+        for r in sh.get("ref_images") or []:
+            sr = str(r.get("stage_ref") or "")
+            if sr.startswith("design:") and sr[7:] in designs_by_id and designs_by_id[sr[7:]].get("enabled") is not False:
+                d_obj = designs_by_id.get(sr.removeprefix("design:")) or {}
+                rep1 = r.get("replaces_pack_id") or d_obj.get("replaces_pack_id")
+                if rep1:
+                    out.add(str(rep1))
+                for rp in (r.get("replaces_pack_ids") or d_obj.get("replaces_pack_ids") or []):
+                    if rp:
+                        out.add(str(rp))
+        return out
+
+    shot_replaced_map = {
+        str(s.get("shot_id") or ""): _shot_replaced_pack_ids(s)
+        for s in shots
+        if s.get("shot_state") == "generate"
+    }
+
+    def _ref_matches_pack_id(r: dict[str, Any], pid: str) -> bool:
+        if r.get("stage_ref"):
+            return False
+        if str(r.get("pack_id") or "").strip() == pid:
+            return True
+        if pid.startswith("research_") and _ref_research_pack_id(r) == pid:
+            return True
+        return False
+
+    target_vdom, target_style_label = _resolve_run_target_visual_domain(state)
+    frame_hint = style_frame_tokens[0] if style_frame_tokens else ""
+
+    # Collect active unreplaced research character refs across ALL generate shots (both bound_characters and direct refs)
+    research_by_pid: dict[str, dict[str, Any]] = {}
+    for s in shots:
+        if s.get("shot_state") != "generate":
+            continue
+        sid = str(s.get("shot_id") or "")
+        replaced_for_shot = shot_replaced_map.get(sid, set())
+        for r in s.get("ref_images") or []:
+            r_pid = _ref_research_pack_id(r)
+            if not r_pid or r_pid in replaced_for_shot:
+                continue
+            if _is_non_character_research_ref(r, bound_by_pid):
+                continue
+            bc = bound_by_pid.get(r_pid)
+            entry = research_by_pid.setdefault(
+                r_pid,
+                {"bc": bc, "shot_ids": [], "refs": []},
+            )
+            if sid not in entry["shot_ids"]:
+                entry["shot_ids"].append(sid)
+            entry["refs"].append(r)
+
+    if enforce_cross_style and target_vdom and not keep_orig_char_style:
+        checked_cross_pids: set[str] = set()
+        for bc in state.get("bound_characters") or []:
+            pid = str(bc.get("pack_id") or "").strip()
+            if not pid or not bc.get("has_ready_media"):
+                continue
+            checked_cross_pids.add(pid)
+            c_dom = str(bc.get("visual_domain") or "").strip()
+            if not c_dom or c_dom == "混合风格" or c_dom == target_vdom:
+                continue
+            raw_shots = [
+                s["shot_id"]
+                for s in shots
+                if s.get("shot_state") == "generate"
+                and pid not in shot_replaced_map.get(str(s.get("shot_id") or ""), set())
+                and any(_ref_matches_pack_id(r, pid) for r in (s.get("ref_images") or []))
+            ]
+            if not raw_shots:
+                continue
+            cname = str(bc.get("canonical_name") or pid)
+            src_tok = (
+                f"research_img:{pid.removeprefix('research_')}"
+                if pid.startswith("research_")
+                else f"char:{pid}"
+            )
+            cross_style_unadapted_characters.append(
+                {
+                    "pack_id": pid,
+                    "canonical_name": cname,
+                    "source_visual_domain": c_dom,
+                    "target_visual_domain": target_vdom,
+                    "target_style_name": target_style_label,
+                    "source_ref_token": src_tok,
+                    "shot_ids": raw_shots,
+                }
+            )
+            sf_part = f", style_frame_refs=['{frame_hint}']" if frame_hint else ""
+            src_list = f"['{src_tok}', '{frame_hint}']" if frame_hint else f"['{src_tok}']"
+            research_mix_note = (
+                "（注意：破次元仅豁免跨画风转绘，多外部角色同框或需去杂底/改造型时仍须用 add_ref_image 走图生图定妆）"
+                if pid.startswith("research_")
+                else ""
+            )
+            cross_style_character_warnings.append(
+                f"角色「{cname}」当前参考图画风为「{c_dom}」，与本片目标画风「{target_style_label}（{target_vdom}）」不一致且在镜头 {', '.join(raw_shots)} 尚未绑定跨画风人物定妆资产。"
+                f"请先调用 plan_patch(stage='world_adapt', payload={{target_style_name:'{target_style_label}', stylize_characters:true{sf_part}}}) "
+                f"或 add_ref_image(replaces_pack_id='{pid}', source_refs={src_list}, bind_to_shots={raw_shots!r}) 生成目标画风人物定妆图（图生图锁脸）；"
+                f"仅当用户明确要求破次元混搭时才调用 world_adapt(keep_original_character_style=true) 保留原画风{research_mix_note}。"
+            )
+        # Also check direct (unbound) character research_img refs on shots for cross-style mismatch!
+        for r_pid, entry in research_by_pid.items():
+            if r_pid in checked_cross_pids:
+                continue
+            r0 = entry["refs"][0] if entry["refs"] else {}
+            c_dom = str(r0.get("visual_domain") or _infer_research_visual_domain(r0) or "").strip()
+            if not c_dom or c_dom == "混合风格" or c_dom == target_vdom:
+                continue
+            raw_shots = list(entry["shot_ids"])
+            if not raw_shots:
+                continue
+            cname = str(r0.get("label") or r0.get("owner_name") or r_pid)
+            src_tok = f"research_img:{r_pid.removeprefix('research_')}"
+            cross_style_unadapted_characters.append(
+                {
+                    "pack_id": r_pid,
+                    "canonical_name": cname,
+                    "source_visual_domain": c_dom,
+                    "target_visual_domain": target_vdom,
+                    "target_style_name": target_style_label,
+                    "source_ref_token": src_tok,
+                    "shot_ids": raw_shots,
+                }
+            )
+            sf_part = f", style_frame_refs=['{frame_hint}']" if frame_hint else ""
+            src_list = f"['{src_tok}', '{frame_hint}']" if frame_hint else f"['{src_tok}']"
+            cross_style_character_warnings.append(
+                f"直接引用的外部角色「{cname}」（{src_tok}）画风为「{c_dom}」，与本片目标画风「{target_style_label}（{target_vdom}）」不一致且在镜头 {', '.join(raw_shots)} 尚未绑定跨画风人物定妆资产。"
+                f"请先调用 add_ref_image(replaces_pack_id='{r_pid}', source_refs={src_list}, bind_to_shots={raw_shots!r}) 生成目标画风人物定妆图（图生图锁脸）；"
+                "仅当用户明确要求破次元混搭时才调用 world_adapt(keep_original_character_style=true) 保留原画风（注意：破次元仅豁免跨画风转绘，多外部角色同框或需去杂底/改造型时仍须用 add_ref_image 走图生图定妆）。"
+            )
+
+    # Web-searched character reference images default to img2img character design ("定妆"),
+    # preventing mixed-style fanart, watermarks, busy backgrounds, video covers, or low-res
+    # padded inputs from going straight into video generation unless verified clean or opted out.
+    cross_style_shot_pairs = {
+        (str(x.get("pack_id") or ""), sid)
+        for x in cross_style_unadapted_characters
+        for sid in (x.get("shot_ids") or [])
+    }
+
+    total_active_research_chars = len(research_by_pid)
+    if research_by_pid and not allow_raw_research:
+        for pid, entry in research_by_pid.items():
+            bc = entry["bc"] or {}
+            raw_shots = [sid for sid in entry["shot_ids"] if (pid, sid) not in cross_style_shot_pairs]
+            if not raw_shots:
+                continue
+            r0 = entry["refs"][0] if entry["refs"] else {}
+            src_kind = str(bc.get("source_kind") or r0.get("source_kind") or "").strip()
+            img_w = int(bc.get("selected_view_width") or r0.get("width") or 0)
+            img_h = int(bc.get("selected_view_height") or r0.get("height") or 0)
+            local_p = str(bc.get("selected_view_local") or r0.get("local_path") or "")
+            if (img_w <= 0 or img_h <= 0) and local_p:
+                img_w, img_h = _probe_local_image_dimensions(local_p)
+            min_side = min(img_w, img_h) if (img_w > 0 and img_h > 0) else 0
+            # Explicit direct_use_verified exempts a single non-cover, non-low-res image
+            if (
+                bc.get("direct_use_verified") is True
+                and total_active_research_chars == 1
+                and src_kind != "bilibili_cover"
+                and (min_side == 0 or min_side >= 320)
+            ):
+                continue
+            reasons: list[str] = []
+            if src_kind == "bilibili_cover":
+                reasons.append("来源为视频封面（易含旁人/大字/界面杂元素）")
+            if min_side > 0 and min_side < 320:
+                reasons.append(f"分辨率偏低（{img_w}×{img_h}，自动补边易带白边/糊脸）")
+            if total_active_research_chars >= 2:
+                reasons.append(f"同片含 {total_active_research_chars} 位网络检索外部角色，原图画风/线稿/光影易不统一")
+            if not reasons:
+                if src_kind == "bwiki_art" and min_side >= 512:
+                    reasons.append(f"网络检索高清 Wiki 立绘（{img_w}×{img_h}）默认先图生图定妆；如已核验单人纯底无水印且画风一致，可传 direct_use_verified=true 或 allow_raw_research_characters=true 直用")
+                else:
+                    reasons.append("网络检索原图默认先图生图定妆，以去除复杂背景/水印并统一本片画风")
+            cname = str(bc.get("canonical_name") or r0.get("label") or r0.get("owner_name") or pid)
+            src_tok = f"research_img:{pid.removeprefix('research_')}" if pid.startswith("research_") else f"char:{pid}"
+            eff_style_name = target_style_label or str((state.get("world_anchor") or {}).get("base_visual_style") or "").strip()
+            research_character_redraw_targets.append(
+                {
+                    "pack_id": pid,
+                    "canonical_name": cname,
+                    "source_ref_token": src_tok,
+                    "source_kind": src_kind or "web_image",
+                    "width": img_w,
+                    "height": img_h,
+                    "reasons": reasons,
+                    "shot_ids": raw_shots,
+                }
+            )
+            sf_part = f", style_frame_refs=['{frame_hint}']" if frame_hint else ""
+            style_part = f"target_style_name:'{eff_style_name}', " if eff_style_name else ""
+            src_list = f"['{src_tok}', '{frame_hint}']" if frame_hint else f"['{src_tok}']"
+            if keep_orig_char_style:
+                research_character_redraw_warnings.append(
+                    f"外部检索角色「{cname}」（{src_tok}）在镜头 {', '.join(raw_shots)} 尚未规划图生图定妆（原因：{'；'.join(reasons)}；保留原画风破次元仅豁免跨画风转绘，不豁免多外角画风统一、改造型与纯底清洗）。"
+                    f"请先调用 add_ref_image(replaces_pack_id='{pid}', source_refs=['{src_tok}'], bind_to_shots={raw_shots!r}) 生成保留原画风的纯净棚拍底统一角色定妆图（多外角同框可先建母图再在派生图 source_refs 传入 ['{src_tok}', 'design:<母图id>'] 统一画风）；"
+                    "仅当确认原图已高清无水印、单人纯底且画风造型均一致（或用户明确要求直用原图）时，才调用 world_adapt(allow_raw_research_characters=true) 直接使用。"
+                )
+            else:
+                research_character_redraw_warnings.append(
+                    f"外部检索角色「{cname}」（{src_tok}）在镜头 {', '.join(raw_shots)} 尚未规划图生图定妆（原因：{'；'.join(reasons)}）。"
+                    f"请先调用 plan_patch(stage='world_adapt', payload={{{style_part}stylize_characters:true{sf_part}}}) "
+                    f"或 add_ref_image(replaces_pack_id='{pid}', source_refs={src_list}, bind_to_shots={raw_shots!r}) 生成干净统一的定妆图；"
+                    "仅当确认原图已高清无水印、单人纯底且画风一致（或用户明确要求保留原图）时，才调用 world_adapt(allow_raw_research_characters=true) 直接使用。"
+                )
+    return {
+        "cross_style_character_warnings": cross_style_character_warnings,
+        "cross_style_unadapted_characters": cross_style_unadapted_characters,
+        "research_character_redraw_warnings": research_character_redraw_warnings,
+        "research_character_redraw_targets": research_character_redraw_targets,
+    }
 
 
 def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
@@ -2388,67 +2896,6 @@ def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
         elif style_frame_tokens:
             design_source_warnings.append(
                 f"{d['design_id']}（{d.get('title') or '角色定妆'}）当前未传 source_refs（纯文生图）；如该角色有网络/上传参考图或需对齐原片画风，建议通过 update_ref_image 传入 research_img:<id> / {style_frame_tokens[0]} 走图生图。"
-            )
-
-    # Detect cross-style character assets that have NOT been adapted to the target visual style
-    # (applies to free_create and explicit cross_style_full world_adapt unless user opted into mixed style).
-    cross_style_character_warnings: list[str] = []
-    cross_style_unadapted_characters: list[dict[str, Any]] = []
-    wad_obj = state.get("world_adaptation") or {}
-    keep_orig_char_style = bool(wad_obj.get("keep_original_character_style"))
-    enforce_cross_style = (
-        state.get("blueprint_id") == "free_create"
-        or str(wad_obj.get("style_mode") or "") == "cross_style_full"
-    )
-    target_vdom, target_style_label = _resolve_run_target_visual_domain(state)
-    if enforce_cross_style and target_vdom and not keep_orig_char_style:
-        replaced_pids: set[str] = set()
-        for d in state.get("design_image_stage") or []:
-            if d.get("replaces_pack_id"):
-                replaced_pids.add(str(d["replaces_pack_id"]))
-            for rp in d.get("replaces_pack_ids") or []:
-                if rp:
-                    replaced_pids.add(str(rp))
-        frame_hint = style_frame_tokens[0] if style_frame_tokens else ""
-        for bc in state.get("bound_characters") or []:
-            pid = str(bc.get("pack_id") or "").strip()
-            if not pid or not bc.get("has_ready_media") or pid in replaced_pids:
-                continue
-            c_dom = str(bc.get("visual_domain") or "").strip()
-            if not c_dom or c_dom == "混合风格" or c_dom == target_vdom:
-                continue
-            raw_shots = [
-                s["shot_id"]
-                for s in shots
-                if s.get("shot_state") == "generate"
-                and any(r.get("pack_id") == pid and not r.get("stage_ref") for r in (s.get("ref_images") or []))
-            ]
-            if not raw_shots:
-                continue
-            cname = str(bc.get("canonical_name") or pid)
-            src_tok = (
-                f"research_img:{pid.removeprefix('research_')}"
-                if pid.startswith("research_")
-                else f"char:{pid}"
-            )
-            cross_style_unadapted_characters.append(
-                {
-                    "pack_id": pid,
-                    "canonical_name": cname,
-                    "source_visual_domain": c_dom,
-                    "target_visual_domain": target_vdom,
-                    "target_style_name": target_style_label,
-                    "source_ref_token": src_tok,
-                    "shot_ids": raw_shots,
-                }
-            )
-            sf_part = f", style_frame_refs=['{frame_hint}']" if frame_hint else ""
-            src_list = f"['{src_tok}', '{frame_hint}']" if frame_hint else f"['{src_tok}']"
-            cross_style_character_warnings.append(
-                f"角色「{cname}」当前参考图画风为「{c_dom}」，与本片目标画风「{target_style_label}（{target_vdom}）」不一致且尚未规划跨画风人物定妆资产。"
-                f"请先调用 plan_patch_stage(stage='world_adapt', payload={{target_style_name:'{target_style_label}', stylize_characters:true{sf_part}}}) "
-                f"或 add_ref_image(replaces_pack_id='{pid}', source_refs={src_list}) 生成目标画风人物定妆图（图生图锁脸）；"
-                "仅当用户明确要求破次元混搭时才调用 world_adapt(keep_original_character_style=true) 保留原画风。"
             )
 
     missing_ref_vid_sids = [
@@ -2510,8 +2957,7 @@ def _recompute_summary(state: dict[str, Any]) -> dict[str, Any]:
         "missing_reference_video_warnings": missing_ref_vid_warnings,
         "directing_warnings": directing_warnings,
         "design_source_warnings": design_source_warnings,
-        "cross_style_character_warnings": cross_style_character_warnings,
-        "cross_style_unadapted_characters": cross_style_unadapted_characters,
+        **character_requirements(state),
     }
     state["budget"] = estimate_plan_credits(state)
     state["updated_at"] = _now_iso()
@@ -2662,13 +3108,16 @@ _GENERIC_RESEARCH_IMAGE_TITLES = {
 }
 
 
-def _make_research_image_character(ref_token: str, canonical_name: str = "", appearance: str = "", visual_domain: str = "") -> dict[str, Any]:
+def _make_research_image_character(ref_token: str, canonical_name: str = "", appearance: str = "", visual_domain: str = "", *, direct_use_verified: bool = False) -> dict[str, Any]:
     from .web_research import resolve_research_image
 
     rec = resolve_research_image(ref_token)
     if rec is None:
         raise ValueError(f"未找到联网检索参考图 '{ref_token}'，请确认 ref_token 来自 reference_discover 的 preview_images")
     img_id = str(rec["image_id"])
+    width, height = int(rec.get("width") or 0), int(rec.get("height") or 0)
+    if min(width,height) <= 0:
+        width, height = _probe_local_image_dimensions(rec["local_path"])
     # A search result title identifies the source, not the depicted character.
     char_hint = str(rec.get("character_name") or "").strip()
     cname = str(canonical_name or char_hint or f"外部角色_{img_id[:6]}").strip()[:32]
@@ -2682,6 +3131,7 @@ def _make_research_image_character(ref_token: str, canonical_name: str = "", app
         "view_id": f"research_{img_id}",
         "source_kind": rec.get("source_kind"),
         "research_image_id": img_id,
+        "width": width, "height": height,
         "role_tag": "外部角色参考图",
         "path": Path(rec["local_path"]).name,
         "local_path": rec["local_path"],
@@ -2697,6 +3147,7 @@ def _make_research_image_character(ref_token: str, canonical_name: str = "", app
         "canonical_name": cname,
         "aliases": [cname],
         "visual_domain": eff_vdom,
+        "source_kind": rec.get("source_kind"), "direct_use_verified": direct_use_verified,
         "safety_risk_tier": "low",
         "asset_readiness": "ready",
         "audio_readiness": "missing",
@@ -2740,6 +3191,7 @@ def _resolve_slot_character_flexible(
                 canonical_name=str(spec.get("name") or spec.get("canonical_name") or ""),
                 appearance=str(spec.get("appearance") or spec.get("appearance_features") or ""),
                 visual_domain=str(spec.get("visual_domain") or ""),
+                direct_use_verified=_parse_strict_bool(spec.get("direct_use_verified"), "direct_use_verified"),
             )
             return _attach_locked_views([rc])
         # 2) Explicit ad-hoc text character declaration
@@ -3009,6 +3461,7 @@ def init_run_plan(
                 {
                     "kind": "research_image",
                     "source_kind": rec.get("source_kind"),
+                    **{key: rec[key] for key in ("task_type","style_hint","visual_domain","width","height") if key in rec},
                     "frame_id": f"rimg_{rec['image_id']}",
                     "research_image_id": rec["image_id"],
                     "ref_token": rec["ref_token"],
@@ -4764,6 +5217,48 @@ def _slice_uploaded_clip_for_shot(src_path: str, dst_path: Path, start_sec: floa
     return r.returncode == 0 and dst_path.exists() and dst_path.stat().st_size > 1024
 
 
+def _resolve_chain_root(shots: list[dict[str, Any]], start_shot: dict[str, Any]) -> dict[str, Any]:
+    """Walk continue_from_shot back to the earliest uncompleted shot in the relay chain."""
+    by_id = {str(s.get("shot_id") or ""): s for s in shots if s.get("shot_id")}
+    cur = start_shot
+    seen: set[str] = {str(cur.get("shot_id") or "")}
+    while True:
+        prev_id = str(cur.get("continue_from_shot") or "").strip()
+        if not prev_id or prev_id in seen:
+            break
+        prev_sh = by_id.get(prev_id)
+        if not prev_sh or prev_sh.get("status") == "completed":
+            break
+        seen.add(prev_id)
+        cur = prev_sh
+    return cur
+
+
+def _select_free_create_hero_shot(shots: list[dict[str, Any]], hero_smoke_shot: str) -> None:
+    """Pick hero_smoke_shot cleanly: explicit param -> explicit flag (chain-safe) -> first independent speaking shot -> shot 1."""
+    if hero_smoke_shot:
+        valid_sids = [s["shot_id"] for s in shots]
+        if hero_smoke_shot not in valid_sids:
+            raise ValueError(f"未知 hero_smoke_shot='{hero_smoke_shot}'，合法镜头 ID 为: {valid_sids}")
+        for s in shots:
+            s["is_hero_smoke_shot"] = s["shot_id"] == hero_smoke_shot
+    elif shots:
+        explicit = next((s for s in shots if s.get("is_hero_smoke_shot")), None)
+        if explicit is not None:
+            chosen_hero = _resolve_chain_root(shots, explicit)
+            for s in shots:
+                s["is_hero_smoke_shot"] = s["shot_id"] == chosen_hero["shot_id"]
+        else:
+            independent = [s for s in shots if not str(s.get("continue_from_shot") or "").strip()]
+            pool = independent or shots
+            chosen_hero = next(
+                (s for s in pool if s.get("dialogue_text") or s.get("speakers") or s.get("ref_audios")),
+                pool[0],
+            )
+            chosen_hero["is_hero_smoke_shot"] = True
+            chosen_hero["importance"] = "核心高光"
+
+
 def _init_free_create_plan(
     run_id: str,
     topic: str,
@@ -4825,10 +5320,6 @@ def _init_free_create_plan(
             }
         if not topic:
             topic = str(research_analysis.get("title") or "参考视频二创短片")
-        if not style_id:
-            rec_st = str(research_analysis.get("recommended_style_id") or "")
-            if rec_st in shared["styles"]:
-                style_id = rec_st
         if not editing_preset_id:
             rec_ep = str(research_analysis.get("recommended_editing_preset_id") or "")
             editing_preset_id = rec_ep if rec_ep in shared["editing_presets"] else "edit_comic_drama_landscape"
@@ -4842,9 +5333,14 @@ def _init_free_create_plan(
     # Resolve any optional character slots passed into free_create
     bound_chars: list[dict[str, Any]] = []
     seen_cids: set[str] = set()
-    # Do NOT force style_anime_cel when caller left style_id empty!
-    # Honor explicit style_id or world_style_override; otherwise leave visual style open to LLM prompt / bound characters.
-    style: dict[str, Any] = shared["styles"][style_id] if style_id else {}
+    styles = shared["styles"]
+    staging = staging_bible if isinstance(staging_bible, dict) else {}
+    style_hints = (staging.get("target_style"), ((script_doc or {}).get("video_specs") or {}).get("style_name"),
+                   staging.get("lighting_and_style"), staging.get("lighting_key"))
+    has_explicit_style_hint = any(str(h or "").strip() for h in style_hints)
+    if not style_id and world_style_override is None:
+        style_id = _match_style_id(styles, *style_hints)
+    style = styles.get(style_id, {})
     target_vdom = str((world_style_override or {}).get("visual_domain") or style.get("visual_domain") or "").strip() or None
     slot_packs: dict[str, set[str]] = {}
     for slot, spec in (slot_args or {}).items():
@@ -4854,6 +5350,25 @@ def _init_free_create_plan(
             if c["pack_id"] not in seen_cids:
                 bound_chars.append(c)
                 seen_cids.add(c["pack_id"])
+
+    norm_script_shots = [dict(s) for s in (script_shots or []) if isinstance(s, dict)]
+    if not style_id and world_style_override is None:
+        domains = {str(c.get("visual_domain") or "").strip() for c in bound_chars} - {"", "混合风格"}
+        cast_domain = next(iter(domains)) if len(domains) == 1 else ""
+        has_storyboard = (
+            bool(staging.get("storyboard_attached"))
+            or bool(staging.get("lighting_and_style"))
+            or any(s.get("raw_prompt") for s in norm_script_shots)
+        )
+        recommended = (research_analysis or {}).get("recommended_style_id")
+        if not has_storyboard and not has_explicit_style_hint and recommended in styles:
+            source_domain = styles[recommended].get("visual_domain")
+            if not domains or domains == {source_domain}:
+                style_id = recommended
+        if not style_id and cast_domain and not has_explicit_style_hint:
+            style_id = _match_style_id(styles, cast_domain)
+        style = styles.get(style_id, {})
+        target_vdom = style.get("visual_domain") or None
 
     if world_style_override and world_style_override.get("desc"):
         style_desc = str(world_style_override["desc"])
@@ -4870,7 +5385,6 @@ def _init_free_create_plan(
         if risk_order.get(cr, 0) > risk_order.get(free_effective_risk, 0):
             free_effective_risk = cr
 
-    norm_script_shots = [dict(s) for s in (script_shots or []) if isinstance(s, dict)]
     research_shots = list((research_analysis or {}).get("shots") or (research_analysis or {}).get("draft_shot_specs") or [])
 
     if enable_audio is None:
@@ -5282,20 +5796,7 @@ def _init_free_create_plan(
         seq.append({"shot_id": sid, "target_duration_ms": dur_ms_cur, "transition_in": "硬切", "transition_out": "硬切"})
         cursor_ms += dur_ms_cur
 
-    # Pick hero_smoke_shot cleanly: explicit param -> explicit per-shot flag -> first protagonist-speaking/interactive shot -> shot 1
-    if hero_smoke_shot:
-        valid_sids = [s["shot_id"] for s in shots]
-        if hero_smoke_shot not in valid_sids:
-            raise ValueError(f"未知 hero_smoke_shot='{hero_smoke_shot}'，合法镜头 ID 为: {valid_sids}")
-        for s in shots:
-            s["is_hero_smoke_shot"] = s["shot_id"] == hero_smoke_shot
-    elif not any(s.get("is_hero_smoke_shot") for s in shots) and shots:
-        chosen_hero = next(
-            (s for s in shots if s.get("dialogue_text") or s.get("speakers") or s.get("ref_audios")),
-            shots[0],
-        )
-        chosen_hero["is_hero_smoke_shot"] = True
-        chosen_hero["importance"] = "核心高光"
+    _select_free_create_hero_shot(shots, hero_smoke_shot)
 
     aligned_aud = None
     bgm_upload = next((a for a in aud_uploads if _classify_upload_audio_role(a) == "bgm"), None)
@@ -5470,6 +5971,7 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
                 {
                     "kind": "research_image",
                     "source_kind": rec.get("source_kind"),
+                    **{key: rec[key] for key in ("task_type","style_hint","visual_domain","width","height") if key in rec},
                     "research_image_id": rec["image_id"],
                     "ref_token": rec["ref_token"],
                     "role_tag": "外部角色参考图",
@@ -5489,6 +5991,7 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
                 {
                     "kind": "research_image",
                     "source_kind": rec.get("source_kind"),
+                    **{key: rec[key] for key in ("task_type","style_hint","visual_domain","width","height") if key in rec},
                     "research_image_id": rec["image_id"],
                     "ref_token": rec["ref_token"],
                     "role_tag": "外部参考图",
@@ -8078,6 +8581,8 @@ def _apply_patch_stage_in_memory(
         _apply_locked_variant_metadata(cpack, new_view)
         from .catalog_adoptions import record
         record(cpack, new_view)
+        if prev_bc and str(prev_bc.get("canonical_name") or "").strip():
+            cpack["canonical_name"] = str(prev_bc["canonical_name"]).strip()
         new_feat = cpack.get("appearance_features", "")
         new_prop = cpack.get("absolute_proportions", "")
 
@@ -8778,25 +9283,78 @@ def _apply_patch_stage_in_memory(
     elif stage in ("world_adapt", "style_transfer"):
         # High-level declarative cross-style / world / stage / backup-dancer / crowd adaptation in ONE atomic call!
         policy = load_adapter_policy(state.get('generation_settings'))
-        style_frame_refs = [str(x).strip() for x in (payload.get("style_frame_refs") or payload.get("style_refs") or []) if str(x).strip()]
-        target_style_name = str(payload.get("target_style_name") or payload.get("style_name") or "").strip()
-        target_style_desc = str(payload.get("target_style_desc") or payload.get("style_desc") or target_style_name).strip()
-        keep_orig_scene = bool(payload.get("keep_original_scene", False))
-        keep_orig_char_style = bool(payload.get("keep_original_character_style", False))
+        prev_wad = state.get("world_adaptation") if isinstance(state.get("world_adaptation"), dict) else {}
+        has_explicit_style_refs = any(k in payload for k in ("style_frame_refs", "style_refs", "source_refs"))
+        style_frame_refs = (
+            [str(x).strip() for x in (payload.get("style_frame_refs") or payload.get("style_refs") or []) if str(x).strip()]
+            if has_explicit_style_refs
+            else list(prev_wad.get("style_frame_refs") or [])
+        )
+        wa_base = state.get("world_anchor") or {}
+        explicit_target_style_name = str(payload.get("target_style_name") or payload.get("style_name") or "").strip()
+        has_explicit_stylize_flag = "stylize_characters" in payload
+        stylize_chars = (
+            _parse_strict_bool(payload.get("stylize_characters"), "stylize_characters", False)
+            if has_explicit_stylize_flag
+            else bool(prev_wad.get("stylize_characters", False))
+        )
+        target_style_name = (
+            explicit_target_style_name
+            or str(prev_wad.get("target_style_name") or "").strip()
+            or (str(wa_base.get("base_visual_style") or "").strip() if stylize_chars else "")
+        )
+        target_style_desc = str(
+            payload.get("target_style_desc")
+            or payload.get("style_desc")
+            or (
+                prev_wad.get("target_style_desc")
+                if not explicit_target_style_name and prev_wad.get("target_style_desc")
+                else ""
+            )
+            or (
+                wa_base.get("base_visual_style_desc")
+                if target_style_name and target_style_name == str(wa_base.get("base_visual_style") or "").strip()
+                else ""
+            )
+            or target_style_name
+        ).strip()
+        has_explicit_scene_desc_or_keep = any(
+            k in payload for k in ("keep_original_scene", "scene_override_desc", "scene_desc", "scene_prompt")
+        )
+        has_explicit_scene_bind = "scene_bind_to_shots" in payload
+        keep_orig_scene = _parse_strict_bool(payload.get("keep_original_scene"), "keep_original_scene", False)
+        allow_raw_research_flag = (
+            _parse_strict_bool(payload.get("allow_raw_research_characters"), "allow_raw_research_characters", False)
+            if "allow_raw_research_characters" in payload
+            else bool(prev_wad.get("allow_raw_research_characters", False))
+        )
+        keep_orig_char_style = (
+            _parse_strict_bool(payload.get("keep_original_character_style"), "keep_original_character_style", False)
+            if "keep_original_character_style" in payload
+            else bool(prev_wad.get("keep_original_character_style", False))
+        )
         scene_override_desc = str(payload.get("scene_override_desc") or payload.get("scene_desc") or "").strip()
+        if not has_explicit_scene_desc_or_keep and prev_wad.get("scene_override_desc"):
+            scene_override_desc = str(prev_wad.get("scene_override_desc") or "").strip()
         if keep_orig_scene:
             scene_override_desc = ""
-        stylize_chars = bool(payload.get("stylize_characters", False))
-        bd_mode = str(payload.get("backup_dancers_mode") or "").strip()
+        has_explicit_bd_fields = any(
+            k in payload for k in ("backup_dancers_mode", "backup_dancers_characters", "dancer_prompt")
+        )
+        bd_mode = str(payload.get("backup_dancers_mode") or ("" if has_explicit_bd_fields else prev_wad.get("backup_dancers_mode") or "")).strip()
         bd_chars_raw = list(payload.get("backup_dancers_characters") or [])
-        crowd_mode = str(payload.get("crowd_mode") or "").strip()
+        crowd_mode = str(payload.get("crowd_mode") or ("" if "crowd_mode" in payload else prev_wad.get("crowd_mode") or "")).strip()
         crowd_chars_raw = list(payload.get("crowd_characters") or [])
 
         explicit_style_mode = str(payload.get("style_mode") or "").strip()
         style_mode = (
             explicit_style_mode
             if explicit_style_mode
-            else ("cross_style_full" if (target_style_name or style_frame_refs) else "original_preserve")
+            else (
+                "cross_style_full"
+                if (explicit_target_style_name or (has_explicit_style_refs and style_frame_refs))
+                else str(prev_wad.get("style_mode") or "original_preserve")
+            )
         )
         scene_prompt_override = str(payload.get("scene_prompt") or "").strip()
         character_prompts_override = payload.get("character_prompts") if isinstance(payload.get("character_prompts"), dict) else {}
@@ -8816,9 +9374,18 @@ def _apply_patch_stage_in_memory(
             style_frame_refs = list(dict.fromkeys([*style_frame_refs, *[x for x in extra_world_source_refs if isinstance(x, str)]]))
         dancer_prompt_override = str(payload.get("dancer_prompt") or "").strip()
         scene_bind_raw = payload.get("scene_bind_to_shots")
-        scene_mode = "keep_original" if (keep_orig_scene or not (scene_override_desc or scene_prompt_override)) else (
-            "style_transfer_scene" if style_frame_refs else "replace_scene"
+        existing_scene_design = next(
+            (d for d in (state.get("design_image_stage") or []) if d.get("design_id") == "design_scene_world"),
+            None,
         )
+        if not has_explicit_scene_desc_or_keep and existing_scene_design is not None:
+            scene_mode = str(prev_wad.get("scene_mode") or "replace_scene")
+            if scene_mode == "keep_original":
+                scene_mode = "replace_scene"
+        else:
+            scene_mode = "keep_original" if (keep_orig_scene or not (scene_override_desc or scene_prompt_override)) else (
+                "style_transfer_scene" if style_frame_refs else "replace_scene"
+            )
         bp_layers_state = state.get("blueprint_layers") or {}
         if not bd_mode and style_mode != "original_preserve":
             bg_def = next(
@@ -8842,10 +9409,18 @@ def _apply_patch_stage_in_memory(
             "style_frame_refs": style_frame_refs,
             "stylize_characters": stylize_chars,
             "keep_original_character_style": keep_orig_char_style,
+            "allow_raw_research_characters": allow_raw_research_flag,
             "backup_dancers_mode": bd_mode or "keep_original",
             "crowd_mode": crowd_mode or "keep_original",
         }
         if target_style_desc:
+            state["world_anchor"] = {**wa_base, "base_visual_style_desc": target_style_desc}
+            if target_style_name:
+                anchor = state["world_anchor"]
+                anchor["base_visual_style"] = target_style_name
+                if target_style_name != wa_base.get("base_visual_style"):
+                    anchor.pop("target_visual_domain", None)
+                    anchor["target_visual_domain"] = _resolve_run_target_visual_domain(state)[0] or None
             state["style_bridge_desc"] = f"全片统一迁移至「{target_style_name or '目标画风'}」：{target_style_desc}"
 
         img_routes = policy.get("image_routes", {})
@@ -8872,13 +9447,13 @@ def _apply_patch_stage_in_memory(
                 for sh_rm in state.get("video_shots", []):
                     _unbind_design_from_shot(sh_rm, did, state)
 
-        # Clean up obsolete world designs when user reverts scene / stylization / backup dancers!
-        if scene_mode == "keep_original":
+        # Clean up obsolete world designs ONLY when explicitly reverted by the caller!
+        if keep_orig_scene or (has_explicit_scene_desc_or_keep and scene_mode == "keep_original"):
             _remove_world_design("design_scene_world")
-        if not stylize_chars:
+        if has_explicit_stylize_flag and not stylize_chars:
             for old_did in [d["design_id"] for d in list(state.get("design_image_stage") or []) if str(d.get("design_id") or "").startswith("design_style_")]:
                 _remove_world_design(old_did)
-        if bd_mode in ("remove_clean", "keep_original") or not bd_chars_raw:
+        if has_explicit_bd_fields and (bd_mode in ("remove_clean", "keep_original") or not bd_chars_raw):
             if not (bd_mode in ("replace_group_sheet", "replace_cast") and bd_chars_raw):
                 _remove_world_design("design_backup_dancers")
 
@@ -8917,9 +9492,9 @@ def _apply_patch_stage_in_memory(
 
         active_gen_shots = [s for s in state.get("video_shots", []) if s.get("shot_state") == "generate"]
 
-        # 2) Optional shared scene/stage empty-shot design image (supports explicit scene_prompt & scene_bind_to_shots!)
+        # 2) Optional shared scene/stage empty-shot design image (supports explicit scene_prompt & incremental scene_bind_to_shots!)
         scene_design: dict[str, Any] | None = None
-        if scene_mode != "keep_original" and (scene_override_desc or scene_prompt_override):
+        if has_explicit_scene_desc_or_keep and scene_mode != "keep_original" and (scene_override_desc or scene_prompt_override):
             scene_did = "design_scene_world"
             s_refs = _resolve_source_ref_specs(state, style_frame_refs) if style_frame_refs else []
             if scene_prompt_override:
@@ -8959,6 +9534,19 @@ def _apply_patch_stage_in_memory(
                     "adapter_routes": scene_route,
                 },
             )
+        elif has_explicit_scene_bind and existing_scene_design is not None and not keep_orig_scene:
+            if scene_bind_raw is None or scene_bind_raw == "all":
+                scene_bind_sids = [s["shot_id"] for s in active_gen_shots]
+            else:
+                valid_all_sids = {s["shot_id"] for s in state.get("video_shots", [])}
+                req_sb = [str(x).strip() for x in (scene_bind_raw if isinstance(scene_bind_raw, list) else [scene_bind_raw]) if str(x).strip()]
+                bad_sb = [sid for sid in req_sb if sid not in valid_all_sids]
+                if bad_sb:
+                    raise ValueError(f"scene_bind_to_shots 包含未知 shot_id={bad_sb}，合法镜头 ID 为: {sorted(valid_all_sids)}")
+                scene_bind_sids = req_sb
+            existing_scene_design["bind_to_shots"] = scene_bind_sids
+            existing_scene_design["shot_id"] = scene_bind_sids[0] if len(scene_bind_sids) == 1 else None
+            scene_design = existing_scene_design
 
         # 2b) Apply explicit character_names overrides across bound characters & built-in NPCs even when stylize_characters=False!
         npc_slot_meta_by_code_all: dict[str, dict[str, Any]] = {}
@@ -8979,26 +9567,7 @@ def _apply_patch_stage_in_memory(
                     continue
                 new_nm_rn = str(character_names_override.get(pid_rn) or character_names_override.get(cname_rn) or "").strip()
                 if new_nm_rn and new_nm_rn != cname_rn:
-                    old_nm_rn = cname_rn
-                    bc_rn["canonical_name"] = new_nm_rn
-                    for sh_nm in state.get("video_shots", []):
-                        sp_nm = sh_nm.get("shot_spec")
-                        if isinstance(sp_nm, dict):
-                            for entries_nm in (sp_nm.get("slot_bindings") or {}).values():
-                                for e_nm in entries_nm or []:
-                                    if e_nm.get("pack_id") == pid_rn or e_nm.get("name") == old_nm_rn:
-                                        e_nm["name"] = new_nm_rn
-                        for aud_nm in sh_nm.get("ref_audios", []):
-                            if aud_nm.get("pack_id") == pid_rn or aud_nm.get("canonical_name") == old_nm_rn:
-                                aud_nm["canonical_name"] = new_nm_rn
-                        if sh_nm.get("speakers"):
-                            sh_nm["speakers"] = [
-                                new_nm_rn if str(sp_x).strip() in (old_nm_rn, pid_rn) else sp_x
-                                for sp_x in sh_nm["speakers"]
-                            ]
-                        for r_nm in [*(sh_nm.get("ref_images") or []), *(sh_nm.get("superseded_ref_images") or [])]:
-                            if r_nm.get("pack_id") == pid_rn and r_nm.get("owner_name") == old_nm_rn:
-                                r_nm["owner_name"] = new_nm_rn
+                    _rename_bound_character_in_state(state, bc_rn, cname_rn, new_nm_rn)
             for ac_k, sm_k in npc_slot_meta_by_code_all.items():
                 role_k = str(sm_k.get("role_name") or "").strip()
                 aud_codes_k = {str(x).strip() for x in (sm_k.get("default_npc_audio_refs") or []) if str(x).strip()}
@@ -9022,7 +9591,15 @@ def _apply_patch_stage_in_memory(
 
         # 3) Per-character stylization design tasks (automatically supersedes raw char:<pack_id>!)
         char_designs: dict[str, dict[str, Any]] = {}
-        if stylize_chars:
+        rebuild_char_designs = stylize_chars and (
+            has_explicit_stylize_flag
+            or bool(explicit_target_style_name)
+            or has_explicit_style_refs
+            or bool(character_prompts_override)
+            or bool(character_source_refs_override)
+            or bool(character_names_override)
+        )
+        if rebuild_char_designs:
             for bc in state.get("bound_characters", []):
                 pid = str(bc.get("pack_id") or "").strip()
                 cname = str(bc.get("canonical_name") or pid)
@@ -9083,25 +9660,7 @@ def _apply_patch_stage_in_memory(
                 if explicit_new_name and explicit_new_name != cname:
                     old_cname = cname
                     cname = explicit_new_name
-                    bc["canonical_name"] = cname
-                    for sh_nm in state.get("video_shots", []):
-                        sp_nm = sh_nm.get("shot_spec")
-                        if isinstance(sp_nm, dict):
-                            for entries_nm in (sp_nm.get("slot_bindings") or {}).values():
-                                for e_nm in entries_nm or []:
-                                    if e_nm.get("pack_id") == pid or e_nm.get("name") == old_cname:
-                                        e_nm["name"] = cname
-                        for aud_nm in sh_nm.get("ref_audios", []):
-                            if aud_nm.get("pack_id") == pid or aud_nm.get("canonical_name") == old_cname:
-                                aud_nm["canonical_name"] = cname
-                        if sh_nm.get("speakers"):
-                            sh_nm["speakers"] = [
-                                cname if str(sp_x).strip() in (old_cname, pid) else sp_x
-                                for sp_x in sh_nm["speakers"]
-                            ]
-                        for r_nm in [*(sh_nm.get("ref_images") or []), *(sh_nm.get("superseded_ref_images") or [])]:
-                            if r_nm.get("pack_id") == pid and r_nm.get("owner_name") == old_cname:
-                                r_nm["owner_name"] = cname
+                    _rename_bound_character_in_state(state, bc, old_cname, cname)
                 custom_cp = str(character_prompts_override.get(pid) or character_prompts_override.get(cname) or "").strip()
                 anti_leak_guard = (
                     "仅参考画风帧的光影色调与写实/画风质感，严禁复制原图人物构图、背景杂人、水印、台标与字幕；输出干净单人定妆照，零图面文字标签、无水印。"
@@ -9293,6 +9852,8 @@ def _apply_patch_stage_in_memory(
                 spec["style_mode"] = style_mode
                 spec["target_style_name"] = target_style_name
                 spec["target_style_desc"] = target_style_desc
+                if target_style_desc:
+                    spec["style_bridge_desc"] = state["style_bridge_desc"]
                 spec["scene_mode"] = scene_mode
                 spec["scene_override_desc"] = scene_override_desc
                 if bd_mode:
