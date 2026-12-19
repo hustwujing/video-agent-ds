@@ -48,7 +48,7 @@ class Streaming(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.server.shutdown();cls.server.server_close()
 
-    def call(self,case,*,env=None,timeout=None,connect_failures=0,responses=False):
+    def call(self,case,*,env=None,timeout=None,connect_failures=0,responses=False,chat=None):
         self.server.case=case;self.server.requests=0
         phases=[];logs=[]
         failures=[connect_failures]
@@ -64,10 +64,27 @@ class Streaming(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as root,patch.dict(os.environ,{'BILIBILI_LLM_GATEWAY_API_KEY':'test-secret-only',**(env or {})}),patch('shared.vision.HTTPSConnection',side_effect=connection),patch('shared.vision.value',side_effect=setting),patch('shared.vision.obs.event',side_effect=lambda name,**fields:logs.append({'event':name,**fields})):
             path=Path(root)/'test.jpg';path.write_bytes(b'fixture')
             try:
+                if chat is not None:
+                    return vision.complete([{'role':'user','content':'filter'}], **chat), phases, logs
                 result=(vision.responses({'model':'owned-model','input':'private image question'},timeout=timeout,request_id='own-request')
                         if responses else vision.recognize(path,'private image question',progress=report,request_id='own-request'))
             except OperationError as error:result=error.failure
         return result,phases,logs
+
+    def test_filter_sends_declared_options_once_and_other_chats_keep_defaults(self):
+        case = {'parts': [frame({'content': 'ok'}, finish='stop')]}
+        options = {'model': 'hy4-flash', 'max_tokens': 512, 'thinking': {'type': 'disabled'}}
+        for params in (options, {}):
+            with self.subTest(filter=bool(params)):
+                result, _, _ = self.call(case, chat=params)
+                self.assertEqual(result, 'ok')
+                self.assertEqual(self.server.requests, 1)
+                if params:
+                    for key, expected in params.items():
+                        self.assertEqual(self.server.last_request[key], expected)
+                else:
+                    self.assertNotIn('thinking', self.server.last_request)
+                    self.assertEqual(self.server.last_request['max_tokens'], value('VISION_MAX_OUTPUT_TOKENS'))
 
     def test_empty_role_is_not_inference_and_request_wait_is_processing(self):
         result,phases,logs=self.call({'parts':[frame({'role':'assistant'}),.03,frame({'reasoning_content':'PRIVATE_REASONING'}),.03,frame({'content':'完成'}),frame(finish='stop'),b'data: [DONE]\n\n']})

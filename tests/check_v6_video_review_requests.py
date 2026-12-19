@@ -466,13 +466,35 @@ class VideoReviewRequests(unittest.TestCase):
             self.expected_rows=self.expected_posts=0
 
     def test_reference_analysis_keeps_existing_original_request(self):
-        with db.tx() as cur:cur.execute("UPDATE media_jobs SET kind='reference_analyze' WHERE id=%s",(self.jid,))
+        from shared import video_analysis
+        clip = self.clip()
+        ref = {'sha256': hashlib.sha256(clip.read_bytes()).hexdigest(), 'size': clip.stat().st_size}
+        operation = {'action': 'create', 'asset_id': db.ident(), 'user_confirmed': True}
+        with db.tx() as cur:
+            cur.execute('SELECT * FROM conversations WHERE id=%s FOR UPDATE', (self.original['conversation_id'],))
+            parent = cur.fetchone()
+            prepared = video_analysis.prepare(cur, parent, operation, {})
+            scope = video_analysis.bind(cur, parent, self.jid, prepared, operation,
+                                        {'asset_id': operation['asset_id'], 'object_ref': ref})
+            cur.execute("UPDATE media_jobs SET kind='reference_analyze',payload=%s WHERE id=%s AND lease=%s",
+                        (db.encode({'_analysis': scope}), self.jid, self.original['lease']))
+            self.assertEqual(cur.rowcount, 1)
+        video_analysis.record_prepared(self.original,
+            {'metadata': {'status': 'prepared'}, 'files': {'runs/input.mp4': ref}},
+            {'object_ref': ref, 'window': [0, 1]})
+        model = scope['effective_settings']['model']
+        payload = {'max_tokens': 4096, 'model': model, 'analysis_step': 0, 'clip_sha256': ref['sha256']}
         with self.evidence():
-            def request():return models.invoke('reference_analysis',{'max_tokens':4096},
-                lambda key:review._shared_vision([{'role':'user','content':'owned reference'}],request_id=key,max_tokens=4096))
+            def request():return models.invoke('reference_analysis',payload,
+                lambda key:review._shared_vision([{'role':'user','content':'owned reference'}],
+                                                model=model,request_id=key,max_tokens=4096))
             first=self.call('discovery_models.invoke',request)
             self.assertEqual(self.call('discovery_models.invoke',request),first)
             self.assertEqual(self.rows()[0]['kind'],'reference_analysis')
+            self.assertEqual(self.server.requests[0]['model'], model)
+            with db.tx() as cur:
+                current = media.owned(cur, self.original, lock=True)
+                self.assertEqual(video_analysis.model_scope(current)['slots'], {'0': db.fingerprint(['reference_analysis', payload])})
             self.expected_rows=self.expected_posts=1
 
     def test_expired_unknown_keeps_identity_after_late_receipt(self):

@@ -688,7 +688,8 @@ def _vlm_order(query: str, images: list[Candidate], task_type="character_art") -
     from shared.vision import complete
     from shared.discovery_models import invoke, remaining_timeout
     answer = invoke('image_filter', payload, lambda request_key: complete(
-        payload['messages'], model=payload['model'], max_tokens=200, timeout=remaining_timeout(15), request_id=request_key))
+        payload['messages'], model=payload['model'], max_tokens=payload['max_tokens'],
+        thinking=payload['thinking'], timeout=remaining_timeout(15), request_id=request_key))
     return web._parse_json_lenient(answer)["keep"]
 
 

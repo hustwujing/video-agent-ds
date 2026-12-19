@@ -303,6 +303,8 @@ class ImageSearchTests(unittest.TestCase):
             result = self.lookup(limit=3, vlm_filter_fn=search._vlm_order)
         invoke.assert_called_once()
         self.assertEqual(invoke.call_args.kwargs['model'], 'hy4-flash')
+        self.assertEqual(invoke.call_args.kwargs['max_tokens'], 512)
+        self.assertEqual(invoke.call_args.kwargs['thinking'], {'type': 'disabled'})
         content = invoke.call_args.args[0][0]['content']
         self.assertEqual(len(content), 2)
         raw = base64.b64decode(content[1]["image_url"]["url"].split(",")[1])

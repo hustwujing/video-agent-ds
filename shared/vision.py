@@ -196,8 +196,8 @@ def recognize(preview,question=None,*,progress=None,request_id=None):
     return _complete(preview,question,progress=progress,request_id=request_id)
 
 
-def complete(messages,*,model=None,max_tokens=None,timeout=None,progress=None,request_id=None,endpoint=None):
-    return _complete(None,None,messages=messages,model=model,max_tokens=max_tokens,timeout=timeout,progress=progress,request_id=request_id,endpoint=endpoint)
+def complete(messages,*,model=None,max_tokens=None,timeout=None,progress=None,request_id=None,endpoint=None,thinking=None):
+    return _complete(None,None,messages=messages,model=model,max_tokens=max_tokens,timeout=timeout,progress=progress,request_id=request_id,endpoint=endpoint,thinking=thinking)
 
 
 def responses(body,*,timeout=None,request_id=None):
@@ -266,7 +266,7 @@ def responses(body,*,timeout=None,request_id=None):
         finally:client.close()
 
 
-def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeout=None,progress=None,request_id=None,endpoint=None):
+def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeout=None,progress=None,request_id=None,endpoint=None,thinking=None):
     key=os.getenv('BILIBILI_LLM_GATEWAY_API_KEY');host=os.getenv('XIAOBAI_VISION_HOST',HOST);model=model or os.getenv('XIAOBAI_VISION_MODEL',MODEL)
     path='/v1/chat/completions'
     if endpoint:
@@ -297,6 +297,10 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                     request.write(b'"}}]}]}')
                 else:
                     payload={'model':model,'max_tokens':tokens,'stream':bool(value('VISION_STREAM_ENABLED')),'messages':messages}
+                    if thinking is not None:
+                        if thinking != {'type': 'disabled'}:
+                            raise ValueError('Unsupported vision thinking option')
+                        payload['thinking'] = thinking
                     for part in json.JSONEncoder(ensure_ascii=False).iterencode(payload):request.write(part.encode())
                 size=request.tell();request.seek(0)
                 client=None
