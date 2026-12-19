@@ -285,3 +285,34 @@ CREATE TABLE IF NOT EXISTS material_export_transfers (
   KEY idx_export_transfer_state(state,is_deleted,id),
   KEY idx_export_transfer_lease(state,is_deleted,lease_until,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导出完成后的BOSS交付与本地清理权威账本';
+
+CREATE TABLE IF NOT EXISTS material_embedding_budget (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  scope_key VARCHAR(16) NOT NULL COMMENT '集群全局额度，不按模型重置',
+  charged BIGINT NOT NULL DEFAULT 0 COMMENT '已预留的累计输入数，包含未知请求',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除，不得重置额度',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_embedding_budget_scope (scope_key) COMMENT '每集群唯一总账'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='远程向量累计输入额度';
+
+CREATE TABLE IF NOT EXISTS material_embedding_inputs (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  input_hash CHAR(64) NOT NULL COMMENT '供应商模型版本、用途及输入摘要',
+  profile_hash CHAR(64) NOT NULL COMMENT '冻结的端点、模型与维度摘要',
+  purpose VARCHAR(12) NOT NULL COMMENT 'query 或 document',
+  request_id CHAR(32) NOT NULL COMMENT '一次远端 POST 原请求标识',
+  item_position INT NOT NULL COMMENT '供应商批次输入位置，从零开始',
+  provider_id VARCHAR(160) DEFAULT NULL COMMENT '供应商回执标识，若有',
+  state VARCHAR(24) NOT NULL COMMENT 'unknown 或 completed，完成可伴有解析错误',
+  http_status INT DEFAULT NULL COMMENT '原始 HTTP 状态',
+  error_code VARCHAR(64) DEFAULT NULL COMMENT '传输、响应或结果校验错误阶段',
+  vector_bytes VARBINARY(12288) DEFAULT NULL COMMENT '已验证的单位向量，小端 float32',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除，不允许按原身份重发',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '修改时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_embedding_input_hash (input_hash) COMMENT '跨实例和跨基线输入幂等',
+  UNIQUE KEY uk_embedding_request_position (request_id,item_position) COMMENT '按原请求批量对账'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='可选向量输入及原请求回执';

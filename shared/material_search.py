@@ -11,7 +11,7 @@ import sys
 from threading import local,Lock
 import time
 
-from . import db,materials,process,telemetry as obs
+from . import catalog_embeddings,db,materials,process,telemetry as obs
 from .errors import record
 from .runtime_config import value
 from .settings import DATA
@@ -28,6 +28,9 @@ def analyzer_version():
     # existing document vectors with new corpus statistics or projection axes.
     settings = [value(name) for name in ('LIBRARY_SEMANTIC_VOCAB_LIMIT',
                 'LIBRARY_SEMANTIC_FEATURE_BYTES', 'LIBRARY_SEMANTIC_PASSES')]
+    dense = catalog_embeddings.profile()
+    if dense:
+        settings.append(dense.identity)
     return ANALYZER_VERSION + '-' + hashlib.sha256(json.dumps(settings).encode()).hexdigest()[:12]
 
 
@@ -112,12 +115,15 @@ def collection_schema(name):
     schema.add_field(field_name='bm25f',datatype=DataType.SPARSE_FLOAT_VECTOR)
     schema.add_field(field_name='concept',datatype=DataType.FLOAT_VECTOR,dim=_NUM_CONCEPTS)
     schema.add_field(field_name='lsa',datatype=DataType.FLOAT_VECTOR,dim=DIMENSIONS)
+    dense = catalog_embeddings.profile()
+    if dense:
+        schema.add_field(field_name='dense',datatype=DataType.FLOAT_VECTOR,dim=dense.dimensions)
     schema.add_function(Function(name='material_bm25',function_type=FunctionType.BM25,
                                  input_field_names=['search_text'],output_field_names=['sparse']))
     indexes=MilvusClient.prepare_index_params()
     indexes.add_index(field_name='sparse',index_name='idx_material_bm25',index_type='SPARSE_INVERTED_INDEX',metric_type='BM25')
     indexes.add_index(field_name='bm25f',index_name='idx_material_bm25f',index_type='SPARSE_INVERTED_INDEX',metric_type='IP')
-    for field in ('concept', 'lsa'):
+    for field in (['concept','lsa','dense'] if dense else ['concept','lsa']):
         indexes.add_index(field_name=field,index_name='idx_material_'+field,index_type='HNSW',metric_type='IP',
                           params={'M':16,'efConstruction':128})
     return schema,indexes
@@ -262,11 +268,30 @@ def encode_document(encoder, document):
     return row
 
 
+def dense_profile(encoder, *, writing=False):
+    identity = getattr(encoder,'dense_profile',None)
+    if not identity:
+        return None
+    dense = catalog_embeddings.profile()
+    if dense and dense.identity == identity:
+        return dense
+    if writing:
+        raise RuntimeError('Material embedding configuration requires a new baseline')
+    return None
+
+
 def encoded_documents(collection, documents):
     from .catalog_encoder_store import get
     encoder = get(collection, deadline=time.monotonic()+value('LIBRARY_INDEX_OPERATION_SECONDS'))
-    return [document if isinstance(document, EncodedDocument) else encode_document(encoder, document)
-            for document in documents]
+    rows = [doc if isinstance(doc, EncodedDocument) else encode_document(encoder,doc) for doc in documents]
+    dense = dense_profile(encoder,writing=True)
+    if dense:
+        vectors = catalog_embeddings.vectors(dense,'document',
+            [catalog_embeddings.document_text(row['payload']) for row in rows],
+            time.monotonic()+value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        for row,vector in zip(rows,vectors,strict=True):
+            row['dense'] = vector or [0.]*dense.dimensions
+    return rows
 
 
 def hybrid_candidates(collection, query, where, output, wanted, deadline, group_by_item):
@@ -274,6 +299,13 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
     from .catalog_encoder_store import get
     encoder = get(collection, deadline=deadline)
     vectors = encoder.query(query)
+    dense = dense_profile(encoder)
+    if dense:
+        # Leave at least half the remaining deadline for local fallback and Milvus.
+        now = time.monotonic()
+        vector = catalog_embeddings.vectors(dense,'query',[query],now+(deadline-now)/2)[0]
+        if vector:
+            vectors['dense'] = vector
     maximum = value('LIBRARY_SEARCH_SCAN_LIMIT')
     window = min(maximum, max(100, wanted*2))
     scanned = 0
@@ -281,6 +313,9 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
         remaining = deadline-time.monotonic()
         if remaining <= 0:
             raise TimeoutError('Material hybrid search deadline exceeded')
+        if 'dense' in vectors and window*dense.dimensions*4 > value('LIBRARY_SEARCH_PAYLOAD_BYTES'):
+            # A broad window must still allow the original bounded local search.
+            del vectors['dense']
         requests = [AnnSearchRequest(data=[query],anns_field='sparse',param={'metric_type':'BM25'},
                                      limit=window,expr=where)]
         for field, vector in vectors.items():
@@ -289,14 +324,19 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
             requests.append(AnnSearchRequest(data=[vector],anns_field=field,
                 param={'metric_type':'IP', **({'params':{'ef':max(64,window)}} if field!='bm25f' else {})},
                 limit=window,expr=where))
+        fields = [*output,'concept','lsa']
+        if 'dense' in vectors:
+            fields.append('dense')
         result = client().hybrid_search(collection_name=collection,reqs=requests,ranker=RRFRanker(),
-            limit=window,output_fields=[*output,'concept','lsa'],consistency_level='Strong',timeout=remaining)
+            limit=window,output_fields=fields,consistency_level='Strong',timeout=remaining)
         entities = []
         for hit in _rows(result):
             row = dict(hit.get('entity',hit))
             row['_milvus_score'] = float(hit.get('distance') or hit.get('score') or 0)
             row['_concept_similarity'] = sum(a*b for a,b in zip(vectors['concept'],row.pop('concept',[])))
             row['_lsa_similarity'] = sum(a*b for a,b in zip(vectors['lsa'],row.pop('lsa',[])))
+            if 'dense' in vectors:
+                row['_dense_similarity'] = sum(a*b for a,b in zip(vectors['dense'],row.pop('dense'),strict=True))
             entities.append(row)
         scanned += len(entities)
         accepted, seen = [], set()
@@ -312,7 +352,8 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
                 if time.monotonic() >= deadline:
                     raise TimeoutError('Material reranking deadline exceeded')
                 entity['_shared_rank'] = encoder.rank(query, entity['payload'], {
-                    'concept':entity['_concept_similarity'], 'lsa':entity['_lsa_similarity']})
+                    'concept':entity['_concept_similarity'], 'lsa':entity['_lsa_similarity'],
+                    'dense':entity.get('_dense_similarity',0.)})
             return selected
         next_window = min(maximum-scanned, window*2)
         if next_window <= window:

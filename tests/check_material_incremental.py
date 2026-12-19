@@ -297,4 +297,67 @@ class MaterialIncremental(unittest.TestCase):
         self.assert_reconciled()
 
 
+    def test_optional_embeddings_cross_instance_dedup_and_rebuild_identity(self):
+        from catalog_embedding_lab import gateway
+        from shared import catalog_embeddings
+        from concurrent.futures import ThreadPoolExecutor
+        from time import monotonic
+
+        with gateway(maximum=6) as calls:
+            item,_=self.release(keys=('ink',),title='墨砚')
+            self.release(keys=('other',),title='铜镜')
+            self.indexer.full_rebuild()
+            original=self.state()
+            self.assertEqual(len(calls),1)
+            self.assertEqual(set(calls[0][1]),{'墨砚','铜镜'})
+            for _ in range(2):
+                catalog_encoder_store.reset()
+                reply=catalog_service.search('天鹅座',['character'])
+                self.assertEqual([row['id'] for row in reply['results']],['ink'])
+                self.assertIn('稠密语义',' '.join(reply['results'][0]['match_reasons']))
+            self.assertEqual(len(calls),2)
+            self.release(item,keys=('ink',),title='新版本')
+            self.indexer.apply_active()
+            self.assertEqual(self.state()['active_collection'],original['active_collection'])
+            self.assertEqual(calls[-1][1],['新版本'])
+            config=catalog_embeddings.profile()
+            def request():
+                return catalog_embeddings.vectors(config,'query',['并发'],monotonic()+5)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                values=list(pool.map(lambda _:request(),range(4)))
+            self.assertTrue(any(result[0] for result in values))
+            self.assertTrue(request()[0])
+            for _ in range(2):
+                self.assertEqual(catalog_embeddings.vectors(config,'query',['断开'],monotonic()+5),[None])
+            self.assertEqual(catalog_embeddings.vectors(config,'query',['超额'],monotonic()+5),[None])
+            self.assertEqual(len(calls),5)
+            self.assertEqual(len({key for key,_ in calls}),5)
+            self.assertEqual(catalog_service.search('铜镜',['character'])['results'][0]['id'],'other')
+            self.assertEqual(len(calls),5)
+            with db.tx() as cur:
+                cur.execute("SELECT charged FROM material_embedding_budget WHERE scope_key='global'")
+                self.assertEqual(cur.fetchone()['charged'],6)
+                cur.execute('SELECT request_id,provider_id,vector_bytes,state,error_code,input_hash '
+                            'FROM material_embedding_inputs ORDER BY id LIMIT 7')
+                rows=cur.fetchall()
+                self.assertEqual(len(rows),6)
+                self.assertEqual({row['request_id'] for row in rows},{key for key,_ in calls})
+                unknown=rows[-1]
+                self.assertEqual((unknown['request_id'],unknown['state'],unknown['error_code'],unknown['vector_bytes']),
+                                 (calls[-1][0],'unknown','embedding_transport',None))
+                self.assertTrue(all(len(row['vector_bytes'])==16 and row['provider_id'] for row in rows[:-1]))
+                cur.execute('EXPLAIN ANALYZE SELECT input_hash,vector_bytes FROM material_embedding_inputs '
+                            'WHERE input_hash=%s LIMIT 64',(rows[0]['input_hash'],))
+                plan=next(iter(cur.fetchone().values()))
+                self.assertIn('actual time',plan)
+                self.assertIn('rows=1 loops=1',plan)
+                cur.execute('EXPLAIN SELECT id FROM material_embedding_inputs WHERE request_id=%s '
+                            'AND item_position>=0 AND item_position<2 FOR UPDATE',(calls[0][0],))
+                self.assertEqual(cur.fetchone()['key'],'uk_embedding_request_position')
+            with patch.dict(os.environ,{'XIAOBAI_LIBRARY_EMBEDDING_MODEL':'lab-v2'}):
+                self.assertTrue(self.indexer.should_rebuild(self.state()))
+                self.assertEqual(catalog_service.search('天鹅座',['character'])['results'],[])
+                self.assertEqual(len(calls),5)
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

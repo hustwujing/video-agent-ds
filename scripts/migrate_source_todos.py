@@ -12,7 +12,7 @@ from scripts import convert_catalog_selection
 from scripts import convert_design_reviews
 
 
-TABLES = (*settings.TABLES, 'approvals', 'research_selection_groups', 'director_context_state', 'reference_analysis_dispatches', 'catalog_character_selections', 'design_review_states', 'scriptwriter_tasks', 'scriptwriter_operations', 'storyboard_tasks',
+TABLES = (*settings.TABLES, 'material_embedding_budget', 'material_embedding_inputs', 'approvals', 'research_selection_groups', 'director_context_state', 'reference_analysis_dispatches', 'catalog_character_selections', 'design_review_states', 'scriptwriter_tasks', 'scriptwriter_operations', 'storyboard_tasks',
           'video_analysis_tasks', 'video_analysis_operations', 'material_search_index_builds')
 STORYBOARD_SETTINGS = ("effective_settings JSON NULL COMMENT '创建时冻结的模型与提示词快照；历史无请求证据不得猜测' AFTER session_ref")
 INDEX_ENCODER = ("encoder_ref JSON DEFAULT NULL COMMENT '随物理索引冻结的不可变共享编码器对象引用' AFTER base_revision")

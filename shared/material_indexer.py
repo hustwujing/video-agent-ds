@@ -240,16 +240,30 @@ class Indexer:
     def write_projection(self,name,projection,*,incremental=False):
         from .catalog_encoder_store import get
         encoder = get(name, deadline=time.monotonic()+value('LIBRARY_INDEX_OPERATION_SECONDS'))
+        dense = material_search.dense_profile(encoder, writing=True)
+        maximum = value('LIBRARY_INDEX_WRITE_BATCH_SIZE')
+        if dense:
+            maximum = min(maximum,64)
         written=0
-        write=material_search.upsert if incremental else material_search.insert
+        operation = material_search.upsert if incremental else material_search.insert
+
+        def write(collection, rows):
+            if dense:
+                if self.stop.is_set():
+                    raise LeaseLost()
+                self.renew()
+            operation(collection,rows)
+
         for projected_batch in projection.batches(value('LIBRARY_INDEX_BUILD_PAGE_SIZE')):
             batch=[];used=0;budget=value('LIBRARY_INDEX_DESCRIPTOR_BYTES')
             for documents in self.documents_for_projection(projected_batch):
                 for document in documents:
                     document = material_search.encode_document(encoder, document)
                     size=len(db.encode(document).encode('utf-8'))
+                    if dense:
+                        size += 32*dense.dimensions + 32
                     if size>budget:raise RuntimeError('Material search document exceeds write byte budget')
-                    if batch and (len(batch)>=value('LIBRARY_INDEX_WRITE_BATCH_SIZE') or used+size>budget):
+                    if batch and (len(batch)>=maximum or used+size>budget):
                         write(name,batch);written+=len(batch);self.renew();batch=[];used=0
                     batch.append(document);used+=size
             if batch:write(name,batch);written+=len(batch);self.renew()
@@ -302,6 +316,10 @@ class Indexer:
                 Encoder.from_bytes(stream.read(value('LIBRARY_SEMANTIC_MODEL_BYTES')+1))
             ref = transfer(ObjectStore(), 'put', output, check=check, purpose='catalog_encoder',
                            deadline=deadline)
+        from .catalog_embeddings import profile
+        dense = profile()
+        if dense:
+            ref = {**ref,'dense_profile':dense.identity}
         with db.tx() as cur:
             cur.execute("SELECT id FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s "
                         "AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE", (self.token,))
@@ -498,7 +516,8 @@ class Indexer:
                   exact_counts_verified=False,repaired=0,completed=completed,next_cursor=next_cursor)
         if issues:
             obs.event('material.usage.audit_required',level=logging.ERROR,issues=len(issues),sample_ids=issues[:10],
-                      action='offline_exact_audit_required')
+                      action='offline_exact_audit_required',error_code='material_usage_audit_required',
+                      error_phase='maintenance',reason='usage_counter_drift',result_count=len(issues))
 
     def cycle(self):
         state=self.renew()

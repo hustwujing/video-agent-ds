@@ -34,6 +34,16 @@ class CatalogEncoder(unittest.TestCase):
         for doc in self.docs():spool.add(doc)
         return spool, spool.train()
 
+    def test_dense_thresholds_keep_original_semantic_gates(self):
+        _,encoder=self.train()
+        for kind,threshold in [('character',.62),('blueprint',.60),('style',.55),('editing_preset',.55)]:
+            doc={'entity_type':kind,'id':'irrelevant','title':'墨砚'}
+            below=encoder.rank('天鹅座',doc,{'dense':threshold-.00001})['semantic']
+            exact=encoder.rank('天鹅座',doc,{'dense':threshold})['semantic']
+            self.assertFalse(below['sem_qualified'])
+            self.assertTrue(exact['sem_qualified'])
+            self.assertEqual(exact['dense_cos'],threshold)
+
     def test_streamed_small_corpus_projection_matches_full_source_svd(self):
         import numpy as np
         spool, encoder = self.train()

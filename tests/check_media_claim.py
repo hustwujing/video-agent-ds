@@ -144,7 +144,9 @@ class MediaClaim(QueueProcessMixin, unittest.TestCase):
     def test_generation_submit_uses_conversation_owner(self):
         owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
         from shared import generation_scope
+        from test_generation_settings import settings
         prepared=generation_scope.prepare({'run_id':'run','plan_version':1,
+            'generation_settings':settings(),
             'design_image_stage':[{'design_id':'image_01','prompt':'owned image'}]}, {})
         scope=generation_scope.freeze(prepared,'image','design',['image_01'])
         with db.tx() as cur:
@@ -152,8 +154,10 @@ class MediaClaim(QueueProcessMixin, unittest.TestCase):
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'run','design',%s,'approved','approved',%s)",(aid,cid,db.fingerprint(scope),db.encode(scope)))
         result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['image_01']})
         with db.tx() as cur:
-            cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(result['job_id'],))
-            self.assertEqual(cur.fetchone()['owner_id'],owner)
+            cur.execute('SELECT owner_id,payload FROM media_jobs WHERE id=%s',(result['job_id'],))
+            job=cur.fetchone()
+            self.assertEqual(job['owner_id'],owner)
+            self.assertEqual(db.decode(job['payload'])['_generation_settings'],scope['generation_settings'])
 
     def test_candidate_order_matches_previous_for_every_role_and_phase(self):
         with db.tx() as cur:

@@ -46,6 +46,7 @@ def get(collection, *, deadline):
                 with path.open('rb') as stream:
                     raw = stream.read(value('LIBRARY_SEMANTIC_MODEL_BYTES')+1)
                 encoder = Encoder.from_bytes(raw)
+                encoder.dense_profile = ref.get('dense_profile')
             _cached = (collection, encoder)
             _failed_until = 0.
             return encoder

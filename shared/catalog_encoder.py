@@ -198,4 +198,10 @@ class Encoder:
                         'lsa_cos':round(lsa,4), 'dense_cos':0.,
                         'matched_concepts':[ranking._CONCEPT_LABELS[index] for index in shared[:3]],
                         'has_non_generic':bool(specific), 'sem_qualified':qualified}
+        dense = max(0.,min(1.,float(similarities.get('dense',0.))))
+        if dense:
+            semantic['dense_cos'] = round(dense,4)
+            semantic['sem_sim'] = max(semantic['sem_sim'],semantic['dense_cos'])
+            threshold = {'character':.62,'blueprint':.60}.get(kind,.55)
+            semantic['sem_qualified'] |= dense >= threshold
         return {'lexical':lexical, 'semantic':semantic}

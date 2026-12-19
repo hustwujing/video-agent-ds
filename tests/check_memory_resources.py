@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from fastapi import HTTPException
 from api.event_reads import page
 from shared import db, material_indexer
@@ -51,14 +51,18 @@ class MemoryResources(unittest.TestCase):
         self.assertEqual(self.states(),{'previous':'retired'})
 
     def test_failed_candidate_does_not_grow_across_retries_and_leader_takeover(self):
-        projection=Mock();projection.batches.return_value=[]
-        snapshot=({'current_revision':1},projection)
+        snapshot=self.indexer.snapshot()
+        projection=snapshot[1]
+        self.addCleanup(projection.close)
+        self.enterContext(patch.object(projection,'close',wraps=projection.close))
         with patch.object(self.indexer,'snapshot',return_value=snapshot), \
              patch.object(self.indexer,'report'), \
              patch.object(material_indexer.material_search,'create_collection',side_effect=TimeoutError()) as create:
             with self.assertRaises(TimeoutError):self.indexer.full_rebuild()
             for _ in range(5):self.assertFalse(self.indexer.full_rebuild())
-            self.assertEqual(create.call_count,1);projection.close.assert_called_once()
+            self.assertEqual(create.call_count,1)
+            projection.close.assert_called_once()
+            self.assertFalse(os.path.exists(projection.path))
         self.assertEqual(list(self.states().values()),['abandoned'])
         with db.tx() as cur:
             cur.execute("UPDATE material_search_index_state SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE scope_key='global'")

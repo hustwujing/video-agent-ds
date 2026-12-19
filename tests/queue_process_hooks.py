@@ -58,7 +58,7 @@ POLICIES = {
                                      'tool.end': {'result_count': 0, 'expected_count': 1}}}]},
     'test_sandbox_cleanup_and_expiry_rules_preserved': {
         'schema_version': 1, 'log_phases': ['execution'], 'agent_required': False,
-        'expected_errors': [{'code': 'fixture_queue_deadline', 'phase': 'queue',
+        'expected_errors': [{'code': 'queue_wait_timeout', 'phase': 'admission',
             'injection_point': 'expired_sandbox_queue', 'min_count': 1, 'max_count': 1,
             'expected_data': {'expected_count': 1}}]},
 }
@@ -101,9 +101,9 @@ class QueueProcessMixin:
                         fields.get('job_id') == expected and fields.get('status') == 'failed'):
                     # Bind only this exact runtime failure event. Do not label the
                     # successful completion callback or unrelated diagnostics.
-                    with telemetry.bind(error_code='fixture_queue_deadline', error_phase='queue',
-                                        injection_point='expired_sandbox_queue', expected_count=1,
-                                        reason='owned_queue_deadline_expired'):
+                    self.assertEqual(fields.get('error_code'),'queue_wait_timeout')
+                    self.assertEqual(fields.get('error_phase'),'admission')
+                    with telemetry.bind(injection_point='expired_sandbox_queue', expected_count=1):
                         return original_event(name, **fields)
                 return original_event(name, **fields)
             stack.enter_context(patch.object(telemetry, 'event', observed_event))

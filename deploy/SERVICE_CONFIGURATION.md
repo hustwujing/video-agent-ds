@@ -210,3 +210,24 @@ LSA 使用固定 24 维源协议；API/DSH 不导入 numpy、不缓存全库文�
 迁移及验证要求见 [共享检索](SOURCE_TODOS_SEARCH.md)。
 
 DSH 和 Media 共用 STORYBOARD_REVISION_STATE_BYTES 控制新方案、修订和新生成累计正文预算，默认 8 MiB。降额前核查历史，原回收与历史读取硬上限 32 MiB。详见[生成历史](SOURCE_TODOS_TAKE_INPUTS.md)。
+
+### 可选远程素材向量
+
+`XIAOBAI_LIBRARY_EMBEDDING_MAX_INPUTS=0` 默认关闭，不读取密钥。只有已批准向指定供应商
+传送素材索引文本与搜索词并明确累计输入额度时才启用。不要复用导演或 Updream 的凭证。
+所有实例共享相同配置，用受限权限的文件传递密钥。设定以下非数值项。
+
+- `XIAOBAI_LIBRARY_EMBEDDING_URL` 为固定 HTTPS 地址，路径以 /embeddings 结尾，无用户信息、
+  查询串或跳转。明文 HTTP 只允许回环地址供隔离测试。
+- `XIAOBAI_LIBRARY_EMBEDDING_MODEL` 为供应商不可变版本。禁止使用自动换模型的别名。
+- `XIAOBAI_LIBRARY_EMBEDDING_KEY_FILE` 为独立 Bearer 密钥文件的绝对路径，最多 8 KiB。
+
+配置 `XIAOBAI_LIBRARY_EMBEDDING_DIMENSIONS` 为实际输出维数，默认 1024。
+`XIAOBAI_LIBRARY_EMBEDDING_TIMEOUT_SECONDS` 默认 2 秒，单次查询另预留一半剩余时间供本地检索。
+数值预算是输入条数，不能推算为货币金额。管理员可从 material_embedding_budget 的 global 行读取
+charged，未知、失败和重复更换配置均不得抹掉已占用值。预算不足时仍可使用已确认的向量。
+开启或切换前确认 Milvus 支持第五个向量字段并能同时容纳新旧集合，确认 SQL 日志和备份容量。
+最大维数下每输入原始向量占 12 KiB，100 万输入仅向量约 11.45 GiB，索引和备份另算。
+初次升级停写执行 `scripts/migrate_source_todos.py`，先启动 Indexer，待新基线、配置指纹和公共
+位置全部核对通过再放行业务。停止远程能力时将预算设为 0 并重建本地基线，保留请求账本。
+相关测试为 RM-TODOS-INDEX 系列，见[恢复矩阵](SOURCE_TODOS_SEARCH.md)。

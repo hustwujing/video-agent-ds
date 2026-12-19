@@ -125,6 +125,9 @@ GROUPS = {
         ("LIBRARY_SEARCH_CANDIDATES", 300, 20, 5000, "Hybrid candidates passed to bounded relevance ranking"),
         ("LIBRARY_SEARCH_PAYLOAD_BYTES", 8*1024**2, 65536, 32*1024**2, "Total candidate payload bytes fetched per search after size-only recall"),
         ("LIBRARY_SEARCH_DOCUMENT_BYTES", 128*1024, 4096, 1024**2, "Maximum indexed search document payload; oversized source remains preserved"),
+        ("LIBRARY_EMBEDDING_MAX_INPUTS", 0, 0, 1000000, "Cumulative approved remote embedding inputs across all models, zero disables"),
+        ("LIBRARY_EMBEDDING_DIMENSIONS", 1024, 2, 3072, "Exact output dimension of the pinned embedding model"),
+        ("LIBRARY_EMBEDDING_TIMEOUT_SECONDS", 2., .1, 15., "Per-batch total time for optional remote embeddings"),
         ("LIBRARY_SEMANTIC_VOCAB_LIMIT", 2048, 32, 8192, "Frozen vocabulary per shared semantic encoder"),
         ("LIBRARY_SEMANTIC_FEATURE_BYTES", 16384, 512, 65536, "Searchable field bytes per semantic training document"),
         ("LIBRARY_SEMANTIC_BATCH_SIZE", 64, 1, 128, "Rows per streaming LSA matrix block"),
@@ -602,6 +605,8 @@ def validate():
         raise ValueError('Database maintenance lease must exceed two heartbeat intervals')
     from .agent_policy import validate_environment
     validate_environment()
+    from .catalog_embeddings import profile
+    profile()
 
 
 def main():

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1333,
-  "total_cases": 1394,
+  "new_cases": 1334,
+  "total_cases": 1395,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -774,8 +774,8 @@
         ],
         "expected_errors": [
           {
-            "code": "fixture_queue_deadline",
-            "phase": "queue",
+            "code": "queue_wait_timeout",
+            "phase": "admission",
             "injection_point": "expired_sandbox_queue",
             "min_count": 1,
             "max_count": 1,
@@ -1308,7 +1308,38 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "material_usage_audit_required",
+            "phase": "maintenance",
+            "injection_point": "usage_drift_page_1",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 100
+            }
+          },
+          {
+            "code": "material_usage_audit_required",
+            "phase": "maintenance",
+            "injection_point": "usage_drift_page_2",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 100
+            }
+          },
+          {
+            "code": "material_usage_audit_required",
+            "phase": "maintenance",
+            "injection_point": "usage_drift_page_3",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 5
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -64655,6 +64686,78 @@
             "expected_data": {
               "result_count": 0,
               "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-011",
+      "title": "optional embeddings cross instance dedup and rebuild identity",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_optional_embeddings_cross_instance_dedup_and_rebuild_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_optional_embeddings_cross_instance_dedup_and_rebuild_identity"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_optional_embeddings_cross_instance_dedup_and_rebuild_identity",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          },
+          {
+            "code": "embedding_transport",
+            "phase": "embedding",
+            "injection_point": "test_optional_embeddings_cross_instance_dedup_and_rebuild_identity",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
             }
           }
         ],

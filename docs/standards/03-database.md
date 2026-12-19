@@ -191,3 +191,17 @@ V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个
 设计图审看以 `design_review_states` 绑定准确输入／产物与原发布任务。同一父锁下随方案发布同步，换版或新生成任务重置 pending，重复原发布保留确认；用户点击只确认冻结版本，未选项不确认，付费审批独立。当前 run 待审看索引最多三行，原在途媒体索引最多三行探测；无逐图查询。移除和对话删除分页归档，存储盘点保留原引用。停写历史转换只重建 pending，不推断已确认，design_review_v1 ready 前禁止启动。见[设计图审看](../../deploy/SOURCE_TODOS_DESIGN_REVIEW.md)。
 
 设计图自然语言确认只在 `db.enqueue` 新的真实 user 消息已通过原准入并持有父锁后执行，绑定到达时的 active_run／pending 版本及 confirmation_turn_id；重复请求先返回原 turn，不能确认后来完成的图片。普通消息不查审看表；确认句最多沿 pending 索引读101行探测、一次主键批写，匹配活动设计卡再按原事务结束并释放引用。部分引用不扩成全量，卡片版本不符则失效；原消息、确认、卡片状态和事件同时回滚，不额外接续或赋予付费权限。
+
+### 可选素材向量
+
+`material_embedding_inputs` 的 input_hash 业务唯一键绑定供应商模型配置、用途和文本摘要。
+检索最多一条，文档批次最多 64 条。命中读取最多 768 KiB 原始向量。未命中先查累计预算，
+有余量才锁定 `material_embedding_budget` 的 global 行，按输入唯一键当前读复查并批量预留。
+回执用 uk_embedding_request_position 按原请求及其位置范围一次更新，影响行数不符整批回滚。
+不在 SQL 事务中等待 HTTP。禁用时这两表不加入检索和写入路径。原始用户查询和密钥不入表。
+请求身份和已占额度不得在索引切换或回退时删除。
+
+`conversation_deletion.process_one` 的空页优化使用固定表名和索引白名单。
+同轮第二次按会话及删除状态的主键范围读取只发生于第一张表返回零行，
+总返回行数仍不超过一批，不增加写入表数。库存计数在线巡检只报告异常，
+`material_usage_audit_required` 在 maintenance 阶段逐页记录数量，不在线覆盖计数。

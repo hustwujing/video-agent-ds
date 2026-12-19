@@ -1237,6 +1237,9 @@ def build():
                                     'test_lease_loss_after_remote_write_cannot_advance_shared_cursor'}:
                 rules.append(dict(code='incremental_lease_lost',phase='index_apply',injection_point=case['selector'],
                                   min_count=1,max_count=1,expected_data={'result_count':0}))
+            if case['selector']=='test_optional_embeddings_cross_instance_dedup_and_rebuild_identity':
+                rules.append(dict(code='embedding_transport',phase='embedding',injection_point=case['selector'],
+                                  min_count=1,max_count=1,expected_data={'result_count':0}))
             case['acceptance_policy']['expected_errors']=rules
         if case['suite_command']=='tests/run_real_machine_expansion.py' and case['selector'] in MILVUS_EXPECTED_ERRORS:
             case['acceptance_policy']['expected_errors']=MILVUS_EXPECTED_ERRORS[case['selector']]
@@ -1297,6 +1300,11 @@ def build():
             case['acceptance_policy'].update(OWNED_CLEANUP_POLICY)
         if case['suite_command']=='tests/check_sandbox_submission_contract.py':
             case['acceptance_policy'].update(SANDBOX_SUBMISSION_POLICY)
+        if (case['suite_command']=='tests/check_remaining_db_risks.py' and
+                case['selector']=='test_usage_reconciliation_keeps_a_persistent_bounded_cursor'):
+            case['acceptance_policy']['expected_errors']=[dict(code='material_usage_audit_required',
+                phase='maintenance',injection_point='usage_drift_page_'+str(i),min_count=1,max_count=1,
+                expected_data={'result_count':n}) for i,n in enumerate((100,100,5),1)]
         if case['suite_command']=='tests/run_mysql_queue_checks.py':
             case['acceptance_policy'].update(QUEUE_POLICIES.get(case['selector'],QUEUE_DEFAULT_POLICY))
         if case['suite_command']=='tests/check_provider_deletion.py':

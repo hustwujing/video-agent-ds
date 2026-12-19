@@ -508,6 +508,42 @@ ext2 10/10。以上均不代表线上无 Mock 场景，统一复跑另记。
 - [资源回收](SOURCE_TODOS_CAPACITY.md) 混合活动 1/1，执行器受控。未将启用开关、十万行样本
   或短时回收等同长期承载能力。10 个线上场景和发布后全量回归尚待执行。
 
+### R65 可选远程向量的真实调用点
+
+反查源 `catalog._request_dense_embeddings` 与目标 `catalog_encoder.Encoder.rank` 时，
+发现此前只有 `catalog_results` 展示理由，实际 dense_cos 固定为零。已沿原索引和查询入口补齐。
+Indexer.write_projection → material_search.encoded_documents → catalog_embeddings.vectors，
+API／DSH 原查询 → hybrid_candidates → 同一向量账本 → Milvus 稠密向量候选和冻结编码器排序。
+原 SQL 版本过滤、付费图片／视频授权和 Media 租约不变。详见[恢复矩阵](SOURCE_TODOS_SEARCH.md)。
+
+- `dense1` 控制端点验证了乱序回执、多次查询、相同输入并发、增量修改和模型切换。
+  `dense2` 追加断连与 SQL 索引检查。并发请求中允许未获向量的调用直接按本地信号返回。
+  断连后相同输入再查只观察到一次原号发送，unknown 不自动重发。
+- `index-proof6` 11/11，`dense-cache1` 5/5，`dense-migration1` 12/12，
+  使用独立数据库和真实 Milvus，远程向量为受控回环服务。没有访问外部向量供应商。
+  相关单元与历史数据回归分批 93 项和 24 项，存在重叠。未验证启用外部服务时的集群峰值。
+- 最新清单 1,395 个 ID，原 1,048 个不变，新增 347 个，追源标签 380 个。
+  RM-TODOS-INDEX-011 作为补充验收，不挤占原 84 项中的云端名额。
+
+### R66 会话清理与旧回归
+
+M15 新增十张会话表后，`dense-db1` 中 250 个事件按百条分页删除时达到旧检查的 40 轮上限。
+小白 `shared/conversation_deletion.py` 只在当前表为空且相邻两表都有指定索引时额外探测一次，
+跨表清零主键，一次事务仍只写一批。未调整原上限。另从大于下一张表全部主键的旧位置恢复，
+核对导演指针被删除和提交的新游标。保留素材锁序、原供应商身份、删除与退役投影的事务边界。
+部署沿用原表和任务，旧删除进度可接续。回退保留扩展表，在有新任务时不得用旧表清单提前结案。
+
+`dense-delete2` 原失败单项、`dense-db3` 7 项、`dense-scan4` 3 项通过。
+`delete-strict1` 的 61 项含新表删除、分页索引、编剧历史页、素材引用、供应商未决保护。
+`delete-final1` 业务退出正常但缺原始过程，5 待复核、2 未识别。逐项记录实际数据库名、
+调用链与副作用数量后 `delete-final2` 6 项通过，库存巡检未区分三次数据规模。对 100、100、5
+条异常分别要求一次原日志和准确数量后，`delete-final3` 7/7。在线巡检不修正漂移总数。
+
+队列回归修正旧测试缺失冻结生成设置和把临时投影当作 Mock 路径的问题。
+`queue-strict4` 29/30，唯一失败是测试仍期待模拟队列超时代码。删除错误覆盖，按实际
+queue_wait_timeout / admission、准确任务号和次数断言。`queue-strict5` 清单 30/30，
+原始脚本的 35 项均通过；另 5 项为清单外的内存测试，不作统一验收通过计数。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

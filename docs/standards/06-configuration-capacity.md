@@ -160,3 +160,11 @@ GENERATION_LEGACY_POLL_TIMEOUT_SECONDS 仅约束旧工作区请求的继续排�
 范围 5 至 3600 秒，必须大于 GENERATION_POLL_SECONDS。按数据库首次处理时间计算，
 各实例配置相同。生成 Worker 单次 task get 的进程超时复用 EXTERNAL_RECONCILE_REQUEST_SECONDS。
 续查不增加线程池、队列、数据库表或每次轮询的工作区历史。
+
+### 素材稠密向量预算
+
+`LIBRARY_EMBEDDING_MAX_INPUTS` 是集群共用的累计授权上限，默认 0。历史占用不随模型或进程改变。
+请求复用已有 API、DSH 检索名额及 Indexer 主租约，每个在执行的查询最多一次同步调用，
+每个索引批次最多 64 个输入。向量维数和调用总期限由 `LIBRARY_EMBEDDING_DIMENSIONS` 和
+`LIBRARY_EMBEDDING_TIMEOUT_SECONDS` 约束。端点、模型或维数变化必须新建基线并重新核对内存和
+部署容量。无授权不得开启。

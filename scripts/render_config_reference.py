@@ -402,6 +402,9 @@ DESCRIPTIONS.update({
     'LIBRARY_SEARCH_CANDIDATES':'每次共享混合召回交给相关性校验和排序的候选上限，不加载全库。',
     'LIBRARY_SEARCH_PAYLOAD_BYTES':'查询先召回身份与大小，正文总量在远程读取之前受此预算限制。',
     'LIBRARY_SEARCH_DOCUMENT_BYTES':'单个索引检索正文的字节上限；超限拒绝构建，保留源素材和旧索引。',
+    'LIBRARY_EMBEDDING_MAX_INPUTS':'集群全部模型累计可提交的向量输入数，0 关闭。计入失败或结果未知的原请求。',
+    'LIBRARY_EMBEDDING_DIMENSIONS':'固定远程模型向量维度，变更需新建索引。',
+    'LIBRARY_EMBEDDING_TIMEOUT_SECONDS':'单批远程向量请求的总秒数，查询还受检索剩余时间约束。',
     'LIBRARY_SEMANTIC_VOCAB_LIMIT':'每份共享语义编码器的冻结词表上限。',
     'LIBRARY_SEMANTIC_FEATURE_BYTES':'每篇语义训练文档的可搜索字段总字节上限。',
     'LIBRARY_SEMANTIC_BATCH_SIZE':'分块 LSA 每次读取的文档数，不加载整库矩阵。',
@@ -416,6 +419,8 @@ def scope(name, group):
     if name in {'INGRESS_INSTANCE_COUNT','CLUSTER_ENTRY_RPS','CLUSTER_INGRESS_BURST','INGRESS_IP_RPS','SSE_CONNECT_IP_RPS'}:
         return '兼容解析，不再限流'
     specific={
+        'LIBRARY_EMBEDDING_MAX_INPUTS':'集群共享硬限制',
+        'LIBRARY_EMBEDDING_DIMENSIONS':'集合冻结配置',
         'DISCOVERY_MODEL_INFLIGHT_LIMIT':'集群共享硬限制',
         'DISCOVERY_MODEL_REQUESTS_PER_MINUTE':'集群共享硬限制',
         'DISCOVERY_TIMEOUT_SECONDS':'每个发现任务累计期限',

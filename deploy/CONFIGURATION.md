@@ -145,6 +145,9 @@
 | `LIBRARY_SEARCH_CANDIDATES` | 300 | 20～5000 | 单任务／单进程调度 | 每次共享混合召回交给相关性校验和排序的候选上限，不加载全库。 |
 | `LIBRARY_SEARCH_PAYLOAD_BYTES` | 8388608 | 65536～33554432 | 单任务／单进程调度 | 查询先召回身份与大小，正文总量在远程读取之前受此预算限制。 |
 | `LIBRARY_SEARCH_DOCUMENT_BYTES` | 131072 | 4096～1048576 | 单任务／单进程调度 | 单个索引检索正文的字节上限；超限拒绝构建，保留源素材和旧索引。 |
+| `LIBRARY_EMBEDDING_MAX_INPUTS` | 0 | 0～1000000 | 集群共享硬限制 | 集群全部模型累计可提交的向量输入数，0 关闭。计入失败或结果未知的原请求。 |
+| `LIBRARY_EMBEDDING_DIMENSIONS` | 1024 | 2～3072 | 集合冻结配置 | 固定远程模型向量维度，变更需新建索引。 |
+| `LIBRARY_EMBEDDING_TIMEOUT_SECONDS` | 2.0 | 0.1～15.0 | 单任务／单进程调度 | 单批远程向量请求的总秒数，查询还受检索剩余时间约束。 |
 | `LIBRARY_SEMANTIC_VOCAB_LIMIT` | 2048 | 32～8192 | 单任务／单进程调度 | 每份共享语义编码器的冻结词表上限。 |
 | `LIBRARY_SEMANTIC_FEATURE_BYTES` | 16384 | 512～65536 | 单任务／单进程调度 | 每篇语义训练文档的可搜索字段总字节上限。 |
 | `LIBRARY_SEMANTIC_BATCH_SIZE` | 64 | 1～128 | 单任务／单进程调度 | 分块 LSA 每次读取的文档数，不加载整库矩阵。 |

@@ -1,6 +1,6 @@
-# 1,394 个真机验收场景
+# 1,395 个真机验收场景
 
-[权威清单](../tests/real_machine_cases.json) 由 `scripts/build_real_machine_manifest.py` 生成。本轮保留原有 1,048 个 ID，增加 346 个，涉及源项目迁移的共 379 个。[84 项重点场景](SOURCE_TODOS_CASES.md) 包含本轮 10 项无 Mock 端到端场景。清单数量不表示验收通过。付费场景未满足授权和预算条件时记为跳过。
+[权威清单](../tests/real_machine_cases.json) 由 `scripts/build_real_machine_manifest.py` 生成。本轮保留原有 1,048 个 ID，增加 347 个，涉及源项目迁移的共 380 个。[84 项重点场景](SOURCE_TODOS_CASES.md) 包含本轮 10 项无 Mock 端到端场景。清单数量不表示验收通过。付费场景未满足授权和预算条件时记为跳过。
 
 | 证据分类 | 数量 | 边界 |
 | --- | ---: | --- |
@@ -8,7 +8,7 @@
 | `end_to_end_no_mock` | 75 | 真实部署/云依赖链路；每条另注明导演、供应商及语义验收范围 |
 | `isolated_capacity` | 2 | 十万实际 HTTP 到达、抽样浏览器及独立混合活动回收，受控执行器，不是供应商容量认证 |
 | `real_dependency` | 197 | 隔离真实 SQL/文件/进程等，不能外推云依赖可用性 |
-| `real_dependency_with_fault_injection` | 1081 | 受控故障及真实 SQL/文件/编译器等，外部替身明确标注 |
+| `real_dependency_with_fault_injection` | 1082 | 受控故障及真实 SQL/文件/编译器等，外部替身明确标注 |
 
 Mock 不再作为统一的“真机通过”证据。纯逻辑与定向故障注入可保留 Mock，但必须分别标记为 `real_dependency_with_fault_injection` 或普通单测；跨服务可用性只由无 Mock 端到端和真实依赖 Case 支撑。
 
@@ -43,6 +43,6 @@ PYTHONPATH=. .venv/bin/python scripts/run_real_machine_cases.py \
 
 先在隔离测试目录配置数据库、进程证据目录和本机 Milvus。测试进程需要可新建及清理随机测试库的权限。不要把生产对象存储配置或线上数据目录传入测试。以下开关仅限测试进程。
 
-- 十条索引测试设置 `XIAOBAI_RUN_REAL_INCREMENTAL=1`。提供只读私有语料 `XIAOBAI_TEST_CATALOG_CORPUS` 和配套源查询结果 `XIAOBAI_TEST_CATALOG_REFERENCE`。单个场景可通过 `python tests/run_material_incremental_check.py <selector>` 复现。测试先落盘自有集合和别名的标识，再创建资源，清理后逐名复查。
+- 十一条索引测试设置 `XIAOBAI_RUN_REAL_INCREMENTAL=1`。提供只读私有语料 `XIAOBAI_TEST_CATALOG_CORPUS` 和配套源查询结果 `XIAOBAI_TEST_CATALOG_REFERENCE`。单个场景可通过 `python tests/run_material_incremental_check.py <selector>` 复现。测试先落盘自有集合和别名的标识，再创建资源，清理后逐名复查。
 - 混合活动设置 `XIAOBAI_RUN_MIXED_CAPACITY=1`，单独复现用 `python tests/check_mixed_capacity.py`，依赖同十万到达场景。两项容量测试不能重叠。
 - 统一验收用 `python scripts/run_real_machine_cases.py --manifest <仅含所选稳定ID的清单> --only-exclusive --output <私有结果路径>`，每个清单保留原策略。单独运行的退出码不能替代统一验收。

@@ -21,6 +21,30 @@ TABLES=(
 )
 
 
+PAGE_INDEX = {'research_selection_groups':'idx_research_group_page',
+    'director_context_state':'uk_director_context_conversation',
+    'reference_analysis_dispatches':'idx_reference_dispatch_page',
+    'catalog_character_selections':'idx_catalog_selection_page',
+    'design_review_states':'idx_design_review_page',
+    'research_selection_candidates':'idx_research_candidate_page',
+    'conversation_agent_settings':'idx_conversation_agent_page',
+    'agent_settings_receipts':'idx_agent_settings_receipt_page',
+    'scriptwriter_tasks':'idx_scriptwriter_conversation',
+    'video_analysis_tasks':'idx_video_analysis_conversation',
+    'video_analysis_operations':'idx_video_analysis_operation_conversation',
+    'scriptwriter_operations':'idx_scriptwriter_operation_conversation'}
+
+
+def _page(cur, conversation_id, table, key, after, batch):
+    if (table,key) not in TABLES:
+        raise ValueError('Unknown conversation deletion page')
+    page_index=PAGE_INDEX.get(table)
+    hint=f' FORCE INDEX({page_index})' if page_index else ''
+    cur.execute(f'SELECT {key} AS pk FROM {table}{hint} WHERE conversation_id=%s AND is_deleted=0 '
+                f'AND {key}>%s ORDER BY {key} LIMIT %s',(conversation_id,after,batch))
+    return [row['pk'] for row in cur.fetchall()]
+
+
 def enqueue(cur,conversation_id):
     cur.execute("INSERT INTO conversation_deletion_jobs(conversation_id) VALUES(%s) ON DUPLICATE KEY UPDATE state='queued',next_at=NOW(6),is_deleted=0,error=NULL",
                 (conversation_id,))
@@ -98,21 +122,13 @@ def process_one():
         index=next((i for i,(name,_) in enumerate(TABLES) if name==table_name),None)
         if index is None:raise RuntimeError('Unknown conversation deletion table')
         table,key=TABLES[index]
-        page_index={'research_selection_groups':'idx_research_group_page',
-                    'director_context_state':'uk_director_context_conversation',
-                    'reference_analysis_dispatches':'idx_reference_dispatch_page',
-                    'catalog_character_selections':'idx_catalog_selection_page',
-                    'design_review_states':'idx_design_review_page',
-                    'research_selection_candidates':'idx_research_candidate_page',
-                    'conversation_agent_settings':'idx_conversation_agent_page',
-                    'agent_settings_receipts':'idx_agent_settings_receipt_page',
-                    'scriptwriter_tasks':'idx_scriptwriter_conversation',
-                    'video_analysis_tasks':'idx_video_analysis_conversation',
-                    'video_analysis_operations':'idx_video_analysis_operation_conversation',
-                    'scriptwriter_operations':'idx_scriptwriter_operation_conversation'}.get(table)
-        hint=f' FORCE INDEX({page_index})' if page_index else ''
-        cur.execute(f'SELECT {key} AS pk FROM {table}{hint} WHERE conversation_id=%s AND is_deleted=0 AND {key}>%s ORDER BY {key} LIMIT %s',
-                    (job['conversation_id'],job['last_pk'],batch));rows=cur.fetchall();ids=[row['pk'] for row in rows]
+        ids=_page(cur,job['conversation_id'],table,key,job['last_pk'],batch)
+        # Only one extra indexed probe, and never more than one nonempty page.
+        # The next table has its own primary key space.
+        if not ids and table in PAGE_INDEX and index+1<len(TABLES) and TABLES[index+1][0] in PAGE_INDEX:
+            index+=1
+            table,key=TABLES[index]
+            ids=_page(cur,job['conversation_id'],table,key,0,batch)
         if ids:
             if table in {'material_task_refs','conversation_material_refs'}:_release_material_batch(cur,table,ids)
             else:
