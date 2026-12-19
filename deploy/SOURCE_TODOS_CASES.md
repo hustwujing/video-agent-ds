@@ -88,7 +88,7 @@
 | 80 | 配置开关与受控并行 · 第三项、同类和越权参数拒绝 | `RM-TODOS-WORKSPACE-008` | `test_third_same_kind_disabled_and_host_field_injection_are_rejected` | todos-stage10 |
 | 81 | 配置开关与受控并行 · 两个 Worker 合并与分别释放 | `RM-TODOS-WORKSPACE-009` | `test_two_worker_completions_merge_and_release_each_original_queue_slot` | todos-stage10 |
 | 82 | 配置开关与受控并行 · 未知请求沿用原输入 | `RM-TODOS-STORYBOARD-CONVERSION-004` | `test_unknown_request_uses_original_input_and_preserves_uncertainty` | todos-stage10 |
-| 83 | 容量与资源 · 十万不同 HTTP 用户到达与资源交接 | `RM-ULTIMATE-100K-001` | `ultimate_100k_arrival_turnover` | pressure-candidate5 |
+| 83 | 容量与资源 · 十万不同 HTTP 用户到达与资源交接 | `RM-ULTIMATE-100K-001` | `ultimate_100k_arrival_turnover` | pressure-candidate5，后续 pressure-candidate7 见容量报告 |
 | 84 | 容量与资源 · 混合流量、取消、跨 API 续读和进程替换 | `RM-TODOS-MIXED-CAPACITY-001` | `mixed_activity_stream_cancel_exit_turnover` | mixed4 |
 
 ## 补充证据与计数边界
@@ -99,10 +99,11 @@ Unicode 分段和静默结尾还需结合 test_script_handoff，实际台词提�
 手机窄屏、慢消费者、事件续读和全部前端交互需要额外浏览器及传输用例，本表的组件测试不能单独证明线上可用。
 十万到达与 18 人混合活动分开报告，见[容量报告](SOURCE_TODOS_CAPACITY.md)。
 原用例及历史未通过项仍须纳入全量真机测试。任何选择器没有执行、证据不完整或日志无法归属时，都不得把该项作为已通过。
+
 ## 上轮未通过用例复查
 
 保留 RM-USER-SIMPLE-001 原始失败。针对 simple_help，在原用户入口指定独立输出
 及四类 --process-log 参数，逐个绑定 api、dsh、media、gateway 的日志文件，
 外层 runner 同序采集路径。核验服务原始记录、唯一请求、可见答复、无 MCP 调用、
 无媒体任务、无活动方案和账号回收。只收到可见答复或缺少日志均不能通过。
-该项属于历史复验，不纳入上方 84 项计数。
+该项属于历史复验，不纳入上方 84 项计数。online-help1 已通过，详见[阶段报告](SOURCE_TODOS_PARITY_REVIEW.md)。
