@@ -74,7 +74,7 @@ def _body(command, identity, take_input):
 
 
 @contextmanager
-def prepared(command, job_id, key, kind, item_id, tier, *, take_input=None, store=None, directory=None):
+def prepared(command, job_id, key, kind, item_id, tier, *, take_input=None, store=None, directory=None, video_input=None):
     """Freeze before intent; submit from the same snapshot, never a mutable params file."""
     identity = _identity(job_id, key, kind, item_id, tier)
     command = list(command)
@@ -90,6 +90,9 @@ def prepared(command, job_id, key, kind, item_id, tier, *, take_input=None, stor
                                      purpose='generation_input')
         frozen = list(command)
         body = json.loads(raw)
+        if kind == 'video' and video_input is not None:
+            from .video_policy import identity as video_identity
+            video_input.update(video_identity(body))
         if body['params'] is not None:
             params = Path(directory_name) / 'params.json'
             params.write_text(json.dumps(body['params'], ensure_ascii=False, allow_nan=False), encoding='utf-8')

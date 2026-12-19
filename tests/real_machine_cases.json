@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1310,
-  "total_cases": 1371,
+  "new_cases": 1316,
+  "total_cases": 1377,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -63105,6 +63105,296 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-VIDEO-MODERATION-001",
+      "title": "ambiguous policy metadata never releases video request",
+      "origin": "new",
+      "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
+      "selector": "test_ambiguous_policy_metadata_never_releases_video_request",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_video_moderation.py",
+      "impacts": [
+        "video",
+        "generation",
+        "mysql",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "UPSTREAM_ERROR",
+            "phase": "submission",
+            "injection_point": "test_ambiguous_policy_metadata_never_releases_video_request",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 0,
+              "http_status": 503
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-VIDEO-MODERATION-002",
+      "title": "legacy policy recovery uses immutable video archive",
+      "origin": "new",
+      "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
+      "selector": "test_legacy_policy_recovery_uses_immutable_video_archive",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_video_moderation.py",
+      "impacts": [
+        "video",
+        "generation",
+        "mysql",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "TASK_CONTENT_POLICY",
+            "phase": "execution",
+            "injection_point": "test_legacy_policy_recovery_uses_immutable_video_archive",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-VIDEO-MODERATION-003",
+      "title": "nested policy after acceptance uses original video input",
+      "origin": "new",
+      "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
+      "selector": "test_nested_policy_after_acceptance_uses_original_video_input",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_video_moderation.py",
+      "impacts": [
+        "video",
+        "generation",
+        "mysql",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "TASK_CONTENT_POLICY",
+            "phase": "execution",
+            "injection_point": "test_nested_policy_after_acceptance_uses_original_video_input",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-VIDEO-MODERATION-004",
+      "title": "same video model aliases cannot repeat policy rejection",
+      "origin": "new",
+      "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
+      "selector": "test_same_video_model_aliases_cannot_repeat_policy_rejection",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_video_moderation.py",
+      "impacts": [
+        "video",
+        "generation",
+        "mysql",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "CONTENT_POLICY",
+            "phase": "submission",
+            "injection_point": "test_same_video_model_aliases_cannot_repeat_policy_rejection",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-VIDEO-MODERATION-005",
+      "title": "reconciliation keeps original video policy refusal and request key",
+      "origin": "new",
+      "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
+      "selector": "test_reconciliation_keeps_original_video_policy_refusal_and_request_key",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_video_moderation.py",
+      "impacts": [
+        "video",
+        "generation",
+        "mysql",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "TASK_CONTENT_POLICY",
+            "phase": "reconciliation",
+            "injection_point": "test_reconciliation_keeps_original_video_policy_refusal_and_request_key",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "attempt": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-VIDEO-MODERATION-006",
+      "title": "unchanged video blocks new intent but queries accepted sibling",
+      "origin": "new",
+      "source": "owned SQL and frozen wire inputs with controlled video moderation replies",
+      "selector": "test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_video_moderation.py",
+      "impacts": [
+        "video",
+        "generation",
+        "mysql",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

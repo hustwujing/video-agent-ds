@@ -240,8 +240,15 @@ class ProviderDeletion(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT state,task_id,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s',(late['id'],key))
             row=cur.fetchone();row['receipt']=db.decode(row['receipt'])
-            self.assertEqual(row,{'state':'submitting','task_id':None,'receipt':{'node_id':77}})
+            original_ref=row['receipt']['generation_input_ref']
+            self.assertEqual(row,{'state':'submitting','task_id':None,
+                                  'receipt':{'node_id':77,'generation_input_ref':original_ref}})
             self.assertTrue(provider.unresolved_for_conversation(cur,late['conversation_id']))
+        from shared.generation_inputs import restore
+        body=restore(original_ref,late['id'],key,'video','forest-shot','standard')
+        self.assertEqual(body['model'],'paiwo-v7')
+        self.assertIsNone(body['prompt'])
+        self.assertIsNone(body['params'])
         provider.remember_partial(late,key,{'node_id':77,'token':'private'})
         with db.tx() as cur:
             cur.execute('SELECT state,task_id,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s',(late['id'],key))

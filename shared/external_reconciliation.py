@@ -148,6 +148,10 @@ def finish_provider(row, reply=None, *, lookup_error=None):
             receipt.update({k: v for k, v in receipt_fields(data).items() if k not in receipt})
             state = 'completed' if status in SUCCESS else 'failed' if status in TERMINAL_ERROR else 'accepted'
             error = (error_code(task.get('error')) or 'TASK_FAILED') if state == 'failed' else None
+            if current['media_kind']=='video' and status in ('failed','error'):
+                from .video_policy import TERMINAL, terminal_policy
+                if terminal_policy(task, error_details):
+                    error = TERMINAL
         elif current['expired']:
             state = 'expired_unknown'
             audit.update(local_occupancy_released=True, remote_outcome='unknown',
@@ -164,9 +168,14 @@ def finish_provider(row, reply=None, *, lookup_error=None):
                      confirmed and state == 'accepted', release_seconds(current['media_kind']),
                      state == 'expired_unknown', state == 'expired_unknown', reason,
                      row['pk_id'], row['reconcile_token']))
+    if confirmed:
+        reason = None
+    if confirmed and state == 'failed' and error == 'TASK_CONTENT_POLICY':
+        diagnostics.update(error_code=error,error_phase='reconciliation',side_effect_state='accepted')
+        reason = 'confirmed_original_video_content_rejection'
     obs.event('provider.reconciliation', job_id=row['job_id'], request_key=row['request_key'],
               provider_job_id=task_id, media_kind=row['media_kind'], status=state,
-              outcome='confirmed' if confirmed else 'unconfirmed', reason=None if confirmed else reason,
+              outcome='confirmed' if confirmed else 'unconfirmed', reason=reason,
               local_occupancy_released=state == 'expired_unknown', attempt=count, **diagnostics)
     return True
 

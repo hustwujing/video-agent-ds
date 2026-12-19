@@ -527,6 +527,9 @@ def build():
     add(cases,'RM-CACHE-SIDE-EFFECTS',methods('tests/check_cache_side_effects.py','CacheSideEffects'),
         'tests/check_cache_side_effects.py','owned SQL/SQLite/HTTP immutable packages with failed optional reports',
         ['mysql','materials','cache','user_visible'],'new')
+    add(cases,'RM-VIDEO-MODERATION',methods('tests/check_video_moderation.py','VideoModeration'),
+        'tests/check_video_moderation.py','owned SQL and frozen wire inputs with controlled video moderation replies',
+        ['video','generation','mysql','errors','user_visible'],'new')
     add(cases,'RM-GENERATION-BATCH',methods('tests/check_generation_batch.py','GenerationBatch'),
         'tests/check_generation_batch.py','owned MySQL, real file locks and bounded thread pools with controlled upstream',
         ['mysql','provider','media_scheduler','lease','user_visible'],'new')
@@ -1189,6 +1192,7 @@ def build():
                                      'tests/check_v4_script_tools.py',
                                      'tests/check_cli_contract.py',
                                      'tests/check_priority_dispatch.py',
+                                     'tests/check_video_moderation.py',
                                      'tests/test_video_analysis_preparation.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':

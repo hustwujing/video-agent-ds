@@ -85,6 +85,9 @@ class GenerationBatch(unittest.TestCase):
                 body = restore(original,job['id'],provider.request_key(job['id'],kind,'one','primary'),kind,'one','primary')
                 self.assertEqual(body['model'],frozen['generation_settings']['model'])
                 self.assertEqual(body['prompt'],item['prompt'])
+                if kind == 'video':
+                    from shared.video_policy import identity
+                    self.assertEqual(rows[0]['receipt'].pop('video_input'), identity(body))
             self.assertEqual(rows,[] if capacity else [{'state':'unknown','task_id':None,
                 'receipt':{'node_id':77,'credits_charged':2}}])
             events=[json.loads(row.getMessage()) for row in logged]

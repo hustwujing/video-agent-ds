@@ -411,6 +411,26 @@ API 落原卡与审批决定，Media Worker 依原 SQL 作业执行、挂起和�
   EXPLAIN ANALYZE 显示 uk_provider_request 按 job_id 实查 300 行、返回 299 个已受理项。
   仅该异常分支增加这两条语句。此处未进行新增容量认证或付费测试。
 
+### R58 相同视频内容的审核拒绝与回收
+
+| 固定源入口 | 小白调用链与核对结果 |
+| --- | --- |
+| execution/cli_adapter 的 _extract_backend_code、_is_content_policy_error | 共享 provider 与 external_reconciliation 先判请求身份和终态，再由 video_policy.terminal_policy 检查任务、嵌套错误、details/data。源允许从文案推断切换，小白的未受理证据仍须符合供应商结构化契约。503 附带审核字样依然不准重发 |
+| _video_input_fingerprint、video_stage._prepare_video_route_wire | core.executor 先编译实际提示词、图、音频、视频和时长，再由 shared.generation_inputs.prepared 按冻结的参数计算同字段 SHA-256。小白保存完整摘要，兼容源旧 16 位前缀，SQL 仅存摘要、模型及原对象引用 |
+| video_stage._backfill_inflight_policy_fingerprints、recovery | 先匹配同 job、镜头、路由的原请求。续办和仅回收都使用原请求字段。旧账本从原输入对象按身份和大小校验恢复，缺失则不使用最新方案伪造历史 |
+| _execute_single_video_shot、_aggregate_video_failures | 同镜头同模型的别名路由共享拦截。原请求优先，明确审核拒绝后不新建相同输入意图。保留先前实际失败，区分全拦截与混合失败。现有 Media Worker 以 shared.errors.media_failure 返回原任务事实，导演仍走原确认和授权 |
+| 源 test_executor_fault 的不同模型备用路线 | 小白新方案只允许用户批准的冻结模型。源测试给定自由文本及另一模型，直接照搬会越过授权。小白用已授权输入的有界备用路由，拒绝相同模型相同内容的重复计费。原模型任务始终按原身份查询 |
+
+原用例 `policy-repro1.log` 在受控供应商上观察到同一输入 3 次提交，两个已受理审核拒绝被记为普通失败。
+修复后同模型同输入只提交一次；嵌套审核错误保留原任务号。补测旧输入归档、异步对账、查询优先、
+已拒输入重试、修改提示词及不同引用顺序。首次预期摘要漏掉实际命令生成方式，现改为核对实际传输参数。
+两项缺日志原因已补入结构化原码。两处历史测试按原归档还原并核对后再逐项断言账本，
+其中删除和失租套件单独复跑 8/8。恢复要求见[部署矩阵](V6_CONTINUATION.md#视频审核拒绝与原输入)。
+
+`policy-final2-acceptance.json` 九组复验 76/76，`policy-unit2.log` 本地 91/91。
+真实隔离 SQL 及原输入读写，供应商受控，未作为线上付费验收。原 SQL 键与连接数不变，
+每个新视频意图增加一个模型名和一份摘要，仅旧拒绝回执缺摘要时需要按原对象引用有界读取。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

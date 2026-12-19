@@ -42,6 +42,7 @@ from shared.generation_receipts import committed_result,reuse_completion,reconci
 from shared.errors import Failure,OperationError
 from shared.generation_scope import dependencies
 from shared.generation_control import WaveControl
+from shared import video_policy
 from shared.run_state import reserve_generation
 from shared.runtime_config import value as configured
 from .media_ops import preprocess_run_media, probe_media, extract_tail_frame, ensure_min_image_side, upload_asset_cached, sha256_file
@@ -188,11 +189,14 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         return {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": raw[:500]}}
 
 
-def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None, take_input=None) -> dict[str, Any]:
+def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None, take_input=None, unchanged=False) -> dict[str, Any]:
     """Route paid submissions through Xiaobai's durable provider ledger in workers."""
     if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and runner is default_updream_runner:
         from shared.provider import submit_and_wait
-        return submit_and_wait(cmd, item_id, tier, runner, continuation=continuation, take_input=take_input)
+        return submit_and_wait(cmd, item_id, tier, runner, continuation=continuation, take_input=take_input,
+                               unchanged=unchanged)
+    if unchanged:
+        return {'ok':False,'error':{'code':video_policy.UNCHANGED}}
     return runner(cmd)
 
 
@@ -415,6 +419,10 @@ def _try_recover_inflight_task(run_id, run_dir, media_kind, item, project_id, ru
         task = data['task'] if isinstance(data.get('task'), dict) else data
         status = str(task.get('status') or '').lower()
         if status in ('failed', 'error', 'cancelled', 'canceled'):
+            if video and status in ('failed','error') and video_policy.terminal_policy(task, {}):
+                rejected = stopped(video_policy.TERMINAL, terminal=True)
+                rejected['content_policy_blocked'] = True
+                return rejected
             return stopped('TASK_FAILED', terminal=True)
         if status in ('completed', 'succeeded', 'success', 'done') or (waiting and not status):
             break
@@ -508,7 +516,8 @@ def _classify_error(err_obj: dict[str, Any], policy: dict[str, Any]) -> str:
     if code in {'SUBMISSION_UNKNOWN','PROVIDER_CAPACITY','PROVIDER_QUEUE_FULL','GENERATION_NOT_SUBMITTED',
                 'PROVIDER_PENDING','COLLECTION_FAILED'}:
         return 'halt'
-    backend_code = str((err_obj.get("details") or {}).get("backend_code") or "")
+    details = err_obj.get('details')
+    backend_code = str(details.get('backend_code') or '') if isinstance(details,dict) else ''
     msg = str(err_obj.get("message") or "")
 
     # Support both formal v2 nested policy and flat overlay policy
@@ -1339,6 +1348,11 @@ def _recover_original_generation(run_dir, item, kind, originals, runner):
         result['continuation_binding'] = evidence
     if not reply.get('ok'):
         error = reply.get('error') or {'code': 'COLLECTION_FAILED', 'message': '原生成任务回执尚未确认'}
+        if kind == 'video' and error.get('code') in video_policy.REFUSALS:
+            prior = reply.get('video_input') or {}
+            result.update(model=prior.get('model'),content_policy_blocked=True,
+                          attempts=[{**prior, 'route':tier, 'status':'failed', 'error':error,
+                                     'error_category':'content_policy','task_id':original['task_id']}])
         return {**result, 'status': 'halted', 'error': error}
     result.update(_generation_history(reply.get('data') or {}, kind, identifier, tier, runner))
     url, task_id, node = _resolve_task_result_url(reply.get('data') or {}, kind, None, runner)
@@ -1444,6 +1458,7 @@ def _execute_single_video_shot(
     reuse_node_id = str(shot["node_id"]) if (is_repair and shot.get("node_id")) else None
 
     target_duration = round(float(shot.get("duration_sec") or 0))
+    rejected = video_policy.rejected_inputs(shot.get('attempts') or [])
     attempts: list[dict[str, Any]] = []
     for tier in tier_order:
         if cancel_event is not None and cancel_event.is_set():
@@ -1560,19 +1575,22 @@ def _execute_single_video_shot(
             continue
         effective_prompt = _format_prompt_for_video_model(canonical_prompt, model, gen_type)
 
+        digest = video_policy.fingerprint(effective_prompt, params)
+        unchanged = (model,digest) in rejected or (model,digest[:16]) in rejected
         params_file = run_dir / "params" / f"{sid}_{tier}.json"
         params_file.parent.mkdir(parents=True, exist_ok=True)
         params_file.write_text(json.dumps(params, ensure_ascii=False, indent=2), encoding="utf-8")
 
         idem_key = f"vid-{sid}-{tier}-{uuid.uuid4().hex[:10]}"
         for retry_idx in range(max_attempts):
-            _emit_progress(
-                "video_submit",
-                f"{sid} 已提交至 {model}（{tier}，第 {retry_idx + 1} 次），云端视频渲染中（通常需 1~5 分钟）…",
-                shot_id=sid,
-                model=model,
-                route=tier,
-            )
+            if not unchanged:
+                _emit_progress(
+                    "video_submit",
+                    f"{sid} 正在核对 {model} 的生成请求（{tier}，第 {retry_idx + 1} 次）",
+                    shot_id=sid,
+                    model=model,
+                    route=tier,
+                )
             cmd = ["updream"]
             if project_id:
                 cmd += ["--project", project_id]
@@ -1595,7 +1613,8 @@ def _execute_single_video_shot(
                 wait_timeout_str,
             ]
             take_input = {'prompt': canonical_prompt, 'ref_images': wire_images}
-            resp = _submit_media(cmd, sid, tier, runner, continuation=shot.get('continuation_binding'), take_input=take_input)
+            resp = _submit_media(cmd, sid, tier, runner, continuation=shot.get('continuation_binding'),
+                                 take_input=take_input, unchanged=unchanged)
             if resp.get("ok"):
                 data = resp.get("data", {})
                 history = _generation_history(data, 'video', sid, tier, runner,
@@ -1689,7 +1708,22 @@ def _execute_single_video_shot(
             if pending_tid:
                 attempts.append({'route':tier,'model':model,'task_id':pending_tid,'status':'provider_pending','error':err})
                 return {'shot_id':sid,'status':'halted','timeout_pending':True,'task_id':pending_tid,'error':err,'attempts':attempts}
+            if err.get('code') == video_policy.UNCHANGED:
+                attempts.append({'route':tier, 'model':model, 'status':'skipped', 'error_category':'content_policy',
+                                 'input_fingerprint':digest, 'error':err})
+                break
             action = _classify_error(err, policy)
+            metadata = {}
+            if err.get('code') in video_policy.REFUSALS:
+                # The receipt wins over mutable local params on every re-claim.
+                original = resp.get('video_input', {'model':model, 'input_fingerprint':digest})
+                metadata = {'error_category':'content_policy', **original}
+                if original:
+                    rejected.add((original['model'],original['input_fingerprint']))
+                if not original or err.get('code') == video_policy.TERMINAL:
+                    action = 'halt'
+                elif action != 'halt':
+                    action = 'switch_fallback'
             attempts.append(
                 {
                     "route": tier,
@@ -1698,6 +1732,7 @@ def _execute_single_video_shot(
                     "error": err,
                     "action": action,
                     "idempotency_key": idem_key,
+                    **metadata,
                 }
             )
             timeout_tid = _extract_task_id_from_error(err)
@@ -1786,7 +1821,8 @@ def _execute_single_video_shot(
                     model=model,
                     route=tier,
                 )
-                return {"shot_id": sid, "status": "halted", "error": err, "attempts": attempts}
+                return {"shot_id": sid, "status": "halted", "error": err, "attempts": attempts,
+                        **({'content_policy_blocked':True} if metadata else {})}
             if action == "replay_same_key" and retry_idx + 1 < max_attempts:
                 _emit_progress(
                     "video_retry",
@@ -1809,9 +1845,7 @@ def _execute_single_video_shot(
             )
             break
 
-    final_error = next((attempt['error'] for attempt in reversed(attempts) if attempt.get('error')),
-                       {'code': 'VIDEO_FAILED', 'message': '视频未完成，未取得可用生成结果'})
-    return {"shot_id": sid, "status": "failed", "attempts": attempts, "error": final_error}
+    return video_policy.aggregate(sid, attempts)
 
 
 def _merge_active_receipt(item, result):

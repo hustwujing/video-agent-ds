@@ -617,3 +617,17 @@ EXPECTED_ERRORS[selector] = [
 selector = 'test_fast_cleanup_retries_renew_only_their_own_flag'
 EXPECTED_ERRORS[selector] = [{'code':'cleanup_io_error','phase':'cleanup','injection_point':selector,
     'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]
+
+
+for selector,code,phase,count in (
+    ('test_same_video_model_aliases_cannot_repeat_policy_rejection','CONTENT_POLICY','submission',0),
+    ('test_nested_policy_after_acceptance_uses_original_video_input','TASK_CONTENT_POLICY','execution',1),
+    ('test_legacy_policy_recovery_uses_immutable_video_archive','TASK_CONTENT_POLICY','execution',1),
+    ('test_ambiguous_policy_metadata_never_releases_video_request','UPSTREAM_ERROR','submission',0),
+):
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':1,'max_count':1,'expected_data':{'resource_count':count,**({'http_status':503} if code=='UPSTREAM_ERROR' else {})}}]
+
+selector = 'test_reconciliation_keeps_original_video_policy_refusal_and_request_key'
+EXPECTED_ERRORS[selector] = [{'code':'TASK_CONTENT_POLICY','phase':'reconciliation','injection_point':selector,
+    'min_count':1,'max_count':1,'expected_data':{'attempt':1}}]
