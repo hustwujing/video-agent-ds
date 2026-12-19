@@ -26,7 +26,7 @@ class ImageDependencies(unittest.TestCase):
     close_database = fixtures.ProviderDeletion.close_database
     fixture = fixtures.ProviderDeletion.fixture
 
-    def exercise(self, *, failed=False, crash=False, external=False, explicit=False, repair=False, refill=False, resume=False):
+    def exercise(self, *, failed=False, crash=False, external=False, explicit=False, repair=False, refill=False, resume=False, self_edit=False):
         job, _ = self.fixture(state=None, running=True)
         names = ['parent', 'child', 'sibling']
         items = [{'design_id': name, 'status': 'pending', 'prompt': name, 'ref_images': [],
@@ -43,6 +43,18 @@ class ImageDependencies(unittest.TestCase):
                  'run_id': 'dependency-run', 'plan_version': 1, 'phase': 'PLAN', 'resolution': '720p',
                  'aspect_ratio': '16:9', 'credits_spent': 0, 'updream_project_id': 'owned',
                  'design_image_stage': items, 'video_shots': [], 'summary': {}, 'budget': {}}
+        folder = self.enterContext(tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']))
+        if self_edit:
+            with patch.object(orchestrator, 'RUNS_ROOT', Path(folder)):
+                path = orchestrator.run_dir_of('dependency-run')/'generated'/'parent_v1.png'
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(png(43))
+                items[0].update(active_take_index=0,local_path=str(path))
+                items[0]['takes'][0].update(take_id='parent_v1',media_job_id='prior-job',local_path=str(path))
+                orchestrator.save_run_state(state)
+                state = orchestrator.patch_run_stage('dependency-run','qc_repair', {
+                    'design_id':'parent','issue':'调整光线','source_refs':['design:parent'],'prompt':'晨光照明'})
+                self.assertEqual(dependencies(state['design_image_stage'][0]),[])
         targets = ['child'] if external else names
         with db.tx() as cur:
             frozen = authorize(cur, job['id'], targets, domain='image', phase='repair' if repair else 'design', state=state)
@@ -65,6 +77,9 @@ class ImageDependencies(unittest.TestCase):
                 with lock:seen[name] += 1
                 if name != 'child':
                     barrier.wait()
+                    if self_edit and name == 'parent':
+                        params = json.loads(Path(command[command.index('--params-json') + 1]).read_text())
+                        self.assertIn('https://example.invalid/old.png',str(params))
                     if refill and name == 'sibling':
                         self.assertTrue(child_started.wait(5), 'child waited for unrelated sibling')
                 else:
@@ -76,6 +91,7 @@ class ImageDependencies(unittest.TestCase):
                     if not explicit:
                         params = json.loads(Path(command[command.index('--params-json') + 1]).read_text())
                         self.assertIn('https://example.invalid/parent.png', str(params))
+                        self.assertNotIn('https://example.invalid/old.png',str(params))
                 if name == 'parent' and crash:raise ConnectionResetError('owned loss before acknowledgement')
                 if name == 'parent' and failed:
                     return {'ok': False, 'error': {'code': 'CONTENT_POLICY', 'message': 'owned rejection'}}
@@ -91,8 +107,7 @@ class ImageDependencies(unittest.TestCase):
         def download(url, path):
             path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(png(42)); return path
 
-        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder, \
-                patch.object(orchestrator, 'RUNS_ROOT', Path(folder)), \
+        with patch.object(orchestrator, 'RUNS_ROOT', Path(folder)), \
                 patch.object(executor, 'preprocess_run_media', return_value={}), \
                 patch.object(executor, 'default_updream_runner', upstream), \
                 patch.object(executor, '_download_url', side_effect=download), \
@@ -159,6 +174,10 @@ class ImageDependencies(unittest.TestCase):
             else:
                 self.assertTrue(all(len(d['takes']) == (2 if repair and key=='parent' else 1) for key,d in by_id.items()))
                 if repair:self.assertEqual(by_id['parent']['takes'][0]['task_id'],'old-parent')
+                if self_edit:
+                    ref, = by_id['parent']['ref_images']
+                    self.assertEqual(ref['source_take']['task_id'],'old-parent')
+                    self.assertEqual(ref['uploaded_url'],'https://example.invalid/old.png')
                 repeated = executor.run_generation('dependency-run', 'design', targets, runner=upstream)
                 self.assertTrue(repeated['ok']);self.assertEqual(repeated['design_results'], [])
                 self.assertEqual(seen, Counter(dict.fromkeys(names, 1)))
@@ -182,6 +201,10 @@ class ImageDependencies(unittest.TestCase):
 
     @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_siblings_overlap_and_dependent_uses_committed_parent(self):self.exercise()
+
+    @dependency_evidence(attempts=3, executions=2, parent_state='completed', repair=True)
+    def test_self_repair_uses_previous_take_but_child_requires_new_take(self):
+        self.exercise(repair=True, self_edit=True)
 
     @dependency_evidence(attempts=3, executions=4, resume=True, parent_state='completed')
     def test_media_reclaim_runs_child_while_sibling_remains_pending(self):

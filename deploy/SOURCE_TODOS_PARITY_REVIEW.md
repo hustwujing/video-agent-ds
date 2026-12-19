@@ -298,6 +298,16 @@ Worker 使用的队列、作用域、快照和执行器，没有启动整套线�
 新增两项后清单为 1,357 项。另有整批替换、版本及台词编辑等 37 项本地验证。
 [执行限制与发布](SOURCE_TODOS_GENERATION.md#后续镜头与出镜范围)
 
+### R49 按指定原图返修
+
+源 `shot_ops_patches.handle_qc_repair_patch` 和 `design_stage._ready_designs` 支持基于
+上一版原图修订。小白 `orchestrator._set_design_edit_refs` 在方案编译时固定原版本，
+不豁免 `shared.generation_scope` 的一般环路校验。原测试先复现自身被算作未完成依赖、
+原版本缺失仍能保存。修复后用第二版存在但第一版选中的样例校验两种入口，
+再次改变原身份即不匹配旧授权。真实隔离 SQL 和受控上游核对返修参数仅用原图、
+下游参数仅用新图，每张一次提交。36 项本地验证与 52 项过程审查通过。
+总清单 1,358 项。参见 [原版本约束](SOURCE_TODOS_GENERATION.md#定妆返修的原版本)。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

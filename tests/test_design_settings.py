@@ -112,6 +112,42 @@ class DesignSettings(unittest.TestCase):
         self.assertEqual(designs['old'], original)
         self.assertEqual(designs['unknown'], inflight)
 
+    def test_self_edit_pins_selected_take_and_preserves_real_dependency_cycles(self):
+        from shared import generation_scope
+        design = self.add()
+        takes = [dict(take_id=f'portrait_v{i}',version=i,media_job_id=f'old-job-{i}',task_id=f'old-task-{i}',
+                      local_path=str(orchestrator.run_dir_of(self.run)/'generated'/f'portrait_v{i}.png'),
+                      result_url=f'https://example.invalid/v{i}.png') for i in (1,2)]
+        design.update(takes=takes,active_take_index=0,status='completed',
+                      local_path=takes[0]['local_path'],result_url=takes[0]['result_url'])
+        orchestrator.save_run_state(self.state)
+        for stage,token in [('qc_repair','design:portrait'),('update_ref_image',{'ref_token':'ref:portrait'})]:
+            orchestrator.save_run_state(self.state)
+            state = orchestrator.patch_run_stage(self.run, stage, dict(design_id='portrait',
+                source_refs=[token],issue='眼镜反光',prompt='镜片清晰'))
+            current = state['design_image_stage'][0]
+            self.assertEqual(generation_scope.dependencies(current),[])
+            ref, = current['ref_images']
+            self.assertEqual(ref['source_take']['task_id'],'old-task-1')
+            self.assertEqual(ref['local_path'], takes[0]['local_path'])
+            self.assertEqual(executor._resolve_ref_https_url(ref),takes[0]['result_url'])
+            prepared = generation_scope.prepare(state,{})
+            frozen = generation_scope.freeze(prepared,'image','repair',['portrait'])
+            ref['source_take']['task_id'] = 'changed'
+            self.assertFalse(generation_scope.matches(generation_scope.prepare(state,{}),frozen))
+            ref['stage_ref'] = 'design:portrait'
+            with self.assertRaisesRegex(ValueError,'循环'):
+                generation_scope.prepare(state,{})
+
+    def test_self_edit_without_original_identity_preserves_state(self):
+        self.add()
+        path = orchestrator.run_dir_of(self.run)/'run_state.json'
+        original = path.read_bytes()
+        with self.assertRaisesRegex(ValueError,'原版本'):
+            orchestrator.patch_run_stage(self.run,'qc_repair',dict(design_id='portrait',
+                source_refs=['design:portrait'],issue='调整衣领'))
+        self.assertEqual(path.read_bytes(),original)
+
     def test_actual_executor_uses_compiled_body_and_per_design_parameters(self):
         design = self.add(aspect_ratio='4:3', image_resolution='4K', image_quality='medium')
         # This route explicitly supports all three knobs; the provider is a controlled callable.

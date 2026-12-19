@@ -6247,6 +6247,36 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
     return resolved
 
 
+def _set_design_edit_refs(state, design, specs):
+    """Compile an explicit self edit as an immutable input, never as a DAG edge."""
+    specs = [raw if isinstance(raw, dict) else str(raw) for raw in specs if isinstance(raw, dict) or str(raw or '').strip()]
+    refs = _resolve_source_ref_specs(state, specs)
+    did = design['design_id']
+    for index, ref in enumerate(refs):
+        if ref.get('stage_ref') != 'design:' + did:
+            continue
+        takes = design.get('takes') or []
+        selected = design.get('active_take_index')
+        if (len(refs) != len(specs) or design.get('status') != 'completed'
+                or type(selected) is not int or not 0 <= selected < len(takes)):
+            raise ValueError('请先选定已完成的参考图原版本再进行返修')
+        take = takes[selected]
+        identity = {key:take.get(key) for key in ('take_id','version','task_id','media_job_id')}
+        path = take.get('local_path')
+        url = take.get('result_url')
+        if (type(identity['version']) is not int or identity['version'] < 1
+                or any(not isinstance(identity[k], str) or not identity[k] for k in ('take_id','task_id','media_job_id'))
+                or not path or path != design.get('local_path') or Path(path).resolve().parent !=
+                (run_dir_of(state['run_id'])/'generated').resolve()
+                or not isinstance(url, str) or not url.startswith('https://') or url != design.get('result_url')):
+            raise ValueError('参考图原版本的任务、文件或生成结果不一致，请先核对原版本')
+        specs[index] = {'source_take':identity}
+        refs[index] = {'source_take':identity, 'local_path':path, 'cloud_asset_id':url, 'uploaded_url':url,
+                       'owner_name':design.get('title') or did, 'role_tag':design.get('role_tag') or '参考图'}
+    design['ref_images'] = refs
+    design['source_ref_specs'] = specs
+
+
 def _design_reference(design):
     did = design['design_id']
     stage_key = f'design:{did}'
@@ -7466,8 +7496,7 @@ def _apply_patch_stage_in_memory(
             changed_meta = True
         if "source_refs" in payload or "ref_images" in payload:
             src_specs = list(payload.get("source_refs") if "source_refs" in payload else payload.get("ref_images") or [])
-            design["ref_images"] = _resolve_source_ref_specs(state, src_specs)
-            design["source_ref_specs"] = [str(x) if not isinstance(x, dict) else x for x in src_specs]
+            _set_design_edit_refs(state, design, src_specs)
             design["require_source_refs"] = bool(payload.get("require_source_refs", bool(src_specs)))
             changed_gen = True
         if payload.get("prompt"):
@@ -8334,13 +8363,12 @@ def _apply_patch_stage_in_memory(
                     "qc_repair 不再自动往旧参考图提示词末尾拼接负面缺陷描述；请审片归因后显式传入重写后的干净正向 'prompt'，"
                     "或修改 'source_refs' / 'prefer_route'。"
                 )
-            design["status"] = "pending_repair"
-            design["repair_note"] = issue
             if "source_refs" in payload or "ref_images" in payload:
                 src_specs = list(payload.get("source_refs") if "source_refs" in payload else payload.get("ref_images") or [])
-                design["ref_images"] = _resolve_source_ref_specs(state, src_specs)
-                design["source_ref_specs"] = [str(x) if not isinstance(x, dict) else x for x in src_specs]
+                _set_design_edit_refs(state, design, src_specs)
                 design["require_source_refs"] = bool(payload.get("require_source_refs", bool(src_specs)))
+            design["status"] = "pending_repair"
+            design["repair_note"] = issue
             if has_prompt:
                 design["prompt"] = _sync_design_prompt_refs(str(payload["prompt"]).strip(), design.get("ref_images") or [])
             else:
