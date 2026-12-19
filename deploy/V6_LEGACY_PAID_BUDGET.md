@@ -22,7 +22,15 @@
 
 重复确认测试第二次使用完全相同 approval/参数，仍断言同 job，并只预留一次费用。任何取消、失败、未知、写盘失败都不自动退还预留。真实供应商历史按原 job/cid 查询，包括归档行；最多 64 行、第 65 行拒绝。回执必须属于原 shot 集合、覆盖全部目标且全部明确 completed/failed/rejected；completed 还需每个原目标至少一个 completed 与原 task ID。unknown/expired_unknown/closed_unknown/缺目标均保留 blocked。只有原 Case 自己的业务断言已通过，资源对账也通过，才能允许下一阶段；失败终态本身不是业务成功。
 
-沙箱提交前持久准确原 cid/turn/lease（fixture）、空 run、spec 与参数摘要，返回后持久原 job/sandbox；追加修改持久原 follow turn 与更新意图，重启前持久原 job 和准确两个既有服务。`--max-credits` 不报价沙箱模型费用；日志另记录实际 `SANDBOX_REQUEST_BUDGET`、`SANDBOX_TOKEN_BUDGET`、`SANDBOX_TASK_SECONDS`、`SANDBOX_PREPARATION_SECONDS`、`SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS`、`SANDBOX_CAPACITY`。这些是既有运行限制快照，不是美元总价或新的服务配置。结束保留原 revision/执行 revision/分配次数断言，另确认原 job 无未退役 allocation 和 started/unknown gateway 请求。
+沙箱提交前持久准确原 cid/turn/lease（fixture）、空 run、spec 与参数摘要，返回后持久原 job/sandbox；追加修改持久原 follow turn 与更新意图，重启前持久原 job 和与部署数一致的完整 Media Worker 清单。`--max-credits` 不报价沙箱模型费用；日志另记录实际 `SANDBOX_REQUEST_BUDGET`、`SANDBOX_TOKEN_BUDGET`、`SANDBOX_TASK_SECONDS`、`SANDBOX_PREPARATION_SECONDS`、`SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS`、`SANDBOX_CAPACITY`。这些是既有运行限制快照，不是美元总价或新的服务配置。结束保留原 revision/执行 revision/分配次数断言，另确认原 job 无未退役 allocation 和 started/unknown gateway 请求。
+
+重启验收新增 `media_restart_proof.py`。按 `MEDIA_WORKER_COUNT` 核对活动单元和
+`MainPID`、`InvocationID`、`NRestarts`。只在独占窗口使用，脚本对活动任务再做两次
+有界抽查。抽查不构成停写锁，仍须按部署清单隔离其他用户的工作。原视频任务必须仍为
+`await_provider`、已释放租约、原单唯一且处于 `accepted`。已完成的任务不能证明接管。
+落盘重启意图后只调用一次服务管理器。新激活身份生效后须观察到原受理回执，再按同一
+request_key 和 task_id 核对完成记录与可播放原件。未观察到中间状态时保持未证实，
+不重复重启或付费。沙箱场景核对原 sandbox_id，保留原分配与回收检查。
 
 两个 restart Case 必须显式 `--allow-service-restart`，且只能在根代理已安排的独占窗口运行。默认集合仍含全部 9 个 selector；没有独占窗口时明确拒绝默认运行，不悄悄漏掉两个 Case。选不重启的 selector 不要求此参数。恢复原受理／未知请求不属于重新运行入口，禁止换输出目录重复付费。
 

@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from shared import db,media,materials,sandbox_agents
+from media_restart_proof import restart_once, snapshot as worker_snapshot
 from shared.objects import ObjectStore
 from shared.settings import DATA
 
@@ -137,14 +138,15 @@ def cancelled(budget):
 def restarted(budget):
     case=None
     try:
-        case,plan,manifest,_=start_case(GESTURE,budget);jid=submit(case,plan,manifest,GESTURE['shot_id'],budget=budget);rows=wait_accepted(jid,budget)
-        budget.record_restart(jid)
-        subprocess.run(['systemctl','restart','updream-video-ds-media-worker.service','updream-video-ds-media-worker@2.service'],check=True,timeout=60)
+        case,plan,manifest,_=start_case(GESTURE,budget);jid=submit(case,plan,manifest,GESTURE['shot_id'],budget=budget)
+        original = restart_once(case['cid'], jid, budget.attempt(jid), budget.save)
         result=wait_job(jid,PROVIDER_TIMEOUT);final=attempts(jid,budget)
-        if result['status']!='completed' or len(final)!=1:raise RuntimeError('Worker restart replayed or lost the provider task')
+        if (result['status'] != 'completed' or len(final) != 1 or final[0]['state'] != 'completed'
+                or any(final[0][key] != original[key] for key in ('request_key','task_id'))):
+            raise RuntimeError('Worker restart replayed or lost the provider task')
         videos=probe_assets(case,jid,1,budget=budget)
         budget.settle(jid,result['status'],rows=final)
-        return {'case':'paid_restart_after_acceptance','passed':True,'job_id':jid,'provider_task':rows[0]['task_id'],'videos':videos}
+        return {'case':'paid_restart_after_acceptance','passed':True,'job_id':jid,'provider_task':original['task_id'],'videos':videos}
     finally:budget.cleanup(case)
 
 
@@ -234,8 +236,7 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
                 reply=update_original_sandbox(cur,case,follow,jid)
             revision=reply['revision'];attempt['accepted_revision']=revision;budget.save()
         if restart:
-            budget.record_restart(jid)
-            subprocess.run(['systemctl','restart','updream-video-ds-media-worker.service','updream-video-ds-media-worker@2.service'],check=True,timeout=60)
+            restart_once(case['cid'], jid, attempt, budget.save, sandbox_id=started['sandbox_id'])
         final=wait_job(jid,PROVIDER_TIMEOUT)
         if final['status']!='completed':raise RuntimeError('Sandbox edit did not recover: '+json.dumps(final['result'],ensure_ascii=False)[:1000])
         wait_sandbox_cleanup(jid)
@@ -283,6 +284,8 @@ def main():
         cases=tuple(item for item in cases if item[0] in set(args.case))
     if any(name in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} for name,_ in cases) and not args.allow_service_restart:
         raise ValueError('Selected cases require an explicit exclusive service restart window')
+    if any(name in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} for name,_ in cases):
+        worker_snapshot()
     PROVIDER_TIMEOUT=args.timeout
     budget=PaidInvocation(args.output,args.max_credits)
     try:

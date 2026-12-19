@@ -344,12 +344,8 @@ class PaidInvocation:
         return attempt
 
     def record_restart(self, jid):
-        attempt = self.attempt(jid)
-        if attempt.get('restart_intent'):
-            raise RuntimeError('Original restart outcome unknown; do not repeat it')
-        attempt['restart_intent'] = {'job_id': jid, 'services': ['updream-video-ds-media-worker.service',
-                                                              'updream-video-ds-media-worker@2.service']}
-        self.save()
+        from media_restart_proof import record_intent
+        record_intent(jid, self.attempt(jid), self.save)
 
     def record_cancel(self, jid):
         attempt = self.attempt(jid)
