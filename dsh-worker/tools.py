@@ -15,6 +15,7 @@ from shared.documents import DOCUMENT_TYPES, parse
 from shared.discovery_contract import IMAGE_TASK_TYPES, TASK_TYPES, MAX_RESULTS, MAX_REFERENCE_RESULTS, MAX_PAGE, MAX_SITES, MAX_EXCLUSIONS, MAX_EXCLUDE_KEYWORDS, MAX_KEYWORD_LENGTH
 from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
 from shared.script_contract import SUMMARY_SCHEMA
+from shared.script_edits import WRITER_VIDEO_SPECS
 from shared.objects import ObjectStore, public
 from shared.settings import MAX_INPUT_FILES
 from shared.vision import recognize
@@ -146,7 +147,7 @@ SCHEMAS = [
             "expected_revision": INTEGER, "brief": STRING, "message": STRING, "answers": OBJECT,
             "feedback": STRING, "context": OBJECT, "script_task_id": STRING, "script_version": INTEGER,
             "reference_images": {"type": "array", "maxItems": 4, "items": OBJECT}}, ["action"]),
-    schema('script_writer_a2a', '编剧子 Agent，负责故事、场景与逐句对白。create 的 brief 为创作要求对象，production_mode 为 script 或 video；不会生成媒体。reply 补充回答，revise 传 feedback，局部润色另传 editable_line_ids；edit 不请求模型，dialogue_edits 精确改词，或 script_edits 修改 title/concept_direction/highlights 及 dialogue_ops。台词操作 op 为 update/delete/insert，绑定 line_id；新增另传原 scene_id、唯一新 line_id、text、slot_id、delivery，说话人须属于原稿，delivery 为 spoken/voiceover/inner_monologue。两种编辑补丁不能混用。to_video 用 video_specs 转拍摄条件。修改必须传 task_id 和准确 expected_revision。get 可读当前任务或指定 artifact_version 原稿。子 Agent 只向主导演提问，结果未知不能重建或重发。',
+    schema('script_writer_a2a', '编剧子 Agent 负责故事、场景与对白，不生成媒体。create 传 brief，production_mode 为 script 或 video。reply 补充回答，revise 传 feedback，局部润色另传 editable_line_ids；edit 不请求模型，dialogue_edits 精确改词，或 script_edits 修改 title/concept_direction/highlights 及 dialogue_ops。台词操作 op 为 update/delete/insert，绑定 line_id；新增另传原 scene_id、唯一新 line_id、text、slot_id、delivery，说话人须属于原稿，delivery 为 spoken/voiceover/inner_monologue。两种编辑补丁不能混用。to_video 传 video_specs。修改传 task_id 和准确 expected_revision。get 读当前或指定 artifact_version。只向主导演提问，结果未知不能重建或重发。',
            {'action': {'enum': ['create', 'reply', 'revise', 'edit', 'to_video', 'get']},
             'task_id': STRING, 'expected_revision': INTEGER, 'artifact_version': INTEGER,
             'brief': OBJECT, 'message': STRING, 'answers': OBJECT, 'feedback': STRING,
@@ -154,7 +155,7 @@ SCHEMAS = [
             'dialogue_edits': {'type': 'array', 'maxItems': 1024, 'items': {
                 'type': 'object', 'properties': {'line_id': STRING, 'text': STRING},
                 'required': ['line_id', 'text'], 'additionalProperties': False}},
-            'script_edits': OBJECT, 'video_specs': OBJECT}, ['action']),
+            'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "用 topic 立项，asset_ids 指定附件。手写用 script_doc 概要和 script_shots 分镜，不能自行确认。注入已完成分镜须成对传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编各段可独立引用，顶层仅供未指定任务的自由段，全片须重新确认。",
            PLAN),
     schema("plan_patch", "给当前计划添加创作内容。库内 char: 变体须已选，视频比例按模型能力（如 paiwo-v7 支持 21:9），勿套用到图片。保留原画风仅免跨画风转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",

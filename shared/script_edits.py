@@ -1,5 +1,6 @@
 """Bounded user screenplay patches; never accept production or consent fields."""
 import re
+import sys
 
 from . import db
 from .runtime_config import value
@@ -7,6 +8,31 @@ from .runtime_config import value
 
 DELIVERIES = {'spoken', 'voiceover', 'inner_monologue'}
 FIELDS = {'title', 'concept_direction', 'highlights', 'highlight_edits', 'dialogue_ops', 'dialogue_edits'}
+
+
+WRITER_VIDEO_SPECS = {
+    'type': 'object', 'additionalProperties': False,
+    'properties': {
+        'duration_sec': {'type': 'number', 'exclusiveMinimum': 0},
+        'aspect_ratio': {'type': 'string'}, 'needs_storyboard': {'type': 'boolean'},
+        'enable_audio': {'type': 'boolean'}, 'target_style': {'type': 'string'}, 'tone': {'type': 'string'},
+    },
+}
+
+
+def validate_video_specs(specs):
+    """Validate the patch before loading the original. The merged brief still needs domain validation."""
+    fields = WRITER_VIDEO_SPECS['properties']
+    if not isinstance(specs, dict) or specs.keys() - fields.keys():
+        raise ValueError('to_video 的 video_specs 仅接受 ' + '、'.join(fields))
+    for key, item in specs.items():
+        kind = fields[key]['type']
+        if kind == 'number' and (type(item) not in (float, int) or not 0 < item <= sys.float_info.max):
+            raise ValueError('video_specs.duration_sec 必须是正数秒')
+        if kind == 'boolean' and type(item) is not bool:
+            raise ValueError(f'video_specs.{key} 必须是布尔值')
+        if kind == 'string' and (not isinstance(item, str) or not item.strip()):
+            raise ValueError(f'video_specs.{key} 必须是非空文本')
 
 
 def text(item):

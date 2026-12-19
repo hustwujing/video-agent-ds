@@ -98,6 +98,28 @@ class WriterProtocol(unittest.TestCase):
             writer.deterministic_edit(original,
                 {'action': 'to_video', 'video_specs': {'duration_sec': 0.1, 'aspect_ratio': '9:16'}})
 
+    def test_video_patch_contract_matches_host_before_loading_the_original(self):
+        from shared import scriptwriters
+        original = self.completed()
+        base = dict(action='to_video', task_id='a' * 32, expected_revision=1)
+        for specs in (None, [], {'total_duration_sec': 18, 'need_storyboard': True}, {'resolution': '720p'},
+                      {'duration_sec': False}, {'duration_sec': 0}, {'enable_audio': 'true'},
+                      {'needs_storyboard': 1}, {'target_style': ' '}, {'tone': {}}, {'aspect_ratio': None}):
+            args = dict(base, video_specs=specs)
+            with self.subTest(specs=specs):
+                with self.assertRaisesRegex(ValueError, 'video_specs'):
+                    scriptwriters.validate_args(args)
+                with self.assertRaisesRegex(ValueError, 'video_specs'):
+                    writer.deterministic_edit(original, args)
+        valid = dict(base, video_specs=dict(duration_sec=18, aspect_ratio='9:16', needs_storyboard=True,
+                                         enable_audio=True, target_style='写实', tone='温暖'))
+        scriptwriters.validate_args(valid)
+        converted = writer.deterministic_edit(original, valid)
+        self.assertEqual(converted['artifact']['scenes'], original['artifact']['scenes'])
+        self.assertEqual(original['context_bundle']['production_mode'], 'script')
+        for key, expected in valid['video_specs'].items():
+            self.assertEqual(converted['context_bundle'][key], expected)
+
     def test_duplicate_json_fields_and_resource_overflow_are_explicit(self):
         with self.assertRaisesRegex(ValueError, '重复字段'):
             writer.parse_response('{"a2a_state":"completed","a2a_state":"input-required"}')

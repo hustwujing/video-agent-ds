@@ -59,6 +59,13 @@ class DirectorRouting(unittest.TestCase):
                         'L0 异常.*不得自动改方案.*video_read','跨画风.*换装.*source_refs.*不豁免多外角定妆'):
             self.assertRegex(guide, pattern)
         props = {name:spec['properties'] for name,spec in tools.BY_NAME.items()}
+        spec = props['script_writer_a2a']['video_specs']
+        self.assertFalse(spec['additionalProperties'])
+        self.assertEqual({k: v['type'] for k, v in spec['properties'].items()},
+                         dict(duration_sec='number', aspect_ratio='string', target_style='string',
+                              tone='string', enable_audio='boolean', needs_storyboard='boolean'))
+        self.assertEqual(spec['properties']['duration_sec']['exclusiveMinimum'], 0)
+        self.assertRegex(guide, r'to_video.*video_specs.*duration_sec.*aspect_ratio')
         self.assertIn('types', props['catalog_search'])
         self.assertIn('style', props['catalog_get']['type']['enum'])
         self.assertIn('重置 page=1', props['image_search']['page']['description'])

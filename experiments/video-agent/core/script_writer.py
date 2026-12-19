@@ -178,9 +178,8 @@ def deterministic_edit(session, operation):
         return record_artifact(session, artifact, warnings)
     if operation['action'] == 'to_video':
         changes = operation.get('video_specs')
-        if (not isinstance(changes, dict) or changes.keys() -
-                {'duration_sec', 'aspect_ratio', 'needs_storyboard', 'enable_audio', 'target_style', 'tone'}):
-            raise ValueError('转拍摄只接受明确的视频制作条件')
+        from shared.script_edits import validate_video_specs
+        validate_video_specs(changes)
         context = {**session['context_bundle'], **changes, 'production_mode': 'video'}
         if (context.get('generation_settings') and
                 context.get('active_video_model') != context['generation_settings']['video']['model']):

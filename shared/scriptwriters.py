@@ -46,6 +46,9 @@ def validate_args(args):
         'to_video': {'video_specs'}, 'get': {'artifact_version'}}[args['action']]
     if args.keys() - fields or (args['action'] == 'get' and 'expected_revision' in args):
         raise failed('scriptwriter_fields_invalid', '编剧操作包含不支持的字段，不能覆盖宿主配置或权限')
+    if args['action'] == 'to_video':
+        from .script_edits import validate_video_specs
+        validate_video_specs(args.get('video_specs'))
     if args['action'] == 'edit':
         if ('script_edits' in args) == ('dialogue_edits' in args):
             raise failed('scriptwriter_fields_invalid', '改稿须提供一种编辑补丁，不能混用')

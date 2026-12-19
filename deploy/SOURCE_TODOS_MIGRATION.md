@@ -210,6 +210,15 @@ confirmed_artifact_version/confirmed_hash/confirmation_gate_id。确认来源只
 `(task_id,artifact_version)` 唯一定位每份新稿；未产生新稿的澄清/失败操作该列为 NULL。
 原 lease、model_request_id、input_ref、response_ref、result_ref 和副作用事实独立保留。
 确定性 edit/to_video 只增加操作修订，不占用模型预算；其 completed 的外部副作用仍为 none。
+
+2026-12-20 转拍专项修复影响 DSH 工具、导演提示和编剧 CLI。to_video 传原 task_id、
+expected_revision 及 video_specs。制作条件仅限正数 duration_sec、字符串 aspect_ratio、
+target_style、tone 和布尔 needs_storyboard、enable_audio。未指定的条件继承原稿，
+最终仍须有总时长与画幅。不要混入 plan_init 的展示字段。工具、宿主和 CLI 共用
+shared.script_edits 中的定义。参数错误不得创建编剧修订或发起媒体任务。
+本次不改数据库、队列、配额或前端。发布前确认无在途任务，保留配置和上版程序，
+用同一版本更新所有导演实例，校验工具注册并重跑 RM-V6-LIVE-WRITER_STORYBOARD-001。
+若原稿、确认卡或日志证据不一致，暂停扩大测试，保留原调用身份。回滚代码不重放请求。
 create/reply/revise 必须先预留原导演模型账本；unknown 不允许开始下一步。get 只恢复原结果。
 
 创建时 prepare 在父围栏下解析设置，事务外准备不可变输入；reserve 再比较有效设置摘要，
