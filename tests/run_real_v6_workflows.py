@@ -17,9 +17,11 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from live_writer_workflow import WRITER_ACTIONS, PROMPT, run_writer
 from v6_workflow_acceptance import WorkflowCapture, POLICY, log_argument, runner_claim, snapshot, inspect_receipts
 
 PROMPTS = {
+    **dict.fromkeys(WRITER_ACTIONS, PROMPT),
     'storyboard': '请自主组织一个18秒、6镜头的原创短片方案：两位成年朋友在雨夜车站找回一张旧车票，'
         '有明确的角色站位、视线和动作衔接，9:16，温暖写实风格，没有对白。请自主选择适合复杂多角色分镜的协作方式，'
         '完成后建立可查看的拍摄方案。能从上下文决定的问题请自行解决，确有关键未知再问我。'
@@ -191,6 +193,11 @@ class Workflow:
                 raise ValueError('Ambiguous original clarification card')
             self.wait_idle()
         page = self.request('GET', self.path + '/runs?paged=true&page_size=4')
+        self.verify_plan(page)
+        self.report['business_passed'] = True
+        self.save()
+
+    def verify_plan(self, page):
         if page.get('has_more') or len(page['items']) != 1:
             raise AssertionError('Expected exactly one real compiled plan')
         rid = page['items'][0]['run_id']
@@ -198,7 +205,7 @@ class Workflow:
         shots = view.get('readable_shots', [])
         if not 2 <= len(shots) <= 12:
             raise AssertionError('Expected actual multi-shot plan')
-        self.report.update(run_id=rid, shot_count=len(shots), business_passed=True)
+        self.report.update(run_id=rid, shot_count=len(shots))
         self.save()
 
     def reference(self):
@@ -246,6 +253,11 @@ def main():
         return
     if os.getenv('XIAOBAI_RUN_REAL_V6_WORKFLOWS') != '1':
         raise RuntimeError('Explicit deployed-canary environment gate is required')
+    if not args.process_log:
+        sources = json.loads(os.getenv('XIAOBAI_V6_WORKFLOW_LOGS', '[]'))
+        if not isinstance(sources, list) or not 1 <= len(sources) <= 24:
+            raise ValueError('Provide --process-log entries or XIAOBAI_V6_WORKFLOW_LOGS')
+        args.process_log = [log_argument(source) for source in sources]
     os.umask(0o077)
     flow = Workflow(args.case, args.output, args.api, args.timeout)
     capture = WorkflowCapture(args.process_log, args.output / 'process', flow.report['case'])
@@ -257,7 +269,10 @@ def main():
     failure = None
     try:
         flow.start()
-        getattr(flow, args.case)()
+        if args.case in WRITER_ACTIONS:
+            run_writer(flow)
+        else:
+            getattr(flow, args.case)()
     except Exception as error:
         failure = type(error).__name__
         from shared.errors import safe_reason

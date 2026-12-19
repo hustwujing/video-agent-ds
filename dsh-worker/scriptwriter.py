@@ -232,6 +232,10 @@ class Runtime:
             result_ref = self.put(result)
             phase = 'publication'
             writer.publish(operation, result, result_ref)
+            obs.event('script_writer.published', task_id=operation['task_id'], revision=operation['revision'],
+                      operation=args['action'], result_revision=result.get('artifact_version', 0),
+                      result_category=result['context_bundle']['production_mode'], status=result['status'],
+                      model_request_id=request_id)
             return self.view(result)
         except Exception as error:
             if request_id and not started:

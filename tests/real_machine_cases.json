@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1297,
-  "total_cases": 1358,
+  "new_cases": 1300,
+  "total_cases": 1361,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -62054,6 +62054,192 @@
         ],
         "expected_errors": [],
         "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-WRITER-001",
+      "title": "live v6 writer",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_writer",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "script_writer",
+        "storyboard",
+        "api",
+        "mysql",
+        "tool_routing",
+        "observability"
+      ],
+      "asserts": [
+        "real_director",
+        "original_writer_task_and_version",
+        "exact_script_card_digest",
+        "bound_published_operation",
+        "no_generation_request",
+        "four_role_process_logs",
+        "no_plan",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "writer",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-writer"
+      ],
+      "evidence_scope": "deployed short script, complete unpaged drafts and exact turn identities; records retained",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-WRITER_REVISION-001",
+      "title": "live v6 writer revision",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_writer_revision",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "script_writer",
+        "storyboard",
+        "api",
+        "mysql",
+        "tool_routing",
+        "observability"
+      ],
+      "asserts": [
+        "real_director",
+        "original_writer_task_and_version",
+        "exact_script_card_digest",
+        "bound_published_operation",
+        "no_generation_request",
+        "four_role_process_logs",
+        "single_line_delta",
+        "no_plan",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "writer_revision",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-writer_revision"
+      ],
+      "evidence_scope": "deployed short script, complete unpaged drafts and exact turn identities; records retained",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-LIVE-WRITER_STORYBOARD-001",
+      "title": "live v6 writer storyboard",
+      "origin": "new",
+      "source": "deployed API and DSH, original model and research identities",
+      "selector": "live_v6_writer_storyboard",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_v6_workflows.py",
+      "impacts": [
+        "v6",
+        "source_todos",
+        "script_writer",
+        "storyboard",
+        "api",
+        "mysql",
+        "tool_routing",
+        "observability"
+      ],
+      "asserts": [
+        "real_director",
+        "original_writer_task_and_version",
+        "exact_script_card_digest",
+        "bound_published_operation",
+        "no_generation_request",
+        "four_role_process_logs",
+        "confirmed_version",
+        "compiled_lineage",
+        "no_conversion_model",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_V6_WORKFLOWS": "1"
+      },
+      "suite_args": [
+        "--case",
+        "writer_storyboard",
+        "--execute",
+        "--output",
+        ".data/real-machine-results/v6-live-writer_storyboard"
+      ],
+      "evidence_scope": "deployed short script, complete unpaged drafts and exact turn identities; records retained",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution",
+          "verification"
+        ],
+        "expected_errors": [],
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"

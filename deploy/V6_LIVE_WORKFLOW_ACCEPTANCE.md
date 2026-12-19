@@ -11,9 +11,23 @@
 
 视频参考以 `reference_candidates` 的 discovery_job_id、analysis_job_id、ref_id 和实际选项 token 绑定；研究组要求真实 confirmation_gate_id/revision、selected 状态与准确候选。直接上传分析、不同候选、直接链接确认、重复搜索／分析、额外生图生视频不能替代此链路。
 
+## 编剧与分镜交接
+
+以下三项各用新测试账号、独立会话和私有输出目录，部署后串行，消耗真实导演、编剧或分镜模型额度。禁止提交付费生成。首轮要求两位原创成年角色的短剧本和两句对白。仅接受完整短稿卡，长稿分页由独立用例覆盖。未取得完整内容时停止。
+
+| 参数和清单 ID | 业务和工具检查 |
+| --- | --- |
+| `writer` / RM-V6-LIVE-WRITER-001 | 原会话中一个 create，编剧发布模式 script，卡片原文摘要与 SQL 一致。没有立项、媒体任务、代确认 |
+| `writer_revision` / RM-V6-LIVE-WRITER_REVISION-001 | 原任务下一版 revise，只改第一句。允许移除该句已失效的情绪及潜台词，逐字段核对其他内容 |
+| `writer_storyboard` / RM-V6-LIVE-WRITER_STORYBOARD-001 | 原稿 to_video 不发模型请求，核对 18 秒竖屏和原对白。仅确认新稿，确认输入触发分镜与建方案，核对实际 run_state 的原会话、稿件 ID、版本和摘要 |
+
+每稿操作核对输入、MCP 调用、SQL 模型账本和 `script_writer.published`。模型回执必须在同一调用内早于发布。未决、缺失、重复、错误或截断不能通过。只读快照最多 11 条 SELECT，两个角色分别最多四步与四个原请求。编译方案另按账号、会话和当前 run 主键定位一条清单项，退出 SQL 后仅下载该状态文件，按摘要校验，上限 8 MiB 和运行时状态硬上限的较小值。不会拉取整个工作区。专项 SQL 执行计划测试累计 28 条，含独立账号查询。
+
+清单调用子进程时可用 `XIAOBAI_V6_WORKFLOW_LOGS` 传入 JSON 字符串数组，每项格式为 `角色=日志路径`，与下方四个参数相同。若显式传入参数则使用参数。外层 runner 仍逐一传入同序路径。内外层均保留有界原始证据。该变量仅供验收进程使用。
+
 ## 运行与恢复
 
-默认不带 `--execute` 只检查参数、输出前提说明，不连接 API/DB、不创建目录。根负责人在部署成功、核对版本／四类日志和费用范围后执行；两个 case 串行，各一个全新私有输出目录：
+默认不带 `--execute` 只检查参数、输出前提说明，不连接 API/DB、不创建目录。根负责人在部署成功、核对版本／四类日志和费用范围后执行；各 case 串行，各一个全新私有输出目录：
 
 ```bash
 PYTHONPATH=.:tests:dsh-worker .venv/bin/python tests/run_real_v6_workflows.py \
@@ -33,7 +47,7 @@ reference 使用相同命令改 `--case reference` 与新的输出目录。凭�
 
 ## 证据与上限
 
-复用 `V6_HARNESS_ACCEPTANCE.md` 的 `FileLogCapture`、`ProcessCollector`、原行 SHA、双 collector claim 映射；四角色最多 24 文件／合计 4 MiB、4096 观察／单行 128 KiB。外层 runner 必须以相同顺序传全部 `--process-log`，独立读取原字节；内层 claim 把真实 stdout assertion 引用映射到 `process_output`，不信自报 PASS。POLICY 为 agent_required=true、execution/verification、无预期错误豁免。正常业务错误／未知结果阻断，无归属错误保留 needs_review；不按 suite 放行。
+复用 `V6_HARNESS_ACCEPTANCE.md` 的 `FileLogCapture`、`ProcessCollector`、原行 SHA、双 collector claim 映射；四角色最多 24 文件／合计 4 MiB、16384 观察／单行 128 KiB。外层 runner 必须以相同顺序传全部 `--process-log`，独立读取原字节；内层 claim 把真实 stdout assertion 引用映射到 `process_output`，不信自报 PASS。POLICY 为 agent_required=true、execution/verification、无预期错误豁免。正常业务错误／未知结果阻断，无归属错误保留 needs_review；不按 suite 放行。
 
 最多 128 个真实工具调用／claim 96 KiB；HTTP 响应每次 2 MiB、单请求 socket 超时最多 30 秒、整业务 SIGALRM 默认 1200 秒上限 1800 秒。activity 每 2 秒最多 600 次，只在专属验收会话；没有新在线轮询。最后只读快照和日志落盘在业务截止后有界收尾，SQL 使用现有连接／读取超时，不再提交任务。报告最多 1 MiB，SQL／采集产物各最多 4 MiB。
 

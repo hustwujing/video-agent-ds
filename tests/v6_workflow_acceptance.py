@@ -3,6 +3,7 @@ from collections import defaultdict
 import json
 import re
 
+from live_writer_workflow import WRITER_ACTIONS, inspect_writer, bind_writer
 from real_edit_acceptance import EditCapture, _save, runner_claim, log_argument
 from scripts.real_machine_acceptance import evaluate_collected
 
@@ -16,11 +17,16 @@ ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init', 'r
           'reference': READ_TOOLS | {'reference_discover', 'reference_analyze', 'report_progress'}}
 
 
+for name in WRITER_ACTIONS:
+    ROUTES[name] = READ_TOOLS | {'script_writer_a2a', 'report_progress'}
+ROUTES['writer_storyboard'] |= ROUTES['storyboard']
+
+
 def snapshot(cid, uid, kind):
     """One consistent read-only transaction; each query has an overflow sentinel.
 
     Owner uses conversations unique id. Child tables use their conversation-leading
-    indices; models use exact request IDs from <=4 original storyboard operations.
+    indices. Model lookups use at most four original request IDs per role.
     No content, response body, signed URL, lease token or credentials are projected.
     """
     from shared import db
@@ -46,7 +52,22 @@ def snapshot(cid, uid, kind):
                  "JSON_UNQUOTE(JSON_EXTRACT(payload,'$.ref_id')) AS ref_id FROM media_jobs FORCE INDEX(uk_media_dedupe) "
                  'WHERE conversation_id=%s AND is_deleted=0 ORDER BY dedupe_key LIMIT 5', (cid,), 4)
             rows('providers', 'SELECT pk_id,state FROM provider_attempts FORCE INDEX(ix_provider_conversation) WHERE conversation_id=%s LIMIT 1', (cid,), 1)
-            if kind == 'storyboard':
+            if kind in WRITER_ACTIONS:
+                rows('writers', 'SELECT task_id,conversation_id,status,revision,artifact_version,content_hash,'
+                     'confirmed_artifact_version,confirmed_hash,confirmation_gate_id,request_count FROM scriptwriter_tasks '
+                     'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 3', (cid,), 2)
+                steps = rows('writer_operations', 'SELECT task_id,revision,conversation_id,input_id,action,state,'
+                     'artifact_version,side_effect_state,model_request_id FROM scriptwriter_operations '
+                     'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 5', (cid,), 4)
+                rows('plans', 'SELECT conversation_id,run_id,plan_version,content_hash,confirmed_hash,confirmation_gate_id '
+                     'FROM creative_plans WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 3', (cid,), 2)
+                mids = tuple(row['model_request_id'] for row in steps if row['model_request_id'])
+                result['writer_models'] = []
+                if mids:
+                    marks = ','.join(['%s'] * len(mids))
+                    rows('writer_models', 'SELECT request_id,conversation_id,input_id,state FROM director_model_requests '
+                         'WHERE request_id IN (' + marks + ') AND is_deleted=0 LIMIT 5', mids, 4)
+            if kind != 'reference':
                 rows('tasks', 'SELECT task_id,conversation_id,status,revision,request_count FROM storyboard_tasks '
                      'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 3', (cid,), 2)
                 operations = rows('operations', 'SELECT task_id,revision,conversation_id,input_id,action,state,'
@@ -80,7 +101,8 @@ def inspect_receipts(receipts, business):
     cid, kind = receipts.get('conversation_id'), receipts.get('kind')
     turns = {row['id']: row for row in receipts.get('turns', [])}
     jobs = {row['id']: row for row in receipts.get('jobs', [])}
-    for key in ('turns', 'jobs', 'tasks', 'operations', 'models', 'candidates', 'groups', 'selected'):
+    for key in ('turns', 'jobs', 'tasks', 'operations', 'models', 'candidates', 'groups', 'selected',
+                'writers', 'writer_operations', 'writer_models', 'plans'):
         if any(row.get('conversation_id') != cid for row in receipts.get(key, [])):
             issues.add('foreign_receipt_' + key)
     if not turns:
@@ -95,7 +117,9 @@ def inspect_receipts(receipts, business):
         issues.add('original_model_not_completed')
     if not business.get('business_passed'):
         missing.add('business_verification_incomplete')
-    if kind == 'storyboard':
+    if kind in WRITER_ACTIONS:
+        inspect_writer(receipts, business, turns, issues, missing)
+    if kind in {'storyboard', 'writer_storyboard'}:
         tasks, operations = receipts.get('tasks', []), receipts.get('operations', [])
         models = {row['request_id']: row for row in receipts.get('models', [])}
         if len(tasks) != 1 or not operations or not models:
@@ -139,7 +163,7 @@ def inspect_receipts(receipts, business):
             issues.add('media_cleanup_not_done')
         if not receipts.get('models') or any(row['job_id'] not in jobs for row in receipts.get('models', [])):
             missing.add('missing_original_discovery_requests')
-    else:
+    elif kind not in WRITER_ACTIONS:
         missing.add('missing_workflow_kind')
     return issues, missing
 
@@ -149,7 +173,7 @@ class WorkflowCapture(EditCapture):
         if self.finished:
             raise RuntimeError('Process capture may be finalized only once')
         self.finished = True
-        self.capture.finish()
+        self.capture.finish(directory=self.directory)
         cid, kind = receipts.get('conversation_id', ''), receipts.get('kind')
         issues, missing = inspect_receipts(receipts, business)
         if snapshot_error:
@@ -204,10 +228,18 @@ class WorkflowCapture(EditCapture):
             calls.append({'id': call_id, 'name': end.get('operation'), 'outcome': end.get('outcome'),
                           **end['identities'], 'observation_ref': end['sha256'],
                           'observation_refs': [r['sha256'] for r in rows]})
-        required = {'director_storyboard_a2a', 'plan_init'} if kind == 'storyboard' else {'reference_discover', 'ask_user', 'reference_analyze'}
+        required = set()
+        if kind in {'storyboard', 'writer_storyboard'}:
+            required.update({'director_storyboard_a2a', 'plan_init'})
+        if kind in WRITER_ACTIONS:
+            required.update({'script_writer_a2a', 'ask_user'})
+        if kind == 'reference':
+            required.update({'reference_discover', 'ask_user', 'reference_analyze'})
         if not required <= {r['name'] for r in calls}:
             missing.add('missing_actual_dedicated_tool_calls')
         bindings = []
+        if kind in WRITER_ACTIONS:
+            bindings = bind_writer(receipts, calls, observations, missing)
         for operation in receipts.get('operations', []):
             found = [r for r in observations if r['identities'].get('model_request_id') == operation['model_request_id']
                      and r['identities'].get('turn_id') == operation['input_id'] and r.get('status') == 'completed']

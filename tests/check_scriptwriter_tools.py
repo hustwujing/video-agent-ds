@@ -117,6 +117,16 @@ class WriterTools(lab.RealMySQL):
     @writer_tools('create create edit get get', 'create edit', 1)
     def test_create_replay_edit_and_read_original_with_single_model_request(self):
         with library_paths.bound(self.folder / 'templates'), self.model() as model:
+            from shared import telemetry
+            events = []
+            record = telemetry.event
+            def observed(name, **fields):
+                if name == 'script_writer.published':
+                    events.append(fields)
+                return record(name, **fields)
+            tap = patch.object(telemetry, 'event', observed)
+            tap.start()
+            self.addCleanup(tap.stop)
             tool = self.tool('writer-work')
             first = tool.call('script_writer_a2a', CREATE)
             self.assertEqual(tool.call('script_writer_a2a', CREATE), first)
@@ -131,6 +141,10 @@ class WriterTools(lab.RealMySQL):
                 clear_writer(cur,self.cid)
             old = tool.call('script_writer_a2a', {'action': 'get', 'task_id': first['task_id'], 'artifact_version': 1})
             self.assertEqual(old, first)
+            self.assertEqual([(e['task_id'], e['revision'], e['result_revision'], e['operation'],
+                               e['result_category'], bool(e['model_request_id'])) for e in events],
+                             [(first['task_id'], 1, 1, 'create', 'script', True),
+                              (first['task_id'], 2, 2, 'edit', 'script', False)])
             with db.tx() as cur:
                 cur.execute('SELECT writer_task_id FROM director_context_state WHERE conversation_id=%s',(self.cid,))
                 self.assertIsNone(cur.fetchone()['writer_task_id'])

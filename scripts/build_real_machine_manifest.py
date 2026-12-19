@@ -738,7 +738,7 @@ def build():
             suite_args=['--case', name, '--output', '.data/real-machine-results/v4-live-' + name + '.json'],
             asserts=['real_director', 'persisted_card_receipt', 'bounded_dependency_calls', 'no_generation_request'],
             evidence_scope='real deployed API/director/cloud dependencies; owned conversations cleaned only after verified success; failures/unknown retained; no paid generation approval')
-    for name in ('storyboard', 'reference'):
+    for name in ('storyboard', 'reference', 'writer', 'writer_revision', 'writer_storyboard'):
         add(cases, 'RM-V6-LIVE-' + name.upper(), ['live_v6_' + name],
             'tests/run_real_v6_workflows.py', 'deployed API and DSH, original model and research identities',
             ['v6', 'api', 'storyboard', 'discovery', 'tool_routing', 'observability'], 'new')
@@ -749,6 +749,13 @@ def build():
             asserts=['real_director', 'original_request_identity', 'persisted_exact_selection_or_storyboard',
                      'no_generation_request', 'four_role_process_logs'],
             evidence_scope='actual deployed workflow; conditional storyboard reply reported separately; owned records retained for review')
+        if name.startswith('writer'):
+            cases[-1].update(impacts=['v6','source_todos','script_writer','storyboard','api','mysql','tool_routing','observability'],
+                asserts=['real_director','original_writer_task_and_version','exact_script_card_digest',
+                         'bound_published_operation','no_generation_request','four_role_process_logs']
+                        + {'writer': ['no_plan'], 'writer_revision': ['single_line_delta','no_plan'],
+                           'writer_storyboard': ['confirmed_version','compiled_lineage','no_conversion_model']}[name],
+                evidence_scope='deployed short script, complete unpaged drafts and exact turn identities; records retained')
     for name, suffix, selector in (
         ('continuation', 'CONTINUATION', 'v6_real_video_continuation'),
         ('duration45', '45S', 'v6_real_video_45_seconds'),

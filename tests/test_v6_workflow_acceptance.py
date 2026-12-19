@@ -69,6 +69,82 @@ class WorkflowContracts(unittest.TestCase):
                     stream.write(json.dumps(event) + '\n')
         return self.capture.finish(self.receipts, self.business)
 
+    def writer_fixture(self):
+        self.capture.selector = 'live_v6_writer'
+        self.receipts['kind'] = 'writer'
+        task = self.receipts.pop('tasks')[0]
+        task.update(artifact_version=1, content_hash='a'*64, confirmed_artifact_version=0,
+                    confirmed_hash=None, confirmation_gate_id=None)
+        self.receipts.update(writers=[task], writer_models=self.receipts.pop('models'),
+                             writer_operations=self.receipts.pop('operations'), plans=[])
+        self.receipts['writer_operations'][0].update(artifact_version=1)
+        self.business.update(drafts=[{'id':GID, 'script_task_id':TASK, 'script_revision':1,
+            'script_version':1, 'script_hash':'a'*64}], requests=[{'turn_id':TID}])
+        events = self.events['dsh']
+        for row in events:
+            if row.get('operation'):
+                row['operation'] = 'script_writer_a2a' if row['call_id'] == 'actual-call' else 'ask_user'
+        events[2], events[3] = events[3], events[2]
+        events[2]['event'] = 'script_writer.request_result'
+        events.insert(3, {**events[2], 'event':'script_writer.published', 'task_id':TASK, 'revision':1,
+                          'result_revision':1, 'operation':'create', 'result_category':'script'})
+
+    def test_script_only_original_publication_is_required(self):
+        self.writer_fixture()
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual(report['task_call_bindings'][0]['call_id'], 'actual-call')
+        self.receipts['plans'] = [{'conversation_id':CID, 'run_id':'wrong'}]
+        self.assertIn('unexpected_script_only_plan', inspect_receipts(self.receipts, self.business)[0])
+
+    def test_script_wrong_published_version_does_not_pass(self):
+        self.writer_fixture()
+        self.events['dsh'][3]['result_revision'] = 2
+        report, _ = self.finish()
+        self.assertNotEqual(report['status'], 'passed')
+        self.assertIn('missing_exact_writer_publication', report['reasons'])
+
+    def test_to_video_sql_and_compiled_lineage_must_match_the_confirmed_draft(self):
+        self.writer_fixture()
+        r, b = self.receipts, self.business
+        r.update(kind='writer_storyboard')
+        r['turns'].extend({'conversation_id':CID, 'id':tid, 'status':'completed'} for tid in (JID, AID))
+        b['requests'].extend([{'turn_id':JID}, {'turn_id':AID}])
+        b['drafts'].append({'id':GROUP,'script_task_id':TASK,'script_hash':'b'*64,
+                            'script_version':2,'script_revision':2})
+        b.update(lineage={'conversation_id':CID, 'content_sha256':'b'*64, 'script_version':2, 'script_task_id':TASK},
+                 run_id='plan-1', state_sha256='c'*64)
+        r['writers'][0].update(content_hash='b'*64, confirmed_hash='b'*64, confirmation_gate_id=GROUP,
+                               revision=2, artifact_version=2, confirmed_artifact_version=2)
+        r['writer_operations'].append({**r['writer_operations'][0], 'input_id':JID, 'action':'to_video',
+            'revision':2, 'artifact_version':2, 'side_effect_state':'none', 'model_request_id':None})
+        r['plans'] = [{'conversation_id':CID, 'run_id':'plan-1', 'confirmed_hash':None}]
+        board = storyboard_receipts()
+        r.update(tasks=board['tasks'], operations=board['operations'], models=board['models'])
+        r['tasks'][0].update(task_id='3'*32)
+        r['operations'][0].update(task_id='3'*32, input_id=AID, model_request_id='4'*32)
+        r['models'][0].update(input_id=AID, request_id='4'*32)
+        self.assertEqual(inspect_receipts(r,b), (set(),set()))
+        b['lineage']['script_version'] = 1
+        self.assertIn('unconfirmed_or_wrong_writer_handoff', inspect_receipts(r,b)[0])
+        r['writer_operations'][1]['model_request_id'] = MID
+        self.assertIn('writer_original_operation_mismatch', inspect_receipts(r,b)[0])
+
+    def test_revision_cannot_change_second_line_or_speaker(self):
+        from live_writer_workflow import verify_revision
+        before = {'scenes':[{'dialogue_lines':[{'line_id':'l1','text':'好','slot_id':'A','emotion':'calm'},
+                                               {'line_id':'l2','text':'再见','slot_id':'B'}]}]}
+        after = deepcopy(before)
+        lines = after['scenes'][0]['dialogue_lines']
+        lines[0].pop('emotion')
+        lines[0]['text'] = '好啊'
+        self.assertEqual(verify_revision(before, after), 'l1')
+        for row, key, value in [(lines[1], 'text', '误改'), (lines[0], 'slot_id', 'B')]:
+            old, row[key] = row[key], value
+            with self.assertRaisesRegex(AssertionError, 'Unrequested'):
+                verify_revision(before, after)
+            row[key] = old
+
     def test_original_task_revision_binds_actual_model_and_mcp_call(self):
         report, claim = self.finish()
         self.assertEqual(report['status'], 'passed', report)
@@ -215,7 +291,18 @@ class WorkflowReceiptSQL(RealMySQL):
         self.raw_turn(uid, cid, tid)
         task, mid, jid, aid, group, gate = [db.ident() for _ in range(6)]
         with db.tx() as cur:
-            if kind == 'storyboard':
+            if kind == 'writer':
+                cur.execute("INSERT INTO scriptwriter_tasks(task_id,conversation_id,status,revision,artifact_version,"
+                            "effective_settings,content_hash,request_count) VALUES(%s,%s,'completed',1,1,'{}',%s,1)",
+                            (task, cid, 'a'*64))
+                cur.execute("INSERT INTO scriptwriter_operations(task_id,revision,conversation_id,input_id,lease_token,call_key,"
+                            "action,state,side_effect_state,model_request_id,input_ref,artifact_version) "
+                            "VALUES(%s,1,%s,%s,%s,%s,'create','completed','completed',%s,'{}',1)",
+                            (task, cid, tid, db.ident(), '0'*64, mid))
+                cur.execute("INSERT INTO director_model_requests(request_id,conversation_id,input_id,lease_token,request_hash,"
+                            "state,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,'completed',NOW(6))",
+                            (mid, cid, tid, db.ident(), '0'*64))
+            elif kind == 'storyboard':
                 cur.execute("INSERT INTO storyboard_tasks(task_id,conversation_id,status,revision,request_count) "
                             "VALUES(%s,%s,'completed',1,1)", (task, cid))
                 cur.execute("INSERT INTO storyboard_operations(task_id,revision,conversation_id,input_id,lease_token,call_key,"
@@ -266,7 +353,7 @@ class WorkflowReceiptSQL(RealMySQL):
         def measured(*args, **kwargs):
             with original(*args, **kwargs) as connection:
                 yield Connection(connection)
-        for kind in ('storyboard', 'reference'):
+        for kind in ('storyboard', 'reference', 'writer'):
             uid, cid, tid, gate = self.seed(kind)
             foreign, foreign_cid, _, _ = self.conversation()
             with patch.object(db, 'connect', measured):
@@ -274,6 +361,9 @@ class WorkflowReceiptSQL(RealMySQL):
                 self.assertEqual(owner_id('expand-' + uid), uid)
             self.assertNotIn(foreign_cid, json.dumps(result))
             business = {'business_passed': True, 'selection': {'gate_id':gate,'revision':1,'ref_token':'research_ref:actual_ref'}}
+            if kind == 'writer':
+                business.update(requests=[{'turn_id': tid}], drafts=[{'script_hash':'a'*64, 'script_version':1,
+                    'script_revision':1, 'script_task_id':result['writers'][0]['task_id'], 'id':gate}])
             self.assertEqual(inspect_receipts(result, business), (set(), set()))
             with self.assertRaisesRegex(ValueError, 'Owned conversation'):
                 snapshot(cid, foreign, kind)
@@ -292,7 +382,7 @@ class WorkflowReceiptSQL(RealMySQL):
         root = Path(os.environ.get('XIAOBAI_DATA', '.data/source-migration')) / 'v6-live-workflows-local'
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_save(root / 'sql-plans.json', {'scope':'isolated_actual_mysql_no_cloud', 'plans':plans})
-        self.assertEqual(len(plans), 17)
+        self.assertEqual(len(plans), 28)
 
     def test_overflow_sentinel_rejects_without_mutating_business_rows(self):
         from shared import db

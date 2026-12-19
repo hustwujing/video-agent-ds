@@ -59,6 +59,17 @@ class ScriptHandoff(lab.RealMySQL):
             result = self.plan(tool, storyboard)
             rid = result.get('run_id') or result['view']['run_id']
             self.assertTrue(result['script_confirmation_inherited'])
+            from live_writer_workflow import compiled_lineage
+            from types import SimpleNamespace
+            from time import monotonic
+            flow = SimpleNamespace(cid=self.cid, uid=self.uid, directory=self.folder, deadline=monotonic() + 30)
+            with patch('shared.objects.ObjectStore', return_value=self.store):
+                evidence = compiled_lineage(flow, rid)
+                self.assertEqual(evidence['lineage'], {'conversation_id': self.cid, 'script_task_id': draft['task_id'],
+                                                       'script_version': 1, 'content_sha256': draft['content_sha256']})
+                flow.uid = db.ident()
+                with self.assertRaisesRegex(ValueError, 'reference unavailable'):
+                    compiled_lineage(flow, rid)
             with db.tx() as cur:
                 self.assertTrue(script_confirmation.read(cur, self.cid, rid)['script_confirmed'])
                 cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
