@@ -377,6 +377,8 @@ def main() -> None:
                     start_sec=args.start_sec,
                     end_sec=args.end_sec,
                     prepared=control.get('prepared'), profile=control.get('profile',''),
+                    video_recommendation=control.get('video_recommendation'),
+                    focus=control.get('focus',''), model_call_limit=control.get('model_call_limit'),
                 )
             )
         elif args.cmd == 'video-analysis-query':

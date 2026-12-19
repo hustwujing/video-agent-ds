@@ -9,6 +9,31 @@ from core import video_analysis_protocol as protocol
 
 
 class VideoAnalysisProtocol(unittest.TestCase):
+    def test_model_specific_groups_preserve_anchor_and_legacy_recommendations(self):
+        from core.web_research import _recommend_merged_segments
+        shots = [dict(shot_id=str(i),duration_sec=1 if i==0 else 8,title='走路') for i in range(7)]
+        for bounds,expected in [(None,[1,32,16]),(dict(min_sec=3,max_sec=60),[3,48]),
+                                (dict(min_sec=4,max_sec=15),[4]+[8]*6)]:
+            groups = _recommend_merged_segments(shots,bounds)
+            self.assertEqual([g['duration_sec'] for g in groups],expected)
+            self.assertEqual([i for g in groups for i in g['source_shot_ids']],[str(i) for i in range(7)])
+            self.assertEqual([g['continue_from_shot'] for g in groups],
+                             [None]+[g['segment_shot_id'] for g in groups[:-1]])
+
+    def test_segment_coverage_survives_shot_cap_without_fabricated_timestamps(self):
+        from core.web_research import _merge_segment_decompositions
+        from shared.errors import OperationError
+        segments = [(i,i*20,(i+1)*20,dict(shots=[dict(title=str(i),start_sec=1,end_sec=2)]),'grid')
+                    for i in reversed(range(4))]
+        merged,_ = _merge_segment_decompositions(segments,max_shots=2,total_segments=4)
+        self.assertEqual([item['summary'] for item in merged['segment_summaries']],['0','1','2','3'])
+        self.assertEqual([item['start_sec'] for item in merged['shots']],[1,21])
+        for invalid in [dict(start_sec=1),dict(start_sec=1,end_sec=32),dict(start_sec=False,end_sec=2)]:
+            segments[-1][3]['shots'] = [invalid]
+            with self.assertRaises(OperationError) as result:
+                _merge_segment_decompositions(segments,max_shots=2,total_segments=4)
+            self.assertEqual(result.exception.failure.side_effect_state,'completed')
+
     def analysis(self):
         return {'research_ref_id':'ref_original', 'title':'教室原片', 'duration_sec':8,
                 'original_duration_sec':20, 'analyzed_window':[4,12],

@@ -163,7 +163,15 @@ def bind(cur, parent, jid, prepared, operation, source=None):
     cur.execute('INSERT INTO video_analysis_operations(task_id,revision,conversation_id,job_id,action,artifact_ref) '
                 'VALUES(%s,%s,%s,%s,%s,%s)', (task_id,revision,parent['id'],jid,prepared['action'],
                                           db.encode(artifact) if artifact else None))
+    # Freeze recommendation limits separately from the analysis model and
+    # its settings hash. Only a new revision may adopt a different video model.
+    recommendation = None
+    if prepared['action'] != 'query':
+        from .generation_settings import video_capabilities
+        capabilities = video_capabilities(agent_settings.resolve(cur, parent, 'video'))
+        recommendation = {key: capabilities[key] for key in ('model', 'min_sec', 'max_sec')}
     return {'task_id':task_id,'revision':revision,'action':prepared['action'], 'operation':operation,
+            'video_recommendation':recommendation,
             'effective_settings':prepared['settings'], 'model_call_limit':prepared['calls'],
             'source':source if task is None else task['source'],
             'observed_source':task['observed_source'] if task else None, 'artifact_ref':artifact, 'slots':{}}

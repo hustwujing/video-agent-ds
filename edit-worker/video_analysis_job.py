@@ -175,7 +175,10 @@ class Execution:
         if video_analysis.needs_input(self.scope):
             return self.archive(prepared)
         profile = self.profile()
-        control = self.control({'prepared':prepared,'profile':profile})
+        control = self.control({'prepared':prepared,'profile':profile,
+            'video_recommendation':self.scope.get('video_recommendation'),
+            'focus':self.scope['operation'].get('focus',''),
+            'model_call_limit':self.scope['model_call_limit']})
         command = ['reference-analyze','--ref-id',prepared['research_ref_id'],'--user-confirmed',
                    '--prepared-input',str(control)]
         operation = self.scope['operation']

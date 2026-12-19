@@ -162,6 +162,10 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
     @media_case('reference_analyze reference_analyze reference_analyze',submissions=5,claims=2,finishes=2)
     def test_create_query_refine_freeze_source_and_keep_every_revision(self):
         scope, accepted, job, _ = self.running()
+        with db.tx() as cur:
+            cur.execute('SELECT payload FROM media_jobs WHERE id=%s',(job['id'],))
+            frozen = db.decode(cur.fetchone()['payload'])['_analysis']
+        self.assertEqual(frozen['video_recommendation'],dict(model='paiwo-v7',min_sec=3,max_sec=60))
         result = publication(job)
         self.assertEqual(media.finish(job,result={'summary':'原解析'},analysis_result=result),'completed')
         query = {'action':'query','task_id':accepted['task_id'],'expected_revision':1,'question':'有几个人？'}

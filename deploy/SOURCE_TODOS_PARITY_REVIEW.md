@@ -180,6 +180,26 @@ todos-stage4 首次 284/285，取消与流式 EOF 竞争时，原请求已写为
 style-regression-4 复验 103 项，均通过。todos-stage5 统一复验 43 组共 286 项全部通过，
 未运行和待复核均为零。这些数字不代表真实云端生成或发布验收。
 
+### R37–R39 参考视频解析逐项复核
+
+| 源实现 | 小白落点及架构约束 | 本轮证据 |
+|---|---|---|
+| R37 research/analyze._build_decomposition_prompt、_build_segment_keyframe_grid | video_analysis_job.Execution.run 经原 CLI 控制文件传入精查关注点，web_research 逐段直接抽帧。旧任务保留原请求输入 | 43 秒双色原片取第 2 至 42 秒，两组六格颜色正确，两个模型输入同时包含精查关注点和个人要求 |
+| R38 _merge_segment_decompositions、_normalize_analysis_output | Media 原归档和 video_analysis_facts.project。保留所有时段摘要、去重叙事、场景布局和混合声音信息。实际时间码独立校验 | 4 段只保留 2 镜仍有全部摘要。双色测试还原原片第 2、22 秒，非法时间拒绝并保留已完成事实 |
+| R39 _recommend_merged_segments | shared.video_analysis.bind 在原租约事务中按 video 角色冻结推荐上下限，和分析模型、用户授权分别处理 | 隔离 SQL 核对 paiwo-v7 的 3 至 60 秒范围，单测核对旧任务、两种上限、首镜和接力关系 |
+
+grid-strict-2 统一验收 23 项通过，analysis-migration-2 复验 37 项通过。两组重叠。
+真实 FFmpeg、隔离 SQL 和存储子进程，模型回复受控。源超长视频特定条件可分六段，
+当前沿用小白四次模型请求上限，全时轴均分。源超时后改短提示词重试在原请求结果
+未知时不安全，小白继续按原身份对账。更长样片的细节密度、真实模型和精查续办
+仍需在 M04 验证。详见[解析发布核查](SOURCE_TODOS_ANALYSIS.md)。
+
+关联组 grid-assoc-1 首轮漏加 dsh-worker 导入路径，1 项未能导入 tools。
+补齐路径后 grid-assoc-2 和独立 Redis 的 grid-assoc-3 均通过 100 项业务断言。
+后者 33 条 priority.cache_update_failed 均来自显式清空 Redis URL 的
+DiscoveryQueue.setUp 及复用该夹具的模型、交互和令牌用例，分布为 1、1、30、1。
+这组只能证明数据库降级路径的业务结果，不能作为缓存正常写入的证据。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

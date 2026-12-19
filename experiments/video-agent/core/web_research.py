@@ -3039,6 +3039,27 @@ def _slice_asr_for_window(
     return text[i0:i1].strip()
 
 
+def _build_segment_keyframe_grid(video_path: Path, out_jpg: Path, start: float, end: float,
+                                  *, width: int, height: int) -> Path:
+    """Decode only this interval, sampling six time bins without an intermediate video."""
+    from .video_read import _run_ffmpeg_capture
+    duration = end - start
+    if not 0 <= start < end or not math.isfinite(duration):
+        raise ValueError("分段关键帧时间范围无效")
+    w, h = (360, 640) if height > width > 0 else (640, 360)
+    filters = (f"fps=6/{duration:.3f}:round=near,"
+               f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,tile=3x2:nb_frames=6")
+    result = _run_ffmpeg_capture([
+        "ffmpeg", "-nostdin", "-v", "error", "-y", "-threads", "1", "-filter_threads", "1",
+        "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(video_path), "-map", "0:v:0",
+        "-vf", filters, "-frames:v", "1", "-threads", "1", "-q:v", "3", str(out_jpg),
+    ], timeout=45)
+    if result.returncode or not out_jpg.is_file() or not 256 < out_jpg.stat().st_size <= 8 * 1024 * 1024:
+        raise ValueError("无法从已确认的原片区间抽取关键帧")
+    return out_jpg
+
+
 def _slice_compact_video_segment(
     video_path: Path,
     out_mp4: Path,
@@ -3081,6 +3102,7 @@ def _build_decomposition_prompt(
     compact: bool = False,
     min_shots: int = 2,
     window_label: str = "",
+    focus: str = "",
 ) -> str:
     # One original request per frozen segment; timeout never permits a second
     # request with shorter instructions or a different observation window.
@@ -3093,6 +3115,8 @@ def _build_decomposition_prompt(
         "audio_profile 可选 " + "、".join(_AUDIO_PROFILES),
         "motion_dependency 可选 " + "、".join(_MOTION_DEPENDENCIES),
     ]
+    if focus:
+        instructions.append(f"优先重点拆解{_sanitize_text(focus, 140)}。仍严格忠实于原片画面和原声。")
     if asr_transcript:
         instructions.append(f"本地 Whisper ASR 转写（仅供核对台词）\n{asr_transcript}")
     shot = {
@@ -3203,6 +3227,11 @@ def _decompose_single_clip(
     raise RuntimeError("多模态结构化视频解析失败: " + "; ".join(errors or ["无可用视频或关键帧"]))
 
 
+def _invalid_segment_time():
+    return OperationError(Failure("video_analysis_observation_window", "原模型镜头时间不在实际解析片段内",
+                                  "result_processing", "原响应已保留，不猜测时间或重发", False, "completed"))
+
+
 def _merge_segment_decompositions(
     seg_results: list[tuple[int, float, float, dict[str, Any], str]],
     *,
@@ -3217,6 +3246,9 @@ def _merge_segment_decompositions(
     leak_guards: list[str] = []
     seen_guards: set[str] = set()
     summary_fields: dict[str, Any] = {}
+    narrative_parts: list[str] = []
+    segment_summaries: list[dict[str, Any]] = []
+    seen_arcs: set[str] = set()
     engines: list[str] = []
 
     for _idx, seg_start, seg_end, raw, engine in seg_results:
@@ -3224,11 +3256,21 @@ def _merge_segment_decompositions(
         seg_dur = max(1.0, seg_end - seg_start)
         for key in (
             "visual_style_summary", "aspect_ratio", "audio_profile", "motion_dependency",
-            "scene_env", "recommended_scene_design_prompt", "recommended_style_id", "recommended_editing_preset_id",
+            "staging_layout", "scene_env", "recommended_scene_design_prompt",
+            "recommended_style_id", "recommended_editing_preset_id",
         ):
             val = raw.get(key)
+            if key == "audio_profile" and val not in _AUDIO_PROFILES:
+                continue
             if val and not summary_fields.get(key):
                 summary_fields[key] = val
+        if raw.get("audio_profile") in _AUDIO_PROFILES and raw["audio_profile"] != summary_fields["audio_profile"]:
+            summary_fields["audio_profile"] = "mixed"
+        arc_val = str(raw.get("narrative_arc") or "").strip()
+        arc_key = re.sub(r"\s+", "", arc_val)
+        if arc_val and arc_key not in seen_arcs:
+            seen_arcs.add(arc_key)
+            narrative_parts.append(arc_val)
         for sl in raw.get("detected_cast_slots") or []:
             if not isinstance(sl, dict):
                 continue
@@ -3242,30 +3284,45 @@ def _merge_segment_decompositions(
                 seen_guards.add(gs)
                 leak_guards.append(gs)
 
-        raw_shots = [s for s in (raw.get("shots") or []) if isinstance(s, dict)]
+        raw_shots = raw.get("shots")
+        if (not isinstance(raw_shots, list) or not 1 <= len(raw_shots) <= 32
+                or any(not isinstance(shot, dict) for shot in raw_shots)):
+            raise OperationError(Failure("video_analysis_observations_invalid", "原模型没有返回有界镜头事实",
+                "result_processing", "原响应已保留，不自动重发", False, "completed"))
+        # Keep every analyzed interval, even when the global shot budget drops its shots.
+        titles = []
+        for shot in raw_shots:
+            title = shot.get("title") or shot.get("motion_primitive") or shot.get("visual_action") or shot.get("action")
+            if title:
+                titles.append(_sanitize_text(str(title), 80))
+        segment_summaries.append({
+            "start_sec": float(seg_start),
+            "end_sec": float(seg_end),
+            "summary": _sanitize_text(arc_val or " → ".join(titles), 600),
+            "shot_titles": titles,
+        })
         normed: list[dict[str, Any]] = []
         for s_i, sh in enumerate(raw_shots):
             item = dict(sh)
-            st = float(item.get("start_sec") or 0.0)
-            ed = float(item.get("end_sec") or 0.0)
-            dur = float(item.get("duration_sec") or 0.0)
-            if ed <= st:
-                ed = st + (dur if dur > 0 else min(6.0, seg_dur / max(1, len(raw_shots))))
-            # If the segment model reported segment-relative timestamps (0..seg_dur), offset onto the full timeline.
-            if seg_start > 0.5 and ed <= seg_dur + 1.5 and st < seg_start - 0.5:
+            st, ed = item.get("start_sec"), item.get("end_sec")
+            if (any(type(t) not in (int, float) or not math.isfinite(t) for t in (st, ed))
+                    or not 0 <= st < ed):
+                raise _invalid_segment_time()
+            # Accept segment-relative and absolute intervals. Never invent a
+            # missing endpoint or clamp a different segment into this window.
+            if st < seg_start and ed <= seg_dur + 0.25:
                 st += seg_start
                 ed += seg_start
-            st = round(max(seg_start, min(seg_end - 0.5, st)), 2)
-            ed = round(max(st + 0.5, min(seg_end, ed)), 2)
-            item["start_sec"] = st
-            item["end_sec"] = ed
-            item["duration_sec"] = round(max(1.0, ed - st), 2)
+            if not seg_start <= st < ed <= seg_end + 0.25:
+                raise _invalid_segment_time()
+            item["start_sec"] = round(st, 3)
+            item["end_sec"] = round(ed, 3)
+            item["duration_sec"] = round(ed - st, 3)
             item["_order"] = (seg_start, st, s_i)
             normed.append(item)
         if normed:
             per_seg_shots.append(normed)
 
-    # Round-robin across segments so every covered segment contributes representative beats.
     picked: list[dict[str, Any]] = []
     depth = 0
     while len(picked) < max_shots:
@@ -3284,11 +3341,15 @@ def _merge_segment_decompositions(
     for idx, sl in enumerate(merged_cast[:4], start=1):
         sl["slot_id"] = f"Slot_Lead_{chr(64 + idx)}"
 
+    if narrative_parts:
+        summary_fields["narrative_arc"] = " → ".join(narrative_parts)
+
     primary_engine = engines[0] if engines else f"bilibili-gateway/{FALLBACK_GRID_VLM}:grid"
     merged = {
         **summary_fields,
         "detected_cast_slots": merged_cast[:4],
         "scene_leak_guards": leak_guards[:5],
+        "segment_summaries": segment_summaries,
         "shots": picked,
     }
     return merged, f"{primary_engine}_segmented({len(seg_results)}/{total_segments})"
@@ -3302,17 +3363,25 @@ def _default_vlm_decompose(
 ) -> tuple[dict[str, Any], str]:
     """Thinking-enabled multimodal video decomposition with parallel segmentation & frame-rate reduction for long videos."""
     dur = float(meta.get("duration_sec") or 0.0)
-    segments = _plan_video_segments(dur) if (video_path and video_path.exists()) else [(0.0, dur)]
+    frozen_limit = meta.get("model_call_limit")
+    if frozen_limit is not None and (type(frozen_limit) is not int or not 1 <= frozen_limit <= MAX_VIDEO_SEGMENTS):
+        raise ValueError("原解析模型分段预算无效")
+    segments = (_plan_video_segments(dur, max_segments=frozen_limit or MAX_VIDEO_SEGMENTS)
+                if video_path and video_path.exists() else [(0.0, dur)])
     if len(segments) <= 1:
-        return _decompose_single_clip(video_path, sprite_path, prompt, meta)
+        result, engine = _decompose_single_clip(video_path, sprite_path, prompt, meta)
+        # Only the host merge may assert coverage of entire intervals.
+        return {key: val for key, val in result.items() if key != "segment_summaries"}, engine
 
     assert video_path is not None
     total_segs = len(segments)
     from shared.runtime_config import value
-    if total_segs > value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT'):
+    if total_segs > (frozen_limit or value('REFERENCE_ANALYSIS_MODEL_CALL_LIMIT')):
         raise ValueError('完整视频分析需要的分段数超过本任务模型预算，请缩短已确认片段')
     max_shots = max(2, min(32, int(meta.get("max_shots") or 4)))
-    per_seg_cap = max(2, min(3, int(math.ceil(max_shots / total_segs)) + 1))
+    per_seg_cap = max(2, min(3, math.ceil(max_shots / total_segs) + 1))
+    if frozen_limit:
+        per_seg_cap = max(per_seg_cap, math.ceil(max_shots / total_segs))
     asr_segments = meta.get("asr_segments") if isinstance(meta.get("asr_segments"), list) else []
     full_asr = str(meta.get("asr_transcript") or "")
     valid_styles = list(meta.get("valid_style_ids") or [])
@@ -3322,12 +3391,21 @@ def _default_vlm_decompose(
 
     _emit_progress(
         "reference_decompose",
-        f"视频较长（{dur:.0f}s），正在切分为 {total_segs} 段降帧并行拆解…",
+        f"视频较长（{dur:.0f}s），正在分为 {total_segs} 段提取关键帧并解析…",
     )
 
     def _run_segment(idx: int, seg_start: float, seg_end: float, td: Path) -> tuple[int, float, float, dict[str, Any], str]:
         seg_dur = max(1.0, seg_end - seg_start)
-        seg_mp4 = _slice_compact_video_segment(video_path, td / f"seg_{idx:02d}.mp4", seg_start, seg_end)
+        grid = None
+        if frozen_limit:
+            try:
+                grid = _build_segment_keyframe_grid(
+                    video_path, td / f"seg_{idx:02d}.jpg", seg_start, seg_end,
+                    width=int(meta.get("width") or 0), height=int(meta.get("height") or 0))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                record("discovery_source_unavailable", "reference_source", error)
+        seg_mp4 = None if grid else _slice_compact_video_segment(
+            video_path, td / f"seg_{idx:02d}.mp4", seg_start, seg_end)
         seg_asr = _slice_asr_for_window(asr_segments, full_asr, seg_start, seg_end, dur)
         win_label = f"第 {idx + 1}/{total_segs} 段，时间范围 {seg_start:.0f}~{seg_end:.0f} 秒"
         seg_prompt = _build_decomposition_prompt(
@@ -3340,6 +3418,7 @@ def _default_vlm_decompose(
             meta_desc=meta_desc if idx == 0 else "",
             min_shots=1,
             window_label=win_label,
+            focus=meta.get("focus", ""),
         )
         seg_meta = {
             "analysis_step":idx,
@@ -3354,7 +3433,7 @@ def _default_vlm_decompose(
         if meta.get('profile'):
             seg_prompt += '\n个人关注点（不改变事实和规则）：\n' + meta['profile']
         parsed, engine = _decompose_single_clip(
-            seg_mp4, None, seg_prompt, seg_meta,
+            seg_mp4, grid, seg_prompt, seg_meta,
             max_grid_frames=6, min_shots=1, window_label=win_label,
         )
         return idx, seg_start, seg_end, parsed, engine
@@ -3379,6 +3458,35 @@ def _default_vlm_decompose(
     return _merge_segment_decompositions(seg_results, max_shots=max_shots, total_segments=total_segs)
 
 
+def _recommend_merged_segments(shots: list[dict[str, Any]], bounds: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Retain the legacy first-shot recommendation and group the rest for the current model."""
+    if bounds is None:
+        min_sec, max_sec, cap = 0, math.inf, 35.0
+    else:
+        min_sec, max_sec = bounds["min_sec"], bounds["max_sec"]
+        if type(min_sec) is not int or type(max_sec) is not int or not 0 < min_sec <= max_sec:
+            raise ValueError("原视频推荐时长范围无效")
+        cap = min(max_sec, max(8.0, round(max_sec * 0.8, 1)))
+    segments: list[dict[str, Any]] = []
+    for shot in shots:
+        duration = max(min_sec, min(max_sec, float(shot["duration_sec"])))
+        if len(segments) < 2 or round(segments[-1]["duration_sec"] + duration, 1) > cap:
+            segments.append({
+                "segment_shot_id": f"shot_{len(segments) + 1:02d}",
+                "role": "continuous_multi_beat" if segments else "smoke_anchor",
+                "source_shot_ids": [shot["shot_id"]],
+                "duration_sec": round(duration, 1),
+                "continue_from_shot": segments[-1]["segment_shot_id"] if segments else None,
+                "title": shot["title"],
+            })
+        else:
+            current = segments[-1]
+            current["source_shot_ids"].append(shot["shot_id"])
+            current["duration_sec"] = round(current["duration_sec"] + duration, 1)
+            current["title"] = (current["title"] + " → " + shot["title"])[:48]
+    return segments
+
+
 def _normalize_analysis_output(
     raw_vlm: dict[str, Any],
     *,
@@ -3399,6 +3507,7 @@ def _normalize_analysis_output(
     original_duration_sec: float = 0.0,
     analyzed_window: list[float] | None = None,
     has_video_stream: bool = True,
+    video_recommendation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     valid_styles = shared.get("styles") or {}
     valid_presets = shared.get("editing_presets") or {}
@@ -3526,59 +3635,8 @@ def _normalize_analysis_output(
                 }
             )
 
-    # Suggest HappyWan-friendly "1 smoke anchor + 1~2 continuous timecoded segments (<=35s)" layout
-    recommended_merged_segments: list[dict[str, Any]] = []
-    if norm_shots:
-        anchor = norm_shots[0]
-        recommended_merged_segments.append(
-            {
-                "segment_shot_id": "shot_01",
-                "role": "smoke_anchor",
-                "source_shot_ids": [anchor["shot_id"]],
-                "duration_sec": round(float(anchor["duration_sec"]), 1),
-                "continue_from_shot": None,
-                "title": anchor["title"],
-            }
-        )
-        rest = norm_shots[1:]
-        if rest:
-            seg_idx = 2
-            cur_group: list[dict[str, Any]] = []
-            cur_dur = 0.0
-            prev_seg_id = "shot_01"
-            for rsh in rest:
-                d_r = float(rsh["duration_sec"])
-                if cur_group and (cur_dur + d_r) > 35.0:
-                    seg_id = f"shot_{seg_idx:02d}"
-                    recommended_merged_segments.append(
-                        {
-                            "segment_shot_id": seg_id,
-                            "role": "continuous_multi_beat",
-                            "source_shot_ids": [x["shot_id"] for x in cur_group],
-                            "duration_sec": round(cur_dur, 1),
-                            "continue_from_shot": prev_seg_id,
-                            "title": " → ".join(x["title"] for x in cur_group)[:48],
-                        }
-                    )
-                    prev_seg_id = seg_id
-                    seg_idx += 1
-                    cur_group = [rsh]
-                    cur_dur = d_r
-                else:
-                    cur_group.append(rsh)
-                    cur_dur += d_r
-            if cur_group:
-                seg_id = f"shot_{seg_idx:02d}"
-                recommended_merged_segments.append(
-                    {
-                        "segment_shot_id": seg_id,
-                        "role": "continuous_multi_beat",
-                        "source_shot_ids": [x["shot_id"] for x in cur_group],
-                        "duration_sec": round(cur_dur, 1),
-                        "continue_from_shot": prev_seg_id,
-                        "title": " → ".join(x["title"] for x in cur_group)[:48],
-                    }
-                )
+    # Old jobs have no model snapshot. Keep their original 35 s grouping.
+    recommended_merged_segments = _recommend_merged_segments(norm_shots, video_recommendation)
 
     missing_hard_assets: list[str] = []
     full_dur = max(float(original_duration_sec or 0.0), float(duration_sec or 0.0))
@@ -3626,6 +3684,7 @@ def _normalize_analysis_output(
         "scene_leak_guards": leak_guards,
         "recommended_scene_design_prompt": scene_design_prompt,
         "recommended_merged_segments": recommended_merged_segments,
+        **({"video_recommendation": video_recommendation} if video_recommendation else {}),
         "style_frame": style_frame,
         "preview_image_path": preview_image_path,
         "dialogue_timing_warnings": dialogue_warnings,
@@ -4008,6 +4067,9 @@ def analyze_confirmed_reference(
     asr_runner: AsrRunner | None = None,
     prepared: dict[str, Any] | None = None,
     profile: str = "",
+    focus: str = "",
+    video_recommendation: dict[str, Any] | None = None,
+    model_call_limit: int | None = None,
 ) -> dict[str, Any]:
     """Stage 2: On-demand target video / gallery-note structural decomposition.
 
@@ -4116,6 +4178,7 @@ def analyze_confirmed_reference(
         valid_style_ids=valid_style_ids,
         valid_preset_ids=valid_preset_ids,
         meta_desc=meta_desc,
+        focus=focus if video_recommendation else "",
     )
 
     if profile:
@@ -4140,6 +4203,8 @@ def analyze_confirmed_reference(
             "valid_preset_ids": valid_preset_ids,
             "meta_desc": meta_desc,
             "profile": profile,
+            "focus": focus if video_recommendation else "",
+            "model_call_limit": model_call_limit if video_recommendation else None,
         },
     )
 
@@ -4163,6 +4228,7 @@ def analyze_confirmed_reference(
             original_duration_sec=original_duration_sec,
             analyzed_window=analyzed_window,
             has_video_stream=bool(video_path and video_path.exists()),
+            video_recommendation=video_recommendation,
         )
         offset = float(analyzed_window[0]) if analyzed_window else 0.0
         observed = raw_vlm.get('shots')
@@ -4183,7 +4249,9 @@ def analyze_confirmed_reference(
                     'result_processing','原响应已保留，不猜测时间或重发',False,'completed'))
             observed_shots.append({**shot,'shot_id':shot.get('shot_id') or f'shot_{index+1:02d}',
                                   'start_sec':round(first+offset,3),'end_sec':round(last+offset,3)})
-        for shot in analysis['shots']:
+        if vlm_analyzer is None and raw_vlm.get('segment_summaries'):
+            analysis['segment_summaries'] = [dict(segment) for segment in raw_vlm['segment_summaries']]
+        for shot in analysis['shots'] + analysis.get('segment_summaries', []):
             shot['start_sec'] = round(shot['start_sec']+offset,3)
             shot['end_sec'] = round(shot['end_sec']+offset,3)
         analysis['observed_shots'] = observed_shots
