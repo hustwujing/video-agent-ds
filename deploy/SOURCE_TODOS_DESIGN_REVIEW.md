@@ -86,3 +86,19 @@ interaction.updated 及原 user turn 同事务提交，不另排一条确认消�
 
 日志位于私有 `.data/source-review/`，不提交日志、原件或用户数据。真实Chromium使用
 受控HTTP响应，隔离SQL使用本地原件；均不冒充线上登录、云存储或付费视频全流程。
+
+## 旧版归档的离线处理
+
+原 V6 升级脚本 migrate_v6_source_data 已保留不能执行的 V1 归档。仅当 schema_version
+为 video_agent.run_state/v1、shooting_ruleset 与 plan_version 同时缺失或为空值时沿用该规则。
+原件、路径和 run_id 仍需核对。归档不生成审看任务、批准或付费授权，
+即使归档里有完成的定妆图。其他缺版本记录仍报错。迁移结果分列 plans 和
+preserved_archives。发现同一会话与 run_id 有现行生成投影则拒绝切换，保留原始证据，
+保持写者停机，核实原始版本后重跑。不会自动修复冲突或改动原件。
+
+新增离线 SQL 只在页内有归档时批查 generation_plans，按至多 50 个
+(conversation_id,run_id) 业务唯一键查冲突，非删除过滤、LIMIT 1，结果只作存在性判断。
+不跨对象存储持有事务。对原库只读 EXPLAIN，50 个未命中的测试键走 uk_generation_plan
+双列 range，key_len 450、估计 50 行，EXPLAIN ANALYZE 单次索引扫描结果 0 行、
+0.0443 毫秒。单键未命中由优化器直接判空。这是离线抽样，不能推断在线延迟。
+验证涵盖有已完成图片的旧归档、本次有效方案、重复转换、原件摘要、无虚构确认与权限门槛。

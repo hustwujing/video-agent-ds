@@ -170,6 +170,11 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         store=ObjectStore();store.local=root/'objects'
         path=root/'run_state.json';path.write_text(db.encode(state))
         ref=store.put(path);manifest['runs/scope_run/run_state.json']=ref
+        archive = {'schema_version':'video_agent.run_state/v1','run_id':'pre_v3',
+                   'design_image_stage':deepcopy(state['design_image_stage'])}
+        path.write_text(db.encode(archive))
+        original = store.put(path)
+        manifest['runs/pre_v3/run_state.json'] = original
         with db.tx() as cur:
             cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s',(db.encode(manifest),actor[0]))
             workspace_projection.replace(cur,actor[0],manifest)
@@ -179,14 +184,19 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         with self.assertRaises(RuntimeError):v4_schema.require_ready()
         with maintenance.offline(test_database=True):
             before=maintenance.data_fingerprints()
-            self.assertEqual(convert.run(reader),{'plans':1})
-            self.assertEqual(convert.run(reader),{'plans':1})
+            self.assertEqual(convert.run(reader),{'plans':1,'preserved_archives':1})
+            self.assertEqual(convert.run(reader),{'plans':1,'preserved_archives':1})
             after=maintenance.data_fingerprints()
             self.assertEqual(before['conversations'],after['conversations'])
             self.assertEqual(before['conversation_workspace_files'],after['conversation_workspace_files'])
             convert.mark('ready')
         v4_schema.require_ready()
         self.assertEqual(reader.get(ref),state)
+        self.assertEqual(reader.get(original),archive)
+        with db.tx() as cur:
+            cur.execute("SELECT 1 FROM design_review_states WHERE conversation_id=%s AND run_id='pre_v3' LIMIT 1",
+                        (actor[0],))
+            self.assertIsNone(cur.fetchone())
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
     @decisions(2,2,2,syncs=4)

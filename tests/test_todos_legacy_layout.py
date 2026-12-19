@@ -5,6 +5,15 @@ from scripts.migrate_agent_settings import matches_layout
 
 
 class LegacyLayout(unittest.TestCase):
+    def test_only_the_original_pre_v3_archive_can_bypass_new_review_projection(self):
+        from scripts.convert_design_reviews import preserved_archive
+        original = {'schema_version': 'video_agent.run_state/v1'}
+        self.assertTrue(preserved_archive(original))
+        for changed in ({}, {'schema_version': 'video_agent.run_state/v6'},
+                        {**original, 'plan_version': 0}, {**original, 'plan_version': 1},
+                        {**original, 'shooting_ruleset': ''}, {**original, 'shooting_ruleset': 'current'}):
+            self.assertFalse(preserved_archive(changed))
+
     def test_approval_variant_requires_all_known_differences_together(self):
         pk = "  `pk_id` bigint NOT NULL AUTO_INCREMENT"
         consumed = "  `consumed_job_id` char(32) DEFAULT NULL COMMENT '一次消费绑定的原媒体任务',\n"

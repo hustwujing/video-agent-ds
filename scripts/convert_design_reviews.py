@@ -16,12 +16,18 @@ def mark(state):
             'ON DUPLICATE KEY UPDATE state=VALUES(state),mtime=NOW(6)',(PROTOCOL,state))
 
 
+def preserved_archive(state):
+    # Same non-executable archive boundary as migrate_v6_source_data.
+    return (state.get('schema_version') == 'video_agent.run_state/v1'
+            and state.get('shooting_ruleset') is None and state.get('plan_version') is None)
+
+
 def run(reader=None):
     maintenance.require_offline()
     if reader is None:
         from scripts.convert_storyboard_settings import Converter
         reader=Converter()
-    after=0;converted=0
+    after=0;converted=0;preserved=0
     while True:
         with db.connect() as connection,connection.cursor() as cur:
             cur.execute('SELECT id,conversation_id,path,is_deleted,'
@@ -30,6 +36,7 @@ def run(reader=None):
             page=cur.fetchall()
         if not page:break
         after=page[-1]['id']
+        archived=[]
         for row in page:
             matched=re.fullmatch(r'runs/([^/]+)/run_state\.json',row['path'])
             if row['is_deleted'] or not matched:continue
@@ -49,6 +56,9 @@ def run(reader=None):
             if manifest.get(row['path'])!=ref:raise RuntimeError('Original workspace projection differs; keep writers stopped')
             state=reader.get(ref)
             if state.get('run_id')!=matched[1]:raise RuntimeError('Original run identity differs; keep writers stopped')
+            if preserved_archive(state):
+                archived.append((row['conversation_id'], matched[1]))
+                continue
             prepared=generation_scope.prepare(state,manifest)
             maintenance.require_offline()
             with db.tx() as cur:
@@ -60,4 +70,13 @@ def run(reader=None):
                     raise RuntimeError('Original workspace changed; keep writers stopped')
                 design_reviews.sync(cur,row['conversation_id'],matched[1],prepared['design_reviews'])
             converted+=1
-    return {'plans':converted}
+        if archived:
+            # At most PAGE exact (owner conversation, run) keys per offline batch.
+            maintenance.require_offline()
+            with db.connect() as connection,connection.cursor() as cur:
+                cur.execute('SELECT 1 FROM generation_plans WHERE (conversation_id,run_id) IN %s '
+                            'AND is_deleted=0 LIMIT 1', (archived,))
+                if cur.fetchone():
+                    raise RuntimeError('Archived run has a current generation plan; keep writers stopped')
+            preserved+=len(archived)
+    return {'plans':converted,'preserved_archives':preserved}

@@ -608,6 +608,17 @@ index-proof7 对 11 项隔离 MySQL／Milvus 的严格复验全部通过。累�
 新增历史布局随完整恢复及重复迁移用例执行，schema-r69 12/12，布局与权限单测 9/9。
 迁移路径变更未改线上消息、媒体、查询、锁范围和容量配置。
 
+### R70 历史方案到定妆审看的迁移
+
+完整快照复原后，R69 的结构升级连续两遍通过。继续转换时 generation_scope.prepare
+对缺版本归档按现行可执行方案校验，触发拒绝。只读核对 133 个原工作区对象，70 个有版本，
+63 个无版本且没有现行 generation_plans，其中 5 个保留完成的图片。回查
+migrate_v6_source_data 对不可执行历史归档的原定义，convert_design_reviews 现保留相同
+归档并检查现行生成投影冲突，不放宽在线 prepare、确认和付费边界。
+两轮受控专项 archive-r70、archive-r71 各 31 项通过，后者采用每页一次归档冲突检查。
+[SQL 与归档边界](SOURCE_TODOS_DESIGN_REVIEW.md#旧版归档的离线处理)。
+没有现行投影的历史对象不能据此变成可拍方案。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。
