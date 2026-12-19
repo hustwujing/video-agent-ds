@@ -18,7 +18,7 @@ import unittest
 from unittest.mock import patch
 
 import check_provider_deletion as fixtures
-from shared import db, discovery_models as models, storyboards
+from shared import agent_settings, db, discovery_models as models, provider, storyboards
 from shared.errors import OperationError
 from shared.generation_control import WaveControl
 
@@ -66,6 +66,13 @@ class SqlBudget(unittest.TestCase):
         job,_=self.fixture(state='completed',running=True)
         with db.tx() as cur:
             cur.execute('UPDATE media_jobs SET kind=%s,started_at=NOW(6) WHERE id=%s',(kind,job['id']))
+            if kind == 'reference_analyze':
+                model = agent_settings.read_policy(cur, 'video_analysis')['default_model']
+                scope = {'action':'create','model_call_limit':4,'effective_settings':{'model':model},
+                         'prepared':{'metadata':{'status':'prepared'},'files':{'runs/_inputs/owned.mp4':REF}},
+                         'slots':{}}
+                cur.execute("UPDATE media_jobs SET payload=%s WHERE id=%s",(db.encode({'_analysis':scope}),job['id']))
+                job['analysis_input'] = {'model':model,'analysis_step':0,'max_tokens':4096}
         return job
 
     def scope(self):
@@ -128,9 +135,9 @@ class SqlBudget(unittest.TestCase):
                             [(db.ident(),scope[0]) for _ in range(7)])
         groups={}
         with measured() as statements:prepared=storyboards.prepare(*scope,args)
-        groups['storyboard.prepare']=statements;self.assertEqual(len(statements),3)
+        groups['storyboard.prepare']=statements;self.assertEqual(len(statements),7)
         with measured() as statements:operation=storyboards.reserve(*scope,args,prepared,REF,20000)
-        groups['storyboard.reserve']=statements;self.assertEqual(len(statements),10)
+        groups['storyboard.reserve']=statements;self.assertEqual(len(statements),14)
         request=db.ident()
         with measured() as statements:storyboards.started(operation,request)
         groups['storyboard.started']=statements;self.assertEqual(len(statements),3)
@@ -145,11 +152,14 @@ class SqlBudget(unittest.TestCase):
                             [(job['conversation_id'],job['id'],db.fingerprint(index),db.ident()) for index in range(3)])
             cur.executemany("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state) VALUES(%s,%s,'image',%s,'accepted')",
                             [(job['id'],f'accepted-{i:03d}',f'image-{i//3}') for i in range(299)])
-        with measured() as statements:token,_=models.reserve(job,'reference_analysis',{'max_tokens':4096})
-        groups['discovery.reserve']=statements;self.assertEqual(len(statements),10)
+        with measured() as statements:token,_=models.reserve(job,'reference_analysis',job['analysis_input'])
+        groups['discovery.reserve']=statements;self.assertEqual(len(statements),12)
         with measured() as statements:models.receipt(job['id'],token,result={'ok':True})
         groups['discovery.receipt']=statements;self.assertEqual(len(statements),2)
         with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
+            with measured() as statements:
+                provider.poll_accepted_siblings('other-image','image',self.fail)
+            groups['generation.committed']=statements;self.assertEqual(len(statements),2)
             control=WaveControl()
             with measured() as statements:control.observe()
             groups['generation.observe']=statements;self.assertEqual(len(statements),1)
@@ -165,6 +175,42 @@ class SqlBudget(unittest.TestCase):
         RESULTS['plans']={'history_rows_per_table':10000,**metadata,
                          'business_statements':{name:len(rows) for name,rows in groups.items()},
                          'plans':self.plans([r for rows in groups.values() for r in rows])}
+
+    def test_committed_take_drains_only_accepted_tiers_under_current_lease(self):
+        job,_ = self.fixture(state=None,running=True)
+        def poll(command):
+            self.assertEqual(command, ['updream','task','get','fallback_1'])
+            calls.append(command[-1])
+            return {'ok':True,'data':{'task_id':'fallback_1','status':'succeeded'}}
+        for kind in ('image','video'):
+            calls = []
+            with db.tx() as cur:
+                for tier,status in (('primary','completed'),('fallback_1','accepted'),('fallback_2','failed')):
+                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,task_id,state) "
+                                "VALUES(%s,%s,%s,'original',%s,%s)",
+                                (job['id'],provider.request_key(job['id'],kind,'original',tier),kind,tier,status))
+            with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
+                provider.poll_accepted_siblings('original',kind,poll)
+                provider.poll_accepted_siblings('original',kind,poll)
+                self.assertEqual(calls,['fallback_1'])
+                os.environ['XIAOBAI_MEDIA_JOB_LEASE'] = db.ident()
+                with self.assertRaises(db.LeaseLost):
+                    provider.poll_accepted_siblings('original',kind,self.fail)
+
+    def test_create_rechecks_removed_model_before_reserving(self):
+        scope = self.scope()
+        args = {'action':'create','brief':'fresh policy'}
+        with patch.dict(os.environ, {'XIAOBAI_STORYBOARD_MODEL':'hy4-flash',
+                                     'XIAOBAI_STORYBOARD_ALLOWED_MODELS':'hy4-flash,new-model'}):
+            prepared = storyboards.prepare(*scope,args)
+        with patch.dict(os.environ, {'XIAOBAI_STORYBOARD_MODEL':'new-model',
+                                     'XIAOBAI_STORYBOARD_ALLOWED_MODELS':'new-model'}):
+            with self.assertRaises(OperationError) as removed:
+                storyboards.reserve(*scope,args,prepared,REF,20000)
+        self.assertEqual(removed.exception.failure.code,'storyboard_model_removed')
+        with db.tx() as cur:
+            cur.execute('SELECT task_id FROM storyboard_tasks WHERE conversation_id=%s LIMIT 1',(scope[0],))
+            self.assertIsNone(cur.fetchone())
 
     def test_rollback_and_checkpoint_cross_connection_conflict(self):
         scope=self.scope();args={'action':'create','brief':'rollback'}
@@ -194,7 +240,7 @@ class SqlBudget(unittest.TestCase):
                 yield cur
                 raise RuntimeError('injected after model intent')
         with patch.object(db,'tx',rollback_transaction),self.assertRaisesRegex(RuntimeError,'injected'):
-            models.reserve(job,'reference_analysis',{'max_tokens':4096})
+            models.reserve(job,'reference_analysis',job['analysis_input'])
         with db.tx() as cur:
             cur.execute('SELECT id FROM discovery_model_attempts WHERE job_id=%s LIMIT 1',(job['id'],))
             self.assertIsNone(cur.fetchone())
@@ -230,7 +276,7 @@ class SqlBudget(unittest.TestCase):
                     self.assertIsNone(cur.fetchone())
                     # All transactions read an empty model pool before competing for the mutex.
                     barrier.wait(timeout=10)
-                    try:return models.reserve(job,'reference_analysis',{'max_tokens':4096})[0]
+                    try:return models.reserve(job,'reference_analysis',job['analysis_input'])[0]
                     except OperationError as error:
                         self.assertEqual(error.failure.code,'discovery_model_busy');return None
             with ThreadPoolExecutor(max_workers=8) as pool:tokens=list(pool.map(compete,jobs))

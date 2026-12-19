@@ -62,6 +62,7 @@
 ## 媒体状态机
 
 - V6 分镜师由原 DSH turn 内的有界工具步骤调度；`storyboard_tasks/storyboard_operations` 保存版本及原请求事实，不能另起脱离父租约的队列。等待澄清释放执行资源，问题由主导演转达；get 不隐式新建模型请求。取消或失租后只允许补记原回执，不推进当前方案。完整状态及恢复矩阵见 [分镜契约](../../deploy/V6_STORYBOARD_CONTRACT.md)。
+- 图片任务跨轮推进只由 Media Worker 的认领、工作区快照和 `await_provider` 续领负责。CLI 单轮内可以复用有界池，按完成回执补位。不得跨轮驻留线程、在本地轮询远端，或用 Future 代替原 job、租约和账本。每次补位重新验权，历史返修图须等本次新 Take 合并后才能作为前置图。
 - 接续视频与图片共用有界依赖波次。取消或任一节点致命失败阻止未提交节点启动，但仍收取所有已受理兄弟的原请求结果，不只处理当前线程池的一批。前节点完成不撤销取消事实；恢复不能替换来源 Take 或创建新供应商请求。见 [接续契约](../../deploy/V6_CONTINUATION.md)。
 
 `media_jobs` 持久化 `status`（queued/running/终态）和更细 `phase`。当前重要阶段包括 queued、allocating、executing、await_provider/await_sandbox、recover_provider、cleanup、done。

@@ -135,6 +135,8 @@ provider receipt 只存引用。对象上传在事务外；上传前后均通过
 生成执行器必须在素材适配策略之前处理持久账本状态：SUBMISSION_UNKNOWN、PROVIDER_CAPACITY、GENERATION_NOT_SUBMITTED 不切换档位、不换幂等键；生图和生视频共用此规则。已有 task_id 的 PROVIDER_PENDING／COLLECTION_FAILED 继续查询／回收原请求；这些状态即使缺少 task_id 也不能降级为备用路由提交。未知原请求未完成对账时，失败真机 case 不重跑。
 
 
+同一 job 已提交到工作区的 Take 可复用。其余已受理档位必须继续按原身份收回，禁止再查询已完成且已落地的档位。对账查单只读原身份，若账本在两次检查之间消失也不能转入新提交。已完成但文件尚未落地的原请求仍走原收集路径。
+
 同一图片任务内的依赖执行只服务于本次准确 SQL 授权集合。依赖解析与 generation_scope 共用，最多 100 个目标；独立图片按 GENERATION_CONCURRENCY 有界并行，子图等待父图成功及产物引用回写，返修父图等待本次新 Take。每线程仍通过原 provider 账本、租约和全局/域预算；不增加跨任务 DAG 权威。失败保留已成功兄弟、原未知请求和身份；原回执读取不受新授权或新提交容量阻塞。原片强依赖在审批和实际提交前分别校验，不以模型提示词代替门禁。
 
 沙箱分配账本补充：同一 job/attempt 只有首次插入 allocation_token 的调用能执行 create；已存在身份只观察原分配，不能用重入或连接恢复再次创建。原身份查询和清理由有界子进程执行，单次总墙钟 EXTERNAL_RECONCILE_REQUEST_SECONDS、输出 64 KiB；先删除已知原 ID，再按原 metadata 读取最多 16 项的一页，多页即明确未确认。cleanup_token 围栏保护接管；到 SANDBOX_UNKNOWN_RELEASE_SECONDS 与请求 TTL 加请求时限的较大者仍无法确认时，记 expired_unknown 释放本地名额，保留原身份、review_at/reason，不宣称远端终止或退款，禁止自动准备重试。迟到 create 只补原 sandbox_id/预期 TTL，不重开释放状态或绑定父任务。只有明确原环境删除或证明从未创建过分配身份，才允许原有有限准备恢复。

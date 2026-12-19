@@ -104,10 +104,12 @@ def read_profile(cur, owner_id, role, reference, *, archived=False):
     return row
 
 
-def resolve(cur, conversation, role):
+def resolve(cur, conversation, role, *, check_policy=None):
     """Caller holds an authorized parent snapshot; fixed single-role indexed reads."""
     role = policy.role_name(role)
     current = read_policy(cur, role)
+    if check_policy is not None:
+        check_policy(current)
     cur.execute('SELECT revision,model,profile FROM conversation_agent_settings '
                 'WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0',
                 (conversation['id'], role, conversation['owner_id']))

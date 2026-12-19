@@ -31,7 +31,7 @@ import threading
 import time
 import tempfile
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from contextvars import copy_context
 from datetime import datetime, timezone
 from pathlib import Path
@@ -219,9 +219,8 @@ def _durable_pending_task(error: dict[str, Any] | None) -> str | None:
 def _reconcile_committed_provider_attempts(item_id: str, media_kind: str, runner: CommandRunner) -> None:
     """Drain earlier accepted attempts without ever creating another provider task."""
     if not os.environ.get('XIAOBAI_MEDIA_JOB_ID') or runner is not default_updream_runner:return
-    from shared.provider import poll_existing
-    for tier in ('primary','fallback_1','fallback_2'):
-        poll_existing(item_id,tier,media_kind,runner)
+    from shared.provider import poll_accepted_siblings
+    poll_accepted_siblings(item_id, media_kind, runner)
 
 
 _TASK_ID_PATTERNS = (
@@ -1875,6 +1874,131 @@ def _merge_design_result(run_id: str, dres: dict[str, Any], img_cost: int) -> di
         return live
 
 
+def _design_receipt(future, did):
+    """Keep worker failures on the original item, without exposing raw provider errors."""
+    try:
+        result = future.result()
+        if (not isinstance(result, dict) or result.get('design_id') != did
+                or not isinstance(result.get('status'), str)):
+            raise ValueError('Image worker returned an invalid receipt identity or status')
+        return result
+    except Exception as exc:
+        from shared import telemetry
+        from shared.failure_diagnostics import exception_chain
+        failure = (exc.failure if isinstance(exc, OperationError) else
+                   Failure('WORKER_EXCEPTION', '图片执行中断，需要核对原请求', 'image_execution',
+                           '保留排查编号，查询原任务后再决定下一步', False, 'unknown'))
+        error = failure.public(reference=uuid.uuid4().hex)
+        telemetry.event('generation.image_worker_failed', level=40, design_id=did,
+                        error=error, exceptions=exception_chain(exc))
+        return {'design_id': did, 'status': 'failed', 'attempts': [], 'error': error}
+
+
+def _design_batch_interrupted(active, prior):
+    # Successful peers admitted in this same validated batch need no re-check.
+    # Drain any earlier slot or a fresh failure before making another admission.
+    for future, did in active.items():
+        if future.done():
+            if future in prior or future.cancelled() or future.exception() is not None:
+                return True
+            result = future.result()
+            if not isinstance(result, dict) or result.get('design_id') != did or result.get('status') != 'completed':
+                return True
+    return False
+
+
+def _run_design_stage(run_id, rdir, target_designs, phase, policy, project_id, dry_run,
+                      max_concurrency, runner, img_cost, execution_mode, wave_control):
+    """Refill free slots only after the parent receipt has been merged under the run lock."""
+    selected = {item['design_id'] for item in target_designs}
+    remaining = set(selected)
+    workers = max(1, min(max_concurrency, configured('GENERATION_CONCURRENCY'), len(selected)))
+    completed_this_round = set()
+    results = []
+    active = {}
+    scheduling_error = None
+    fatal = False
+    blocked = False
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while active or remaining:
+            if fatal and not active and not wave_control.stopping:
+                # Include every original attempt, even beyond the current pool size.
+                wave_control.stop_new()
+            if (remaining and len(active) < workers and scheduling_error is None
+                    and (not fatal or wave_control.stopping) and not any(f.done() for f in active)):
+                try:
+                    state = load_run_state(run_id)
+                    designs = {d['design_id']: d for d in state.get('design_image_stage', [])}
+                    if not remaining <= designs.keys():
+                        raise PermissionError('PLAN_VERSION_STALE: 待生成的参考图已移除。')
+                    # A selected repair's old Take stays unavailable while in flight or pending.
+                    completed = {key for key, d in designs.items()
+                                 if key not in selected and d.get('status') == 'completed'} | completed_this_round
+                    ready, stopped = wave_control.ready(designs, remaining, completed, dependencies,
+                                                        workers - len(active), 'design_id', 'image')
+                    results.extend(stopped)
+                    remaining.difference_update(row['design_id'] for row in stopped)
+                    if ready:
+                        _validate_generation_auth_and_isolation(run_id, state, phase, ready, [], [], dry_run)
+                    prior = set(active)
+                    for design in ready:
+                        # A peer can finish during validation, merge, or even the preceding submit.
+                        # Drain it before granting another slot.
+                        if _design_batch_interrupted(active, prior):
+                            break
+                        did = design['design_id']
+                        future = pool.submit(copy_context().run, _execute_single_design_image, run_id,
+                                             rdir, design, state['aspect_ratio'], policy, project_id,
+                                             dry_run, runner, phase == 'repair' or design.get('status') == 'pending_repair',
+                                             original_attempts=wave_control.attempts('image', did))
+                        active[future] = did
+                        remaining.remove(did)
+                except Exception as exc:
+                    # Preserve the first failure, but collect already admitted peers before returning.
+                    scheduling_error = exc
+            if not active:
+                if scheduling_error is not None:
+                    raise scheduling_error
+                blocked = bool(remaining)
+                break
+            finished, _ = wait(active, return_when=FIRST_COMPLETED)
+            for future in finished:
+                did = active.pop(future)
+                result = _design_receipt(future, did)
+                results.append(result)
+                if not dry_run:
+                    try:
+                        _merge_design_result(run_id, result, img_cost)
+                    except Exception as exc:
+                        if scheduling_error is None:
+                            scheduling_error = exc
+                        continue
+                if result['status'] == 'completed':
+                    completed_this_round.add(did)
+                elif not _durable_pending_task(result.get('error')):
+                    fatal = True
+                waiting = sum(bool(_durable_pending_task(r.get('error'))) for r in results)
+                done = len(completed_this_round)
+                failed = len(results) - done - waiting
+                _emit_progress('design_progress', f'参考图：完成 {done}，等待 {waiting}，异常 {failed}',
+                               execution_mode=execution_mode, done=done, waiting=waiting,
+                               failed=failed, total=len(selected))
+            if scheduling_error is not None and not active:
+                raise scheduling_error
+
+    unfinished = [r for r in results if r.get('status') != 'completed']
+    summary = {'ok': False, 'stage': 'design', 'execution_mode': execution_mode,
+               'design_results': results, 'video_results': [], 'results': results}
+    if unfinished:
+        result = next((r for r in unfinished if not _durable_pending_task(r.get('error'))), unfinished[0])
+        return results, {**summary, 'halted': result.get('status') == 'halted',
+                         'error': result.get('error') or {'code': 'DESIGN_FAILED', 'message': '参考图尚未完成，请查看具体错误。'}}
+    if blocked:
+        return results, {**summary, 'blocked': True, 'error': {'code': 'DESIGN_DEPENDENCY_NOT_READY',
+                        'message': '参考图依赖尚未完成或存在循环，请检查依赖关系。'}}
+    return results, None
+
+
 def _resolve_generation_targets(
     state: dict[str, Any],
     phase: str,
@@ -2246,82 +2370,14 @@ def _run_generation_locked(
                 "missing_local_assets": blocking_missing,
             }
 
-    # Independent images share the existing per-task pool and SQL provider ledger.
-    # Keep every admitted sibling's receipt even when another future fails.
     design_results: list[dict[str, Any]] = []
     if target_designs:
-        remaining = {d['design_id'] for d in target_designs}
-        completed_this_round: set[str] = set()
-        workers = max(1, min(max_concurrency, configured('GENERATION_CONCURRENCY'), len(remaining)))
-        while remaining:
-            state = load_run_state(run_id)
-            designs = {d['design_id']: d for d in state.get('design_image_stage', [])}
-            if not remaining <= designs.keys():
-                raise PermissionError('PLAN_VERSION_STALE: 待生成的参考图已移除。')
-            completed = {key for key, d in designs.items() if d.get('status') == 'completed'} | completed_this_round
-            # A target scheduled for repair must finish its new take before dependents run.
-            ready, stopped = wave_control.ready(designs, remaining, completed, dependencies, workers, 'design_id', 'image')
-            if stopped:
-                design_results.extend(stopped)
-                remaining.difference_update(row['design_id'] for row in stopped)
-                if not ready:
-                    continue
-            if not ready:
-                if any(r.get('status') != 'completed' for r in design_results):
-                    break
-                return {'ok': False, 'blocked': True, 'stage': 'design', 'design_results': design_results,
-                        'execution_mode': execution_mode,
-                        'video_results': [], 'results': design_results,
-                        'error': {'code': 'DESIGN_DEPENDENCY_NOT_READY',
-                                  'message': '参考图依赖尚未完成或存在循环，请检查依赖关系。'}}
-            _validate_generation_auth_and_isolation(run_id, state, phase, ready, [], [], dry_run)
-            fatal = False
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                futures = {pool.submit(copy_context().run, _execute_single_design_image, run_id, rdir, d, state['aspect_ratio'],
-                                       policy, effective_project_id, dry_run, runner,
-                                       phase == 'repair' or d.get('status') == 'pending_repair',
-                                       original_attempts=wave_control.attempts('image', d['design_id'])): d['design_id']
-                           for d in ready}
-                for future in as_completed(futures):
-                    did = futures[future]
-                    try:
-                        dres = future.result()
-                    except Exception as exc:
-                        from shared import telemetry
-                        from shared.failure_diagnostics import exception_chain
-                        failure = (exc.failure if isinstance(exc, OperationError) else
-                                   Failure('WORKER_EXCEPTION', '图片执行中断，需要核对原请求', 'image_execution',
-                                           '保留排查编号，查询原任务后再决定下一步', False, 'unknown'))
-                        error = failure.public(reference=uuid.uuid4().hex)
-                        telemetry.event('generation.image_worker_failed', level=40, design_id=did,
-                                        error=error, exceptions=exception_chain(exc))
-                        dres = {'design_id': did, 'status': 'failed', 'attempts': [],
-                                'error': error}
-                    design_results.append(dres)
-                    remaining.remove(did)
-                    if not dry_run:
-                        state = _merge_design_result(run_id, dres, img_cost)
-                    if dres.get('status') == 'completed':
-                        completed_this_round.add(did)
-                    pending = bool(_durable_pending_task(dres.get('error')))
-                    fatal |= dres.get('status') != 'completed' and not pending
-                    waiting = sum(bool(_durable_pending_task(r.get('error'))) for r in design_results)
-                    done = sum(r.get('status') == 'completed' for r in design_results)
-                    failed = len(design_results) - done - waiting
-                    _emit_progress('design_progress', f'参考图：完成 {done}，等待 {waiting}，异常 {failed}',
-                                   execution_mode=execution_mode,
-                                   done=done, waiting=waiting, failed=failed, total=len(target_designs))
-            if fatal:
-                wave_control.stop_new()
-        unfinished = [r for r in design_results if r.get('status') != 'completed']
-        if unfinished:
-            result = next((r for r in unfinished if not _durable_pending_task(r.get('error'))), unfinished[0])
-            return {'ok': False, 'halted': result.get('status') == 'halted', 'stage': 'design',
-                    'execution_mode': execution_mode,
-                    'design_results': design_results, 'video_results': [], 'results': design_results,
-                    'error': result.get('error') or {'code': 'DESIGN_FAILED', 'message': '参考图尚未完成，请查看具体错误。'}}
+        design_results, failure = _run_design_stage(
+            run_id, rdir, target_designs, phase, policy, effective_project_id, dry_run,
+            max_concurrency, runner, img_cost, execution_mode, wave_control)
+        if failure:
+            return failure
 
-    # Video uses the same bounded ready-wave rule as image generation.
     video_results: list[dict[str, Any]] = []
     if target_shots:
         total_targets = len(target_shots)

@@ -792,7 +792,7 @@ def build():
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',
                 evidence_scope='owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim')
-            if prefix == 'PROMPT':
+            if prefix in {'PROMPT', 'DEPENDENCIES'}:
                 case['impacts'] = [*case['impacts'], 'source_todos']
     add(cases,'RM-NEXT-BROWSER',['image_video_post_exact_scope_double_submit_and_stale_confirmation'],
         'tests/check_media_scope_client.cjs','Chromium scoped confirmation cards',
@@ -923,7 +923,7 @@ def build():
             ['v6','storyboard','continuation','observability','tool_routing','distributed_contract'],'new')
         for case in cases[-len(names):]:
             case.update(fidelity='real_dependency_with_fault_injection',evidence_scope=scope+'; no cloud availability claim')
-            if prefix == 'L0':
+            if prefix in {'L0', 'GENERATION-CANCELLATION'}:
                 case['impacts'] = [*case['impacts'], 'source_todos']
             if prefix=='STORYBOARD-SOCKET':
                 case['suite_args']=['StoryboardSocketCancellation']

@@ -6,13 +6,14 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
 from core import executor, orchestrator
-from shared import db, provider
+from shared import db, generation_scope, media, media_queue, provider
+from shared.objects import ObjectStore
 from shared.generation_scope import dependencies
 import check_provider_deletion as fixtures
 from generation_fixtures import authorize
@@ -25,7 +26,7 @@ class ImageDependencies(unittest.TestCase):
     close_database = fixtures.ProviderDeletion.close_database
     fixture = fixtures.ProviderDeletion.fixture
 
-    def exercise(self, *, failed=False, crash=False, external=False, explicit=False, repair=False):
+    def exercise(self, *, failed=False, crash=False, external=False, explicit=False, repair=False, refill=False, resume=False):
         job, _ = self.fixture(state=None, running=True)
         names = ['parent', 'child', 'sibling']
         items = [{'design_id': name, 'status': 'pending', 'prompt': name, 'ref_images': [],
@@ -46,7 +47,14 @@ class ImageDependencies(unittest.TestCase):
         with db.tx() as cur:
             frozen = authorize(cur, job['id'], targets, domain='image', phase='repair' if repair else 'design', state=state)
             self.assertEqual(frozen['generation_settings']['model'], 'seedream-5.0-pro')
+            if resume:
+                cur.execute('UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6) WHERE id=%s',(job['id'],))
+                cur.execute('SELECT * FROM media_jobs WHERE id=%s',(job['id'],))
+                media_queue.enqueue(cur,cur.fetchone())
+        cycle = 0
+        polls = Counter()
         barrier = Barrier(2, timeout=8)
+        child_started = Event()
         seen = Counter(); lock = Lock(); context = ContextVar('owned_material_marker'); context.set('owned')
 
         def upstream(command):
@@ -55,8 +63,14 @@ class ImageDependencies(unittest.TestCase):
                 key = command[command.index('--idempotency-key') + 1]
                 name = next(n for n in names if provider.request_key(job['id'], 'image', n, 'primary') == key)
                 with lock:seen[name] += 1
-                if name != 'child':barrier.wait()
+                if name != 'child':
+                    barrier.wait()
+                    if refill and name == 'sibling':
+                        self.assertTrue(child_started.wait(5), 'child waited for unrelated sibling')
                 else:
+                    if resume:
+                        self.assertEqual(cycle, 2)
+                    child_started.set()
                     snapshot = orchestrator.load_run_state('dependency-run')
                     self.assertEqual(snapshot['design_image_stage'][0]['status'], 'completed')
                     if not explicit:
@@ -67,6 +81,10 @@ class ImageDependencies(unittest.TestCase):
                     return {'ok': False, 'error': {'code': 'CONTENT_POLICY', 'message': 'owned rejection'}}
                 return {'ok': True, 'data': {'task_id': name, 'status': 'running'}}
             name = command[-1]
+            if resume:
+                with lock:polls[name] += 1
+                if cycle == 1 or (cycle == 2 and name == 'sibling'):
+                    return {'ok':True,'data':{'task_id':name,'status':'running'}}
             return {'ok': True, 'data': {'task_id': name, 'status': 'succeeded',
                                        'result_url': f'https://example.invalid/{name}.png'}}
 
@@ -83,8 +101,43 @@ class ImageDependencies(unittest.TestCase):
             phase='repair' if repair else 'design'
             # DS stages image-domain compiler consent as design even for a
             # repair job; the exact repair phase remains in the SQL scope.
-            orchestrator.authorize_run_generation('dependency-run', 'design', targets)
-            result = executor.run_generation('dependency-run', phase, targets, runner=upstream, max_concurrency=2)
+            if resume:
+                with patch.dict(os.environ, {'XIAOBAI_S3_BUCKET':''}):
+                    store = ObjectStore()
+                store.local = Path(folder)/'objects'
+                leases = set()
+                for cycle in (1,2,3):
+                    claimed = media.claim('image_generation', admission=False)
+                    self.assertEqual(claimed['id'],job['id'])
+                    self.assertNotIn(claimed['lease'],leases)
+                    leases.add(claimed['lease'])
+                    job.update(lease=claimed['lease'])
+                    os.environ['XIAOBAI_MEDIA_JOB_LEASE'] = job['lease']
+                    workspace = Path(folder)/str(cycle)
+                    workspace.mkdir()
+                    manifest = db.decode(claimed['draft_workspace']) or {}
+                    orchestrator.RUNS_ROOT = workspace/'runs'
+                    if cycle == 1:
+                        orchestrator.save_run_state(state)
+                    else:
+                        store.hydrate(manifest,workspace,portable=True)
+                    generation_scope.stage_execution(claimed,workspace,manifest)
+                    self.assertFalse(claimed.get('recovery_only'))
+                    result = executor.run_generation('dependency-run', phase, targets, runner=upstream, max_concurrency=2)
+                    self.assertEqual(result['ok'], cycle == 3, result.get('error'))
+                    if cycle < 3:
+                        self.assertEqual(seen,Counter(dict.fromkeys(names if cycle == 2 else ['parent','sibling'],1)))
+                        self.assertTrue(provider.pending_attempts(claimed).get('accepted'))
+                        generation_scope.clear_execution(workspace,claimed['run_id'])
+                        manifest = store.snapshot(workspace,portable=True,previous=manifest)
+                        media.pause(claimed,0,'await_provider',manifest)
+                        with db.tx() as cur:
+                            cur.execute('SELECT lease,phase FROM media_jobs WHERE id=%s',(job['id'],))
+                            self.assertEqual(cur.fetchone(),{'lease':None,'phase':'await_provider'})
+                self.assertEqual(polls,Counter(parent=2,sibling=3,child=1))
+            else:
+                orchestrator.authorize_run_generation('dependency-run', 'design', targets)
+                result = executor.run_generation('dependency-run', phase, targets, runner=upstream, max_concurrency=2)
             current = orchestrator.load_run_state('dependency-run')
             by_id = {d['design_id']: d for d in current['design_image_stage']}
             if external:
@@ -129,6 +182,19 @@ class ImageDependencies(unittest.TestCase):
 
     @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_siblings_overlap_and_dependent_uses_committed_parent(self):self.exercise()
+
+    @dependency_evidence(attempts=3, executions=4, resume=True, parent_state='completed')
+    def test_media_reclaim_runs_child_while_sibling_remains_pending(self):
+        self.exercise(resume=True)
+
+    @dependency_evidence(attempts=3, executions=4, resume=True, parent_state='completed', repair=True)
+    def test_media_reclaim_uses_only_new_repair_take_while_sibling_remains_pending(self):
+        self.exercise(repair=True, resume=True)
+
+    @dependency_evidence(attempts=3, executions=2, parent_state='completed', repair=True)
+    def test_repair_child_starts_after_new_parent_commit_while_unrelated_sibling_waits(self):
+        self.exercise(repair=True, refill=True)
+
     @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_explicit_dependency_orders_execution_without_image_reference(self):self.exercise(explicit=True)
     @dependency_evidence(attempts=2, executions=1, parent_state='rejected')

@@ -448,6 +448,23 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
                               "generation_input_ref": input_ref}}
 
 
+def poll_accepted_siblings(item_id, kind, runner):
+    """A committed Take needs no download. Drain only its other accepted attempts."""
+    job = {'id':os.environ['XIAOBAI_MEDIA_JOB_ID'], 'lease':os.environ['XIAOBAI_MEDIA_JOB_LEASE']}
+    tiers = {request_key(job['id'], kind, item_id, tier): tier
+             for tier in ('primary', 'fallback_1', 'fallback_2')}
+    with db.tx() as cur:
+        media.owned(cur, job)
+        cur.execute("SELECT request_key FROM provider_attempts FORCE INDEX(uk_provider_request) "
+                    "WHERE job_id=%s AND request_key IN %s AND state='accepted' AND is_deleted=0 LIMIT 3",
+                    (job['id'], tuple(tiers)))
+        pending = {row['request_key'] for row in cur.fetchall()}
+    for key, tier in tiers.items():
+        if key in pending:
+            submit_and_wait(['updream','generate',kind,'--idempotency-key',key,'--wait'],
+                            item_id, tier, runner, existing_only=True)
+
+
 def poll_existing(item_id,tier,kind,runner):
     """Poll one durable attempt if it exists; never creates a new submission."""
     job={"id":os.environ["XIAOBAI_MEDIA_JOB_ID"],"lease":os.environ["XIAOBAI_MEDIA_JOB_LEASE"]}
@@ -456,4 +473,4 @@ def poll_existing(item_id,tier,kind,runner):
         media.owned(cur,job)
         cur.execute('SELECT 1 FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0',(job['id'],key))
         if not cur.fetchone():return None
-    return submit_and_wait(['updream','generate',kind,'--idempotency-key',key,'--wait'],item_id,tier,runner)
+    return submit_and_wait(['updream','generate',kind,'--idempotency-key',key,'--wait'],item_id,tier,runner,existing_only=True)

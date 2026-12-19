@@ -36,7 +36,7 @@ EXPECTED_ERRORS = {
 }
 
 
-def dependency_evidence(*, attempts, executions, parent_state, repair=False):
+def dependency_evidence(*, attempts, executions, parent_state, repair=False, resume=False):
     def decorate(method):
         @wraps(method)
         def run(case):
@@ -71,6 +71,19 @@ def dependency_evidence(*, attempts, executions, parent_state, repair=False):
                                              injection_point=case._testMethodName)
 
                 case.fixture = fixture
+                if resume:
+                    claim, pause = media.claim, media.pause
+
+                    def reclaim(*args, **kwargs):
+                        return evidence.call('media.claim', lambda: claim(*args, **kwargs),
+                            lambda value: {'result_category':'original_claimed','matched_count':int(value['id']==job['id'])})
+
+                    def defer(*args, **kwargs):
+                        return evidence.call('media.pause', lambda: pause(*args, **kwargs),
+                            lambda _: {'result_category':'await_provider','result_count':1})
+
+                    stack.enter_context(patch.object(media, 'claim', reclaim))
+                    stack.enter_context(patch.object(media, 'pause', defer))
                 stack.enter_context(patch.object(executor, 'run_generation', execute))
                 try:
                     method(case)
@@ -83,7 +96,10 @@ def dependency_evidence(*, attempts, executions, parent_state, repair=False):
                         original = cur.fetchone()
 
                     def routing():
-                        case.assertEqual([c['name'] for c in evidence.calls], ['run_generation'] * executions)
+                        expected = (['media.claim','run_generation','media.pause'] * 2 +
+                                    ['media.claim','run_generation','run_generation'] if resume else
+                                    ['run_generation'] * executions)
+                        case.assertEqual([c['name'] for c in evidence.calls], expected)
                         case.assertEqual(len(outputs), executions)
                         case.assertEqual(measured['child_status'], 'completed' if parent_state == 'completed' else 'pending')
                         if parent_state != 'completed':

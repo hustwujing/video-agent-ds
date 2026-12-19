@@ -97,10 +97,9 @@ def read(cur, cid, task_id, *, lock=False):
     return row
 
 
-def require_model_allowed(cur, settings):
+def require_model_allowed(policy, settings):
     if not settings:
         raise failed('storyboard_settings_missing', '原分镜模型快照缺失，保留原任务供迁移核查')
-    policy = agent_settings.read_policy(cur, 'storyboard')
     _, registered = agent_policy.registered_models('storyboard')
     if settings['model'] not in policy['allowed_models'] or settings['model'] not in registered:
         raise failed('storyboard_model_removed', '原分镜模型已停止接受新请求；原任务仍可读取和恢复')
@@ -188,8 +187,8 @@ def prepare(cid, input_id, lease, args):
             if task["status"] in {"working", "unknown"}:
                 raise failed("storyboard_outcome_unknown", "原分镜步骤尚未取得可复用结果", side_effect="unknown")
         settings = task['effective_settings'] if task else agent_settings.resolve(cur, parent, 'storyboard')
-        if args['action'] != 'get':
-            require_model_allowed(cur, settings)
+        if task and args['action'] != 'get':
+            require_model_allowed(agent_settings.read_policy(cur, 'storyboard'), settings)
         analysis = None
         generation = None
         if args['action']=='create':
@@ -226,9 +225,11 @@ def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
         if prepared['call_key'] != db.fingerprint(args):
             raise ValueError('分镜预检与提交参数不一致')
         settings = prepared['effective_settings']
-        require_model_allowed(cur, settings)
         if args["action"] == "create":
-            if agent_settings.resolve(cur, parent, 'storyboard') != settings:
+            # Validate the frozen model and resolve the selection against one policy read.
+            resolved = agent_settings.resolve(cur, parent, 'storyboard',
+                                              check_policy=lambda policy: require_model_allowed(policy, settings))
+            if resolved != settings:
                 raise failed('storyboard_settings_changed', '分镜设置在准备期间变化，请重新读取')
             if agent_settings.resolve(cur, parent, 'video') != prepared['generation_settings']:
                 raise failed('storyboard_settings_changed', '视频模型在分镜准备期间变化，请重新读取')
@@ -242,6 +243,7 @@ def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
             cur.execute("INSERT INTO storyboard_tasks(task_id,conversation_id,status,effective_settings) VALUES(%s,%s,'working',%s)",
                         (task["task_id"], cid, db.encode(settings)))
         else:
+            require_model_allowed(agent_settings.read_policy(cur, 'storyboard'), settings)
             task = read(cur, cid, args["task_id"], lock=True)
             if task['effective_settings'] != settings:
                 raise failed('storyboard_settings_changed', '原分镜模型快照在准备期间变化')

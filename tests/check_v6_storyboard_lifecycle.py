@@ -37,6 +37,7 @@ class StoryboardLifecycle(unittest.TestCase):
         storyboards.started(op, db.ident())
         storyboards.publish(op, {'status': status, 'artifact_version': 1}, REF)
 
+    @lifecycle_evidence(tasks=1, operations=1)
     def test_frozen_model_survives_default_change_but_removal_blocks_new_calls(self):
         scope = self.scope()
         args = {'action': 'create', 'brief': '冻结原模型'}

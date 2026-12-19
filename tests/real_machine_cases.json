@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1291,
-  "total_cases": 1352,
+  "new_cases": 1294,
+  "total_cases": 1355,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -20543,7 +20543,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -20584,7 +20585,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -20625,7 +20627,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -20679,7 +20682,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -20720,7 +20724,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -21763,7 +21768,8 @@
         "approval",
         "provider",
         "plan",
-        "storage"
+        "storage",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -37075,7 +37081,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -37116,7 +37123,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -37157,7 +37165,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -37198,7 +37207,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -46757,7 +46767,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "storyboard_model_removed",
+            "phase": "storyboard",
+            "injection_point": "test_frozen_model_survives_default_change_but_removal_blocks_new_calls",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -60214,7 +60235,8 @@
         "continuation",
         "observability",
         "tool_routing",
-        "distributed_contract"
+        "distributed_contract",
+        "source_todos"
       ],
       "asserts": [
         "user_visible",
@@ -61767,6 +61789,132 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real FFmpeg technical checks and injected inspection failures; no cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-DEPENDENCIES-007",
+      "title": "repair child starts after new parent commit while unrelated sibling waits",
+      "origin": "new",
+      "source": "ImageDependencies",
+      "selector": "test_repair_child_starts_after_new_parent_commit_while_unrelated_sibling_waits",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_image_dependencies.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-DEPENDENCIES-008",
+      "title": "media reclaim runs child while sibling remains pending",
+      "origin": "new",
+      "source": "ImageDependencies",
+      "selector": "test_media_reclaim_runs_child_while_sibling_remains_pending",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_image_dependencies.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-DEPENDENCIES-009",
+      "title": "media reclaim uses only new repair take while sibling remains pending",
+      "origin": "new",
+      "source": "ImageDependencies",
+      "selector": "test_media_reclaim_uses_only_new_repair_take_while_sibling_remains_pending",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_image_dependencies.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

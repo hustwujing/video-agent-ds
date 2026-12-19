@@ -52,6 +52,7 @@ _LIFECYCLE_FAULTS = {
   ('storyboard_context_mismatch','storyboard',{'resource_count':1}),
   ('storyboard_receipt_mismatch','storyboard',{'resource_count':1}),
   ('turn_cancelled','cancellation',{'resource_count':1})],
+ 'test_frozen_model_survives_default_change_but_removal_blocks_new_calls': [('storyboard_model_removed','storyboard',{'resource_count':1})],
  'test_reply_revision_cas_allows_only_one_concurrent_answer': [('storyboard_version_conflict','storyboard',{'resource_count':2})],
  'test_request_budget_failure_rolls_back_revision_and_operation': [('storyboard_budget_exhausted','storyboard',{'resource_count':1})],
  'test_takeover_keeps_known_model_completion_when_local_result_was_not_saved': [('storyboard_original_response_missing','recovery',{'revision':1})],
